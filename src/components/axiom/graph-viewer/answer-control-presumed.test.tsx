@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { AnswerControl, inspectorDefaultValue } from "./viewer-app";
+import { AnswerControl, censusInputMeta, inspectorDefaultValue, withRuntimeInputs } from "./viewer-app";
 
 // viewer-app pulls in the canvas and library views; jsdom renders neither.
 vi.mock("./InteractiveRuleGraph", async () => {
@@ -76,4 +76,32 @@ it("names the runtime default in the inspector row, not the census sample", () =
 it("falls back to the census sample when no default is known", () => {
   expect(inspectorDefaultValue("county_unemployment_rate", 0.05, meta.defaults)).toBe(0.05);
   expect(inspectorDefaultValue("county_unemployment_rate", undefined, { county_unemployment_rate: null })).toBeUndefined();
+});
+
+// A composed view seeds its registry from the law file's sample values.
+// Until the runtime catalog supplies a default, or when it fails to load,
+// the field must not call that sample the default.
+it("names no default while the value is only a census sample", () => {
+  const seeded = censusInputMeta([
+    { name: "applicable_minimum_wage_hourly_rate", sample: 7.25 },
+    { name: "national_unemployment_rate", sample: 0.04 },
+    { name: "reporting_period", sample: 5 },
+  ]);
+  const placeholder = (current: typeof seeded, name: string) => {
+    cleanup();
+    render(<AnswerControl name={name} value={undefined} meta={current} onChange={vi.fn()} placeholder="answer…" />);
+    return (screen.getByRole("spinbutton") as HTMLInputElement).placeholder;
+  };
+  expect(placeholder(seeded, "applicable_minimum_wage_hourly_rate")).toBe("answer…");
+
+  const loaded = withRuntimeInputs(seeded, [
+    { name: "applicable_minimum_wage_hourly_rate", dtype: "decimal", default: 1, entity: "Person" },
+    { name: "reporting_period", dtype: "text", default: 5, entity: "Person" },
+  ] as Parameters<typeof withRuntimeInputs>[1]);
+  expect(placeholder(loaded, "applicable_minimum_wage_hourly_rate")).toBe("default — 1");
+  // The catalog says nothing usable about these two, so they keep a sample.
+  expect(placeholder(loaded, "national_unemployment_rate")).toBe("answer…");
+  expect(placeholder(loaded, "reporting_period")).toBe("answer…");
+  // The merge leaves the registry it was given untouched.
+  expect(placeholder(seeded, "applicable_minimum_wage_hourly_rate")).toBe("answer…");
 });

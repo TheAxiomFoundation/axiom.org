@@ -398,13 +398,7 @@ export function GraphViewerApp({
   // The runtime's input registry: every settable input, its dtype
   // and default — the single source of truth for answer controls.
   // `options` and labels come from explicit enum metadata.
-  const [inputMeta, setInputMeta] = useState<{
-    dtypes: Record<string, string>;
-    defaults: Record<string, unknown>;
-    options?: Record<string, number[]>;
-    optionLabels?: Record<string, Record<number, string>>;
-    presentation?: Record<string, { category?: string; order?: number; label?: string }>;
-  }>({ dtypes: {}, defaults: {} });
+  const [inputMeta, setInputMeta] = useState<InputMeta>({ dtypes: {}, defaults: {} });
   // Bumped by Retry buttons — re-fires the program load effect after
   // a transient graph/registry failure.
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -1817,50 +1811,13 @@ export function GraphViewerApp({
         // No package registry backs a composed view; the graph's own
         // input census (name + sample) is the best available registry
         // for the run panel's controls.
-        const dtypes: Record<string, string> = {};
-        const defaults: Record<string, unknown> = {};
-        for (const input of filteredGraph.inputs) {
-          if (input.name in dtypes) continue;
-          // Until runtime metadata arrives, use only the sample's actual type.
-          dtypes[input.name] = typeof input.sample === "boolean" ? "bool" : "number";
-          defaults[input.name] = input.sample;
-        }
-        setInputMeta({ dtypes, defaults });
+        setInputMeta(censusInputMeta(filteredGraph.inputs));
         // Runtime metadata supplies input types, choices and presentation.
         fetchRootInputs(fileLegalIdOf(composeFocus))
           .then((slots) => {
             if (cancelled) return;
             if (slots.length === 0) return;
-            setInputMeta((current) => {
-              const merged = {
-                dtypes: { ...current.dtypes },
-                defaults: { ...current.defaults },
-                options: { ...current.options },
-                optionLabels: { ...current.optionLabels },
-                presentation: { ...current.presentation },
-              };
-              for (const slot of slots) {
-                merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
-                if (slot.dtype === "bool") {
-                  merged.dtypes[slot.name] = "bool";
-                  merged.defaults[slot.name] = Boolean(slot.default);
-                } else if (slot.dtype === "integer" || slot.dtype === "decimal") {
-                  merged.dtypes[slot.name] =
-                    slot.dtype === "integer" ? "integer" : "number";
-                  merged.defaults[slot.name] = Number(slot.default) || 0;
-                  // Only explicit metadata defines the full set of choices.
-                  delete merged.options[slot.name];
-                  delete merged.optionLabels[slot.name];
-                  if (slot.choices?.length) {
-                    merged.options[slot.name] = slot.choices.map(choice => choice.value);
-                    merged.optionLabels[slot.name] = Object.fromEntries(slot.choices.map(choice => [choice.value, choice.label]));
-                  }
-                }
-                // text/date slots can't travel the run wire (facts are
-                // number|boolean) — leave their heuristic controls be.
-              }
-              return merged;
-            });
+            setInputMeta((current) => withRuntimeInputs(current, slots));
           })
           .catch(() => { /* The independent readiness probe controls Run. */ });
         const rulesById = new Map(
@@ -3894,12 +3851,82 @@ function InputOutlineBranch({
 }
 
 /**
+ * The input registry. `sampled` names the inputs whose entry in
+ * `defaults` is still the compose census sample, because no runtime
+ * source has supplied their default.
+ */
+type InputMeta = {
+  dtypes: Record<string, string>;
+  defaults: Record<string, unknown>;
+  sampled?: Record<string, true>;
+  options?: Record<string, number[]>;
+  optionLabels?: Record<string, Record<number, string>>;
+  presentation?: Record<string, { category?: string; order?: number; label?: string }>;
+};
+
+/** A composed view's registry before the runtime catalog loads. */
+export function censusInputMeta(
+  inputs: { name: string; sample?: unknown }[],
+): InputMeta {
+  const dtypes: Record<string, string> = {};
+  const defaults: Record<string, unknown> = {};
+  const sampled: Record<string, true> = {};
+  for (const input of inputs) {
+    if (input.name in dtypes) continue;
+    // Until runtime metadata arrives, use only the sample's actual type.
+    dtypes[input.name] = typeof input.sample === "boolean" ? "bool" : "number";
+    defaults[input.name] = input.sample;
+    sampled[input.name] = true;
+  }
+  return { dtypes, defaults, sampled };
+}
+
+/** The registry once the runtime catalog's slots replace census samples. */
+export function withRuntimeInputs(
+  current: InputMeta,
+  slots: Awaited<ReturnType<typeof fetchRootInputs>>,
+): InputMeta {
+  const merged = {
+    dtypes: { ...current.dtypes },
+    defaults: { ...current.defaults },
+    sampled: { ...current.sampled },
+    options: { ...current.options },
+    optionLabels: { ...current.optionLabels },
+    presentation: { ...current.presentation },
+  };
+  for (const slot of slots) {
+    merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
+    if (slot.dtype === "bool") {
+      merged.dtypes[slot.name] = "bool";
+      merged.defaults[slot.name] = Boolean(slot.default);
+      delete merged.sampled[slot.name];
+    } else if (slot.dtype === "integer" || slot.dtype === "decimal") {
+      merged.dtypes[slot.name] =
+        slot.dtype === "integer" ? "integer" : "number";
+      merged.defaults[slot.name] = Number(slot.default) || 0;
+      delete merged.sampled[slot.name];
+      // Only explicit metadata defines the full set of choices.
+      delete merged.options[slot.name];
+      delete merged.optionLabels[slot.name];
+      if (slot.choices?.length) {
+        merged.options[slot.name] = slot.choices.map(choice => choice.value);
+        merged.optionLabels[slot.name] = Object.fromEntries(slot.choices.map(choice => [choice.value, choice.label]));
+      }
+    }
+    // text/date slots can't travel the run wire (facts are
+    // number|boolean) — leave their heuristic controls be.
+  }
+  return merged;
+}
+
+/**
  * The value the inspector's "Default" row names. It prefers the default
  * the engine applies to a blank field (`meta.defaults`, which the runtime
  * catalog overwrites once it loads) and falls back to the compose census
  * sample only when no default is known. AnswerControl's "default — N"
- * placeholder reads the same `meta.defaults`, so the row and the field
- * below it cannot name two different defaults.
+ * placeholder reads the same `meta.defaults`, and names no value while
+ * that value is only a sample, so the row and the field below it cannot
+ * name two different defaults.
  */
 export function inspectorDefaultValue(
   name: string,
@@ -3933,13 +3960,7 @@ export function AnswerControl({
 }: {
   name: string;
   value: number | boolean | undefined;
-  meta: {
-    dtypes: Record<string, string>;
-    defaults: Record<string, unknown>;
-    options?: Record<string, number[]>;
-    optionLabels?: Record<string, Record<number, string>>;
-    presentation?: Record<string, { category?: string; order?: number; label?: string }>;
-  };
+  meta: InputMeta;
   onChange: (value: number | boolean | undefined) => void;
   selectClassName?: string;
   inputClassName?: string;
@@ -4006,9 +4027,10 @@ export function AnswerControl({
   // a blank minimum wage runs as $1 an hour. The selects above name their
   // default; a number field left blank must too, or the run silently
   // answers with a value nobody entered. A zero default keeps the
-  // caller's placeholder.
+  // caller's placeholder, and so does a census sample, which may not be
+  // the value a blank field runs with.
   const presumedNumber =
-    typeof fallback === "number" && Number.isFinite(fallback) && fallback !== 0
+    typeof fallback === "number" && Number.isFinite(fallback) && fallback !== 0 && !meta.sampled?.[name]
       ? fallback
       : null;
   return (
