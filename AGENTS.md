@@ -107,9 +107,9 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   can reach it: the Pipeline tab's (`?tab=line`) ingest stations
   (`pipeline-ingest-data.ts`, 15 minutes) and the corpus panel on the Program
   coverage tab's overview (`corpus-releases.ts`, 5 minutes). The ingest read
-  includes the corpus panel's, and the full `/api/ops/flow` answer (no
-  `?citation=` or `?accepted`) adds workflow health (`workflow-health.ts`, 5
-  minutes).
+  includes the corpus panel's, and the full `/api/ops/flow` answer (no nonempty
+  `citation` and no `accepted` parameter) adds workflow health
+  (`workflow-health.ts`, 5 minutes).
 - **Program bundles** (`encodings.program_bundle_documents`): the documents of
   each delivery tier of the 13 core programs (axiom-corpus
   `manifests/program-bundles/<program>.yaml`: screener-level parity and the
@@ -140,15 +140,15 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   run with `--local-scopes <release TSV> --local-base <data/corpus>` previews
   what activating a release changes.
   `scripts/collect-program-bundles.mjs` rebuilds them in the pipeline
-  collector's workflow: a run that GitHub's own cron starts collects when the
-  last pass is five hours old or more (`--every 5`; the cron starts late and
-  skips runs, so a clock window misses), and a dispatched run always does, the
-  heartbeat's included; in production the `/ops` "Program coverage" tab (a
-  programs × states grid, `?tab=programs&program=<program>`, and one bundle's
-  page, `?tab=programs&bundle=<jurisdiction>/<program>`) reads its bundles only
-  from the tables, and the ledger and journey name each encoding's bundle and
-  tier from them and link into that tab. The old `?tab=bundles` links and the
-  old `/ops/bundles/<id>` address only redirect.
+  collector's workflow: a run that GitHub's own cron starts skips the pass when
+  the last one is less than five hours old (`--every 5`; the cron starts late
+  and skips runs, so a clock window misses), and a dispatched run, the
+  heartbeat's included, has no such check; in production the `/ops` "Program
+  coverage" tab (a programs × states grid, `?tab=programs&program=<program>`,
+  and one bundle's page, `?tab=programs&bundle=<jurisdiction>/<program>`) reads
+  its bundles only from the tables, and the ledger and journey name each
+  encoding's bundle and tier from them and link into that tab. The old
+  `?tab=bundles` links and the old `/ops/bundles/<id>` address only redirect.
 - **Everything executable** (packages, graphs, calculate): the hosted
   axiom-api via `src/lib/axiom/runtime/api.ts`, server-side only.
 
@@ -194,8 +194,8 @@ AXIOM_RUNTIME_SOURCE=compiled \
   errors in files named `*.test.*`, `*.spec.*`, `test.*` or `spec.*` and under
   `__tests__` or `__mocks__`, so keep fixtures in those files in sync with
   types by hand. A fixture or helper under another name, such as
-  `src/test/setup.ts`, can still fail the build unless `tsconfig.json`
-  excludes it.
+  `src/test/setup.ts`, can still fail it when it is in Next's TypeScript
+  program. The packages/ui check runs first, on its own `tsconfig.json`.
 
 ## After pushing changes
 
