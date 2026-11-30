@@ -902,15 +902,24 @@ export function bundleMemberships(citation: string, index: BundleIndexEntry[]): 
  * The innermost tier a citation sits in: "Tier 1" (Tier 2 always holds Tier
  * 1's documents, so naming both says nothing more), else "Tier 2".
  */
-/** Where a bundle opens: its page in the /ops "Programs" tab, in the count a link chose. */
+/**
+ * The count the "Program coverage" tab opens in: provisions, unless the
+ * address asks for documents. `count=provisions` in an older link still reads
+ * as provisions.
+ */
+export function bundleCount(param: string | string[] | undefined): "documents" | "provisions" {
+  return (Array.isArray(param) ? param[0] : param) === "documents" ? "documents" : "provisions";
+}
+
+/** Where a bundle opens: its page in the /ops "Programs" tab, in the count a link chose (provisions with none). */
 export function bundleHref(id: string, count?: "documents" | "provisions"): string {
-  return `/ops?tab=programs&bundle=${encodeURI(id)}${count === "provisions" ? "&count=provisions" : ""}`;
+  return `/ops?tab=programs&bundle=${encodeURI(id)}${count === "documents" ? "&count=documents" : ""}`;
 }
 
 /** The "Program bundles" tab's grid, back on a program and in a count. */
 export function bundlesTabHref(program?: string | null, count?: "documents" | "provisions"): string {
   return `/ops?tab=programs${program ? `&program=${encodeURIComponent(program)}` : ""}${
-    count === "provisions" ? "&count=provisions" : ""
+    count === "documents" ? "&count=documents" : ""
   }`;
 }
 
