@@ -176,7 +176,11 @@ export function HouseholdComposer({ fields, members, canAddPeople, running, onAd
         {showAll
           ? <>Inputs that feed <strong>{narrowing.label}</strong> are listed first.</>
           : <>Showing the {feedingCount === 1 ? "one input that feeds" : `${feedingCount} inputs that feed`} <strong>{narrowing.label}</strong>.</>}{" "}
-        <button type="button" className="household-focus-toggle" onClick={() => setShowAllFor(showAll ? null : narrowing.id)}>{showAll ? (feedingCount === 1 ? "Show only that one" : `Show only those ${feedingCount}`) : `Show all ${fields.length} inputs`}</button>
+        <button type="button" className="household-focus-toggle" onClick={() => {
+          // The panel stays on the entity it shows; only its list changes.
+          if (current) setSelected(current.id);
+          setShowAllFor(showAll ? null : narrowing.id);
+        }}>{showAll ? (feedingCount === 1 ? "Show only that one" : `Show only those ${feedingCount}`) : `Show all ${fields.length} inputs`}</button>
       </p>}
       {visibleEntities.map(item => <section className="household-input-section" key={item.id} aria-label={`${item.label} fields`}>
         {searching && <h4>{item.label}</h4>}

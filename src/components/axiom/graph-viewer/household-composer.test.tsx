@@ -179,6 +179,15 @@ describe("a selected rule's inputs", () => {
     expect(screen.queryByText(/No .* input feeds/)).toBeNull();
   });
 
+  it("stays on the entity it shows when the whole list comes back", () => {
+    const twoEntities = [{ name: "firm_size", label: "firm_size", entity: "Business" }, { name: "dispute_received", label: "dispute_received", entity: "DebtCollectionAction" }];
+    render(<HouseholdComposer {...props} fields={twoEntities} focus={{ ...focus, names: new Set(["dispute_received"]) }} />);
+    expect(screen.getByRole("region", { name: "Debt Collection Action inputs" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show all 2 inputs" }));
+    expect(screen.getByRole("region", { name: "Debt Collection Action inputs" })).toBeInTheDocument();
+    expect(shown()).toEqual(["dispute_received"]);
+  });
+
   it("drops the narrowing note while searching, where every input is in reach", () => {
     render(<HouseholdComposer {...props} fields={facts} focus={focus} />);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "model" } });

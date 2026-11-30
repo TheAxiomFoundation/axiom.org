@@ -70,6 +70,19 @@ describe("rule workspace", () => {
     expect(window.history.length).toBe(before + 1);
     expect(new URLSearchParams(window.location.search).get("view")).toBe("map");
   });
+  it("keeps a link asking for Run in Run when the check could not answer, and asks again on request", () => {
+    window.history.replaceState({}, "", "/app?selection=result&view=run");
+    const onViewChange = vi.fn(), onRetryRunCheck = vi.fn();
+    const props = { graph, selectedId: "result", onSelect: vi.fn(), onViewChange, scopeLabel: "Test", truncated: false, scenario: <p>scenario form</p>, hasRun: false, stale: false, valueOf: () => undefined, runReady: false, runCheckFailed: true, onRetryRunCheck };
+    const { rerender } = render(<RuleWorkspace {...props} view="map" />);
+    expect(onViewChange).toHaveBeenCalledWith("run");
+    rerender(<RuleWorkspace {...props} view="run" />);
+    expect(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Run" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("status")).toHaveTextContent("The runtime could not check whether this scope can run.");
+    expect(screen.queryByText("scenario form")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetryRunCheck).toHaveBeenCalledOnce();
+  });
   it("falls back to the graph for a link asking for Run in a scope that cannot run", () => {
     window.history.replaceState({}, "", "/app?selection=result&view=run");
     const onViewChange = vi.fn();

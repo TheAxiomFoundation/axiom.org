@@ -584,6 +584,14 @@ function holdRunCheck() {
   vi.mocked(fetchRootCatalog).mockImplementationOnce(() => new Promise((resolve, reject) => { check.answer = resolve; check.fail = reject; }));
   return check;
 }
+const readyRegF38 = () => {
+  composedGraph = regF1006_38;
+  openLink(regF38, "dispute_collection_must_cease");
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38) as Awaited<ReturnType<typeof fetchRootInputs>>);
+};
+const summitOnly = () => Response.json({ outputs: { duplicative_dispute: false }, trace: [] });
+
 const runTab = () => within(screen.getByRole("navigation", { name: "Workspace views" })).queryByRole("button", { name: "Run" });
 const graphTab = () => within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Graph" });
 
@@ -619,18 +627,42 @@ it("leaves a view=run link for Graph once the run check refuses the scope", asyn
   expect(screen.queryByText("Checking whether this scope can run…")).not.toBeInTheDocument();
 });
 
-it("leaves a view=run link for Graph when the run check fails for another reason", async () => {
+it("keeps a view=run link in Run, with a retry, when the run check cannot answer", async () => {
   composedGraph = regF1006_26;
   openLink(regF26, "legal_action_prohibited");
   const check = holdRunCheck();
   stubCalculate(() => computed());
   render(<GraphViewerApp />);
   await screen.findByText("Checking whether this scope can run…");
-  // A transient failure leaves readiness unknown: no longer checking, so
-  // the link must not wait in Run forever.
+  // An outage is not a refusal: Run says the check went unanswered and the
+  // link keeps view=run, so asking again (here or by reloading) can land.
   check.fail(new Error("The runtime could not check this source (503). Try again later."));
-  await waitFor(() => expect(graphTab()).toHaveAttribute("aria-current", "page"));
+  expect(await screen.findByText("The runtime could not check whether this scope can run.")).toBeInTheDocument();
   expect(screen.queryByText("Checking whether this scope can run…")).not.toBeInTheDocument();
+  expect(runTab()).toHaveAttribute("aria-current", "page");
+  expect(new URL(window.location.href).searchParams.get("view")).toBe("run");
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("button", { name: "Run scenario" })).toBeInTheDocument();
+  expect(runTab()).toHaveAttribute("aria-current", "page");
+});
+
+it("keeps the whole form for a file link that chooses no rule", async () => {
+  // The section reader links a whole file (no selection=): the module
+  // summit the workspace opens on is a default, not the user's question.
+  composedGraph = regF1006_38;
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(regF38)}&view=run`);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38) as Awaited<ReturnType<typeof fetchRootInputs>>);
+  stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  const run = await screen.findByRole("region", { name: "Scenario workspace" });
+  expect(await within(screen.getByRole("region", { name: "Business inputs" })).findAllByRole("combobox")).toHaveLength(18);
+  expect(within(run).queryByText(/inputs that feed/)).not.toBeInTheDocument();
+  fireEvent.click(within(run).getByRole("button", { name: "Run scenario" }));
+  const explanation = await screen.findByRole("region", { name: "Result explanation" });
+  expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent("Duplicative Dispute");
+  expect(screen.queryByRole("note")).not.toBeInTheDocument();
 });
 
 it("asks only the facts the selected rule reads, says Scenario, and answers that rule", async () => {
@@ -679,14 +711,6 @@ it("asks only the facts the selected rule reads, says Scenario, and answers that
   expect(requests[0]?.root).toBe(regF38);
 });
 
-const readyRegF38 = () => {
-  composedGraph = regF1006_38;
-  openLink(regF38, "dispute_collection_must_cease");
-  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
-  vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38) as Awaited<ReturnType<typeof fetchRootInputs>>);
-};
-const summitOnly = () => Response.json({ outputs: { duplicative_dispute: false }, trace: [] });
-
 it("says so when the run reported no value for the selected rule, rather than answering another silently", async () => {
   readyRegF38();
   stubCalculate(summitOnly);
@@ -727,6 +751,7 @@ it("keeps a user in Run when re-reading a scope that ran fails for a transient r
   await waitFor(() => expect(vi.mocked(fetchRootCatalog).mock.calls.length).toBe(checks + 1));
   await waitFor(() => expect(screen.queryByText("Checking whether this scope can run…")).not.toBeInTheDocument());
   expect(screen.getByRole("region", { name: "Scenario workspace" })).toBeInTheDocument();
+  expect(await screen.findByText("The runtime could not check whether this scope can run.")).toBeInTheDocument();
   expect(graphTab()).not.toHaveAttribute("aria-current");
   expect(new URL(window.location.href).searchParams.get("view")).toBe("run");
 });

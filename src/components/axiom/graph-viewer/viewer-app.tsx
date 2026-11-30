@@ -686,19 +686,27 @@ export function GraphViewerApp({
   const [composeFocus, setComposeFocus] = useState<string | null>(() =>
     initialParam("compose"),
   );
-  // In a composed view (a provision a link opens, often one of a module's
-  // several outputs) the selected derived rule reads some of the scope's
-  // inputs: the Run form shows those first (and, until asked, only those).
-  // A program view keeps its whole form: with nothing chosen, its
-  // selection is only the default summit (New York SNAP's is the heating
-  // and cooling allowance test), not the question the user came with.
+  // The rule someone chose in a composed view: one a link names (its
+  // selection=, or a compose focus on the rule) or one inspected other than
+  // the default summit. The opening flight and a run's landing inspect the
+  // summit on their own; that is not the question the user came with.
+  const [linkedSelection] = useState(() => initialParam("selection"));
+  const chosenRuleId =
+    composeFocus && inspectedLegalId && (inspectedLegalId !== summitOutput || inspectedLegalId === linkedSelection || inspectedLegalId === composeFocus)
+      ? inspectedLegalId
+      : null;
+  // A chosen derived rule (often one of a module's several outputs) reads
+  // some of the scope's inputs: the Run form shows those first (and, until
+  // asked, only those). With nothing chosen, in a composed view or a
+  // program view, the form stays whole: the default summit (New York
+  // SNAP's is the heating and cooling allowance test) is not a choice.
   const inputFocus = useMemo<InputFocus | null>(() => {
-    if (!composeFocus || !graph || !workspaceSelectedId) return null;
-    const names = inputsFeeding(graph, workspaceSelectedId);
-    const rule = walkRuleById.get(workspaceSelectedId);
+    if (!graph || !chosenRuleId) return null;
+    const names = inputsFeeding(graph, chosenRuleId);
+    const rule = walkRuleById.get(chosenRuleId);
     if (!names || !rule) return null;
-    return { id: workspaceSelectedId, label: humanizeRuleName(rule.name), names };
-  }, [composeFocus, graph, workspaceSelectedId, walkRuleById]);
+    return { id: chosenRuleId, label: humanizeRuleName(rule.name), names };
+  }, [graph, chosenRuleId, walkRuleById]);
   const [composedFiles, setComposedFiles] = useState<LegalId[]>([]);
   const [composedTruncated, setComposedTruncated] = useState(false);
   // Run-by-root is available after the runtime compiles the input
@@ -709,9 +717,9 @@ export function GraphViewerApp({
   );
   // The catalog request is in flight. null readiness alone can't say so:
   // a transient failure leaves it null too, and must not read as "checking".
-  // The focus whose catalog last answered that it can run: a transient
-  // re-read failure there leaves the user where they are.
-  const [runConfirmedFor, setRunConfirmedFor] = useState<string | null>(null);
+  // The catalog request failed without an answer (a timeout, a 5xx): not a
+  // refusal, so Run stays where it is and offers to ask again.
+  const [runCheckFailed, setRunCheckFailed] = useState(false);
   const [runCatalogPending, setRunCatalogPending] = useState(() =>
     Boolean(initialParam("compose")),
   );
@@ -1952,6 +1960,7 @@ export function GraphViewerApp({
     setRunBlocked(null);
     setRunUnavailableReason(null);
     setRunCatalogPending(Boolean(composeFocus));
+    setRunCheckFailed(false);
     if (focusChanged) {
       setComposeRunReady(null);
       setRootRelations({ relations: [], mode: "convention" });
@@ -1968,7 +1977,6 @@ export function GraphViewerApp({
         if (!focusChanged) setRelationRoles((current) => reconcileRoles(current, catalog.relations));
         rememberRunCapability(root, true);
         setComposeRunReady(true);
-        setRunConfirmedFor(composeFocus);
       })
       .catch((error) => {
         if (!cancelled && error instanceof Error && error.name === "RunUnavailableError") {
@@ -1985,7 +1993,10 @@ export function GraphViewerApp({
         }
         // Unavailability is not evidence that the encoding cannot execute.
         // Leave it unknown so a transient outage does not poison the cache.
-        if (!cancelled) setComposeRunReady(null);
+        if (!cancelled) {
+          setComposeRunReady(null);
+          setRunCheckFailed(true);
+        }
       })
       .finally(() => {
         if (!cancelled) setRunCatalogPending(false);
@@ -1998,15 +2009,15 @@ export function GraphViewerApp({
   // The first catalog answer is still on its way: a link that asked for
   // Run waits in Run for it (view=run used to lose the race to the graph).
   const runChecking = Boolean(composeFocus) && !runBlocked && composeRunReady === null && runCatalogPending;
-  // A refusal (or a block) sends Run to the graph, and so does a transient
-  // failure of the first check; a transient failure re-reading a scope that
-  // already answered leaves the user in Run, as before.
-  const runRereadFailed = Boolean(composeFocus) && !runBlocked && composeRunReady === null && runConfirmedFor === composeFocus;
+  // Only a refusal (or a block) sends Run to the graph. A check that could
+  // not answer keeps Run, which says so and offers to ask again; the link
+  // keeps view=run, so a reload asks again too.
+  const runCheckUnanswered = Boolean(composeFocus) && !runBlocked && composeRunReady === null && runCheckFailed && !runCatalogPending;
   useEffect(() => {
-    if (workspaceView === "run" && !runAffordanceReady && !runChecking && !runRereadFailed) {
+    if (workspaceView === "run" && !runAffordanceReady && !runChecking && !runCheckUnanswered) {
       setWorkspaceView("map");
     }
-  }, [workspaceView, runAffordanceReady, runChecking, runRereadFailed]);
+  }, [workspaceView, runAffordanceReady, runChecking, runCheckUnanswered]);
 
   const outputRules = useMemo(
     () => rankOutputRules(graph, { includeLeaves: composeFocus != null }),
@@ -2262,21 +2273,21 @@ export function GraphViewerApp({
     return onCanvas ?? ranked[0] ?? null;
   }, [runResult, ruleByFragment, closureSizeOf, inScopeIds, summitOutput]);
 
-  // A composed view's Run answers the rule its heading names when the run
-  // recorded a value the explanation can show for it (a link selecting one
+  // A composed view's Run answers the chosen rule its heading names when the
+  // run recorded a value the explanation can show for it (a link selecting one
   // of a module's outputs gets that output's verdict, not the module
   // summit's); otherwise, and in program views, the headline. Falling back
   // from a selected rule says so: the form above may list only its inputs.
   const runExplanation = useMemo(() => {
     if (!runResult || !graph) return null;
     const headlineId = resultHeadline?.legalId ?? null;
-    const selected = composeFocus && workspaceSelectedId ? walkRuleById.get(workspaceSelectedId) : undefined;
+    const selected = chosenRuleId ? walkRuleById.get(chosenRuleId) : undefined;
     if (selected?.kind === "derived" && recordedEvidence(graph, runResult, selected.legalId) !== undefined) {
       return { rootId: selected.legalId, unreported: null };
     }
     if (!headlineId) return null;
     return { rootId: headlineId, unreported: selected?.kind === "derived" && selected.legalId !== headlineId ? selected : null };
-  }, [runResult, graph, composeFocus, workspaceSelectedId, walkRuleById, resultHeadline]);
+  }, [runResult, graph, chosenRuleId, walkRuleById, resultHeadline]);
   const runExplanationRootId = runExplanation?.rootId ?? null;
 
   // Take me there — wherever "there" is: in-scope results fly in
@@ -2839,6 +2850,8 @@ export function GraphViewerApp({
             truncated={composedTruncated}
             runReady={runAffordanceReady}
             runChecking={runChecking}
+            runCheckFailed={runCheckUnanswered}
+            onRetryRunCheck={() => setCatalogNonce((n) => n + 1)}
             runUnavailableReason={runBlocked ?? runUnavailableReason}
             onRun={() => void runScenario()}
             runError={runError}
