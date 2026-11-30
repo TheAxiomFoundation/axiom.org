@@ -42,7 +42,7 @@ const ORACLES: Oracle[] = [
   },
   {
     name: "UKMOD / EUROMOD",
-    scope: "UK & EU",
+    scope: "UK, Belgium, Denmark & Germany",
     body: "The EUROMOD family of tax-benefit microsimulation models, maintained by university and EC research teams.",
     href: "https://euromod-web.jrc.ec.europa.eu",
   },
