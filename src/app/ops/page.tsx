@@ -13,6 +13,7 @@ import { getPipelineAttempts } from "@/lib/axiom/encoding-pipeline-data";
 import { busiestRoots, LEGACY_OPS_TABS, opsHref, sharedOpsParams, subdivisionsOf } from "@/lib/axiom/ops-href";
 import { attemptJurisdiction, parseScope } from "@/lib/axiom/encoding-pipeline-insights";
 import { loadFlow, parsePopulation, parseWindow } from "@/lib/axiom/pipeline-flow-data";
+import { bundleCount } from "@/lib/axiom/program-bundles";
 import { getBundleSummaries, getProgramBundle } from "@/lib/axiom/program-bundles-data";
 import { getCorpusView } from "@/lib/axiom/corpus-releases";
 import { getEncodingStatus } from "@/lib/corpus-status";
@@ -79,7 +80,8 @@ export default async function OpsPage({ searchParams }: { searchParams?: Promise
   } else if (tab === "programs") {
     const bundleId = one(params.bundle);
     const validBundle = bundleId && BUNDLE_ID_RE.test(bundleId) ? bundleId : null;
-    const count = params.count === "provisions" ? "provisions" : "documents";
+    // Provisions unless the address asks for documents.
+    const count = bundleCount(params.count);
     const [bundles, bundle, corpus] = await Promise.all([
       getBundleSummaries(),
       validBundle ? getProgramBundle(validBundle) : null,

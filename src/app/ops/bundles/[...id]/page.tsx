@@ -1,5 +1,5 @@
 import { permanentRedirect } from "next/navigation";
-import { bundleHref } from "@/lib/axiom/program-bundles";
+import { bundleCount, bundleHref } from "@/lib/axiom/program-bundles";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +12,5 @@ export default async function OpsBundleRedirect({
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const id = (await params).id.join("/");
-  const count = (await searchParams)?.count === "provisions" ? "provisions" : undefined;
-  permanentRedirect(bundleHref(id, count));
+  permanentRedirect(bundleHref(id, bundleCount((await searchParams)?.count)));
 }
