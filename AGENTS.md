@@ -9,11 +9,22 @@ This file holds the repository's agent instructions for every tool.
 
 ## Routing model
 
-The proxy (`src/proxy.ts`) owns which surface serves a URL. Any two-letter
-jurisdiction path (`/us/...`, `/nz/...`, `/us-co/...`) renders the **v2 app**:
-browse depth (≤3 segments) → `BrowseView`, section depth → the v2 reader at
-`src/app/axiom/v2/[...segments]`. Bare citation paths are canonical — never
-generate `/axiom/v2/...` hrefs. The app root and marketing pages stay on v1.
+The proxy (`src/proxy.ts`) owns which surface serves a URL:
+
+- A two-letter jurisdiction path (`/us/...`, `/nz/...`, `/us-co/...`) renders
+  the **v2 app** at `src/app/axiom/v2/[...segments]`: browse depth (≤3
+  segments) → `BrowseView`, section depth → the v2 reader, and a deeper
+  container whose children the navigation index lists → `BrowseView` again.
+- Canada is the exception: `/ca/...` stays on the v1 tree browser
+  (`src/app/axiom/[[...segments]]`), because its corpus rows navigate by
+  `provision_id` and the v2 reader resolves by citation path only
+  (`V1_ONLY_JURISDICTIONS`). `/canada/...` redirects to `/ca/...`.
+- `/app` serves the graph, the Plane (`src/app/axiom/graph`). `/graph` and
+  `/start` redirect to it.
+- `/encoded/...` and `/search` are served from their `/axiom` mounts.
+- Marketing pages, `/` included, and `/ops` pass through unchanged.
+
+Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
 
 ## Data sources
 
@@ -21,9 +32,12 @@ generate `/axiom/v2/...` hrefs. The app root and marketing pages stay on v1.
   Supabase, read server-side. Tree reads name the view through
   `NAVIGATION_NODES_VIEW` (`src/lib/axiom/navigation-index/table.ts`), never
   the `navigation_nodes` table, and `src/test/navigation-view-reads.test.ts`
-  fails on a new read of the table. The DB is _release-pointer-based_ — it projects the single
-  active signed corpus release, so contents change wholesale when a release is
-  activated upstream (axiom-corpus).
+  fails on a new read of the table. The DB is _release-pointer-based_, with one
+  pointer per (jurisdiction, document class) pair
+  (`corpus.active_scope_pointer`): each pair serves the signed release its
+  pointer names. Activating a release upstream (axiom-corpus) repoints every
+  pair that release covers, so those pairs' contents change wholesale, and
+  leaves the other pairs on the releases that serve them.
 - **RuleSpec encodings**: `encodings.rulespec_files` mirror first (live-synced
   from the rulespec-* repos), legacy GitHub-raw fallback second. Never add
   request-time GitHub reads to hot paths. Each mirror row's
@@ -85,8 +99,14 @@ generate `/axiom/v2/...` hrefs. The app root and marketing pages stay on v1.
   GitHub and Supabase (and dispatches the index sync after merges); the pace
   comes from `collector-heartbeat.yml`, which starts the collector workflow
   every 30 minutes and then itself (GitHub runs the collector's own cron only
-  a few times a day). `/ops` and `/ops/journey` read only the table, never
-  GitHub at request time.
+  a few times a day). `/ops` and `/ops/journey` read encoding attempts from
+  Supabase, never from GitHub at request time. Two `/ops` panels do read
+  GitHub, through `unstable_cache`, so a cold or expired cache reaches it: the
+  Pipeline tab's (`?tab=line`) ingest stations (`pipeline-ingest-data.ts`, 15
+  minutes) and the corpus panel on the Program coverage tab's overview
+  (`corpus-releases.ts`, 5 minutes). The ingest read includes the corpus
+  panel's, and `/api/ops/flow` adds workflow health (`workflow-health.ts`, 5
+  minutes).
 - **Program bundles** (`encodings.program_bundle_documents`): the documents of
   each delivery tier of the 13 core programs (axiom-corpus
   `manifests/program-bundles/<program>.yaml`: screener-level parity and the
@@ -119,11 +139,12 @@ generate `/axiom/v2/...` hrefs. The app root and marketing pages stay on v1.
   `scripts/collect-program-bundles.mjs` rebuilds them in the pipeline
   collector's workflow: a scheduled run collects when the last pass is five
   hours old or more (`--every 5`; GitHub's cron starts late and skips runs, so
-  a clock window misses), a manual run always; the `/ops` "Program bundles" tab (a
-  programs × states grid, `?tab=bundles&program=<program>`, and one bundle's
-  page, `?tab=bundles&bundle=<jurisdiction>/<program>`) reads only the tables,
-  and the ledger and journey name each encoding's bundle and tier from them
-  and link into that tab. The old `/ops/bundles/<id>` address only redirects.
+  a clock window misses), a manual run always; the `/ops` "Program coverage"
+  tab (a programs × states grid, `?tab=programs&program=<program>`, and one
+  bundle's page, `?tab=programs&bundle=<jurisdiction>/<program>`) reads its
+  bundles only from the tables, and the ledger and journey name each encoding's
+  bundle and tier from them and link into that tab. The old `?tab=bundles`
+  links and the old `/ops/bundles/<id>` address only redirect.
 - **Everything executable** (packages, graphs, calculate): the hosted
   axiom-api via `src/lib/axiom/runtime/api.ts`, server-side only.
 
@@ -144,8 +165,8 @@ Dev needs `.env.local` (gitignored) with:
   reads instead of `encodings.pipeline_attempts`.
 - `AXIOM_OPS_BUNDLES_FILE` — optional, dev only: a bundle collector dry run
   (`bun scripts/collect-program-bundles.mjs --out <file>`, `--bundle <yaml>`
-  for a bundle file not yet on axiom-corpus main) that the bundles tab reads
-  instead of the tables.
+  for a bundle file not yet on axiom-corpus main) that the Program coverage tab
+  reads instead of the tables.
 - `AXIOM_GITHUB_TOKEN` — set in Production; optional in dev. The `/ops`
   Pipeline tab's ingest stations read axiom-corpus's PRs and every rulespec
   repo's pin history through GitHub's GraphQL API with it (cached 15
@@ -165,8 +186,11 @@ AXIOM_RUNTIME_SOURCE=compiled \
 
 - `bun run dev` — dev server (localhost:3000)
 - `bun run test` — vitest (builds packages/ui first)
-- `bun run build` — production build + typecheck (test files are not
-  typechecked; keep fixtures in sync with types by hand)
+- `bun run build` — production build + typecheck. `next build` drops type
+  errors in files named `*.test.*` or `*.spec.*` and under `__tests__` or
+  `__mocks__`, so keep fixtures in those files in sync with types by hand.
+  A fixture or helper under another name is typechecked unless
+  `tsconfig.json` excludes it.
 
 ## After pushing changes
 
