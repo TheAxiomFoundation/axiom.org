@@ -360,25 +360,38 @@ export function BundleOverview({
           </p>
         </div>
         <div className={styles.switches}>
-          <div className={styles.switch} role="radiogroup" aria-label="View by">
-            {(["program", "jurisdiction"] as View[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={view === value}
-                onClick={() => setView(value)}
-              >
-                {value === "program" ? "By program" : "By state"}
-              </button>
-            ))}
+          {/* Two separate choices: what the rows are, and what the bars count.
+              Each has its own name and its own frame, so they do not read as
+              one row of four options. */}
+          <div className={styles.switchGroup}>
+            <span className={styles.switchLabel} aria-hidden="true">
+              Group
+            </span>
+            <div className={styles.switch} role="radiogroup" aria-label="View by">
+              {(["program", "jurisdiction"] as View[]).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={view === value}
+                  onClick={() => setView(value)}
+                >
+                  {value === "program" ? "By program" : "By state"}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className={styles.switch} role="radiogroup" aria-label="Count">
-            {(["documents", "provisions"] as Count[]).map((value) => (
-              <button key={value} type="button" role="radio" aria-checked={count === value} onClick={() => setCount(value)}>
-                {value === "documents" ? "Documents" : "Provisions"}
-              </button>
-            ))}
+          <div className={styles.switchGroup}>
+            <span className={styles.switchLabel} aria-hidden="true">
+              Count
+            </span>
+            <div className={styles.switch} role="radiogroup" aria-label="Count">
+              {(["documents", "provisions"] as Count[]).map((value) => (
+                <button key={value} type="button" role="radio" aria-checked={count === value} onClick={() => setCount(value)}>
+                  {value === "documents" ? "Documents" : "Provisions"}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
