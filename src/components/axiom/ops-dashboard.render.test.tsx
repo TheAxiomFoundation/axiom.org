@@ -212,7 +212,7 @@ describe("OpsDashboard", () => {
     // The board reads synced telemetry only, and says so.
     expect(
       within(screen.getByRole("region", { name: "Live encoding activity" })).getByText(
-        "Synced runs only; local runs with --no-sync are not shown.",
+        "Synced runs only; a local --no-sync batch shows after its folder is synced, never while it runs.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText(/Last encode/i)).toBeInTheDocument();
@@ -251,6 +251,21 @@ describe("OpsDashboard", () => {
     expect(
       screen.getByText(/Encoding telemetry is unavailable — supabase down/),
     ).toBeInTheDocument();
+  });
+
+  it("says when the last encode is a synced local batch run", () => {
+    render(
+      <OpsDashboard
+        initialStatus={status({ latest_runs: [run({ id: "local-745d8f2a-356f2642", data_source: "local_batch" })] })}
+        encodingError={null}
+      />,
+    );
+    expect(screen.getByText(/Last encode \(local batch\) ·/)).toBeInTheDocument();
+
+    cleanup();
+    render(<OpsDashboard initialStatus={status({ latest_runs: [run({ id: "hosted" })] })} encodingError={null} />);
+    expect(screen.getByText(/Last encode ·/)).toBeInTheDocument();
+    expect(screen.queryByText(/local batch\)/)).not.toBeInTheDocument();
   });
 
   it("renders the ledger table grouped by document with statuses and links", () => {

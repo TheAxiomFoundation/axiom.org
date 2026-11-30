@@ -509,8 +509,11 @@ function DocketBand({
         {/* The board reads only synced telemetry (live_encoding_runs, encoding_runs).
             axiom-encode's `encode --no-sync` writes neither (cli.py at c8e2f8097:
             LiveRunTelemetry enabled only when args.sync, and the encoding_runs
-            sync is called only then). */}
-        <span>Synced runs only; local runs with --no-sync are not shown.</span>
+            sync is called only then). A local batch reaches encoding_runs only
+            when its finished run folder is synced afterwards
+            (`python -m axiom_encode.local_run_sync`, data_source local_batch):
+            never while it runs. */}
+        <span>Synced runs only; a local --no-sync batch shows after its folder is synced, never while it runs.</span>
       </div>
       {status == null ? (
         <p className="font-mono text-sm text-[var(--color-code-comment)]">
@@ -585,7 +588,7 @@ function DocketBand({
           ) : lastRun?.citation ? (
             <div className="mt-5">
               <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--color-code-comment)]">
-                Last encode · {relativeTime(lastRun.timestamp, referenceMs)}
+                Last encode{lastRun.data_source === "local_batch" ? " (local batch)" : ""} · {relativeTime(lastRun.timestamp, referenceMs)}
               </p>
               <p className="mt-2 font-mono text-base md:text-xl leading-snug">
                 <Citation citation={lastRun.citation} surface="dark" />
