@@ -11,7 +11,9 @@ import {
   buildBreadcrumbs,
   type BreadcrumbItem,
 } from "@/lib/tree-data";
+import { enDashCitationSegments } from "@/lib/axiom/citation-path";
 import { getProvisionByCitationPath } from "@/lib/axiom/navigation-index/read";
+import { NAVIGATION_NODES_VIEW } from "@/lib/axiom/navigation-index/table";
 import type { NavigationNodeRow } from "@/lib/axiom/navigation-index/types";
 import { parseRuleSpec } from "@/lib/axiom/rulespec/doc";
 import { isGatedJurisdiction } from "@/lib/axiom/rulespec/index-visibility";
@@ -762,7 +764,7 @@ async function getNeighbor(
   direction: "prev" | "next",
 ): Promise<SectionNeighbor | null> {
   let query = supabaseCorpus
-    .from("navigation_nodes")
+    .from(NAVIGATION_NODES_VIEW)
     .select("path, citation_path, label, sort_key")
     .eq("jurisdiction", node.jurisdiction)
     .eq("doc_type", node.doc_type)
@@ -796,7 +798,7 @@ async function getNavigationNode(
 ): Promise<NavigationNodeRow | null> {
   const result = await withTimeout(
     supabaseCorpus
-      .from("navigation_nodes")
+      .from(NAVIGATION_NODES_VIEW)
       .select("*")
       .eq("path", path)
       .maybeSingle(),
@@ -1081,12 +1083,7 @@ export async function resolveSection(
     // (us/statute/42/1396u–1) but every human types a hyphen. Retry
     // with hyphens swapped in the rule segments (never the
     // jurisdiction slug) before giving up.
-    const dashPath = [
-      slug,
-      ...ruleSegments.map((segment, index) =>
-        index === 0 ? segment : segment.replace(/-/g, "–"),
-      ),
-    ].join("/");
+    const dashPath = enDashCitationSegments([slug, ...ruleSegments]).join("/");
     if (dashPath !== requestedPath) {
       root = await getProvisionByCitationPath(dashPath).catch(() => null);
       if (root) {

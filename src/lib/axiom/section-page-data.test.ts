@@ -204,7 +204,7 @@ describe("getSectionPageData", () => {
     getRuleEncodingMock.mockResolvedValue({ rulespec_content: YAML });
     queueTables({
       current_provisions: [{ data: [], error: null }], // empty subtree
-      navigation_nodes: [
+      current_navigation_nodes: [
         { data: NAV_NODE, error: null }, // current node
         { data: [{ path: "us/statute/26/31", citation_path: "us/statute/26/31", label: "§ 31" }], error: null }, // prev
         { data: [{ path: "us/statute/26/33", citation_path: null, label: "§ 33" }], error: null }, // next
@@ -244,7 +244,7 @@ describe("getSectionPageData", () => {
           error: null,
         },
       ],
-      navigation_nodes: [{ data: null, error: null }],
+      current_navigation_nodes: [{ data: null, error: null }],
     });
 
     const data = await getSectionPageData(["us", "statute", "26", "32"]);
@@ -261,7 +261,7 @@ describe("getSectionPageData", () => {
     );
     queueTables({
       current_provisions: [{ data: [], error: null }],
-      navigation_nodes: [{ data: null, error: null }],
+      current_navigation_nodes: [{ data: null, error: null }],
     });
 
     const data = await getSectionPageData(["us", "statute", "26", "32", "a", "1"]);
@@ -278,7 +278,7 @@ describe("getSectionPageData", () => {
     );
     queueTables({
       current_provisions: [{ data: [], error: null }],
-      navigation_nodes: [{ data: null, error: null }],
+      current_navigation_nodes: [{ data: null, error: null }],
     });
 
     // The fixture body only has subsections (a) and (b) — "z" is not
@@ -298,7 +298,7 @@ describe("getSectionPageData", () => {
     );
     queueTables({
       current_provisions: [{ data: [], error: null }],
-      navigation_nodes: [{ data: null, error: null }],
+      current_navigation_nodes: [{ data: null, error: null }],
     });
 
     const data = await getSectionPageData(["us", "statute", "26", "2011"]);
@@ -318,13 +318,47 @@ describe("getSectionPageData", () => {
         { data: [], error: null }, // hyphen subtree probe: empty
         { data: [], error: null }, // post-resolve subtree fetch
       ],
-      navigation_nodes: [{ data: null, error: null }],
+      current_navigation_nodes: [{ data: null, error: null }],
     });
 
     const data = await getSectionPageData(["us", "statute", "42", "1396u-1"]);
     expect(data).not.toBeNull();
     expect(data!.citationPath).toBe("us/statute/42/1396u–1");
   });
+
+  it.each([
+    ["us-mt", "statute", "15-1-1"],
+    // No served document type has a hyphen today; this pins that one keeps it.
+    ["us-mt", "court-rules", "15-1-1"],
+  ])(
+    "retries with en dashes after the document type only: %s/%s/%s",
+    async (slug, docType, section) => {
+      const stored = `${slug}/${docType}/${section.replace(/-/g, "–")}`;
+      getProvisionByCitationPathMock.mockImplementation((path: string) =>
+        Promise.resolve(path === stored ? rule(path) : null)
+      );
+      queueTables({
+        current_provisions: [
+          { data: [], error: null }, // hyphen subtree probe: empty
+          { data: [], error: null }, // post-resolve subtree fetch
+        ],
+        current_navigation_nodes: [{ data: null, error: null }],
+      });
+
+      const resolution = await resolveSection([slug, docType, section]);
+      expect(resolution).not.toBeNull();
+      expect(resolution!.citationPath).toBe(stored);
+      const looked = getProvisionByCitationPathMock.mock.calls.map(
+        ([path]) => path as string
+      );
+      expect(looked).toContain(stored);
+      for (const path of looked) {
+        const [lookedSlug, lookedDocType] = path.split("/");
+        expect(lookedSlug).toBe(slug);
+        expect(lookedDocType).toBe(docType);
+      }
+    }
+  );
 
   it("returns null when nothing at, below, or above the path is ingested", async () => {
     getProvisionByCitationPathMock.mockResolvedValue(null);
@@ -348,7 +382,7 @@ describe("getSectionPageData", () => {
           error: null,
         },
       ],
-      navigation_nodes: [
+      current_navigation_nodes: [
         {
           data: {
             jurisdiction: "us",
@@ -390,7 +424,7 @@ describe("getSectionPageData", () => {
     getRuleEncodingMock.mockRejectedValue(new Error("encoding down"));
     queueTables({
       current_provisions: [{ data: null, error: { message: "boom" } }],
-      navigation_nodes: [{ data: null, error: { message: "boom" } }],
+      current_navigation_nodes: [{ data: null, error: { message: "boom" } }],
     });
 
     const data = await getSectionPageData(["us", "statute", "26", "32"]);
@@ -490,7 +524,7 @@ describe("getSectionPageData", () => {
       } satisfies RuleEncodingData);
       queueTables({
         current_provisions: [{ data: [], error: null }],
-        navigation_nodes: [{ data: null, error: null }],
+        current_navigation_nodes: [{ data: null, error: null }],
       });
 
       const data = await getSectionPageData(["us-co", "regulation", "10-ccr", "4.410"]);
@@ -866,7 +900,7 @@ describe("reader metadata follows the resolution", () => {
       current_provisions: [
         { data: [rule("us/statute/42/1396a/a"), rule("us/statute/42/1396a/e/15")], error: null },
       ],
-      navigation_nodes: [{ data: { ...NAV_NODE, path: "us/statute/42/1396a", label: "§ 1396a" }, error: null }],
+      current_navigation_nodes: [{ data: { ...NAV_NODE, path: "us/statute/42/1396a", label: "§ 1396a" }, error: null }],
     });
     const resolution = await resolveSection(["us", "statute", "42", "1396a"]);
     expect(resolution?.synthetic).toBe(true);
