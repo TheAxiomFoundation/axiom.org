@@ -579,7 +579,17 @@ const defaultRow = () => [...(inspector()?.querySelectorAll("dt") ?? [])].find((
 const answerPlaceholder = () => inspector()?.querySelector<HTMLInputElement>("input[type=number]")?.placeholder;
 const refusedRelation = () => Response.json({ error: "unknown_relation", message: "Relation payment_of_tax_unit is no longer declared." }, { status: 422 });
 
-it("names the runtime's default in the inspector's row and field, through a catalog re-read", async () => {
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+/** Makes a refused run ask for a catalog re-read that answers `inputs`, and waits for it. */
+async function reReadAnswering(inputs: ReturnType<typeof amountSlot>[]) {
+  const reads = vi.mocked(fetchRootCatalog).mock.calls.length;
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog(inputs));
+  fireEvent.click(document.querySelector(".results-rerun")!);
+  await waitFor(() => expect(vi.mocked(fetchRootCatalog).mock.calls.length).toBe(reads + 1));
+  await settle();
+}
+
+it("names the runtime's default in the inspector's row and field, and withdraws it when a re-read disagrees", async () => {
   composedGraph = withSample(7.25);
   vi.mocked(fetchRootInputs).mockResolvedValueOnce([amountSlot(1)]);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog());
@@ -592,44 +602,50 @@ it("names the runtime's default in the inspector's row and field, through a cata
   fireEvent.click(within(views).getByRole("button", { name: "Graph" }));
   await waitFor(() => expect(answerPlaceholder()).toBe("default — 1"));
   expect(defaultRow()).toBe("1");
-  // The server's inputs move with its relations: the re-read's default wins.
-  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog([amountSlot(2)]));
+  // A re-read that agrees leaves the default named.
   refuse = true;
-  fireEvent.click(document.querySelector(".results-rerun")!);
-  await waitFor(() => expect(answerPlaceholder()).toBe("default — 2"));
-  expect(defaultRow()).toBe("2");
+  await reReadAnswering([amountSlot(1)]);
+  expect(answerPlaceholder()).toBe("default — 1");
+  expect(defaultRow()).toBe("1");
+  // One that disagrees withdraws it from the field and the row: neither
+  // names a default the server may no longer apply.
+  await reReadAnswering([amountSlot(2)]);
+  expect(answerPlaceholder()).toBe("answer…");
+  expect(defaultRow()).toBe("7.25");
 });
 
-it("keeps a re-read's default when the first catalog answer arrives late", async () => {
+it("names no default when the first catalog answer arrives after a re-read that disagrees", async () => {
   composedGraph = withSample(7.25);
   let answer: (slots: ReturnType<typeof amountSlot>[]) => void = () => {};
   vi.mocked(fetchRootInputs).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog());
-  stubCalculate(refusedRelation);
+  let refuse = false;
+  stubCalculate(() => (refuse ? refusedRelation() : computed()));
   render(<GraphViewerApp />);
   const views = await screen.findByRole("navigation", { name: "Workspace views" });
-  fireEvent.click(within(views).getByRole("button", { name: "Graph" }));
-  await waitFor(() => expect(defaultRow()).toBe("7.25"));
   fireEvent.click(within(views).getByRole("button", { name: "Relationships" }));
-  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog([amountSlot(2)]));
   fireEvent.click(await screen.findByRole("button", { name: "Run household" }));
   fireEvent.click(within(views).getByRole("button", { name: "Graph" }));
-  await waitFor(() => expect(defaultRow()).toBe("2"));
+  await waitFor(() => expect(answerPlaceholder()).toBe("answer…"));
+  expect(defaultRow()).toBe("7.25");
+  refuse = true;
+  await reReadAnswering([amountSlot(2)]);
   await act(async () => answer([amountSlot(1)]));
-  expect(defaultRow()).toBe("2");
+  await settle();
+  expect(answerPlaceholder()).toBe("answer…");
+  expect(defaultRow()).toBe("7.25");
 });
 
 const pkg = (jurisdiction: string, programId: string) => ({ jurisdiction, programId, runtimeId: programId, mode: "package", status: "ready", defaultOutputs: [] });
-const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 /** Opens the first package (default 3) and returns its program switch, which needs a second country on show. */
-async function openPackage(first: string, second: string) {
+async function openPackage(first: string, second: string, meta: { dtypes: Record<string, string>; defaults: Record<string, number> } = amountMeta(3)) {
   vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", first), pkg("us-ny", second), pkg("nz", "best-start")]);
-  vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(3));
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce(meta);
   vi.mocked(fetchProgramGraph).mockResolvedValueOnce(withSample(7.25));
   vi.stubGlobal("fetch", async () => Response.json({ content: "" }));
   window.history.replaceState({}, "", `/app?program=${encodeURIComponent(`us-co/${first}`)}&selection=${encodeURIComponent(fixture.input)}`);
   render(<GraphViewerApp />);
-  await waitFor(() => expect(defaultRow()).toBe("3"));
+  await waitFor(() => expect(defaultRow()).toBe(String(meta.defaults.payment_amount ?? 7.25)));
   return screen.getByTestId("program-switch-select");
 }
 
@@ -649,4 +665,16 @@ it("drops the last package's defaults when the next graph lands before its metad
   vi.mocked(fetchProgramGraph).mockResolvedValueOnce(withSample(11));
   fireEvent.change(programs, { target: { value: "us-ny/snap" } });
   await waitFor(() => expect(defaultRow()).toBe("11"));
+});
+
+it("applies the metadata a retry recovers for the package on screen, though its graph request fails", async () => {
+  await openPackage("co-snap", "ny-snap", { dtypes: {}, defaults: {} });
+  const views = await screen.findByRole("navigation", { name: "Workspace views" });
+  fireEvent.click(within(views).getByRole("button", { name: "Run" }));
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(3));
+  vi.mocked(fetchProgramGraph).mockRejectedValueOnce(new Error("graph request failed"));
+  fireEvent.click(await screen.findByRole("button", { name: "Retry loading inputs" }));
+  await settle();
+  fireEvent.click(within(await screen.findByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Graph" }));
+  await waitFor(() => expect(defaultRow()).toBe("3"));
 });

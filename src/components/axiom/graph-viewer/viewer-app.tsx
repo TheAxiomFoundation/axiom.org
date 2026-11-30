@@ -48,6 +48,7 @@ import {
   fetchProgramGraph,
   programKey,
   programRefFromSummary,
+  type RootInputSlot,
 } from "./api";
 import type { Country, DashboardSpec, LegalId, ParameterRule, ProgramGraph, ProgramRef, ProgramSummary, RuleNode, TraceNode } from "./types";
 import {
@@ -399,10 +400,11 @@ export function GraphViewerApp({
   // and default — the single source of truth for answer controls.
   // `options` and labels come from explicit enum metadata.
   const [inputMeta, setInputMeta] = useState<InputMeta>({ dtypes: {}, defaults: {} });
-  // The package whose metadata `inputMeta` last held.
-  const inputMetaOwner = useRef<string | null>(null);
-  // Counts catalog re-reads, so a late first answer cannot undo one.
-  const catalogReReads = useRef(0);
+  // Whose graph is on screen: a package key, `compose:<focus>`, or null.
+  const shownGraph = useRef<string | null>(null);
+  // A composed scope's catalog reads: the slots that wrote its defaults,
+  // and the latest readiness read's inputs, which can only withdraw them.
+  const rootReads = useRef<RootReads | null>(null);
   // Bumped by Retry buttons — re-fires the program load effect after
   // a transient graph/registry failure.
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -755,6 +757,7 @@ export function GraphViewerApp({
     pendingFocusRef.current = null;
     setProgram(null);
     setGraph(null);
+    shownGraph.current = null;
     setSelectedOutputs([]);
     setComposedFiles([]);
     setComposedTruncated(false);
@@ -788,6 +791,7 @@ export function GraphViewerApp({
     pendingFocusRef.current = null;
     setProgram(null);
     setGraph(null);
+    shownGraph.current = null;
     setSelectedOutputs([]);
     setComposeFocus(null);
     setComposedFiles([]);
@@ -1720,22 +1724,25 @@ export function GraphViewerApp({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    const metaRequest = fetchInputMeta(program);
+    // A package's metadata applies at once unless another package's
+    // graph is on screen. Then it waits for its own graph, which replaces
+    // that package's registry, so nodes on screen never carry another
+    // package's defaults.
+    const owner = programKey(program);
+    let meta: InputMeta | null = null;
+    void fetchInputMeta(program).then((result) => {
+      if (cancelled) return;
+      meta = result;
+      if (shownGraph.current === null || shownGraph.current === owner) setInputMeta(result);
+    });
     fetchProgramGraph(program)
       .then((nextGraph) => {
         if (cancelled) return;
         graphJustLoaded.current = true;
+        // A retry of the package on screen keeps its registry meanwhile.
+        if (shownGraph.current !== owner) setInputMeta(meta ?? { dtypes: {}, defaults: {} });
+        shownGraph.current = owner;
         setGraph(nextGraph);
-        // A package's metadata waits for its graph, and another package's
-        // leaves when that graph lands: nodes on screen never carry the
-        // defaults of a package they do not belong to.
-        const owner = programKey(program);
-        if (inputMetaOwner.current !== owner) setInputMeta({ dtypes: {}, defaults: {} });
-        void metaRequest.then((meta) => {
-          if (cancelled) return;
-          inputMetaOwner.current = owner;
-          setInputMeta(meta);
-        });
         if (surveyPendingRef.current || !pendingFocusRef.current) {
           // The survey IS the default view: first render shows the
           // whole law (deep links with ?focus keep their scoped view).
@@ -1818,6 +1825,7 @@ export function GraphViewerApp({
           composeFocus.includes("#") ? composeFocus : null,
         );
         setGraph(filteredGraph);
+        shownGraph.current = `compose:${composeFocus}`;
         setComposedFiles(composed.files);
         setComposedTruncated(composed.truncated);
         // No package registry backs a composed view; the graph's own
@@ -1825,13 +1833,11 @@ export function GraphViewerApp({
         // for the run panel's controls.
         setInputMeta(censusInputMeta(filteredGraph.inputs));
         // Runtime metadata supplies input types, choices and presentation.
-        const reReads = catalogReReads.current;
         fetchRootInputs(fileLegalIdOf(composeFocus))
           .then((slots) => {
-            // A re-read has answered since: it is the newer catalog.
-            if (cancelled || catalogReReads.current !== reReads) return;
-            if (slots.length === 0) return;
-            setInputMeta((current) => withRuntimeInputs(current, slots));
+            if (cancelled || slots.length === 0) return;
+            const reads = noteRootRead(rootReads, composeFocus, "applied", slots);
+            setInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, slots), slots, reads.checked));
           })
           .catch(() => { /* The independent readiness probe controls Run. */ });
         const rulesById = new Map(
@@ -1895,6 +1901,7 @@ export function GraphViewerApp({
     setRunBlocked(null);
     setRunUnavailableReason(null);
     if (focusChanged) {
+      rootReads.current = null;
       setComposeRunReady(null);
       setRootRelations({ relations: [], mode: "convention" });
       // Every scope starts with no roles stated (relation-roles.tsx).
@@ -1907,11 +1914,13 @@ export function GraphViewerApp({
       .then((catalog) => {
         if (cancelled) return;
         setRootRelations({ relations: catalog.relations, mode: catalog.relationMembership });
-        if (!focusChanged) {
-          setRelationRoles((current) => reconcileRoles(current, catalog.relations));
-          // The inputs may have moved with the relations.
-          catalogReReads.current += 1;
-          setInputMeta((current) => withRuntimeInputs(current, catalog.inputs));
+        if (!focusChanged) setRelationRoles((current) => reconcileRoles(current, catalog.relations));
+        // This read leaves the registry's defaults alone. A default it
+        // disagrees with is no longer named as the one a run uses.
+        if (catalog.inputs.length > 0) {
+          const reads = noteRootRead(rootReads, composeFocus, "checked", catalog.inputs);
+          const applied = reads.applied;
+          if (applied) setInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
         }
         rememberRunCapability(root, true);
         setComposeRunReady(true);
@@ -3870,20 +3879,23 @@ function InputOutlineBranch({
 }
 
 /**
- * The input registry. `sampled` names the inputs whose entry in
- * `defaults` is still the compose census sample, because no runtime
- * source has supplied their default. `census` is the registry as seeded,
- * which every catalog read starts from.
+ * The input registry. `unconfirmed` names the inputs whose entry in
+ * `defaults` no runtime source vouches for: a compose census sample, or
+ * a default two catalog reads disagree on.
  */
 type InputMeta = {
   dtypes: Record<string, string>;
   defaults: Record<string, unknown>;
-  sampled?: Record<string, true>;
-  census?: InputMeta;
+  unconfirmed?: Record<string, true>;
   options?: Record<string, number[]>;
   optionLabels?: Record<string, Record<number, string>>;
   presentation?: Record<string, { category?: string; order?: number; label?: string }>;
 };
+
+/** Own keys only: an input may be named `constructor`. */
+function ownValue(record: Record<string, unknown> | undefined, key: string): unknown {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined;
+}
 
 /** A composed view's registry before the runtime catalog loads. */
 export function censusInputMeta(
@@ -3891,47 +3903,41 @@ export function censusInputMeta(
 ): InputMeta {
   const dtypes: Record<string, string> = {};
   const defaults: Record<string, unknown> = {};
-  const sampled: Record<string, true> = {};
+  const unconfirmed: Record<string, true> = {};
   for (const input of inputs) {
     if (input.name in dtypes) continue;
     // Until runtime metadata arrives, use only the sample's actual type.
     dtypes[input.name] = typeof input.sample === "boolean" ? "bool" : "number";
     defaults[input.name] = input.sample;
-    sampled[input.name] = true;
+    unconfirmed[input.name] = true;
   }
-  return { dtypes, defaults, sampled };
+  return { dtypes, defaults, unconfirmed };
 }
 
-/**
- * The registry once the runtime catalog's slots replace census samples.
- * It starts from the census, so a later read drops what an earlier one
- * supplied and this one does not.
- */
+/** The registry once the runtime catalog's slots replace census samples. */
 export function withRuntimeInputs(
   current: InputMeta,
-  slots: Awaited<ReturnType<typeof fetchRootInputs>>,
+  slots: RootInputSlot[],
 ): InputMeta {
-  const census = current.census ?? current;
   const merged = {
-    census,
-    dtypes: { ...census.dtypes },
-    defaults: { ...census.defaults },
-    sampled: { ...census.sampled },
-    options: { ...census.options },
-    optionLabels: { ...census.optionLabels },
-    presentation: { ...census.presentation },
+    dtypes: { ...current.dtypes },
+    defaults: { ...current.defaults },
+    unconfirmed: { ...current.unconfirmed },
+    options: { ...current.options },
+    optionLabels: { ...current.optionLabels },
+    presentation: { ...current.presentation },
   };
   for (const slot of slots) {
     merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
     if (slot.dtype === "bool") {
       merged.dtypes[slot.name] = "bool";
       merged.defaults[slot.name] = Boolean(slot.default);
-      delete merged.sampled[slot.name];
+      delete merged.unconfirmed[slot.name];
     } else if (slot.dtype === "integer" || slot.dtype === "decimal") {
       merged.dtypes[slot.name] =
         slot.dtype === "integer" ? "integer" : "number";
       merged.defaults[slot.name] = Number(slot.default) || 0;
-      delete merged.sampled[slot.name];
+      delete merged.unconfirmed[slot.name];
       // Only explicit metadata defines the full set of choices.
       delete merged.options[slot.name];
       delete merged.optionLabels[slot.name];
@@ -3947,17 +3953,65 @@ export function withRuntimeInputs(
 }
 
 /**
+ * The registry after a second catalog read. Defaults, types and choices
+ * stay as the applied read set them; an input whose type or default the
+ * two reads disagree on, or that only one of them lists, becomes
+ * unconfirmed, so no control names a default the server may no longer
+ * apply. A read that lists no inputs says nothing.
+ */
+export function withdrawMovedDefaults(
+  current: InputMeta,
+  applied: RootInputSlot[],
+  checked: RootInputSlot[] | undefined,
+): InputMeta {
+  if (!checked?.length) return current;
+  const settled = (slot: RootInputSlot) =>
+    `${slot.dtype}:${String(slot.dtype === "bool" ? Boolean(slot.default) : slot.dtype === "integer" || slot.dtype === "decimal" ? Number(slot.default) || 0 : slot.default)}`;
+  const before = new Map(applied.map((slot) => [slot.name, settled(slot)]));
+  const after = new Map(checked.map((slot) => [slot.name, settled(slot)]));
+  const moved = [...new Set([...before.keys(), ...after.keys()])].filter(
+    (name) => before.get(name) !== after.get(name),
+  );
+  if (moved.length === 0) return current;
+  const unconfirmed = { ...current.unconfirmed };
+  for (const name of moved) unconfirmed[name] = true;
+  return { ...current, unconfirmed };
+}
+
+/** A composed scope's catalog reads, as `withdrawMovedDefaults` takes them. */
+type RootReads = { focus: string; applied?: RootInputSlot[]; checked?: RootInputSlot[] };
+
+/** Records one catalog read for `focus`, forgetting another scope's. */
+function noteRootRead(
+  reads: { current: RootReads | null },
+  focus: string,
+  kind: "applied" | "checked",
+  slots: RootInputSlot[],
+): RootReads {
+  const held: RootReads = reads.current?.focus === focus ? reads.current : { focus };
+  const next = kind === "applied" ? { ...held, applied: slots } : { ...held, checked: slots };
+  reads.current = next;
+  return next;
+}
+
+/** True when no runtime source vouches for `name`'s default. */
+function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed">, name: string): boolean {
+  return ownValue(meta.unconfirmed, name) === true;
+}
+
+/**
  * The value the inspector's "Default" row names: the default a runtime
- * source supplied, which AnswerControl's "default — N" placeholder reads
- * too. Without one it is the node's own sample. The registry's sample is
- * keyed by bare name and may belong to another node of that name.
+ * source vouches for, which AnswerControl's "default — N" placeholder
+ * reads too. Without one it is the node's own sample. The registry's
+ * sample is keyed by bare name and may belong to another node of that
+ * name.
  */
 export function inspectorDefaultValue(
   name: string,
   sample: unknown,
-  meta: Pick<InputMeta, "defaults" | "sampled">,
+  meta: Pick<InputMeta, "defaults" | "unconfirmed">,
 ): unknown {
-  const known = meta.sampled?.[name] ? undefined : meta.defaults[name];
+  const known = isUnconfirmed(meta, name) ? undefined : ownValue(meta.defaults, name);
   return known !== undefined && known !== null ? known : sample;
 }
 
@@ -3966,8 +4020,8 @@ export function inspectorDefaultValue(
  * registry: bools are a two-option select, the default (named) and its
  * opposite; closed domains are selects over the statute's own values;
  * everything else is a number field. Outside `plainDefaults`, a number
- * field names a finite, nonzero default that a runtime source supplied
- * in its placeholder ("default — 1"), so a presumption the engine
+ * field names a finite, nonzero default that a runtime source vouches
+ * for in its placeholder ("default — 1"), so a presumption the engine
  * applies to a blank field is on screen.
  * `undefined` from onChange means "back to the default" — the caller
  * removes the entry from the scenario.
@@ -3991,8 +4045,9 @@ export function AnswerControl({
   placeholder?: string;
   plainDefaults?: boolean;
 }) {
-  const dtype = meta.dtypes[name];
-  const fallback = meta.defaults[name];
+  // Own keys only, as in `ownValue`: an input may be named `constructor`.
+  const dtype = ownValue(meta.dtypes, name);
+  const fallback = ownValue(meta.defaults, name);
   if (dtype === "bool") {
     // Two options only: the default (named) and its opposite — a
     // separate "false" when the default IS false would be the same
@@ -4016,7 +4071,8 @@ export function AnswerControl({
       </select>
     );
   }
-  const domain = meta.options?.[name];
+  const domain = ownValue(meta.options, name) as number[] | undefined;
+  const labels = ownValue(meta.optionLabels, name) as Record<number, string> | undefined;
   if (domain) {
     // Same rule for closed domains: the default's own entry folds into
     // the "default" option instead of appearing twice.
@@ -4035,12 +4091,12 @@ export function AnswerControl({
           )
         }
       >
-        <option value="">{plainDefaults ? (meta.optionLabels?.[name]?.[presumed] ?? String(presumed)) : `default — ${(meta.optionLabels?.[name]?.[presumed] ?? String(presumed))}`}</option>
+        <option value="">{plainDefaults ? (labels?.[presumed] ?? String(presumed)) : `default — ${(labels?.[presumed] ?? String(presumed))}`}</option>
         {domain
           .filter((option) => option !== presumed)
           .map((option) => (
             <option key={option} value={String(option)}>
-              {(meta.optionLabels?.[name]?.[option] ?? String(option))}
+              {(labels?.[option] ?? String(option))}
             </option>
           ))}
       </select>
@@ -4051,10 +4107,10 @@ export function AnswerControl({
   // a blank minimum wage runs as $1 an hour. The selects above name their
   // default; a number field left blank must too, or the run silently
   // answers with a value nobody entered. A zero default keeps the
-  // caller's placeholder, and so does a census sample, which may not be
-  // the value a blank field runs with.
+  // caller's placeholder, and so does an unconfirmed one, which may not
+  // be the value a blank field runs with.
   const presumedNumber =
-    typeof fallback === "number" && Number.isFinite(fallback) && fallback !== 0 && !meta.sampled?.[name]
+    typeof fallback === "number" && Number.isFinite(fallback) && fallback !== 0 && !isUnconfirmed(meta, name)
       ? fallback
       : null;
   return (

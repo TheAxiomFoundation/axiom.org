@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { AnswerControl, censusInputMeta, inspectorDefaultValue, withRuntimeInputs } from "./viewer-app";
+import { AnswerControl, censusInputMeta, inspectorDefaultValue, withdrawMovedDefaults, withRuntimeInputs } from "./viewer-app";
 
 // viewer-app pulls in the canvas and library views; jsdom renders neither.
 vi.mock("./InteractiveRuleGraph", async () => {
@@ -118,14 +118,50 @@ it("shows each node its own sample until a runtime default is known", () => {
   expect(inspectorDefaultValue("rate", 11, loaded)).toBe(1);
 });
 
-it("drops what an earlier catalog read supplied and a later one does not", () => {
-  const seeded = censusInputMeta([{ name: "rate", sample: 7.25 }, { name: "kind", sample: 3 }]);
-  const slot = { dtype: "decimal", default: 1, entity: "Person" };
-  const first = withRuntimeInputs(seeded, [{ name: "rate", ...slot }, { name: "kind", ...slot, choices: [{ value: 1, label: "One" }] }]);
-  expect(first.options).toEqual({ kind: [1] });
-  const second = withRuntimeInputs(first, [{ name: "rate", ...slot, default: 2 }]);
-  expect(second.defaults).toEqual({ rate: 2, kind: 3 });
-  expect(second.sampled).toEqual({ kind: true });
-  expect(second.options).toEqual({});
-  expect(withRuntimeInputs(second, [])).toMatchObject({ defaults: { rate: 7.25, kind: 3 }, sampled: { rate: true, kind: true } });
+// A second catalog read never moves a default. It withdraws each one it
+// disagrees with, so no field names a value the server may not apply.
+const slot = (name: string, value: unknown, dtype = "decimal") => ({ name, dtype, default: value, entity: "Person" }) as Parameters<typeof withRuntimeInputs>[1][number];
+
+it("keeps the defaults a second catalog read agrees with", () => {
+  const applied = [slot("rate", 1), slot("flag", "yes", "bool")];
+  const loaded = withRuntimeInputs(censusInputMeta([{ name: "rate", sample: 7.25 }]), applied);
+  // Settled values compare: "yes" and true run as the same answer.
+  const checked = withdrawMovedDefaults(loaded, applied, [slot("rate", "1"), slot("flag", true, "bool")]);
+  expect(checked).toBe(loaded);
+  expect(inspectorDefaultValue("rate", 7.25, checked)).toBe(1);
+});
+
+it("withdraws a default whose value, type or presence a second read disagrees with", () => {
+  const applied = [slot("rate", 1), slot("wage", 2), slot("gone", 3), slot("flag", false, "bool")];
+  const loaded = withRuntimeInputs(censusInputMeta([]), applied);
+  const checked = withdrawMovedDefaults(loaded, applied, [slot("rate", 2), slot("wage", 2), slot("flag", 0), slot("new", 4)]);
+  expect(checked.unconfirmed).toEqual({ rate: true, gone: true, flag: true, new: true });
+  // The registry itself stays as the applied read set it.
+  expect(checked.defaults).toEqual(loaded.defaults);
+  expect(checked.dtypes).toEqual(loaded.dtypes);
+  expect(inspectorDefaultValue("rate", 7.25, checked)).toBe(7.25);
+  expect(inspectorDefaultValue("wage", 7.25, checked)).toBe(2);
+  render(<AnswerControl name="rate" value={undefined} meta={checked} onChange={vi.fn()} placeholder="answer…" />);
+  expect((screen.getByRole("spinbutton") as HTMLInputElement).placeholder).toBe("answer…");
+});
+
+it("treats a read that lists no inputs as saying nothing", () => {
+  const applied = [slot("rate", 1)];
+  const loaded = withRuntimeInputs(censusInputMeta([]), applied);
+  expect(withdrawMovedDefaults(loaded, applied, [])).toBe(loaded);
+  expect(withdrawMovedDefaults(loaded, applied, undefined)).toBe(loaded);
+});
+
+// The registry's records are plain objects: an input named after an
+// Object.prototype member must read only its own entries.
+it("reads an input named after an Object.prototype member by its own entries", () => {
+  const loaded = withRuntimeInputs(censusInputMeta([]), [slot("constructor", 1)]);
+  expect(inspectorDefaultValue("constructor", 11, loaded)).toBe(1);
+  expect(inspectorDefaultValue("toString", 5, censusInputMeta([]))).toBe(5);
+  expect(inspectorDefaultValue("toString", 5, { defaults: {} })).toBe(5);
+  render(<AnswerControl name="constructor" value={undefined} meta={loaded} onChange={vi.fn()} placeholder="answer…" />);
+  expect((screen.getByRole("spinbutton") as HTMLInputElement).placeholder).toBe("default — 1");
+  cleanup();
+  render(<AnswerControl name="toString" value={undefined} meta={{ dtypes: { toString: "number" }, defaults: {}, options: {} }} onChange={vi.fn()} placeholder="answer…" />);
+  expect((screen.getByRole("spinbutton") as HTMLInputElement).placeholder).toBe("answer…");
 });
