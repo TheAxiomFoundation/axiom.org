@@ -22,7 +22,8 @@ The proxy (`src/proxy.ts`) owns which surface serves a URL:
 - `/app` serves the graph, the Plane (`src/app/axiom/graph`). `/graph` and
   `/start` redirect to it.
 - `/encoded/...` and `/search` are served from their `/axiom` mounts.
-- Marketing pages, `/` included, and `/ops` pass through unchanged.
+- On axiom.org, marketing pages, `/` included, and `/ops` pass through
+  unchanged. The retired app host redirects its page requests to axiom.org.
 
 Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
 
@@ -35,9 +36,10 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   fails on a new read of the table. The DB is _release-pointer-based_, with one
   pointer per (jurisdiction, document class) pair
   (`corpus.active_scope_pointer`): each pair serves the signed release its
-  pointer names. Activating a release upstream (axiom-corpus) repoints every
-  pair that release covers, so those pairs' contents change wholesale, and
-  leaves the other pairs on the releases that serve them.
+  pointer names. Activating a release upstream (axiom-corpus) points every pair
+  it covers at it, so what those pairs serve can change at once. A pair already
+  on that release keeps its pointer, and every other pair stays on the release
+  that serves it.
 - **RuleSpec encodings**: `encodings.rulespec_files` mirror first (live-synced
   from the rulespec-* repos), legacy GitHub-raw fallback second. Never add
   request-time GitHub reads to hot paths. Each mirror row's
@@ -99,13 +101,14 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   GitHub and Supabase (and dispatches the index sync after merges); the pace
   comes from `collector-heartbeat.yml`, which starts the collector workflow
   every 30 minutes and then itself (GitHub runs the collector's own cron only
-  a few times a day). `/ops` and `/ops/journey` read encoding attempts from
-  Supabase, never from GitHub at request time. Two `/ops` panels do read
-  GitHub, through `unstable_cache`, so a cold or expired cache reaches it: the
-  Pipeline tab's (`?tab=line`) ingest stations (`pipeline-ingest-data.ts`, 15
-  minutes) and the corpus panel on the Program coverage tab's overview
-  (`corpus-releases.ts`, 5 minutes). The ingest read includes the corpus
-  panel's, and `/api/ops/flow` adds workflow health (`workflow-health.ts`, 5
+  a few times a day). In production, `/ops` and `/ops/journey` read encoding
+  attempts from Supabase, never from GitHub at request time. Two `/ops` panels
+  do read GitHub, through `unstable_cache`, so filling or refreshing the cache
+  can reach it: the Pipeline tab's (`?tab=line`) ingest stations
+  (`pipeline-ingest-data.ts`, 15 minutes) and the corpus panel on the Program
+  coverage tab's overview (`corpus-releases.ts`, 5 minutes). The ingest read
+  includes the corpus panel's, and the full `/api/ops/flow` answer (no
+  `?citation=` or `?accepted`) adds workflow health (`workflow-health.ts`, 5
   minutes).
 - **Program bundles** (`encodings.program_bundle_documents`): the documents of
   each delivery tier of the 13 core programs (axiom-corpus
@@ -137,14 +140,15 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   run with `--local-scopes <release TSV> --local-base <data/corpus>` previews
   what activating a release changes.
   `scripts/collect-program-bundles.mjs` rebuilds them in the pipeline
-  collector's workflow: a scheduled run collects when the last pass is five
-  hours old or more (`--every 5`; GitHub's cron starts late and skips runs, so
-  a clock window misses), a manual run always; the `/ops` "Program coverage"
-  tab (a programs × states grid, `?tab=programs&program=<program>`, and one
-  bundle's page, `?tab=programs&bundle=<jurisdiction>/<program>`) reads its
-  bundles only from the tables, and the ledger and journey name each encoding's
-  bundle and tier from them and link into that tab. The old `?tab=bundles`
-  links and the old `/ops/bundles/<id>` address only redirect.
+  collector's workflow: a run that GitHub's own cron starts collects when the
+  last pass is five hours old or more (`--every 5`; the cron starts late and
+  skips runs, so a clock window misses), and a dispatched run always does, the
+  heartbeat's included; in production the `/ops` "Program coverage" tab (a
+  programs × states grid, `?tab=programs&program=<program>`, and one bundle's
+  page, `?tab=programs&bundle=<jurisdiction>/<program>`) reads its bundles only
+  from the tables, and the ledger and journey name each encoding's bundle and
+  tier from them and link into that tab. The old `?tab=bundles` links and the
+  old `/ops/bundles/<id>` address only redirect.
 - **Everything executable** (packages, graphs, calculate): the hosted
   axiom-api via `src/lib/axiom/runtime/api.ts`, server-side only.
 
@@ -187,10 +191,11 @@ AXIOM_RUNTIME_SOURCE=compiled \
 - `bun run dev` — dev server (localhost:3000)
 - `bun run test` — vitest (builds packages/ui first)
 - `bun run build` — production build + typecheck. `next build` drops type
-  errors in files named `*.test.*` or `*.spec.*` and under `__tests__` or
-  `__mocks__`, so keep fixtures in those files in sync with types by hand.
-  A fixture or helper under another name is typechecked unless
-  `tsconfig.json` excludes it.
+  errors in files named `*.test.*`, `*.spec.*`, `test.*` or `spec.*` and under
+  `__tests__` or `__mocks__`, so keep fixtures in those files in sync with
+  types by hand. A fixture or helper under another name, such as
+  `src/test/setup.ts`, can still fail the build unless `tsconfig.json`
+  excludes it.
 
 ## After pushing changes
 
