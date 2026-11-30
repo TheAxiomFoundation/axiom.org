@@ -115,7 +115,7 @@ describe("BundleOverview", () => {
     expect(screen.getByRole("radio", { name: "Documents" })).toHaveAttribute("aria-checked", "false");
     // The lead says what the number counts, and that the state layer is apart.
     expect(screen.getByText(/^Provisions encoded, as each bundle's page counts them/)).toHaveTextContent(
-      "A state's bundle includes the program's federal law; each state's row also shows the state layer alone (the state's own documents, without the federal law)."
+      "A state's bundle includes the program's federal law: the bar and the percentage count that bundle, and each state's row also shows the state layer alone (the state's own documents, without the federal law)."
     );
     const table = screen.getByRole("table", { name: "SNAP by state" });
     const arizona = within(table).getByRole("link", { name: "Arizona" });
@@ -231,9 +231,20 @@ describe("BundleOverview", () => {
     expect(stateLayerLine({ ...share, done: 0, total: 0, validated: 0, stateless: true }, "provisions", "Tier 1 provisions", "Tier 1")).toBe(
       "No state documents in Tier 1"
     );
+    // A read between the collector's batches (a new federal row, an old state row) gives no numbers below zero.
+    expect(stateLayerLine({ ...share, done: -3, total: -5, validated: -3 }, "provisions", "provisions", "Tier 2")).toBe(
+      "State layer: counts are being refreshed"
+    );
     // Documents of its own whose provisions the corpus cannot count yet: no percentage either.
     expect(stateLayerLine({ ...share, done: 0, total: 0, validated: 0 }, "provisions", "provisions", "Tier 2")).toBe(
       "State layer: no provisions counted yet"
     );
+  });
+
+  it("shows a state's bundle as before when its program has no federal bundle to take away", () => {
+    render(<BundleOverview bundles={[bundle("us-az", "snap", "Arizona SNAP", counts(1, 58, 68, 527), counts(4, 187, 71, 1212))]} />);
+    const row = within(screen.getByRole("table", { name: "SNAP by state" })).getByRole("link", { name: "Arizona" }).closest("tr");
+    expect(row).toHaveTextContent("13%68 of 527 Tier 1 provisions (68 validated)6%71 of 1,212 provisions (71 validated)");
+    expect(row).not.toHaveTextContent("State layer");
   });
 });

@@ -130,6 +130,8 @@ function line(share: Share, count: Count, unit: string | null): string {
  * what the state's own documents count, or that the tier holds none of them.
  */
 export function stateLayerLine(own: Share, count: Count, unit: string, tierName: string): string {
+  // The collector writes its rows in batches: a read in between can pair a new federal row with an old state row.
+  if (own.total < 0 || own.done < 0 || own.done > own.total) return "State layer: counts are being refreshed";
   if (own.stateless) return `No state documents in ${tierName}`;
   if (!own.total) return `State layer: no ${unit} counted yet`;
   return `State layer: ${line(own, count, unit)}`;
@@ -323,7 +325,8 @@ export function BundleOverview({
             label: stateName(b.jurisdiction),
             href: link(b.id),
             share: (t: BundleTierId): Share => ({ ...pageShare(b.id, t), stateless: stateless(b.jurisdiction, program, t) }),
-            own: (t: BundleTierId) => ownShare(b.jurisdiction, program, t),
+            // With no federal bundle to take away, the bundle is all there is to show.
+            ...(byId.has(`us/${program}`) ? { own: (t: BundleTierId) => ownShare(b.jurisdiction, program, t) } : {}),
           })),
         ]
       : programs
@@ -350,7 +353,7 @@ export function BundleOverview({
               ? "Documents complete (dark green), partly encoded (light green), not started (grey) and not in the corpus (striped)."
               : "Provisions encoded, as each bundle's page counts them (Tier 1: the provisions of the plan's documents and those the reference model cites)."}{" "}
             {view === "program"
-              ? "A state's bundle includes the program's federal law; each state's row also shows the state layer alone (the state's own documents, without the federal law)."
+              ? "A state's bundle includes the program's federal law: the bar and the percentage count that bundle, and each state's row also shows the state layer alone (the state's own documents, without the federal law)."
               : "By state, each jurisdiction counts only its own documents: the federal law has its own row."}{" "}
             Validated: done without resting on a validation waiver.
             {newest && referenceMs != null && ` Updated ${ageLabel(newest, referenceMs) ?? "just now"} ago.`}
