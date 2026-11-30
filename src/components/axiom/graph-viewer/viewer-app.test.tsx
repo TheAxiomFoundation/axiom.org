@@ -621,9 +621,9 @@ it("keeps a re-read's default when the first catalog answer arrives late", async
 
 const pkg = (jurisdiction: string, programId: string) => ({ jurisdiction, programId, runtimeId: programId, mode: "package", status: "ready", defaultOutputs: [] });
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
-/** Opens the first package (default 3) and returns its program switch. */
+/** Opens the first package (default 3) and returns its program switch, which needs a second country on show. */
 async function openPackage(first: string, second: string) {
-  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", first), pkg("us-ny", second), pkg("uk", "universal-credit")]);
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", first), pkg("us-ny", second), pkg("nz", "best-start")]);
   vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(3));
   vi.mocked(fetchProgramGraph).mockResolvedValueOnce(withSample(7.25));
   vi.stubGlobal("fetch", async () => Response.json({ content: "" }));
