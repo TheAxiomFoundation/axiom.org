@@ -602,15 +602,6 @@ export function GraphViewerApp({
     graph && graph.rules.length > 0
       ? inspectedLegalId || summitOutput || graph.terminalOutputs[0] || graph.rules[0]!.legalId
       : null;
-  // A selected derived rule reads some of the scope's inputs: the Run form
-  // shows those first (and, until asked, only those).
-  const inputFocus = useMemo<InputFocus | null>(() => {
-    if (!graph || !workspaceSelectedId) return null;
-    const names = inputsFeeding(graph, workspaceSelectedId);
-    const rule = walkRuleById.get(workspaceSelectedId);
-    if (!names || !rule) return null;
-    return { id: workspaceSelectedId, label: humanizeRuleName(rule.name), names };
-  }, [graph, workspaceSelectedId, walkRuleById]);
   const inspectedConsumers = useMemo(
     () => (inspectedLegalId ? consumersOf(inspectedLegalId) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -695,6 +686,19 @@ export function GraphViewerApp({
   const [composeFocus, setComposeFocus] = useState<string | null>(() =>
     initialParam("compose"),
   );
+  // In a composed view (a provision a link opens, often one of a module's
+  // several outputs) the selected derived rule reads some of the scope's
+  // inputs: the Run form shows those first (and, until asked, only those).
+  // A program view keeps its whole form: with nothing chosen, its
+  // selection is only the default summit (New York SNAP's is the heating
+  // and cooling allowance test), not the question the user came with.
+  const inputFocus = useMemo<InputFocus | null>(() => {
+    if (!composeFocus || !graph || !workspaceSelectedId) return null;
+    const names = inputsFeeding(graph, workspaceSelectedId);
+    const rule = walkRuleById.get(workspaceSelectedId);
+    if (!names || !rule) return null;
+    return { id: workspaceSelectedId, label: humanizeRuleName(rule.name), names };
+  }, [composeFocus, graph, workspaceSelectedId, walkRuleById]);
   const [composedFiles, setComposedFiles] = useState<LegalId[]>([]);
   const [composedTruncated, setComposedTruncated] = useState(false);
   // Run-by-root is available after the runtime compiles the input
@@ -2250,18 +2254,19 @@ export function GraphViewerApp({
     return onCanvas ?? ranked[0] ?? null;
   }, [runResult, ruleByFragment, closureSizeOf, inScopeIds, summitOutput]);
 
-  // The Run view answers the rule its heading names when the run reported
-  // it (a link selecting one of a module's outputs gets that output's
-  // verdict, not the module summit's); otherwise the headline.
+  // A composed view's Run answers the rule its heading names when the run
+  // reported it (a link selecting one of a module's outputs gets that
+  // output's verdict, not the module summit's); otherwise, and in program
+  // views, the headline.
   const runExplanationRootId = useMemo(() => {
     if (!runResult) return null;
-    const selected = workspaceSelectedId ? walkRuleById.get(workspaceSelectedId) : undefined;
+    const selected = composeFocus && workspaceSelectedId ? walkRuleById.get(workspaceSelectedId) : undefined;
     const fragment = selected?.legalId.split("#").pop();
     if (selected?.kind === "derived" && fragment && runResult.outputs[fragment] !== undefined) {
       return selected.legalId;
     }
     return resultHeadline?.legalId ?? null;
-  }, [runResult, workspaceSelectedId, walkRuleById, resultHeadline]);
+  }, [runResult, composeFocus, workspaceSelectedId, walkRuleById, resultHeadline]);
 
   // Take me there — wherever "there" is: in-scope results fly in
   // place; out-of-scope results leave the lens and re-root on the

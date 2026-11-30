@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
 import { GraphViewerApp } from "./viewer-app";
-import { fetchRootCatalog, fetchRootInputs, type RootCatalog } from "./api";
+import { fetchAllPrograms, fetchInputMeta, fetchRootCatalog, fetchRootInputs, type RootCatalog } from "./api";
 import { DISPUTE_CEASE_INPUTS, regF1006_26, regF1006_38 } from "@/test/reg-f-graph";
 import { humanizeRuleName } from "./citations";
 
@@ -56,6 +56,8 @@ let composedGraph = graph;
 vi.mock("./api", async (original) => ({
   ...await original<typeof import("./api")>(),
   fetchAllPrograms: vi.fn(async () => []),
+  fetchProgramGraph: vi.fn(async () => composedGraph),
+  fetchInputMeta: vi.fn(async () => ({ dtypes: {}, defaults: {} })),
   fetchComposedGraph: vi.fn(async () => ({ graph: composedGraph, files: [fixture.root], truncated: false })),
   fetchRootInputs: vi.fn(async () => [{ name: "payment_amount", dtype: "decimal", default: 0, entity: "Payment" }]),
   fetchRootCatalog: vi.fn(async () => ({ inputs: [], relationMembership: "explicit", relations: [describeRelation({ name: "payment_of_tax_unit", kind: "data_relation", data_relation: { arity: 2, arguments: ["TaxUnit", "Payment"] } }, fixture.root)] })),
@@ -688,4 +690,21 @@ it("keeps the whole form when the selected rule reads every input", async () => 
   expect(within(screen.getByRole("region", { name: "Debt Collection Action inputs" })).getAllByRole("combobox")).toHaveLength(4);
   expect(within(run).queryByText(/inputs that feed/)).not.toBeInTheDocument();
   expect(within(run).queryByRole("button", { name: /Show all/ })).not.toBeInTheDocument();
+});
+
+it("keeps a program view's whole Run form: only a composed view narrows", async () => {
+  // A program view's selection is the default summit unless the user
+  // picks a rule; its form and result stay as they were.
+  composedGraph = regF1006_38;
+  window.history.replaceState({}, "", `/app?program=${encodeURIComponent("us/reg-f")}&selection=${encodeURIComponent(`${regF38}#dispute_collection_must_cease`)}&view=run`);
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([{ jurisdiction: "us", programId: "reg-f", runtimeId: "reg-f", mode: "compiled", status: "ok", defaultOutputs: [] }]);
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce({
+    dtypes: Object.fromEntries(regF1006_38.inputs.map((input) => [input.name, "bool"])),
+    defaults: Object.fromEntries(regF1006_38.inputs.map((input) => [input.name, false])),
+  });
+  render(<GraphViewerApp />);
+  const run = await screen.findByRole("region", { name: "Scenario workspace" });
+  expect(await within(screen.getByRole("region", { name: "Business inputs" })).findAllByRole("combobox")).toHaveLength(18);
+  expect(within(run).queryByText(/inputs that feed/)).not.toBeInTheDocument();
+  expect(within(run).getByRole("heading", { level: 2, name: "Scenario" })).toBeInTheDocument();
 });
