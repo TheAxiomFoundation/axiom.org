@@ -163,8 +163,9 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
     lastInputAt.current = Number.NEGATIVE_INFINITY;
     const entry = { ...next, url: locationHref(next, window.location.href) };
     // Leaving a run the engine now refuses is a correction, not a step:
-    // recording it would bounce Back straight into the refused view.
-    const correction = previous.view === "run" && next.view === "map" && !runReady && previous.id === next.id;
+    // recording it would bounce Back straight into the refused view. A
+    // step out while the check is still out is the user's own.
+    const correction = previous.view === "run" && next.view === "map" && !runReady && !runChecking && previous.id === next.id;
     if (!byUser || correction) {
       window.history.replaceState(window.history.state, "", entry.url);
       commitTrail(replaceStep(trailRef.current, entry));
@@ -305,7 +306,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
     </section>}
     {/* "Scenario", not "Household scenario": a scope's entities may be a
         business or a debt collection action, not a household. */}
-    {view === "run" && <section className="workspace-run" aria-label="Scenario workspace"><div className="workspace-section-heading"><h2>Scenario</h2></div>{runReady ? scenario : runChecking ? <p className="workspace-run-checking" role="status"><LoaderCircle size={18} aria-hidden="true" />Checking whether this rule can run…</p> : <p role="status">{runUnavailableReason ?? "Execution is not available for this scope."} You can still read and explore its rules.</p>}</section>}
+    {view === "run" && <section className="workspace-run" aria-label="Scenario workspace"><div className="workspace-section-heading"><h2>Scenario</h2></div>{runReady ? scenario : runChecking ? <p className="workspace-run-checking" role="status"><LoaderCircle size={18} aria-hidden="true" />Checking whether this scope can run…</p> : <p role="status">{runUnavailableReason ?? "Execution is not available for this scope."} You can still read and explore its rules.</p>}</section>}
   </div>;
 }
 

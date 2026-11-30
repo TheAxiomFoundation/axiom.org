@@ -595,13 +595,13 @@ it("opens a view=run link on Run when the run check answers after the graph", as
   render(<GraphViewerApp />);
   // The graph is up and the check is not: Run waits for it instead of
   // reading "not checked yet" as "cannot run" and settling on Graph.
-  expect(await screen.findByText("Checking whether this rule can run…")).toBeInTheDocument();
+  expect(await screen.findByText("Checking whether this scope can run…")).toBeInTheDocument();
   expect(runTab()).toHaveAttribute("aria-current", "page");
   expect(graphTab()).not.toHaveAttribute("aria-current");
   check.answer(conventionCatalog);
   expect(await screen.findByRole("button", { name: "Run scenario" })).toBeInTheDocument();
   expect(runTab()).toHaveAttribute("aria-current", "page");
-  expect(screen.queryByText("Checking whether this rule can run…")).not.toBeInTheDocument();
+  expect(screen.queryByText("Checking whether this scope can run…")).not.toBeInTheDocument();
   expect(new URL(window.location.href).searchParams.get("view")).toBe("run");
 });
 
@@ -611,12 +611,12 @@ it("leaves a view=run link for Graph once the run check refuses the scope", asyn
   const check = holdRunCheck();
   stubCalculate(() => computed());
   render(<GraphViewerApp />);
-  await screen.findByText("Checking whether this rule can run…");
+  await screen.findByText("Checking whether this scope can run…");
   check.fail(Object.assign(new Error("This source is not available in the runtime's serving catalog."), { name: "RunUnavailableError" }));
   await waitFor(() => expect(graphTab()).toHaveAttribute("aria-current", "page"));
   expect(runTab()).not.toBeInTheDocument();
   expect(screen.getByText("Run unavailable.")).toBeInTheDocument();
-  expect(screen.queryByText("Checking whether this rule can run…")).not.toBeInTheDocument();
+  expect(screen.queryByText("Checking whether this scope can run…")).not.toBeInTheDocument();
 });
 
 it("leaves a view=run link for Graph when the run check fails for another reason", async () => {
@@ -625,12 +625,12 @@ it("leaves a view=run link for Graph when the run check fails for another reason
   const check = holdRunCheck();
   stubCalculate(() => computed());
   render(<GraphViewerApp />);
-  await screen.findByText("Checking whether this rule can run…");
+  await screen.findByText("Checking whether this scope can run…");
   // A transient failure leaves readiness unknown: no longer checking, so
   // the link must not wait in Run forever.
   check.fail(new Error("The runtime could not check this source (503). Try again later."));
   await waitFor(() => expect(graphTab()).toHaveAttribute("aria-current", "page"));
-  expect(screen.queryByText("Checking whether this rule can run…")).not.toBeInTheDocument();
+  expect(screen.queryByText("Checking whether this scope can run…")).not.toBeInTheDocument();
 });
 
 it("asks only the facts the selected rule reads, says Scenario, and answers that rule", async () => {
@@ -677,6 +677,58 @@ it("asks only the facts the selected rule reads, says Scenario, and answers that
   expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent("Dispute Collection Must Cease");
   expect(within(explanation).getByRole("heading", { level: 3 })).not.toHaveTextContent("Duplicative Dispute");
   expect(requests[0]?.root).toBe(regF38);
+});
+
+const readyRegF38 = () => {
+  composedGraph = regF1006_38;
+  openLink(regF38, "dispute_collection_must_cease");
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38) as Awaited<ReturnType<typeof fetchRootInputs>>);
+};
+const summitOnly = () => Response.json({ outputs: { duplicative_dispute: false }, trace: [] });
+
+it("says so when the run reported no value for the selected rule, rather than answering another silently", async () => {
+  readyRegF38();
+  stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  const explanation = await screen.findByRole("region", { name: "Result explanation" });
+  expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent("Duplicative Dispute");
+  expect(screen.getByRole("note")).toHaveTextContent("This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.");
+});
+
+it("answers the headline when the selected rule's bare name is not its own", async () => {
+  // Outputs come back by bare name; a second rule of the same name in
+  // another file leaves dispute_collection_must_cease's value unattributable.
+  readyRegF38();
+  const own = regF1006_38.rules.find((rule) => rule.name === "dispute_collection_must_cease")!;
+  const twin = { ...own, legalId: "us:regulations/12-cfr/1006/34#dispute_collection_must_cease", fileLegalId: "us:regulations/12-cfr/1006/34" };
+  composedGraph = { ...regF1006_38, rules: [...regF1006_38.rules, twin] };
+  stubCalculate(() => Response.json({ outputs: { duplicative_dispute: false, dispute_collection_must_cease: true }, trace: [] }));
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  const explanation = await screen.findByRole("region", { name: "Result explanation" });
+  expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent("Duplicative Dispute");
+  expect(within(explanation).queryByText(/did not report a value/)).not.toBeInTheDocument();
+});
+
+it("keeps a user in Run when re-reading a scope that ran fails for a transient reason", async () => {
+  composedGraph = regF1006_26;
+  openLink(regF26, "legal_action_prohibited");
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_26) as Awaited<ReturnType<typeof fetchRootInputs>>);
+  stubCalculate(() => Response.json({ error: "unknown_relation", message: "Relation member_of_unit is no longer declared." }, { status: 422 }));
+  render(<GraphViewerApp />);
+  const runButton = await screen.findByRole("button", { name: "Run scenario" });
+  // The refusal asks for a re-read, and the runtime is briefly out.
+  vi.mocked(fetchRootCatalog).mockRejectedValueOnce(new Error("The runtime could not check this source (503). Try again later."));
+  const checks = vi.mocked(fetchRootCatalog).mock.calls.length;
+  fireEvent.click(runButton);
+  await waitFor(() => expect(vi.mocked(fetchRootCatalog).mock.calls.length).toBe(checks + 1));
+  await waitFor(() => expect(screen.queryByText("Checking whether this scope can run…")).not.toBeInTheDocument());
+  expect(screen.getByRole("region", { name: "Scenario workspace" })).toBeInTheDocument();
+  expect(graphTab()).not.toHaveAttribute("aria-current");
+  expect(new URL(window.location.href).searchParams.get("view")).toBe("run");
 });
 
 it("keeps the whole form when the selected rule reads every input", async () => {

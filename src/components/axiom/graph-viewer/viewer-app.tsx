@@ -709,6 +709,9 @@ export function GraphViewerApp({
   );
   // The catalog request is in flight. null readiness alone can't say so:
   // a transient failure leaves it null too, and must not read as "checking".
+  // The focus whose catalog last answered that it can run: a transient
+  // re-read failure there leaves the user where they are.
+  const [runConfirmedFor, setRunConfirmedFor] = useState<string | null>(null);
   const [runCatalogPending, setRunCatalogPending] = useState(() =>
     Boolean(initialParam("compose")),
   );
@@ -1439,7 +1442,7 @@ export function GraphViewerApp({
               // The server's relation set moved since the grid loaded:
               // re-read the catalog so the grid shows the relations a run
               // must answer (answers for relations still declared are kept).
-              const message = payload.message ?? "The runtime refused this household as entered.";
+              const message = payload.message ?? "The runtime refused this scenario as entered.";
               if (payload.error === "relation_roles_required" || payload.error === "unknown_relation") {
                 correctiveRunErrorRef.current = message;
                 setCatalogNonce((n) => n + 1);
@@ -1965,6 +1968,7 @@ export function GraphViewerApp({
         if (!focusChanged) setRelationRoles((current) => reconcileRoles(current, catalog.relations));
         rememberRunCapability(root, true);
         setComposeRunReady(true);
+        setRunConfirmedFor(composeFocus);
       })
       .catch((error) => {
         if (!cancelled && error instanceof Error && error.name === "RunUnavailableError") {
@@ -1994,11 +1998,15 @@ export function GraphViewerApp({
   // The first catalog answer is still on its way: a link that asked for
   // Run waits in Run for it (view=run used to lose the race to the graph).
   const runChecking = Boolean(composeFocus) && !runBlocked && composeRunReady === null && runCatalogPending;
+  // A refusal (or a block) sends Run to the graph, and so does a transient
+  // failure of the first check; a transient failure re-reading a scope that
+  // already answered leaves the user in Run, as before.
+  const runRereadFailed = Boolean(composeFocus) && !runBlocked && composeRunReady === null && runConfirmedFor === composeFocus;
   useEffect(() => {
-    if (workspaceView === "run" && !runAffordanceReady && !runChecking) {
+    if (workspaceView === "run" && !runAffordanceReady && !runChecking && !runRereadFailed) {
       setWorkspaceView("map");
     }
-  }, [workspaceView, runAffordanceReady, runChecking]);
+  }, [workspaceView, runAffordanceReady, runChecking, runRereadFailed]);
 
   const outputRules = useMemo(
     () => rankOutputRules(graph, { includeLeaves: composeFocus != null }),
@@ -2255,18 +2263,21 @@ export function GraphViewerApp({
   }, [runResult, ruleByFragment, closureSizeOf, inScopeIds, summitOutput]);
 
   // A composed view's Run answers the rule its heading names when the run
-  // reported it (a link selecting one of a module's outputs gets that
-  // output's verdict, not the module summit's); otherwise, and in program
-  // views, the headline.
-  const runExplanationRootId = useMemo(() => {
-    if (!runResult) return null;
+  // recorded a value the explanation can show for it (a link selecting one
+  // of a module's outputs gets that output's verdict, not the module
+  // summit's); otherwise, and in program views, the headline. Falling back
+  // from a selected rule says so: the form above may list only its inputs.
+  const runExplanation = useMemo(() => {
+    if (!runResult || !graph) return null;
+    const headlineId = resultHeadline?.legalId ?? null;
     const selected = composeFocus && workspaceSelectedId ? walkRuleById.get(workspaceSelectedId) : undefined;
-    const fragment = selected?.legalId.split("#").pop();
-    if (selected?.kind === "derived" && fragment && runResult.outputs[fragment] !== undefined) {
-      return selected.legalId;
+    if (selected?.kind === "derived" && recordedEvidence(graph, runResult, selected.legalId) !== undefined) {
+      return { rootId: selected.legalId, unreported: null };
     }
-    return resultHeadline?.legalId ?? null;
-  }, [runResult, composeFocus, workspaceSelectedId, walkRuleById, resultHeadline]);
+    if (!headlineId) return null;
+    return { rootId: headlineId, unreported: selected?.kind === "derived" && selected.legalId !== headlineId ? selected : null };
+  }, [runResult, graph, composeFocus, workspaceSelectedId, walkRuleById, resultHeadline]);
+  const runExplanationRootId = runExplanation?.rootId ?? null;
 
   // Take me there — wherever "there" is: in-scope results fly in
   // place; out-of-scope results leave the lens and re-root on the
@@ -3026,6 +3037,7 @@ export function GraphViewerApp({
               })()}
             </div>}
             {workspaceView === "run" && graph && runExplanationRootId && <>
+              {runExplanation?.unreported && <p className="workspace-result-fallback" role="note">This run reported no value for <strong>{humanizeRuleName(runExplanation.unreported.name)}</strong>, so this shows <strong>{humanize(resultHeadline?.name ?? "")}</strong>.</p>}
               {<ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={runExplanationRootId} graph={graph} run={runResult} rootId={runExplanationRootId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {
                 inspectRule(id); setWorkspaceView("structure"); setRunPanelOpen(false);
               }} onGraph={(id) => {

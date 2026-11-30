@@ -48,13 +48,27 @@ describe("rule workspace", () => {
     const views = screen.getByRole("navigation", { name: "Workspace views" });
     expect(within(views).getByRole("button", { name: "Run" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("heading", { level: 2, name: "Scenario" })).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Checking whether this rule can run…");
+    expect(screen.getByRole("status")).toHaveTextContent("Checking whether this scope can run…");
     expect(screen.queryByText("scenario form")).toBeNull();
     rerender(<RuleWorkspace {...props} view="run" runReady runChecking={false} />);
     expect(screen.getByText("scenario form")).toBeInTheDocument();
     // On another view the check adds no Run tab of its own.
     rerender(<RuleWorkspace {...props} view="map" runReady={false} runChecking />);
     expect(within(views).queryByRole("button", { name: "Run" })).toBeNull();
+  });
+  it("records a step out of Run the user takes while the run check is still out", () => {
+    window.history.replaceState({}, "", "/app?selection=result&view=run");
+    function Checking() {
+      const [view, setView] = useState<WorkspaceView>("run");
+      return <RuleWorkspace graph={graph} selectedId="result" onSelect={vi.fn()} view={view} onViewChange={setView} scopeLabel="Test" truncated={false} runReady={false} runChecking scenario={null} hasRun={false} stale={false} valueOf={() => undefined} />;
+    }
+    render(<Checking />);
+    const before = window.history.length;
+    // Leaving a refused Run is a correction; leaving one still checking is
+    // the user's own step, which Back returns from.
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Graph" }));
+    expect(window.history.length).toBe(before + 1);
+    expect(new URLSearchParams(window.location.search).get("view")).toBe("map");
   });
   it("falls back to the graph for a link asking for Run in a scope that cannot run", () => {
     window.history.replaceState({}, "", "/app?selection=result&view=run");

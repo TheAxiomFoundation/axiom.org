@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { HouseholdComposer, groupHouseholdInputs } from "./household-composer";
 const fields = [{name: "income", label: "income", entity: "TaxUnit"}, {name: "age", label: "age", entity: "Person"}];
@@ -156,6 +156,36 @@ describe("a selected rule's inputs", () => {
     render(<HouseholdComposer {...props} fields={withPayments} focus={focus} collections={[{ entity: "Payment", items: ["payment_1"], max: 4, onAdd: vi.fn(), onRemove: vi.fn() }]} />);
     fireEvent.click(screen.getByRole("button", { name: "Payment 1" }));
     expect(screen.getByText("No Payment 1 input feeds Dispute Collection Must Cease.")).toBeInTheDocument();
+  });
+
+  it("keeps the People branch and its members when no Person input feeds the rule", () => {
+    // A unit rule can read who belongs (a member count) through a relation.
+    const unitFacts = [{ name: "unit_income", label: "unit_income", entity: "TaxUnit" }, { name: "unit_size", label: "unit_size", entity: "TaxUnit" }, { name: "age", label: "age", entity: "Person" }];
+    const onRemovePerson = vi.fn();
+    render(<HouseholdComposer {...props} fields={unitFacts} members={["person_2"]} canAddPeople onRemovePerson={onRemovePerson} focus={{ id: "r#credit", label: "Credit", names: new Set(["unit_income"]) }} />);
+    expect(shown()).toEqual(["unit_income"]);
+    const people = screen.getByRole("region", { name: "People" });
+    expect(within(people).getByRole("button", { name: /Add person/ })).toBeInTheDocument();
+    fireEvent.click(within(people).getByRole("button", { name: "Remove Person 2" }));
+    expect(onRemovePerson).toHaveBeenCalledWith("person_2");
+    fireEvent.click(within(people).getByRole("button", { name: "Person 2" }));
+    expect(screen.getByText("No Person 2 input feeds Credit.")).toBeInTheDocument();
+  });
+
+  it("asks for an instance when the rule's inputs all belong to a kind with none yet", () => {
+    const withPayments = [{ name: "unit_income", label: "unit_income", entity: "TaxUnit" }, { name: "payment_amount", label: "payment_amount", entity: "Payment" }];
+    render(<HouseholdComposer {...props} fields={withPayments} focus={{ id: "r#credit", label: "Credit", names: new Set(["payment_amount"]) }} collections={[{ entity: "Payment", items: [], max: 4, onAdd: vi.fn(), onRemove: vi.fn() }]} />);
+    expect(screen.getByText("The inputs that feed Credit belong to payments; add one to answer them.")).toBeInTheDocument();
+    expect(screen.queryByText(/No .* input feeds/)).toBeNull();
+  });
+
+  it("drops the narrowing note while searching, where every input is in reach", () => {
+    render(<HouseholdComposer {...props} fields={facts} focus={focus} />);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "model" } });
+    expect(screen.queryByText(/inputs that feed/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.getByRole("button", { name: "Show all 4 inputs" })).toBeInTheDocument();
   });
 
   it("names the composition and its fallback without assuming a household", () => {
