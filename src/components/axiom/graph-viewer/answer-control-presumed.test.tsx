@@ -159,6 +159,10 @@ it("reads an input named after an Object.prototype member by its own entries", (
   expect(inspectorDefaultValue("constructor", 11, loaded)).toBe(1);
   expect(inspectorDefaultValue("toString", 5, censusInputMeta([]))).toBe(5);
   expect(inspectorDefaultValue("toString", 5, { defaults: {} })).toBe(5);
+  const seeded = censusInputMeta([{ name: "constructor", sample: 2 }]);
+  expect(Object.hasOwn(seeded.dtypes, "constructor")).toBe(true);
+  expect(seeded.unconfirmed).toEqual({ constructor: true });
+  expect(inspectorDefaultValue("constructor", 2, seeded)).toBe(2);
   render(<AnswerControl name="constructor" value={undefined} meta={loaded} onChange={vi.fn()} placeholder="answer…" />);
   expect((screen.getByRole("spinbutton") as HTMLInputElement).placeholder).toBe("default — 1");
   cleanup();

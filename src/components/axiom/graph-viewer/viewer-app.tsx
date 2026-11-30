@@ -1916,7 +1916,8 @@ export function GraphViewerApp({
         setRootRelations({ relations: catalog.relations, mode: catalog.relationMembership });
         if (!focusChanged) setRelationRoles((current) => reconcileRoles(current, catalog.relations));
         // This read leaves the registry's defaults alone. A default it
-        // disagrees with is no longer named as the one a run uses.
+        // disagrees with is no longer named in a blank number field or the
+        // inspector's "Default" row.
         if (catalog.inputs.length > 0) {
           const reads = noteRootRead(rootReads, composeFocus, "checked", catalog.inputs);
           const applied = reads.applied;
@@ -3905,7 +3906,7 @@ export function censusInputMeta(
   const defaults: Record<string, unknown> = {};
   const unconfirmed: Record<string, true> = {};
   for (const input of inputs) {
-    if (input.name in dtypes) continue;
+    if (Object.hasOwn(dtypes, input.name)) continue;
     // Until runtime metadata arrives, use only the sample's actual type.
     dtypes[input.name] = typeof input.sample === "boolean" ? "bool" : "number";
     defaults[input.name] = input.sample;
@@ -3956,8 +3957,10 @@ export function withRuntimeInputs(
  * The registry after a second catalog read. Defaults, types and choices
  * stay as the applied read set them; an input whose type or default the
  * two reads disagree on, or that only one of them lists, becomes
- * unconfirmed, so no control names a default the server may no longer
- * apply. A read that lists no inputs says nothing.
+ * unconfirmed, so neither a blank number field nor the inspector's
+ * "Default" row names a default the server may no longer apply. Selects
+ * and the Run panel's prefilled fields still show the applied default.
+ * A read that lists no inputs says nothing.
  */
 export function withdrawMovedDefaults(
   current: InputMeta,
