@@ -79,6 +79,21 @@ export interface EncoderRunRow {
   file_path?: string | null;
   /** The axiom-encode package version that wrote the record. */
   encoder_version?: string | null;
+  /** Where the record came from (`encoding_runs.data_source`). */
+  data_source?: string | null;
+}
+
+/** `data_source` of a record that axiom-encode's local batch sync wrote (`python -m axiom_encode.local_run_sync`). */
+export const LOCAL_BATCH_DATA_SOURCE = "local_batch";
+
+/**
+ * The encoder records a dispatch can own. A local batch record has no Actions
+ * run: it carries no run id, so the citation and time-window joins
+ * (matchEncoderRuns, matchDependentHosts) would give it to whichever dispatch
+ * ran at the same time, as that run's own record or as a module it wrote.
+ */
+export function hostedEncoderRows(rows: EncoderRunRow[]): EncoderRunRow[] {
+  return rows.filter((row) => row.data_source !== LOCAL_BATCH_DATA_SOURCE);
 }
 
 export interface ManifestPr {

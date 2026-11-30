@@ -45,6 +45,7 @@ import {
   versionLookups,
   errorRule,
   failureLookups,
+  hostedEncoderRows,
   indexEncoderRows,
   jurisdictionOf,
   linkPrsToRuns,
@@ -244,6 +245,17 @@ describe("indexes", () => {
     expect(index.repoSyncedAt.get("rulespec-ca")).toBe("2026-09-30T00:17:00Z");
     expect(index.lastSyncedAt).toBe("2026-09-30T06:17:00Z");
     expect(buildCompileIndex(null).size).toBe(0);
+  });
+
+  it("leaves local batch records out of every dispatch join", () => {
+    const local = encoderRow({ id: "local-745d8f2a-356f2642", timestamp: "2026-09-29T18:35:00Z", data_source: "local_batch" });
+    const hosted = encoderRow({ id: "hosted", timestamp: "2026-09-29T18:05:00Z", data_source: "reviewer_agent" });
+    const unlabelled = encoderRow({ id: "unlabelled", timestamp: "2026-09-29T18:04:00Z" });
+    // Unfiltered, the later local record of the same citation would be the run's own.
+    expect(matchEncoderRun(run(), CITATION, indexEncoderRows([local, hosted]), NOW)?.id).toBe(local.id);
+    const rows = hostedEncoderRows([local, hosted, unlabelled]);
+    expect(rows.map((row) => row.id)).toEqual(["hosted", "unlabelled"]);
+    expect(matchEncoderRun(run(), CITATION, indexEncoderRows(rows), NOW)?.id).toBe("hosted");
   });
 
   it("matches the encoder record inside the run's window", () => {
