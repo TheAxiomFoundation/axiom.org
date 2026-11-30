@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HouseholdComposer, groupHouseholdInputs } from "./household-composer";
 const fields = [{name: "income", label: "income", entity: "TaxUnit"}, {name: "age", label: "age", entity: "Person"}];
 it("places inputs directly under their owning entity and targets the selected person", () => {
@@ -104,4 +104,63 @@ it("gives a per-request kind its own branch of instances, each with its own answ
   fireEvent.change(screen.getByRole("searchbox"), {target: {value: "payment amount"}});
   expect(screen.getByRole("textbox", {name: "payment_amount:payment_1"})).toBeInTheDocument();
   expect(screen.getByRole("textbox", {name: "payment_amount:payment_2"})).toBeInTheDocument();
+});
+
+describe("a selected rule's inputs", () => {
+  const facts = ["dispute_received", "written_dispute", "model_form", "overshadows"].map(name => ({ name, label: name, entity: "Business" }));
+  const focus = { id: "r#dispute_collection_must_cease", label: "Dispute Collection Must Cease", names: new Set(["written_dispute", "dispute_received"]) };
+  const props = { members: [], canAddPeople: false, running: false, onAddPerson: vi.fn(), onRemovePerson: vi.fn(), renderControl: (field: { name: string }) => <input aria-label={field.name} /> };
+  const shown = () => screen.getAllByRole("textbox").map(input => input.getAttribute("aria-label"));
+
+  it("shows only the inputs the selected rule reads, and the rest on request, after them", () => {
+    render(<HouseholdComposer {...props} fields={facts} focus={focus} />);
+    expect(shown()).toEqual(["dispute_received", "written_dispute"]);
+    expect(screen.getByText(/Showing the 2 inputs that feed/)).toHaveTextContent("Showing the 2 inputs that feed Dispute Collection Must Cease.");
+    fireEvent.click(screen.getByRole("button", { name: "Show all 4 inputs" }));
+    expect(shown()).toEqual(["dispute_received", "written_dispute", "model_form", "overshadows"]);
+    expect(screen.getAllByRole("group").map(group => group.querySelector("legend")?.textContent)).toEqual(["Feeds Dispute Collection Must Cease", "Other inputs"]);
+    expect(screen.getByText(/are listed first/)).toHaveTextContent("Inputs that feed Dispute Collection Must Cease are listed first.");
+    fireEvent.click(screen.getByRole("button", { name: "Show only those 2" }));
+    expect(shown()).toEqual(["dispute_received", "written_dispute"]);
+  });
+
+  it("searches every input, the selected rule's first", () => {
+    render(<HouseholdComposer {...props} fields={facts} focus={focus} />);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "dispute" } });
+    expect(shown()).toEqual(["dispute_received", "written_dispute"]);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "model" } });
+    expect(shown()).toEqual(["model_form"]);
+  });
+
+  it("starts narrowed again for a new selection, and says so for one input", () => {
+    const { rerender } = render(<HouseholdComposer {...props} fields={facts} focus={focus} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show all 4 inputs" }));
+    rerender(<HouseholdComposer {...props} fields={facts} focus={{ id: "r#overshadowing", label: "Overshadowing", names: new Set(["overshadows"]) }} />);
+    expect(shown()).toEqual(["overshadows"]);
+    expect(screen.getByText(/Showing the one input that feeds/)).toHaveTextContent("Showing the one input that feeds Overshadowing.");
+    fireEvent.click(screen.getByRole("button", { name: "Show all 4 inputs" }));
+    expect(screen.getByRole("button", { name: "Show only that one" })).toBeInTheDocument();
+  });
+
+  it("narrows nothing when the rule reads every input or none of them", () => {
+    const { rerender } = render(<HouseholdComposer {...props} fields={facts} focus={{ ...focus, names: new Set(facts.map(fact => fact.name)) }} />);
+    expect(shown()).toHaveLength(4);
+    expect(screen.queryByText(/inputs that feed/)).toBeNull();
+    rerender(<HouseholdComposer {...props} fields={facts} focus={{ ...focus, names: new Set() }} />);
+    expect(shown()).toHaveLength(4);
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+  });
+
+  it("says when an entity it lists has none of the selected rule's inputs", () => {
+    const withPayments = [...facts, { name: "payment_amount", label: "payment_amount", entity: "Payment" }];
+    render(<HouseholdComposer {...props} fields={withPayments} focus={focus} collections={[{ entity: "Payment", items: ["payment_1"], max: 4, onAdd: vi.fn(), onRemove: vi.fn() }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Payment 1" }));
+    expect(screen.getByText("No Payment 1 input feeds Dispute Collection Must Cease.")).toBeInTheDocument();
+  });
+
+  it("names the composition and its fallback without assuming a household", () => {
+    render(<HouseholdComposer {...props} fields={[]} />);
+    expect(screen.getByRole("navigation", { name: "Scenario composition" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Inputs" })).toBeInTheDocument();
+  });
 });

@@ -37,6 +37,32 @@ describe("rule workspace", () => {
     expect(screen.queryByText(reason)).toBeNull();
     expect(screen.getByRole("button", { name: "Run" })).toBeTruthy();
   });
+  it("lands a link asking for Run in Run while the run check is still out", () => {
+    window.history.replaceState({}, "", "/app?selection=result&view=run");
+    const onViewChange = vi.fn();
+    const props = { graph, selectedId: "result", onSelect: vi.fn(), view: "map" as WorkspaceView, onViewChange, scopeLabel: "Test", truncated: false, scenario: <p>scenario form</p>, hasRun: false, stale: false, valueOf: () => undefined };
+    const { rerender } = render(<RuleWorkspace {...props} runReady={false} runChecking />);
+    // Not ready is not "cannot run" while the check is out.
+    expect(onViewChange).toHaveBeenCalledWith("run");
+    rerender(<RuleWorkspace {...props} view="run" runReady={false} runChecking />);
+    const views = screen.getByRole("navigation", { name: "Workspace views" });
+    expect(within(views).getByRole("button", { name: "Run" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("heading", { level: 2, name: "Scenario" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Checking whether this rule can run…");
+    expect(screen.queryByText("scenario form")).toBeNull();
+    rerender(<RuleWorkspace {...props} view="run" runReady runChecking={false} />);
+    expect(screen.getByText("scenario form")).toBeInTheDocument();
+    // On another view the check adds no Run tab of its own.
+    rerender(<RuleWorkspace {...props} view="map" runReady={false} runChecking />);
+    expect(within(views).queryByRole("button", { name: "Run" })).toBeNull();
+  });
+  it("falls back to the graph for a link asking for Run in a scope that cannot run", () => {
+    window.history.replaceState({}, "", "/app?selection=result&view=run");
+    const onViewChange = vi.fn();
+    render(<RuleWorkspace graph={graph} selectedId="result" onSelect={vi.fn()} view="structure" onViewChange={onViewChange} scopeLabel="Test" truncated={false} runReady={false} scenario={null} hasRun={false} stale={false} valueOf={() => undefined} />);
+    expect(onViewChange).toHaveBeenCalledWith("map");
+    expect(onViewChange).not.toHaveBeenCalledWith("run");
+  });
   it("keeps shared dependencies and relation edges without duplicating a dependency", () => {
     const data = { ...graph, rules: [{ ...graph.rules[0]!, inputDeps: ["shared"], relationDeps: ["people"] }, ...graph.rules.slice(1)] };
     expect(neighborhood(data, "result").dependencies).toEqual(["shared", "missing", "people"]);

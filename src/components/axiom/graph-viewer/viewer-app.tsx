@@ -1,7 +1,8 @@
 "use client";
 import { NodeMetadata } from "./node-metadata";
 
-import { HouseholdComposer } from "./household-composer";
+import { HouseholdComposer, type InputFocus } from "./household-composer";
+import { inputsFeeding } from "./feeding-inputs";
 import { ConventionNote, RelationRoles } from "./relation-roles";
 import { RelationTuples } from "./relation-tuples";
 import { flattenRoles, instanceKindsOf, kindStem, MAX_KIND_INSTANCES, reconcileRoles, rolesForRun, type InstanceAnswers, type RelationDecl, type RoleMembership } from "@/lib/axiom/runtime/relation-roles";
@@ -595,6 +596,21 @@ export function GraphViewerApp({
     inspected && "legalId" in inspected && inspected.legalId
       ? inspected.legalId
       : null;
+  // The rule the workspace shows: its heading, and the rule the Run form
+  // and the Run view's result lead with.
+  const workspaceSelectedId =
+    graph && graph.rules.length > 0
+      ? inspectedLegalId || summitOutput || graph.terminalOutputs[0] || graph.rules[0]!.legalId
+      : null;
+  // A selected derived rule reads some of the scope's inputs: the Run form
+  // shows those first (and, until asked, only those).
+  const inputFocus = useMemo<InputFocus | null>(() => {
+    if (!graph || !workspaceSelectedId) return null;
+    const names = inputsFeeding(graph, workspaceSelectedId);
+    const rule = walkRuleById.get(workspaceSelectedId);
+    if (!names || !rule) return null;
+    return { id: workspaceSelectedId, label: humanizeRuleName(rule.name), names };
+  }, [graph, workspaceSelectedId, walkRuleById]);
   const inspectedConsumers = useMemo(
     () => (inspectedLegalId ? consumersOf(inspectedLegalId) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -686,6 +702,11 @@ export function GraphViewerApp({
   // null = checking the catalog.
   const [composeRunReady, setComposeRunReady] = useState<boolean | null>(
     null,
+  );
+  // The catalog request is in flight. null readiness alone can't say so:
+  // a transient failure leaves it null too, and must not read as "checking".
+  const [runCatalogPending, setRunCatalogPending] = useState(() =>
+    Boolean(initialParam("compose")),
   );
   // 422 refusal for the composed root (compile_failed /
   // closure_incomplete): the API's own message, surfaced as a styled
@@ -1923,6 +1944,7 @@ export function GraphViewerApp({
     catalogFocusRef.current = composeFocus;
     setRunBlocked(null);
     setRunUnavailableReason(null);
+    setRunCatalogPending(Boolean(composeFocus));
     if (focusChanged) {
       setComposeRunReady(null);
       setRootRelations({ relations: [], mode: "convention" });
@@ -1956,17 +1978,23 @@ export function GraphViewerApp({
         // Unavailability is not evidence that the encoding cannot execute.
         // Leave it unknown so a transient outage does not poison the cache.
         if (!cancelled) setComposeRunReady(null);
+      })
+      .finally(() => {
+        if (!cancelled) setRunCatalogPending(false);
       });
     return () => { cancelled = true; };
   }, [composeFocus, reloadNonce, catalogNonce]);
   // The run affordance exists in compose mode only once the probe
   // confirms the API can execute a composed root.
   const runAffordanceReady = !runBlocked && (!composeFocus || composeRunReady === true);
+  // The first catalog answer is still on its way: a link that asked for
+  // Run waits in Run for it (view=run used to lose the race to the graph).
+  const runChecking = Boolean(composeFocus) && !runBlocked && composeRunReady === null && runCatalogPending;
   useEffect(() => {
-    if (workspaceView === "run" && (runBlocked || (composeFocus && composeRunReady === false))) {
+    if (workspaceView === "run" && !runAffordanceReady && !runChecking) {
       setWorkspaceView("map");
     }
-  }, [workspaceView, runBlocked, composeFocus, composeRunReady]);
+  }, [workspaceView, runAffordanceReady, runChecking]);
 
   const outputRules = useMemo(
     () => rankOutputRules(graph, { includeLeaves: composeFocus != null }),
@@ -2221,6 +2249,19 @@ export function GraphViewerApp({
       ranked.find(inScope);
     return onCanvas ?? ranked[0] ?? null;
   }, [runResult, ruleByFragment, closureSizeOf, inScopeIds, summitOutput]);
+
+  // The Run view answers the rule its heading names when the run reported
+  // it (a link selecting one of a module's outputs gets that output's
+  // verdict, not the module summit's); otherwise the headline.
+  const runExplanationRootId = useMemo(() => {
+    if (!runResult) return null;
+    const selected = workspaceSelectedId ? walkRuleById.get(workspaceSelectedId) : undefined;
+    const fragment = selected?.legalId.split("#").pop();
+    if (selected?.kind === "derived" && fragment && runResult.outputs[fragment] !== undefined) {
+      return selected.legalId;
+    }
+    return resultHeadline?.legalId ?? null;
+  }, [runResult, workspaceSelectedId, walkRuleById, resultHeadline]);
 
   // Take me there — wherever "there" is: in-scope results fly in
   // place; out-of-scope results leave the lens and re-root on the
@@ -2507,11 +2548,13 @@ export function GraphViewerApp({
 
   // One scenario flow, two homes: the launcher's middle screen and
   // the sidebar panel render the same staged UI.
+  const answeredCount = Object.keys(scenario).length + Object.values(memberScenario).reduce((count, answers) => count + Object.keys(answers).length, 0);
   const scenarioFlowUI = (() => {
     return (
       <>
         <HouseholdComposer
           fields={allScenarioFields}
+          focus={inputFocus}
           members={extraMembers}
           canAddPeople={Boolean(composeFocus)}
           running={running}
@@ -2589,7 +2632,7 @@ export function GraphViewerApp({
         />
         {inputCatalog.length === 0 && (graph?.inputs.length ?? 0) > 0 && <button type="button" className="status-retry" onClick={() => setReloadNonce(n => n + 1)}>Retry loading inputs</button>}
         <div className="run-actions">
-          <p className="run-assumptions">{Object.keys(scenario).length + Object.values(memberScenario).reduce((count, answers) => count + Object.keys(answers).length, 0)} household inputs answered · unanswered inputs use engine defaults</p>
+          <p className="run-assumptions">{answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · unanswered inputs use engine defaults</p>
           {composeFocus && (
             <div className="run-period">
               <label htmlFor="run-period-input" className="run-period-label">Month</label>
@@ -2746,7 +2789,7 @@ export function GraphViewerApp({
               disabled={running}
               onClick={() => setWorkspaceView("run")}
               aria-expanded={runPanelOpen}
-              title="Answer the household's questions and execute the law"
+              title="Answer the scenario's questions and execute the law"
             >
               {running ? "Running…" : "Run a scenario"}
             </button>
@@ -2760,7 +2803,7 @@ export function GraphViewerApp({
             key={composeFocus ?? (program ? programKey(program) : "workspace")}
             graph={graph}
             rootTarget={composeFocus ? fileLegalIdOf(composeFocus) : undefined}
-            selectedId={(inspected && "legalId" in inspected && inspected.legalId) || summitOutput || graph.terminalOutputs[0] || graph.rules[0]!.legalId}
+            selectedId={workspaceSelectedId ?? graph.rules[0]!.legalId}
             onSelect={(id) => {
               if (walkRuleById.has(id)) inspectRule(id);
               else if (walkInputById.has(id)) inspectInput(id);
@@ -2770,7 +2813,7 @@ export function GraphViewerApp({
             onViewChange={(view) => {
               if (view === workspaceView) return;
               if (view === "map") {
-                const target = (inspected && "legalId" in inspected && inspected.legalId) || summitOutput || graph.terminalOutputs[0] || graph.rules[0]!.legalId;
+                const target = workspaceSelectedId ?? graph.rules[0]!.legalId;
                 flyTo(target, true);
               }
               setWorkspaceView(view);
@@ -2779,6 +2822,7 @@ export function GraphViewerApp({
             scopeLabel={composeFocus ? humanizeCitation(fileLegalIdOf(composeFocus)) : effectiveProgram?.displayName ?? "Program"}
             truncated={composedTruncated}
             runReady={runAffordanceReady}
+            runChecking={runChecking}
             runUnavailableReason={runBlocked ?? runUnavailableReason}
             onRun={() => void runScenario()}
             runError={runError}
@@ -2793,7 +2837,7 @@ export function GraphViewerApp({
               const fallback = inputMeta.defaults[name];
               const instanceKind = input.entity && scopeInstanceKinds.includes(input.entity) ? input.entity : null;
               const members = selectedMember !== undefined ? [selectedMember] : input.entity === "Person" ? [null, ...extraMembers] : instanceKind ? scopeInstanceKeys[instanceKind] ?? [] : [null];
-              if (members.length === 0) return <p className="run-hint">No {humanize(kindStem(instanceKind ?? "item"))} instances in this scenario yet. Add one in the household composer.</p>;
+              if (members.length === 0) return <p className="run-hint">No {humanize(kindStem(instanceKind ?? "item"))} instances in this scenario yet. Add one on the Run tab.</p>;
               return <div className="relationship-inputs">{members.map(member => {
                 const draft = member ? memberScenario[member]?.[name] : scenario[name];
                 const effective = draft ?? fallback;
@@ -2976,8 +3020,8 @@ export function GraphViewerApp({
                 );
               })()}
             </div>}
-            {workspaceView === "run" && graph && resultHeadline?.legalId && <>
-              {<ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={resultHeadline.legalId} graph={graph} run={runResult} rootId={resultHeadline.legalId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {
+            {workspaceView === "run" && graph && runExplanationRootId && <>
+              {<ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={runExplanationRootId} graph={graph} run={runResult} rootId={runExplanationRootId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {
                 inspectRule(id); setWorkspaceView("structure"); setRunPanelOpen(false);
               }} onGraph={(id) => {
                 inspectRule(id); setWorkspaceView("map"); flyTo(id, true);

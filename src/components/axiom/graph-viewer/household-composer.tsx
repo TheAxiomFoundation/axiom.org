@@ -42,8 +42,17 @@ export function pluralLabel(label: string): string {
   return `${label}s`;
 }
 
+/** The rule the workspace has selected and the inputs it reads: the Run
+ *  form leads with those and, until asked, shows only those. */
+export interface InputFocus {
+  /** The rule's legal id: a new selection starts narrowed again. */
+  id: string;
+  label: string;
+  names: ReadonlySet<string>;
+}
+
 /** Entity composition and answers share one workspace; adding a field is unnecessary. */
-export function HouseholdComposer({ fields, members, canAddPeople, running, onAddPerson, onRemovePerson, renderControl, relationships, collections = [] }: {
+export function HouseholdComposer({ fields, members, canAddPeople, running, onAddPerson, onRemovePerson, renderControl, relationships, collections = [], focus = null }: {
   fields: Field[];
   members: string[];
   canAddPeople: boolean;
@@ -56,32 +65,59 @@ export function HouseholdComposer({ fields, members, canAddPeople, running, onAd
   /** Per-request instance kinds (payments), each its own branch of
    *  instances with their own answers. */
   collections?: InstanceCollection[];
+  /** The selected rule and the inputs it reads (see InputFocus). */
+  focus?: InputFocus | null;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const groups = new Map<string, Field[]>();
-  for (const field of fields) {
-    const entity = field.entity || "Unspecified entity";
-    groups.set(entity, [...(groups.get(entity) ?? []), field]);
-  }
+  // "Show all" belongs to the selection it was chosen for.
+  const [showAllFor, setShowAllFor] = useState<string | null>(null);
+  const feeds = (field: Field) => Boolean(focus?.names.has(field.name));
+  const feedingCount = focus ? fields.filter(feeds).length : 0;
+  // Narrow only when the selected rule reads some of these inputs and not
+  // all of them: no input it reads means nothing to lead with.
+  const narrowing = focus && feedingCount > 0 && feedingCount < fields.length ? focus : null;
+  const showAll = narrowing !== null && showAllFor === narrowing.id;
+  const shownFields = narrowing && !showAll ? fields.filter(feeds) : fields;
   const byKind = new Map(collections.map(collection => [collection.entity, collection]));
-  for (const collection of collections) if (!groups.has(collection.entity)) groups.set(collection.entity, []);
   type Entry = { id: string; label: string; entity: string; member: string | null; inputs: Field[]; onRemove?: () => void };
-  const entities: Entry[] = [...groups].flatMap(([entity, inputs]): Entry[] => {
-    if (entity === "Person") {
-      return [null, ...members].map(member => ({ id: member ?? "person_1", label: member ? `Person ${member.split("_")[1]}` : "Person 1", entity, member, inputs, ...(member ? { onRemove: () => onRemovePerson(member) } : {}) }));
+  const entriesFor = (list: Field[]): Entry[] => {
+    const groups = new Map<string, Field[]>();
+    for (const field of list) {
+      const entity = field.entity || "Unspecified entity";
+      groups.set(entity, [...(groups.get(entity) ?? []), field]);
     }
-    const collection = byKind.get(entity);
-    if (collection) {
-      return collection.items.map(item => ({ id: item, label: `${entityLabel(entity)} ${item.split("_").at(-1)}`, entity, member: item, inputs, onRemove: () => collection.onRemove(item) }));
-    }
-    return [{id: `entity:${entity}`, label: entityLabel(entity), entity, member: null, inputs}];
-  });
+    for (const collection of collections) if (!groups.has(collection.entity)) groups.set(collection.entity, []);
+    return [...groups].flatMap(([entity, inputs]): Entry[] => {
+      if (entity === "Person") {
+        return [null, ...members].map(member => ({ id: member ?? "person_1", label: member ? `Person ${member.split("_")[1]}` : "Person 1", entity, member, inputs, ...(member ? { onRemove: () => onRemovePerson(member) } : {}) }));
+      }
+      const collection = byKind.get(entity);
+      if (collection) {
+        return collection.items.map(item => ({ id: item, label: `${entityLabel(entity)} ${item.split("_").at(-1)}`, entity, member: item, inputs, onRemove: () => collection.onRemove(item) }));
+      }
+      return [{id: `entity:${entity}`, label: entityLabel(entity), entity, member: null, inputs}];
+    });
+  };
+  // The tree lists what the form shows; search reaches every input.
+  const entities = entriesFor(shownFields);
+  const allEntities = narrowing && !showAll ? entriesFor(fields) : entities;
   const showingRelationships = Boolean(relationships) && selected === RELATIONSHIPS_ID;
   const current = entities.find(item => item.id === selected) ?? entities[0];
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searching = tokens.length > 0;
-  const visibleEntities = (searching ? entities : showingRelationships ? [] : current ? [current] : []).map(item => ({
+  // Inputs the selected rule reads lead their entity's list, under their
+  // own heading, whenever others share the list.
+  const topics = (inputs: Field[]) => {
+    const feeding = narrowing ? inputs.filter(feeds) : [];
+    const rest = narrowing ? inputs.filter(field => !feeds(field)) : inputs;
+    if (!narrowing || !feeding.length || !rest.length) return groupHouseholdInputs(inputs);
+    return [
+      { title: `Feeds ${narrowing.label}`, fields: groupHouseholdInputs(feeding).flatMap(group => group.fields) },
+      ...groupHouseholdInputs(rest).map(group => ({ ...group, title: group.title || "Other inputs" })),
+    ];
+  };
+  const visibleEntities = (searching ? allEntities : showingRelationships ? [] : current ? [current] : []).map(item => ({
     ...item,
     inputs: item.inputs.filter(field => !searching || tokens.every(token =>
       `${item.label} ${item.entity} ${field.name} ${humanizeRuleName(field.label)} ${field.category ?? ""}`.toLowerCase().includes(token)
@@ -110,7 +146,7 @@ export function HouseholdComposer({ fields, members, canAddPeople, running, onAd
     </section>;
   });
   return <div className="household-composer">
-    <nav className="household-composition" aria-label="Household composition">
+    <nav className="household-composition" aria-label="Scenario composition">
       <h3>Entities</h3>
       <div className="household-tree">
         {entities.filter(item => item.entity !== "Person" && !byKind.has(item.entity)).map(item => <section className="household-tree-branch" key={item.id} aria-label={item.label}>
@@ -123,17 +159,23 @@ export function HouseholdComposer({ fields, members, canAddPeople, running, onAd
         </section>}
       </div>
     </nav>
-    <section className="household-entity-inputs" aria-label={searching ? "Input search results" : showingRelationships ? "Relationship roles panel" : current ? `${current.label} inputs` : "Household inputs"}>
+    <section className="household-entity-inputs" aria-label={searching ? "Input search results" : showingRelationships ? "Relationship roles panel" : current ? `${current.label} inputs` : "Inputs"}>
       <header><div><h3>{searching ? "Matching inputs" : showingRelationships ? "Relationships" : current?.label ?? "Inputs"}</h3></div>
         <input type="search" aria-label="Find inputs across all entities" placeholder="Find inputs across all entities…" value={query} onChange={event => setQuery(event.target.value)} />
         {query && <button type="button" className="household-clear-search" onClick={() => setQuery("")}>Clear</button>}
       </header>
+      {narrowing && <p className="household-focus-note">
+        {showAll
+          ? <>Inputs that feed <strong>{narrowing.label}</strong> are listed first.</>
+          : <>Showing the {feedingCount === 1 ? "one input that feeds" : `${feedingCount} inputs that feed`} <strong>{narrowing.label}</strong>.</>}{" "}
+        <button type="button" className="household-focus-toggle" onClick={() => setShowAllFor(showAll ? null : narrowing.id)}>{showAll ? (feedingCount === 1 ? "Show only that one" : `Show only those ${feedingCount}`) : `Show all ${fields.length} inputs`}</button>
+      </p>}
       {visibleEntities.map(item => <section className="household-input-section" key={item.id} aria-label={`${item.label} fields`}>
         {searching && <h4>{item.label}</h4>}
-        <div className="household-input-topics">{groupHouseholdInputs(item.inputs).map(group => <fieldset key={group.title} disabled={running} className="household-fields">{group.title && <legend>{group.title}</legend>}{group.fields.map(field => <label key={`${item.id}:${field.name}`}><span>{humanizeRuleName(field.label)}</span>{renderControl(field, item.member)}</label>)}</fieldset>)}</div>
+        <div className="household-input-topics">{topics(item.inputs).map((group, index) => <fieldset key={`${index}:${group.title}`} disabled={running} className="household-fields">{group.title && <legend>{group.title}</legend>}{group.fields.map(field => <label key={`${item.id}:${field.name}`}><span>{humanizeRuleName(field.label)}</span>{renderControl(field, item.member)}</label>)}</fieldset>)}</div>
       </section>)}
       {showingRelationships && !searching && relationships}
-      {!visibleEntities.length && !(showingRelationships && !searching) && <p className="run-hint">{searching ? "No matching inputs across the scenario." : "No inputs are available for this graph."}</p>}
+      {!visibleEntities.length && !(showingRelationships && !searching) && <p className="run-hint">{searching ? "No matching inputs across the scenario." : narrowing && !showAll ? `No ${current?.label ?? "entity"} input feeds ${narrowing.label}.` : "No inputs are available for this graph."}</p>}
     </section>
   </div>;
 }

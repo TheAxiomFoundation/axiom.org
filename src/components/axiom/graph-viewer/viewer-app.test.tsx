@@ -3,7 +3,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
 import { GraphViewerApp } from "./viewer-app";
-import { fetchRootCatalog } from "./api";
+import { fetchRootCatalog, fetchRootInputs, type RootCatalog } from "./api";
+import { DISPUTE_CEASE_INPUTS, regF1006_26, regF1006_38 } from "@/test/reg-f-graph";
+import { humanizeRuleName } from "./citations";
 
 const fixture = vi.hoisted(() => {
   const root = "us:statutes/26/22";
@@ -419,10 +421,10 @@ it("runs nothing while the Month field holds part of a month, from Relationships
   expect(screen.getByText("type a whole month as YYYY-MM to run")).toBeInTheDocument();
   expect(new URL(window.location.href).searchParams.get("period")).toBe("2027-01");
   expect(screen.getByRole("button", { name: "Run scenario" })).toBeDisabled();
-  // Relationships' Run household reaches the same guard.
+  // Relationships' Run scenario reaches the same guard.
   const views = screen.getByRole("navigation", { name: "Workspace views" });
   fireEvent.click(within(views).getByRole("button", { name: "Relationships" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Run household" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
   const relationships = screen.getByRole("region", { name: "Immediate dependencies" });
   expect(await within(relationships).findByRole("alert")).toHaveTextContent("Type a whole month as YYYY-MM in the Month field to run.");
   expect(requests).toEqual([]);
@@ -471,14 +473,14 @@ it("shows a run error in Relationships after the graph has been visited", async 
   const views = await screen.findByRole("navigation", { name: "Workspace views" });
   fireEvent.click(within(views).getByRole("button", { name: "Graph" }));
   fireEvent.click(within(views).getByRole("button", { name: "Relationships" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Run household" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
   // The graph stage is hidden and inert here; the error must show where
   // the user ran.
   const relationships = screen.getByRole("region", { name: "Immediate dependencies" });
   expect(await within(relationships).findByRole("alert")).toHaveTextContent(/has no formula version at 2026-11-01\. Set the Month field/);
 });
 
-it("keeps a rollback 404's error in Relationships after Run household folds away", async () => {
+it("keeps a rollback 404's error in Relationships after Run scenario folds away", async () => {
   // A convention-mode scope with no added members: the 404 means the
   // deployment lost the root endpoint, so run readiness clears.
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ inputs: [], relationMembership: "convention", relations: [] });
@@ -486,10 +488,10 @@ it("keeps a rollback 404's error in Relationships after Run household folds away
   render(<GraphViewerApp />);
   const views = await screen.findByRole("navigation", { name: "Workspace views" });
   fireEvent.click(within(views).getByRole("button", { name: "Relationships" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Run household" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
   const relationships = screen.getByRole("region", { name: "Immediate dependencies" });
   expect(await within(relationships).findByRole("alert")).toHaveTextContent("Running composed views isn't available on this deployment yet.");
-  expect(screen.queryByRole("button", { name: "Run household" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Run scenario" })).not.toBeInTheDocument();
   expect(requests).toHaveLength(1);
 });
 
@@ -503,7 +505,7 @@ it("drops a corrective run error when the catalog it refreshes says Run is unava
   fireEvent.click(within(views).getByRole("button", { name: "Relationships" }));
   const unavailable = Object.assign(new Error("This source relates people to units in a way a scenario cannot represent yet."), { name: "RunUnavailableError" });
   vi.mocked(fetchRootCatalog).mockRejectedValueOnce(unavailable);
-  fireEvent.click(await screen.findByRole("button", { name: "Run household" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
   expect(await screen.findByText(/This source relates people to units in a way a scenario cannot represent yet\./)).toBeInTheDocument();
   expect(screen.getByText("Run unavailable.")).toBeInTheDocument();
   // The corrective instruction no longer applies: only Run unavailable stands.
@@ -520,7 +522,7 @@ it("keeps a newer run error when a pending catalog re-read finds Run unavailable
   let fail: (error: Error) => void = () => {};
   vi.mocked(fetchRootCatalog).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
   fireEvent.click(within(views).getByRole("button", { name: "Relationships" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Run household" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
   const relationships = () => screen.getByRole("region", { name: "Immediate dependencies" });
   expect(await within(relationships()).findByRole("alert")).toHaveTextContent("no longer declared");
   expect(requests).toHaveLength(1);
@@ -530,7 +532,7 @@ it("keeps a newer run error when a pending catalog re-read finds Run unavailable
   Object.defineProperty(month, "validity", { configurable: true, value: { badInput: true } });
   fireEvent.change(month, { target: { value: "" } });
   fireEvent.click(within(views).getByRole("button", { name: "Relationships" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Run household" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
   expect(await within(relationships()).findByRole("alert")).toHaveTextContent("Type a whole month as YYYY-MM in the Month field to run.");
   // The re-read then finds Run unavailable: it clears only the error that
   // asked for it, which is no longer the current one.
@@ -564,4 +566,126 @@ it("ignores a period= value that is not a month", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Run" }));
   expect((screen.getByLabelText("Month") as HTMLInputElement).value).toBe("");
   await waitFor(() => expect(new URL(window.location.href).searchParams.has("period")).toBe(false));
+});
+
+// ── Regulation scenarios: a compose link shared with a partner ──
+
+const regF26 = "us:regulations/12-cfr/1006/26";
+const regF38 = "us:regulations/12-cfr/1006/38";
+const conventionCatalog: RootCatalog = { inputs: [], relationMembership: "convention", relations: [] };
+const boolSlots = (graph: ProgramGraph) => graph.inputs.map((input) => ({ name: input.name, dtype: "bool", default: false, entity: input.entity ?? "Business" }));
+const openLink = (root: string, rule: string) =>
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(root)}&selection=${encodeURIComponent(`${root}#${rule}`)}&view=run`);
+/** Holds the run check (the root's input catalog) until the test answers it. */
+function holdRunCheck() {
+  const check: { answer: (catalog: RootCatalog) => void; fail: (error: Error) => void } = { answer: () => {}, fail: () => {} };
+  vi.mocked(fetchRootCatalog).mockImplementationOnce(() => new Promise((resolve, reject) => { check.answer = resolve; check.fail = reject; }));
+  return check;
+}
+const runTab = () => within(screen.getByRole("navigation", { name: "Workspace views" })).queryByRole("button", { name: "Run" });
+const graphTab = () => within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Graph" });
+
+it("opens a view=run link on Run when the run check answers after the graph", async () => {
+  composedGraph = regF1006_26;
+  openLink(regF26, "legal_action_prohibited");
+  const check = holdRunCheck();
+  stubCalculate(() => computed());
+  render(<GraphViewerApp />);
+  // The graph is up and the check is not: Run waits for it instead of
+  // reading "not checked yet" as "cannot run" and settling on Graph.
+  expect(await screen.findByText("Checking whether this rule can run…")).toBeInTheDocument();
+  expect(runTab()).toHaveAttribute("aria-current", "page");
+  expect(graphTab()).not.toHaveAttribute("aria-current");
+  check.answer(conventionCatalog);
+  expect(await screen.findByRole("button", { name: "Run scenario" })).toBeInTheDocument();
+  expect(runTab()).toHaveAttribute("aria-current", "page");
+  expect(screen.queryByText("Checking whether this rule can run…")).not.toBeInTheDocument();
+  expect(new URL(window.location.href).searchParams.get("view")).toBe("run");
+});
+
+it("leaves a view=run link for Graph once the run check refuses the scope", async () => {
+  composedGraph = regF1006_26;
+  openLink(regF26, "legal_action_prohibited");
+  const check = holdRunCheck();
+  stubCalculate(() => computed());
+  render(<GraphViewerApp />);
+  await screen.findByText("Checking whether this rule can run…");
+  check.fail(Object.assign(new Error("This source is not available in the runtime's serving catalog."), { name: "RunUnavailableError" }));
+  await waitFor(() => expect(graphTab()).toHaveAttribute("aria-current", "page"));
+  expect(runTab()).not.toBeInTheDocument();
+  expect(screen.getByText("Run unavailable.")).toBeInTheDocument();
+  expect(screen.queryByText("Checking whether this rule can run…")).not.toBeInTheDocument();
+});
+
+it("leaves a view=run link for Graph when the run check fails for another reason", async () => {
+  composedGraph = regF1006_26;
+  openLink(regF26, "legal_action_prohibited");
+  const check = holdRunCheck();
+  stubCalculate(() => computed());
+  render(<GraphViewerApp />);
+  await screen.findByText("Checking whether this rule can run…");
+  // A transient failure leaves readiness unknown: no longer checking, so
+  // the link must not wait in Run forever.
+  check.fail(new Error("The runtime could not check this source (503). Try again later."));
+  await waitFor(() => expect(graphTab()).toHaveAttribute("aria-current", "page"));
+  expect(screen.queryByText("Checking whether this rule can run…")).not.toBeInTheDocument();
+});
+
+it("asks only the facts the selected rule reads, says Scenario, and answers that rule", async () => {
+  composedGraph = regF1006_38;
+  openLink(regF38, "dispute_collection_must_cease");
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38) as Awaited<ReturnType<typeof fetchRootInputs>>);
+  const requests = stubCalculate(() => Response.json({
+    outputs: { duplicative_dispute: false, collection_overshadows_disclosed_rights: false, original_creditor_request_collection_must_cease: false, dispute_collection_must_cease: true, failure_to_dispute_is_legal_admission: false },
+    trace: [],
+  }));
+  render(<GraphViewerApp />);
+  const run = await screen.findByRole("region", { name: "Scenario workspace" });
+  // No household here: the entity is a business.
+  expect(within(run).getByRole("heading", { level: 2, name: "Scenario" })).toBeInTheDocument();
+  expect(within(run).queryByText(/household/i)).not.toBeInTheDocument();
+  expect(within(run).getByRole("navigation", { name: "Scenario composition" })).toBeInTheDocument();
+  expect(within(run).getByText("0 inputs answered · unanswered inputs use engine defaults")).toBeInTheDocument();
+  // The five facts 1006.38(d)(2) reads, not the module's eighteen.
+  const shown = () => within(screen.getByRole("region", { name: "Business inputs" })).getAllByRole("combobox").map((select) => select.closest("label")!.querySelector("span")!.textContent);
+  expect(shown().sort()).toEqual(DISPUTE_CEASE_INPUTS.map(humanizeRuleName).sort());
+  expect(within(run).getByText(/Showing the 5 inputs that feed/)).toHaveTextContent("Showing the 5 inputs that feed Dispute Collection Must Cease.");
+  // The rest stay one click away, after the five, under their own heading.
+  fireEvent.click(within(run).getByRole("button", { name: "Show all 18 inputs" }));
+  expect(shown()).toHaveLength(18);
+  expect(shown().slice(0, 5).sort()).toEqual(DISPUTE_CEASE_INPUTS.map(humanizeRuleName).sort());
+  const legends = within(run).getAllByRole("group").map((group) => group.querySelector("legend")?.textContent);
+  expect(legends).toEqual(["Feeds Dispute Collection Must Cease", "Other inputs"]);
+  fireEvent.click(within(run).getByRole("button", { name: "Show only those 5" }));
+  expect(shown()).toHaveLength(5);
+  // Search still reaches the inputs the narrowed list leaves out.
+  fireEvent.change(within(run).getByRole("searchbox", { name: "Find inputs across all entities" }), { target: { value: "model form" } });
+  expect(within(run).getByText("Activity Is Use Of Model Form B 1 In Manner Described In Section 1006 34 D 2")).toBeInTheDocument();
+  fireEvent.click(within(run).getByRole("button", { name: "Clear" }));
+  // Answer two of the five and run.
+  for (const name of ["written_dispute_submitted_within_validation_period", "dispute_received_by_debt_collector"]) {
+    fireEvent.change(within(run).getByRole("combobox", { name: new RegExp(`^${humanizeRuleName(name)}`) }), { target: { value: "true" } });
+  }
+  expect(within(run).getByText("2 inputs answered · unanswered inputs use engine defaults")).toBeInTheDocument();
+  fireEvent.click(within(run).getByRole("button", { name: "Run scenario" }));
+  // The result answers the rule the link selected, not the module's
+  // first-listed output.
+  const explanation = await screen.findByRole("region", { name: "Result explanation" });
+  expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent("Dispute Collection Must Cease");
+  expect(within(explanation).getByRole("heading", { level: 3 })).not.toHaveTextContent("Duplicative Dispute");
+  expect(requests[0]?.root).toBe(regF38);
+});
+
+it("keeps the whole form when the selected rule reads every input", async () => {
+  composedGraph = regF1006_26;
+  openLink(regF26, "legal_action_prohibited");
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_26) as Awaited<ReturnType<typeof fetchRootInputs>>);
+  stubCalculate(() => computed());
+  render(<GraphViewerApp />);
+  const run = await screen.findByRole("region", { name: "Scenario workspace" });
+  expect(within(screen.getByRole("region", { name: "Debt Collection Action inputs" })).getAllByRole("combobox")).toHaveLength(4);
+  expect(within(run).queryByText(/inputs that feed/)).not.toBeInTheDocument();
+  expect(within(run).queryByRole("button", { name: /Show all/ })).not.toBeInTheDocument();
 });
