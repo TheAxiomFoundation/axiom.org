@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
 import { GraphViewerApp } from "./viewer-app";
-import { fetchRootCatalog } from "./api";
+import { fetchAllPrograms, fetchInputMeta, fetchProgramGraph, fetchRootCatalog, fetchRootInputs } from "./api";
 
 const fixture = vi.hoisted(() => {
   const root = "us:statutes/26/22";
@@ -54,6 +54,8 @@ let composedGraph = graph;
 vi.mock("./api", async (original) => ({
   ...await original<typeof import("./api")>(),
   fetchAllPrograms: vi.fn(async () => []),
+  fetchProgramGraph: vi.fn(async () => graph),
+  fetchInputMeta: vi.fn(async () => ({ dtypes: {}, defaults: {} })),
   fetchComposedGraph: vi.fn(async () => ({ graph: composedGraph, files: [fixture.root], truncated: false })),
   fetchRootInputs: vi.fn(async () => [{ name: "payment_amount", dtype: "decimal", default: 0, entity: "Payment" }]),
   fetchRootCatalog: vi.fn(async () => ({ inputs: [], relationMembership: "explicit", relations: [describeRelation({ name: "payment_of_tax_unit", kind: "data_relation", data_relation: { arity: 2, arguments: ["TaxUnit", "Payment"] } }, fixture.root)] })),
@@ -564,4 +566,87 @@ it("ignores a period= value that is not a month", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Run" }));
   expect((screen.getByLabelText("Month") as HTMLInputElement).value).toBe("");
   await waitFor(() => expect(new URL(window.location.href).searchParams.has("period")).toBe(false));
+});
+
+// The inspector's "Default" row and its answer field, on the Graph view. The
+// law file's sample (7.25) differs from every default a runtime source names.
+const withSample = (sample: number): ProgramGraph => ({ ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit", sample }] });
+const amountSlot = (value: number) => ({ name: "payment_amount", dtype: "decimal", default: value, entity: "TaxUnit" });
+const amountMeta = (value: number) => ({ dtypes: { payment_amount: "number" }, defaults: { payment_amount: value } });
+const conventionCatalog = (inputs: ReturnType<typeof amountSlot>[] = []) => ({ inputs, relationMembership: "convention" as const, relations: [] });
+const inspector = () => document.querySelector(".node-inspector");
+const defaultRow = () => [...(inspector()?.querySelectorAll("dt") ?? [])].find((term) => term.textContent === "Default")?.nextElementSibling?.textContent;
+const answerPlaceholder = () => inspector()?.querySelector<HTMLInputElement>("input[type=number]")?.placeholder;
+const refusedRelation = () => Response.json({ error: "unknown_relation", message: "Relation payment_of_tax_unit is no longer declared." }, { status: 422 });
+
+it("names the runtime's default in the inspector's row and field, through a catalog re-read", async () => {
+  composedGraph = withSample(7.25);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce([amountSlot(1)]);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog());
+  let refuse = false;
+  stubCalculate(() => (refuse ? refusedRelation() : computed()));
+  render(<GraphViewerApp />);
+  const views = await screen.findByRole("navigation", { name: "Workspace views" });
+  fireEvent.click(within(views).getByRole("button", { name: "Relationships" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run household" }));
+  fireEvent.click(within(views).getByRole("button", { name: "Graph" }));
+  await waitFor(() => expect(answerPlaceholder()).toBe("default — 1"));
+  expect(defaultRow()).toBe("1");
+  // The server's inputs move with its relations: the re-read's default wins.
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog([amountSlot(2)]));
+  refuse = true;
+  fireEvent.click(document.querySelector(".results-rerun")!);
+  await waitFor(() => expect(answerPlaceholder()).toBe("default — 2"));
+  expect(defaultRow()).toBe("2");
+});
+
+it("keeps a re-read's default when the first catalog answer arrives late", async () => {
+  composedGraph = withSample(7.25);
+  let answer: (slots: ReturnType<typeof amountSlot>[]) => void = () => {};
+  vi.mocked(fetchRootInputs).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog());
+  stubCalculate(refusedRelation);
+  render(<GraphViewerApp />);
+  const views = await screen.findByRole("navigation", { name: "Workspace views" });
+  fireEvent.click(within(views).getByRole("button", { name: "Graph" }));
+  await waitFor(() => expect(defaultRow()).toBe("7.25"));
+  fireEvent.click(within(views).getByRole("button", { name: "Relationships" }));
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog([amountSlot(2)]));
+  fireEvent.click(await screen.findByRole("button", { name: "Run household" }));
+  fireEvent.click(within(views).getByRole("button", { name: "Graph" }));
+  await waitFor(() => expect(defaultRow()).toBe("2"));
+  await act(async () => answer([amountSlot(1)]));
+  expect(defaultRow()).toBe("2");
+});
+
+const pkg = (jurisdiction: string, programId: string) => ({ jurisdiction, programId, runtimeId: programId, mode: "package", status: "ready", defaultOutputs: [] });
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+/** Opens the first package (default 3) and returns its program switch. */
+async function openPackage(first: string, second: string) {
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", first), pkg("us-ny", second), pkg("uk", "universal-credit")]);
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(3));
+  vi.mocked(fetchProgramGraph).mockResolvedValueOnce(withSample(7.25));
+  vi.stubGlobal("fetch", async () => Response.json({ content: "" }));
+  window.history.replaceState({}, "", `/app?program=${encodeURIComponent(`us-co/${first}`)}&selection=${encodeURIComponent(fixture.input)}`);
+  render(<GraphViewerApp />);
+  await waitFor(() => expect(defaultRow()).toBe("3"));
+  return screen.getByTestId("program-switch-select");
+}
+
+it("keeps the next package's defaults off the graph still drawn when its own graph fails", async () => {
+  const programs = await openPackage("co-snap", "ny-snap");
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(9));
+  vi.mocked(fetchProgramGraph).mockRejectedValueOnce(new Error("graph request failed"));
+  fireEvent.change(programs, { target: { value: "us-ny/ny-snap" } });
+  await settle();
+  expect(defaultRow()).toBe("7.25");
+});
+
+it("drops the last package's defaults when the next graph lands before its metadata", async () => {
+  // The two packages share an id, so no program-id reset clears the registry.
+  const programs = await openPackage("snap", "snap");
+  vi.mocked(fetchInputMeta).mockImplementationOnce(() => new Promise(() => {}));
+  vi.mocked(fetchProgramGraph).mockResolvedValueOnce(withSample(11));
+  fireEvent.change(programs, { target: { value: "us-ny/snap" } });
+  await waitFor(() => expect(defaultRow()).toBe("11"));
 });

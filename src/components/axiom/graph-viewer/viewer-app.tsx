@@ -399,6 +399,10 @@ export function GraphViewerApp({
   // and default — the single source of truth for answer controls.
   // `options` and labels come from explicit enum metadata.
   const [inputMeta, setInputMeta] = useState<InputMeta>({ dtypes: {}, defaults: {} });
+  // The package whose metadata `inputMeta` last held.
+  const inputMetaOwner = useRef<string | null>(null);
+  // Counts catalog re-reads, so a late first answer cannot undo one.
+  const catalogReReads = useRef(0);
   // Bumped by Retry buttons — re-fires the program load effect after
   // a transient graph/registry failure.
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -1716,14 +1720,22 @@ export function GraphViewerApp({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    void fetchInputMeta(program).then((meta) => {
-      if (!cancelled) setInputMeta(meta);
-    });
+    const metaRequest = fetchInputMeta(program);
     fetchProgramGraph(program)
       .then((nextGraph) => {
         if (cancelled) return;
         graphJustLoaded.current = true;
         setGraph(nextGraph);
+        // A package's metadata waits for its graph, and another package's
+        // leaves when that graph lands: nodes on screen never carry the
+        // defaults of a package they do not belong to.
+        const owner = programKey(program);
+        if (inputMetaOwner.current !== owner) setInputMeta({ dtypes: {}, defaults: {} });
+        void metaRequest.then((meta) => {
+          if (cancelled) return;
+          inputMetaOwner.current = owner;
+          setInputMeta(meta);
+        });
         if (surveyPendingRef.current || !pendingFocusRef.current) {
           // The survey IS the default view: first render shows the
           // whole law (deep links with ?focus keep their scoped view).
@@ -1813,9 +1825,11 @@ export function GraphViewerApp({
         // for the run panel's controls.
         setInputMeta(censusInputMeta(filteredGraph.inputs));
         // Runtime metadata supplies input types, choices and presentation.
+        const reReads = catalogReReads.current;
         fetchRootInputs(fileLegalIdOf(composeFocus))
           .then((slots) => {
-            if (cancelled) return;
+            // A re-read has answered since: it is the newer catalog.
+            if (cancelled || catalogReReads.current !== reReads) return;
             if (slots.length === 0) return;
             setInputMeta((current) => withRuntimeInputs(current, slots));
           })
@@ -1893,7 +1907,12 @@ export function GraphViewerApp({
       .then((catalog) => {
         if (cancelled) return;
         setRootRelations({ relations: catalog.relations, mode: catalog.relationMembership });
-        if (!focusChanged) setRelationRoles((current) => reconcileRoles(current, catalog.relations));
+        if (!focusChanged) {
+          setRelationRoles((current) => reconcileRoles(current, catalog.relations));
+          // The inputs may have moved with the relations.
+          catalogReReads.current += 1;
+          setInputMeta((current) => withRuntimeInputs(current, catalog.inputs));
+        }
         rememberRunCapability(root, true);
         setComposeRunReady(true);
       })
@@ -3274,7 +3293,7 @@ export function GraphViewerApp({
                   ? inspectorDefaultValue(
                       input.name,
                       input.sample,
-                      inputMeta.defaults,
+                      inputMeta,
                     )
                   : undefined;
                 return shownDefault !== undefined && shownDefault !== null ? (
@@ -3853,12 +3872,14 @@ function InputOutlineBranch({
 /**
  * The input registry. `sampled` names the inputs whose entry in
  * `defaults` is still the compose census sample, because no runtime
- * source has supplied their default.
+ * source has supplied their default. `census` is the registry as seeded,
+ * which every catalog read starts from.
  */
 type InputMeta = {
   dtypes: Record<string, string>;
   defaults: Record<string, unknown>;
   sampled?: Record<string, true>;
+  census?: InputMeta;
   options?: Record<string, number[]>;
   optionLabels?: Record<string, Record<number, string>>;
   presentation?: Record<string, { category?: string; order?: number; label?: string }>;
@@ -3881,18 +3902,24 @@ export function censusInputMeta(
   return { dtypes, defaults, sampled };
 }
 
-/** The registry once the runtime catalog's slots replace census samples. */
+/**
+ * The registry once the runtime catalog's slots replace census samples.
+ * It starts from the census, so a later read drops what an earlier one
+ * supplied and this one does not.
+ */
 export function withRuntimeInputs(
   current: InputMeta,
   slots: Awaited<ReturnType<typeof fetchRootInputs>>,
 ): InputMeta {
+  const census = current.census ?? current;
   const merged = {
-    dtypes: { ...current.dtypes },
-    defaults: { ...current.defaults },
-    sampled: { ...current.sampled },
-    options: { ...current.options },
-    optionLabels: { ...current.optionLabels },
-    presentation: { ...current.presentation },
+    census,
+    dtypes: { ...census.dtypes },
+    defaults: { ...census.defaults },
+    sampled: { ...census.sampled },
+    options: { ...census.options },
+    optionLabels: { ...census.optionLabels },
+    presentation: { ...census.presentation },
   };
   for (const slot of slots) {
     merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
@@ -3920,31 +3947,28 @@ export function withRuntimeInputs(
 }
 
 /**
- * The value the inspector's "Default" row names. It prefers the default
- * the engine applies to a blank field (`meta.defaults`, which the runtime
- * catalog overwrites once it loads) and falls back to the compose census
- * sample only when no default is known. AnswerControl's "default — N"
- * placeholder reads the same `meta.defaults`, and names no value while
- * that value is only a sample, so the row and the field below it cannot
- * name two different defaults.
+ * The value the inspector's "Default" row names: the default a runtime
+ * source supplied, which AnswerControl's "default — N" placeholder reads
+ * too. Without one it is the node's own sample. The registry's sample is
+ * keyed by bare name and may belong to another node of that name.
  */
 export function inspectorDefaultValue(
   name: string,
   sample: unknown,
-  defaults: Record<string, unknown>,
+  meta: Pick<InputMeta, "defaults" | "sampled">,
 ): unknown {
-  const known = defaults[name];
+  const known = meta.sampled?.[name] ? undefined : meta.defaults[name];
   return known !== undefined && known !== null ? known : sample;
 }
 
 /**
  * The one control for answering a scenario input, typed by the input
- * registry: bools are a three-way select (default — X / true / false)
- * so the registry default stays visible and an explicit false is
- * distinguishable from "unanswered"; closed domains are selects over
- * the statute's own values; everything else is a number field. A number
- * field names a nonzero default in its placeholder ("default — 1"), so a
- * presumption the engine applies to a blank field is on screen.
+ * registry: bools are a two-option select, the default (named) and its
+ * opposite; closed domains are selects over the statute's own values;
+ * everything else is a number field. Outside `plainDefaults`, a number
+ * field names a finite, nonzero default that a runtime source supplied
+ * in its placeholder ("default — 1"), so a presumption the engine
+ * applies to a blank field is on screen.
  * `undefined` from onChange means "back to the default" — the caller
  * removes the entry from the scenario.
  */

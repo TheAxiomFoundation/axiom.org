@@ -13,8 +13,10 @@ vi.mock("@/lib/analytics", () => ({ trackAxiomEvent: vi.fn() }));
 
 afterEach(cleanup);
 
-// 42 USC 1396a(xx)'s run panel: the runtime catalog presumes 1 for the
-// minimum wage and the national unemployment rate, and 0 for income.
+// Part of 42 USC 1396a(xx)'s registry: the runtime catalog presumes 1 for
+// the minimum wage and the national unemployment rate, and 0 for income.
+// These tests render AnswerControl alone; viewer-app.test.tsx renders the
+// inspector around it.
 const meta = {
   dtypes: {
     applicable_minimum_wage_hourly_rate: "number",
@@ -69,13 +71,13 @@ it("leaves plain-default fields to show the default as their value", () => {
 // the same default the placeholder does, or it reads "Default 0" over
 // "default — 1".
 it("names the runtime default in the inspector row, not the census sample", () => {
-  expect(inspectorDefaultValue("applicable_minimum_wage_hourly_rate", 0, meta.defaults)).toBe(1);
-  expect(inspectorDefaultValue("monthly_income", 1200, meta.defaults)).toBe(0);
+  expect(inspectorDefaultValue("applicable_minimum_wage_hourly_rate", 0, meta)).toBe(1);
+  expect(inspectorDefaultValue("monthly_income", 1200, meta)).toBe(0);
 });
 
 it("falls back to the census sample when no default is known", () => {
-  expect(inspectorDefaultValue("county_unemployment_rate", 0.05, meta.defaults)).toBe(0.05);
-  expect(inspectorDefaultValue("county_unemployment_rate", undefined, { county_unemployment_rate: null })).toBeUndefined();
+  expect(inspectorDefaultValue("county_unemployment_rate", 0.05, meta)).toBe(0.05);
+  expect(inspectorDefaultValue("county_unemployment_rate", undefined, { defaults: { county_unemployment_rate: null } })).toBeUndefined();
 });
 
 // A composed view seeds its registry from the law file's sample values.
@@ -104,4 +106,26 @@ it("names no default while the value is only a census sample", () => {
   expect(placeholder(loaded, "reporting_period")).toBe("answer…");
   // The merge leaves the registry it was given untouched.
   expect(placeholder(seeded, "applicable_minimum_wage_hourly_rate")).toBe("answer…");
+  expect(seeded.defaults.applicable_minimum_wage_hourly_rate).toBe(7.25);
+});
+
+// The registry is keyed by bare name and keeps the first node's sample, so
+// a second node of that name must show its own until a default is known.
+it("shows each node its own sample until a runtime default is known", () => {
+  const seeded = censusInputMeta([{ name: "rate", sample: 7.25 }, { name: "rate", sample: 11 }]);
+  expect(inspectorDefaultValue("rate", 11, seeded)).toBe(11);
+  const loaded = withRuntimeInputs(seeded, [{ name: "rate", dtype: "decimal", default: 1, entity: "Person" }]);
+  expect(inspectorDefaultValue("rate", 11, loaded)).toBe(1);
+});
+
+it("drops what an earlier catalog read supplied and a later one does not", () => {
+  const seeded = censusInputMeta([{ name: "rate", sample: 7.25 }, { name: "kind", sample: 3 }]);
+  const slot = { dtype: "decimal", default: 1, entity: "Person" };
+  const first = withRuntimeInputs(seeded, [{ name: "rate", ...slot }, { name: "kind", ...slot, choices: [{ value: 1, label: "One" }] }]);
+  expect(first.options).toEqual({ kind: [1] });
+  const second = withRuntimeInputs(first, [{ name: "rate", ...slot, default: 2 }]);
+  expect(second.defaults).toEqual({ rate: 2, kind: 3 });
+  expect(second.sampled).toEqual({ kind: true });
+  expect(second.options).toEqual({});
+  expect(withRuntimeInputs(second, [])).toMatchObject({ defaults: { rate: 7.25, kind: 3 }, sampled: { rate: true, kind: true } });
 });
