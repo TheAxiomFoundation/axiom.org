@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pipelineAttempt } from "@/test/pipeline-attempt";
 import {
+  bundleCount,
   bundleHref,
   bundlesTabHref,
   documentType,
@@ -532,9 +533,21 @@ describe("measuredByPart", () => {
 describe("bundle links", () => {
   it("opens a bundle in the /ops Programs tab, and goes back to the tab's grid on its program", () => {
     expect(bundleHref("us-az/snap")).toBe("/ops?tab=programs&bundle=us-az/snap");
-    expect(bundleHref("us/snap", "provisions")).toBe("/ops?tab=programs&bundle=us/snap&count=provisions");
+    // Provisions is the count the tab opens in, so only documents is named.
+    expect(bundleHref("us/snap", "provisions")).toBe("/ops?tab=programs&bundle=us/snap");
+    expect(bundleHref("us/snap", "documents")).toBe("/ops?tab=programs&bundle=us/snap&count=documents");
     expect(bundlesTabHref("snap")).toBe("/ops?tab=programs&program=snap");
-    expect(bundlesTabHref("snap", "provisions")).toBe("/ops?tab=programs&program=snap&count=provisions");
+    expect(bundlesTabHref("snap", "provisions")).toBe("/ops?tab=programs&program=snap");
+    expect(bundlesTabHref("snap", "documents")).toBe("/ops?tab=programs&program=snap&count=documents");
     expect(bundlesTabHref(null)).toBe("/ops?tab=programs");
+  });
+
+  it("opens the tab on provisions unless the address asks for documents", () => {
+    expect(bundleCount(undefined)).toBe("provisions");
+    expect(bundleCount("documents")).toBe("documents");
+    // An older link named provisions, and still reads so.
+    expect(bundleCount("provisions")).toBe("provisions");
+    expect(bundleCount("anything")).toBe("provisions");
+    expect(bundleCount(["documents", "provisions"])).toBe("documents");
   });
 });

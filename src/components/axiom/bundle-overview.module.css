@@ -300,6 +300,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A state's own layer: the line a state's row leads with, darker than the bundle's under it. */
+.own {
+  color: var(--color-ink);
+}
+
 @media (max-width: 860px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
