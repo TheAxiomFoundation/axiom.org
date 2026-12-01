@@ -9,6 +9,7 @@ import {
   buildTimeline,
   captionFilters,
   caseFacts,
+  centerScroll,
   composeApiUrl,
   concatList,
   controlAnswer,
@@ -25,7 +26,10 @@ import {
   pickCalculation,
   rateWait,
   resolveCase,
+  resultRowProblems,
+  revealScroll,
   ruleUrl,
+  scrollMillis,
   sentFactProblems,
   splitCaption,
   stillTimes,
@@ -118,6 +122,13 @@ describe("normalizeScenario", () => {
     raw.steps[1] = { tab: "Run", caption: "result", lead: 0.4 } as never;
     raw.steps[3] = { run: { expect: { legal_action_prohibited: true } } } as never;
     expect(normalizeScenario(raw).steps[1]).toMatchObject({ captionWhen: "before", lead: 0.4 });
+  });
+
+  it("encodes at 25 fps unless the scenario says otherwise", () => {
+    expect(normalizeScenario(base()).video.fps).toBe(25);
+    expect(normalizeScenario({ ...base(), video: { fps: 30 } }).video.fps).toBe(30);
+    expect(problemsOf({ ...base(), video: { fps: 0 } })).toEqual(["video.fps: give a whole number from 1 to 60"]);
+    expect(problemsOf({ ...base(), video: { fps: 29.97 } })).toEqual(["video.fps: give a whole number from 1 to 60"]);
   });
 
   it("takes video options and checks captions against them", () => {
@@ -267,6 +278,57 @@ describe("compose graphs", () => {
 });
 
 describe("results", () => {
+  describe("the result table", () => {
+    const rows = [
+      { label: "Substance Use Disorder Stable Recovery Years Minimum", value: "5" },
+      { label: "Physical Mental Or Behavioral Health Condition Significantly Impairs Ability", value: "Not reported" },
+      { label: "Individual Has Serious Or Complex Medical Condition", value: "True" },
+      { label: "Household Income", value: "1,500" },
+    ];
+
+    it("shows each sent fact's row and its value", () => {
+      const out = resultRowProblems({ "Individual Has Serious Or Complex Medical Condition": controlAnswer("true"), household_income: controlAnswer("1500") }, rows);
+      expect(out).toEqual({ problems: [], show: ["Individual Has Serious Or Complex Medical Condition", "Household Income"], notReported: [], missing: [] });
+    });
+
+    it("fails a sent fact whose row shows another value", () => {
+      const out = resultRowProblems({ physical_mental_or_behavioral_health_condition_significantly_impairs_ability: controlAnswer("true") }, rows);
+      expect(out.problems).toEqual([expect.stringContaining('shows "Not reported", not "True"')]);
+      expect(out.show).toEqual(["Physical Mental Or Behavioral Health Condition Significantly Impairs Ability"]);
+    });
+
+    it("notes a fact left at its default that the table calls Not reported, and a fact with no row", () => {
+      const out = resultRowProblems({ "Physical Mental Or Behavioral Health Condition Significantly Impairs Ability": controlAnswer(""), "Some Deeper Input": controlAnswer("true") }, rows);
+      expect(out).toEqual({ problems: [], show: [], notReported: ["Physical Mental Or Behavioral Health Condition Significantly Impairs Ability"], missing: ["Some Deeper Input"] });
+    });
+  });
+
+  describe("scrolling", () => {
+    const view = { top: 224, bottom: 703 };
+
+    it("scrolls as little as shows every item, and not at all when they show", () => {
+      expect(revealScroll([{ top: 320, bottom: 350 }, { top: 560, bottom: 600 }], view)).toEqual({ scroll: 0, fits: true });
+      expect(revealScroll([{ top: 320, bottom: 350 }, { top: 755, bottom: 796 }], { top: 224, bottom: 783 })).toEqual({ scroll: 21, fits: true });
+      expect(revealScroll([{ top: 100, bottom: 140 }], view, { scrollTop: 500 })).toEqual({ scroll: -132, fits: true });
+    });
+
+    it("reports when the items can't show together", () => {
+      // The frailty table at 720 px: the headline would leave the top before the last row shows.
+      expect(revealScroll([{ top: 320, bottom: 350 }, { top: 755, bottom: 796 }], view)).toEqual({ scroll: 0, fits: false });
+      expect(revealScroll([{ top: 320, bottom: 350 }, { top: 680, bottom: 720 }], view, { scrollMax: 10 })).toEqual({ scroll: 0, fits: false });
+    });
+
+    it("centres an item within what the box can scroll", () => {
+      expect(centerScroll({ top: 900, bottom: 940 }, { top: 0, bottom: 720 })).toBe(560);
+      expect(centerScroll({ top: 900, bottom: 940 }, { top: 0, bottom: 720 }, { scrollTop: 0, scrollMax: 300 })).toBe(300);
+      expect(centerScroll({ top: -200, bottom: -160 }, { top: 0, bottom: 720 }, { scrollTop: 100 })).toBe(-100);
+    });
+
+    it("takes long enough to read as a scroll", () => {
+      expect([scrollMillis(20), scrollMillis(800), scrollMillis(-3000)]).toEqual([400, 780, 1000]);
+    });
+  });
+
   it("format values as the result panel does", () => {
     expect([formatValue(true), formatValue(false), formatValue(null), formatValue(5)]).toEqual(["True", "False", "Not reported", "5"]);
   });

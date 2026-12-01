@@ -302,6 +302,56 @@ if (log.failures.length) {
 // ---- The recorded take -----------------------------------------------------------
 
 const context = await browser.newContext({ viewport });
+// Scroll helpers the recorder calls in the page. measure() gives the screen
+// rect of each item and the visible part of the box that scrolls the first
+// one; scrollBy() scrolls that box by dy px over ms with easing.
+await context.addInitScript(() => {
+  const scroller = (el) => {
+    for (let p = el?.parentElement; p; p = p.parentElement) {
+      if (/(auto|scroll|overlay)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 1) return p;
+    }
+    return document.scrollingElement;
+  };
+  const view = (box) => {
+    if (box === document.scrollingElement) return { top: 0, bottom: window.innerHeight };
+    const r = box.getBoundingClientRect();
+    return { top: Math.max(r.top, 0), bottom: Math.min(r.bottom, window.innerHeight) };
+  };
+  window.__walkthrough = {
+    measure(el, items) {
+      const box = scroller(el);
+      return {
+        items: items.filter(Boolean).map((item) => {
+          const r = item.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom };
+        }),
+        view: view(box),
+        scrollTop: box.scrollTop,
+        scrollMax: box.scrollHeight - box.clientHeight,
+      };
+    },
+    scrollBy(el, dy, ms) {
+      const box = scroller(el);
+      const start = box.scrollTop;
+      const behavior = box.style.scrollBehavior;
+      box.style.scrollBehavior = "auto";
+      const ease = (f) => (f < 0.5 ? 4 * f * f * f : 1 - Math.pow(-2 * f + 2, 3) / 2);
+      return new Promise((resolve) => {
+        const began = performance.now();
+        const frame = (at) => {
+          const f = Math.min(1, (at - began) / ms);
+          box.scrollTop = start + dy * ease(f);
+          if (f < 1) requestAnimationFrame(frame);
+          else {
+            box.style.scrollBehavior = behavior;
+            resolve(box.scrollTop - start);
+          }
+        };
+        requestAnimationFrame(frame);
+      });
+    },
+  };
+});
 const page = await context.newPage();
 const t0 = Date.now();
 const now = () => (Date.now() - t0) / 1000;
@@ -377,8 +427,7 @@ const onScreen = (locator) =>
 // never hide the box. A target still covered fails the take.
 async function highlight(locator, what) {
   if (!(await onScreen(locator))) {
-    await locator.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
-    await page.waitForTimeout(250);
+    await scrollToCenter(locator);
     if (!(await onScreen(locator))) fail(`${what}: hidden behind another element on screen`);
   }
   await page.waitForTimeout(150);
@@ -403,8 +452,62 @@ async function bringIntoView(name) {
   const control = await findControl(name);
   await control.waitFor({ state: "visible", timeout: 20000 });
   if (await onScreen(control)) return;
-  await control.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
-  await page.waitForTimeout(400);
+  await scrollToCenter(control);
+}
+
+// Scrolls the box that holds the target so the target sits in the middle of
+// it, over lib.scrollMillis() with easing, so it reads as a scroll and not a
+// jump. A target that is still off screen (a box inside a box) falls back to
+// the browser's own jump.
+async function scrollToCenter(locator) {
+  const at = await locator.evaluate((el) => window.__walkthrough.measure(el, [el]));
+  const dy = lib.centerScroll(at.items[0], at.view, at);
+  if (Math.abs(dy) >= 1) await locator.evaluate((el, { dy, ms }) => window.__walkthrough.scrollBy(el, dy, ms), { dy, ms: lib.scrollMillis(dy) });
+  await page.waitForTimeout(150);
+  if (!(await onScreen(locator))) {
+    await locator.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
+    await page.waitForTimeout(250);
+  }
+}
+
+// After a run: each fact the run sent must show its value in the result
+// table, and its row must be on screen with the headline while the result
+// caption shows. The result panel scrolls (as little as it can) to show them.
+async function showResultFacts(stepIndex, record) {
+  const answers = Object.fromEntries([...setSoFar].map(([name, value]) => [name, lib.controlAnswer(value)]));
+  const rows = await sheet(page)
+    .locator(lib.SELECTORS.resultRows)
+    .evaluateAll((trs, sel) => trs.map((tr) => ({ label: tr.querySelector(sel.label)?.textContent?.trim() ?? "", value: tr.querySelector(sel.value)?.textContent?.trim() ?? "" })), { label: lib.SELECTORS.resultRowLabel, value: lib.SELECTORS.resultRowValue });
+  const table = lib.resultRowProblems(answers, rows);
+  for (const problem of table.problems) fail(`steps[${stepIndex}]: ${problem}`);
+  record.table = { show: table.show, notReported: table.notReported, missing: table.missing, scroll: 0 };
+  if (!table.show.length) return;
+  const args = { rows: lib.SELECTORS.resultRows, label: lib.SELECTORS.resultRowLabel, summary: lib.SELECTORS.resultSummary, want: table.show };
+  const measure = () =>
+    sheet(page).first().evaluate((el, a) => {
+      const wanted = new Set(a.want);
+      const rows = [...el.querySelectorAll(a.rows)].filter((tr) => wanted.has(tr.querySelector(a.label)?.textContent?.trim() ?? ""));
+      const headline = el.querySelector(a.summary);
+      return { ...window.__walkthrough.measure(rows[0] ?? headline, [headline, ...rows]), found: rows.length };
+    }, args);
+  const before = await measure();
+  if (before.found !== table.show.length) fail(`steps[${stepIndex}]: found ${before.found} of the ${table.show.length} result rows to show`);
+  const plan = lib.revealScroll(before.items, before.view, before);
+  if (!plan.fits) {
+    fail(`steps[${stepIndex}]: the result headline and the rows of the facts this run sent (${table.show.join("; ")}) don't fit on screen together; raise video.height`);
+    return;
+  }
+  if (Math.abs(plan.scroll) >= 1) {
+    await sheet(page).first().evaluate((el, a) => {
+      const row = [...el.querySelectorAll(a.rows)].find((tr) => a.want.includes(tr.querySelector(a.label)?.textContent?.trim() ?? ""));
+      return window.__walkthrough.scrollBy(row, a.dy, a.ms);
+    }, { ...args, dy: plan.scroll, ms: lib.scrollMillis(plan.scroll) });
+    await page.waitForTimeout(150);
+  }
+  record.table.scroll = Math.round(plan.scroll);
+  const after = await measure();
+  const check = lib.revealScroll(after.items, after.view, { ...after, margin: 0 });
+  if (!check.fits || Math.abs(check.scroll) >= 1) fail(`steps[${stepIndex}]: the rows of the facts this run sent are still off screen after the scroll`);
 }
 async function unhighlight() {
   await page.evaluate(() => document.getElementById("__walkthrough_highlight")?.remove()).catch(() => {});
@@ -513,6 +616,7 @@ async function runStep(step) {
   const headlineOk = lib.headlineMatches(headline, rule.rule, expected);
   record.headlineOk = headlineOk;
   if (!headlineOk) fail(`steps[${step.index}]: the result headline reads ${JSON.stringify(headline)}, not ${rule.rule} ${lib.formatValue(expected)}`);
+  await showResultFacts(step.index, record);
   log.runs.push(record);
   event(`run ${rule.rule}: api=${JSON.stringify(calc.outputs?.[rule.rule])} headline="${headline?.label} ${headline?.value}"`);
 }
@@ -628,11 +732,11 @@ if (VIDEO && firstPaint !== null) {
     const mp4 = path.join(OUT, `${scenario.name}.mp4`);
     execFileSync(
       "ffmpeg",
-      ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list, "-vf", [`fps=30`, `scale=${V.width}:${V.height}:flags=lanczos`, "setsar=1", ...filters].join(","), "-c:v", "libx264", "-preset", "slow", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", mp4],
+      ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list, "-vf", [`fps=${V.fps}`, `scale=${V.width}:${V.height}:flags=lanczos`, "setsar=1", ...filters].join(","), "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", mp4],
       { stdio: "inherit" },
     );
     const duration = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", mp4]).toString().trim());
-    const flashes = lib.findFlashes(pageFrames(mp4)).map((flash) => ({ t: Number((flash.frame / 30).toFixed(2)), frames: flash.span, diff: Number(flash.diff.toFixed(2)), back: Number(flash.back.toFixed(2)) }));
+    const flashes = lib.findFlashes(pageFrames(mp4)).map((flash) => ({ t: Number((flash.frame / V.fps).toFixed(2)), frames: flash.span, diff: Number(flash.diff.toFixed(2)), back: Number(flash.back.toFixed(2)) }));
     for (const flash of flashes) fail(`video: the page flashes for ${flash.frames} frame${flash.frames === 1 ? "" : "s"} at ${flash.t} s`);
     log.timeline = timeline;
     log.lead = lead;

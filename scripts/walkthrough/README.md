@@ -89,8 +89,9 @@ rules:
     tests: { ref: <rulespec-us commit sha> }   # repo and path derive for us: ids
 ```
 
-`video:` takes `width`, `height`, `band`, `font_size`, `line_gap`, `max_line`,
-`single_line_max` and `settle`.
+`video:` takes `width`, `height` (of the page; the band goes below it),
+`band`, `font_size`, `line_gap`, `max_line`, `single_line_max`, `settle` and
+`fps` (default 25, the screencast's own rate while the page moves).
 
 ## What a take checks
 
@@ -101,11 +102,21 @@ rules:
   recorded calculation slower than 6 seconds fails the take.
 - Runs wait for room under the calculate API's limit of 20 requests a minute.
 - Each run: the calculate answer and the result headline both match.
+- Each fact the run sent shows the value sent in the result table, and the
+  result panel scrolls, as little as it can, so those rows show with the
+  headline before the result caption. A take whose rows can't show with the
+  headline fails; raise `video.height`. A fact left at its default goes
+  unsent, and the table may call it "Not reported" (axiom.org#438); the run
+  log notes it under `runs[].table.notReported`, so set only facts the run
+  sends. A fact deeper than the rule's own inputs has no row
+  (`runs[].table.missing`).
 - Before each run, every field the scenario set must still show its value. The
   run must send each answered fact as the form shows it, and the engine must
   apply it.
 - Each control the recorder clicks or sets sits on screen with nothing drawn
-  over it. The recorder scrolls a hidden one to the middle of the screen first.
+  over it. The recorder scrolls a hidden one to the middle of the screen first,
+  over 0.4 to 1 second with easing (`scrollMillis` in `lib.mjs`), so it reads
+  as a scroll and not a jump.
 - Caption windows are half-open (`gte(t,from)*lt(t,to)`), so no frame shows
   two captions.
 - The video is built from Chrome's screencast frames (a JPEG each time the

@@ -17,6 +17,9 @@ export const DEFAULTS = Object.freeze({
   // A caption that describes something on screen (a loaded page, a result)
   // waits this long after it appears, so the viewer sees it first.
   settle: 1.0,
+  // Chrome's screencast sends about 25 frames a second while the page moves;
+  // a 30 fps video repeated every fifth frame, a hitch every 0.2 s.
+  fps: 25,
   // Default holds, in seconds, after each kind of step.
   openHold: 4.6,
   runHold: 4.8,
@@ -46,6 +49,9 @@ export const SELECTORS = Object.freeze({
   resultsSheet: 'section.results-sheet[role="status"]',
   resultSummary: "h3.result-summary",
   periodInput: "#run-period-input",
+  resultRows: "section.result-overview tbody tr",
+  resultRowLabel: 'th[scope="row"] > span',
+  resultRowValue: "td.result-calculation-value",
 });
 
 export const SOURCE_ANCHORS = Object.freeze([
@@ -62,6 +68,10 @@ export const SOURCE_ANCHORS = Object.freeze([
   { file: "src/components/axiom/graph-viewer/result-explanation.tsx", text: '<h3 className="result-summary"><span>{label}</span><strong>', why: "result headline" },
   { file: "src/components/axiom/graph-viewer/result-explanation.tsx", text: ">Edit inputs</button>", why: "Edit inputs button" },
   { file: "src/components/axiom/graph-viewer/result-explanation.tsx", text: 'return value ? "True" : "False"', why: "headline value format" },
+  { file: "src/components/axiom/graph-viewer/result-explanation.tsx", text: '<section className="result-overview" aria-label="Calculation overview">', why: "result table" },
+  { file: "src/components/axiom/graph-viewer/result-explanation.tsx", text: '<th scope="row"><span>{label(key)}</span>', why: "result table row label" },
+  { file: "src/components/axiom/graph-viewer/result-explanation.tsx", text: '<td className="result-calculation-value">{format(displayValue(key))}</td>', why: "result table row value" },
+  { file: "src/components/axiom/graph-viewer/result-explanation.tsx", text: 'if (value === undefined || value === null) return "Not reported";', why: "result table value for an unanswered input" },
   { file: "src/components/axiom/graph-viewer/household-composer.tsx", text: "<label key={`${item.id}:${field.name}`}><span>", why: "fact label" },
 ]);
 
@@ -130,12 +140,13 @@ export function normalizeScenario(raw) {
   if (raw.video !== undefined) {
     if (!isObject(raw.video)) problems.push("video: give a mapping");
     else {
-      const keys = { width: "width", height: "height", band: "band", font_size: "fontSize", line_gap: "lineGap", max_line: "maxLine", single_line_max: "singleLineMax", settle: "settle" };
+      const keys = { width: "width", height: "height", band: "band", font_size: "fontSize", line_gap: "lineGap", max_line: "maxLine", single_line_max: "singleLineMax", settle: "settle", fps: "fps" };
       for (const [key, value] of Object.entries(raw.video)) {
         if (!(key in keys)) problems.push(`video.${key}: unknown option (known: ${Object.keys(keys).join(", ")})`);
         else if (!isNumber(value) || value < 0) problems.push(`video.${key}: give a non-negative number`);
         else video[keys[key]] = value;
       }
+      if (!(Number.isInteger(video.fps) && video.fps >= 1 && video.fps <= 60)) problems.push("video.fps: give a whole number from 1 to 60");
     }
   }
 
@@ -434,6 +445,71 @@ export function sentFactProblems(expected, sent, applied) {
     else if (appliedNames && !appliedNames.has(name)) problems.push(`${name}: the run sent it, but the engine didn't apply it`);
   }
   return problems;
+}
+
+/**
+ * Checks the result table against the facts the run sent. answers maps each
+ * fact the scenario set on the open rule to controlAnswer() of its control;
+ * rows are the table's { label, value } texts. A sent fact's row must show the
+ * value sent. A fact left at its default goes unsent, and the table may call
+ * it "Not reported" (axiom.org#438); that is noted, not failed. A fact with no
+ * row (an input deeper than the rule's own) is noted too. `show` lists the
+ * labels of the rows a viewer should see: the sent facts'.
+ */
+export function resultRowProblems(answers, rows) {
+  const byName = new Map(rows.map((row) => [normalizeName(row.label), row]));
+  const out = { problems: [], show: [], notReported: [], missing: [] };
+  for (const [name, answer] of Object.entries(answers)) {
+    const row = byName.get(normalizeName(name));
+    if (!row) {
+      out.missing.push(name);
+      continue;
+    }
+    if (answer.isDefault) {
+      if (row.value === formatValue(undefined)) out.notReported.push(name);
+      continue;
+    }
+    out.show.push(row.label);
+    if (!tableShows(row.value, answer.value)) out.problems.push(`${name}: the result table shows ${JSON.stringify(row.value)}, not ${JSON.stringify(formatValue(answer.value))}`);
+  }
+  return out;
+}
+
+function tableShows(text, value) {
+  if (typeof value === "number") {
+    const shown = Number(String(text).replace(/,/g, ""));
+    return Number.isFinite(shown) && shown === value;
+  }
+  return text === formatValue(value);
+}
+
+/**
+ * How far to scroll a scroll box (positive is down) so that every item sits
+ * inside its visible part with `margin` px to spare, moving as little as
+ * possible. Items and view are { top, bottom } on screen; scrollTop and
+ * scrollMax bound the move. fits is false when no move shows them all.
+ */
+export function revealScroll(items, view, { scrollTop = 0, scrollMax = Infinity, margin = 8 } = {}) {
+  let lo = -scrollTop;
+  let hi = scrollMax - scrollTop;
+  for (const item of items) {
+    lo = Math.max(lo, item.bottom - view.bottom + margin);
+    hi = Math.min(hi, item.top - view.top - margin);
+  }
+  if (lo > hi) return { scroll: 0, fits: false };
+  return { scroll: lo > 0 ? lo : hi < 0 ? hi : 0, fits: true };
+}
+
+/** The scroll (positive is down) that brings an item to the middle of a
+ *  scroll box's visible part, bounded by how far the box can scroll. */
+export function centerScroll(item, view, { scrollTop = 0, scrollMax = Infinity } = {}) {
+  const want = (item.top + item.bottom) / 2 - (view.top + view.bottom) / 2;
+  return Math.min(Math.max(want, -scrollTop), scrollMax - scrollTop);
+}
+
+/** How long a scroll of dy px takes: long enough to read as a scroll. */
+export function scrollMillis(dy) {
+  return Math.round(Math.min(1000, Math.max(400, 300 + Math.abs(dy) * 0.6)));
 }
 
 /** Milliseconds to wait before a run so it has rateReserve requests of room
