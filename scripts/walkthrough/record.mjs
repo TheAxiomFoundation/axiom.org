@@ -20,6 +20,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as lib from "./lib.mjs";
 
 const arg = (name, fallback) => {
@@ -41,7 +42,10 @@ try {
   process.exit(2);
 }
 const OUT = path.resolve(arg("out", "out"));
-const FONT = process.env.CAPTION_FONT || "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
+// The caption font: Geist SemiBold from the app's own dependencies (bun install
+// puts it there), unless CAPTION_FONT names another. No fallback: a missing
+// font fails the take rather than drawing captions in some other face.
+const FONT = process.env.CAPTION_FONT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..", lib.DEFAULTS.captionFont);
 const VIDEO = !flag("no-video");
 const base = arg("base", scenario.base).replace(/\/$/, "");
 const V = scenario.video;
@@ -169,6 +173,23 @@ for (const step of scenario.steps) {
     step.expect = expect ?? {};
   }
 }
+// ---- Caption font: every line fits the band, in glyphs the font has --------
+
+if (VIDEO) {
+  if (!fs.existsSync(FONT)) {
+    fail(`caption font: ${FONT} is missing (bun install puts Geist there; CAPTION_FONT names another font file)`);
+  } else {
+    try {
+      const bytes = fs.readFileSync(FONT);
+      const fit = lib.captionFit(scenario.captions, V, lib.fontMetrics(bytes));
+      log.captionFont = { file: FONT, sha256: createHash("sha256").update(bytes).digest("hex"), size: V.fontSize, room: fit.room, lines: fit.lines };
+      for (const problem of fit.problems) fail(problem);
+    } catch (err) {
+      fail(`caption font ${FONT}: ${err.message}`);
+    }
+  }
+}
+
 if (log.failures.length) {
   writeLog();
   console.error("preflight failed; nothing recorded");

@@ -14,6 +14,20 @@ export const DEFAULTS = Object.freeze({
   // splits into two lines of at most maxLine characters each.
   singleLineMax: 56,
   maxLine: 62,
+  // The caption band's look, from the site's design tokens
+  // (packages/ui/src/styles/tokens.css): paper text (--color-paper) on an ink
+  // band (--color-ink), with an accent rule (--color-accent) along the band's
+  // top edge, in Geist Sans (--f-body, set in src/app/layout.tsx) at SemiBold.
+  // The font file comes from the app's own geist dependency, relative to the
+  // repository root; the CAPTION_FONT environment variable names another.
+  captionFont: "node_modules/geist/dist/fonts/geist-sans/Geist-SemiBold.ttf",
+  bandColor: "#1c1917",
+  textColor: "#faf9f6",
+  ruleColor: "#92400e",
+  ruleHeight: 4,
+  // Each caption line, measured in the caption font, must leave at least this
+  // much room at either side of the video.
+  sideMargin: 64,
   // A caption that describes something on screen (a loaded page, a result)
   // waits this long after it appears, so the viewer sees it first.
   settle: 1.0,
@@ -142,15 +156,21 @@ export function normalizeScenario(raw) {
   if (raw.video !== undefined) {
     if (!isObject(raw.video)) problems.push("video: give a mapping");
     else {
-      const keys = { width: "width", height: "height", band: "band", font_size: "fontSize", line_gap: "lineGap", max_line: "maxLine", single_line_max: "singleLineMax", settle: "settle", fps: "fps" };
+      const keys = { width: "width", height: "height", band: "band", font_size: "fontSize", line_gap: "lineGap", max_line: "maxLine", single_line_max: "singleLineMax", settle: "settle", fps: "fps", rule_height: "ruleHeight", side_margin: "sideMargin" };
+      const colors = { band_color: "bandColor", text_color: "textColor", rule_color: "ruleColor" };
       for (const [key, value] of Object.entries(raw.video)) {
-        if (!(key in keys)) problems.push(`video.${key}: unknown option (known: ${Object.keys(keys).join(", ")})`);
+        if (key in colors) {
+          if (typeof value !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value)) problems.push(`video.${key}: give a colour as "#rrggbb"`);
+          else video[colors[key]] = value;
+        } else if (!(key in keys)) problems.push(`video.${key}: unknown option (known: ${[...Object.keys(keys), ...Object.keys(colors)].join(", ")})`);
         else if (!isNumber(value) || value < 0) problems.push(`video.${key}: give a non-negative number`);
         else video[keys[key]] = value;
       }
       if (!(Number.isInteger(video.fps) && video.fps >= 1 && video.fps <= 60)) problems.push("video.fps: give a whole number from 1 to 60");
+      if (!Number.isInteger(video.ruleHeight)) problems.push("video.rule_height: give a whole number of pixels");
     }
   }
+  if (2 * video.fontSize + video.lineGap > video.band - video.ruleHeight) problems.push(`video.band: ${video.band} px is too short for two caption lines (2 x ${video.fontSize} + ${video.lineGap}) under a ${video.ruleHeight} px rule`);
 
   const rules = {};
   if (!isObject(raw.rules) || Object.keys(raw.rules).length === 0) problems.push("rules: name at least one rule to open");
@@ -606,14 +626,21 @@ function filterPath(file) {
   return file.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'");
 }
 
+/** "#rrggbb" as ffmpeg's 0xrrggbb. */
+function ffColor(hex) {
+  return `0x${hex.slice(1).toLowerCase()}`;
+}
+
 /**
- * ffmpeg filters that pad the video with a band below the page and draw each
- * caption in it, centred, during its window only (gte(t,from)*lt(t,to), so a
+ * ffmpeg filters that pad the video with a band below the page, draw the
+ * accent rule along the band's top edge, and draw each caption in the band
+ * under the rule, centred, during its window only (gte(t,from)*lt(t,to), so a
  * frame on a boundary shows one caption). Returns { filters, textFiles }:
  * textFiles is [{ path, text }] for the recorder to write first.
  */
-export function captionFilters(timeline, { width, height, band, fontSize, lineGap, font, singleLineMax, maxLine }, textPath) {
-  const filters = [`pad=${width}:${height + band}:0:0:color=0x1f1f22`];
+export function captionFilters(timeline, { width, height, band, fontSize, lineGap, font, singleLineMax, maxLine, bandColor, textColor, ruleColor, ruleHeight }, textPath) {
+  const filters = [`pad=${width}:${height + band}:0:0:color=${ffColor(bandColor)}`];
+  if (ruleHeight > 0) filters.push(`drawbox=x=0:y=${height}:w=${width}:h=${ruleHeight}:color=${ffColor(ruleColor)}:t=fill`);
   const textFiles = [];
   timeline.forEach((window, i) => {
     const lines = splitCaption(window.text, { singleLineMax, maxLine });
@@ -622,11 +649,115 @@ export function captionFilters(timeline, { width, height, band, fontSize, lineGa
     lines.forEach((line, j) => {
       const file = textPath(i, j);
       textFiles.push({ path: file, text: line });
-      const y = height + Math.round((band - blockHeight) / 2) + j * (fontSize + lineGap);
-      filters.push(`drawtext=fontfile=${filterPath(font)}:textfile=${filterPath(file)}:expansion=none:fontsize=${fontSize}:fontcolor=white:x=(w-text_w)/2:y=${y}:enable='${enable}'`);
+      const y = height + ruleHeight + Math.round((band - ruleHeight - blockHeight) / 2) + j * (fontSize + lineGap);
+      filters.push(`drawtext=fontfile=${filterPath(font)}:textfile=${filterPath(file)}:expansion=none:fontsize=${fontSize}:fontcolor=${ffColor(textColor)}:x=(w-text_w)/2:y=${y}:enable='${enable}'`);
     });
   });
   return { filters, textFiles };
+}
+
+/**
+ * Advance widths from a TrueType or OpenType font file's bytes (its head, hhea,
+ * hmtx and cmap tables), to measure caption lines in the font ffmpeg draws
+ * them with. Returns { unitsPerEm, glyph, advance }: glyph(codePoint) is the
+ * glyph id, 0 when the font has none; advance(glyphId) is in font units.
+ */
+export function fontMetrics(bytes) {
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (data.getUint32(0) === 0x74746366) throw new Error("font collections (.ttc) aren't supported; name a single font file");
+  const tables = {};
+  for (let i = 0; i < data.getUint16(4); i++) {
+    const at = 12 + i * 16;
+    const tag = String.fromCharCode(data.getUint8(at), data.getUint8(at + 1), data.getUint8(at + 2), data.getUint8(at + 3));
+    tables[tag] = data.getUint32(at + 8);
+  }
+  for (const tag of ["head", "hhea", "hmtx", "cmap"]) if (tables[tag] === undefined) throw new Error(`the font has no ${tag} table`);
+  const unitsPerEm = data.getUint16(tables.head + 18);
+  const numberOfHMetrics = data.getUint16(tables.hhea + 34);
+  // Glyphs past the last full metric share its advance.
+  const advance = (glyphId) => data.getUint16(tables.hmtx + 4 * Math.min(glyphId, numberOfHMetrics - 1));
+
+  // A Unicode cmap subtable: format 12 (all of Unicode) if there is one, else
+  // format 4 (the Basic Multilingual Plane).
+  const subtables = [];
+  for (let i = 0; i < data.getUint16(tables.cmap + 2); i++) {
+    const at = tables.cmap + 4 + i * 8;
+    const platform = data.getUint16(at);
+    const encoding = data.getUint16(at + 2);
+    const offset = tables.cmap + data.getUint32(at + 4);
+    if (platform === 0 || (platform === 3 && (encoding === 1 || encoding === 10))) subtables.push({ format: data.getUint16(offset), offset });
+  }
+  const sub = subtables.find((s) => s.format === 12) ?? subtables.find((s) => s.format === 4);
+  if (!sub) throw new Error("the font has no Unicode cmap (format 4 or 12)");
+
+  let glyph;
+  if (sub.format === 12) {
+    const groups = data.getUint32(sub.offset + 12);
+    glyph = (cp) => {
+      for (let i = 0; i < groups; i++) {
+        const at = sub.offset + 16 + i * 12;
+        if (cp < data.getUint32(at)) return 0;
+        if (cp <= data.getUint32(at + 4)) return data.getUint32(at + 8) + cp - data.getUint32(at);
+      }
+      return 0;
+    };
+  } else {
+    const segCount = data.getUint16(sub.offset + 6) / 2;
+    const ends = sub.offset + 14;
+    const starts = ends + 2 * segCount + 2;
+    const deltas = starts + 2 * segCount;
+    const ranges = deltas + 2 * segCount;
+    glyph = (cp) => {
+      if (cp > 0xffff) return 0;
+      for (let i = 0; i < segCount; i++) {
+        if (cp > data.getUint16(ends + 2 * i)) continue;
+        const start = data.getUint16(starts + 2 * i);
+        if (cp < start) return 0;
+        const delta = data.getUint16(deltas + 2 * i);
+        const rangeAt = ranges + 2 * i;
+        const range = data.getUint16(rangeAt);
+        if (range === 0) return (cp + delta) & 0xffff;
+        const id = data.getUint16(rangeAt + range + 2 * (cp - start));
+        return id === 0 ? 0 : (id + delta) & 0xffff;
+      }
+      return 0;
+    };
+  }
+  return { unitsPerEm, glyph, advance };
+}
+
+/** A line's width in pixels at fontSize, and the characters the font has no glyph for. */
+export function textWidth(text, metrics, fontSize) {
+  let units = 0;
+  const missing = [];
+  for (const ch of text) {
+    const id = metrics.glyph(ch.codePointAt(0));
+    if (id === 0) missing.push(ch);
+    units += metrics.advance(id);
+  }
+  return { width: (units * fontSize) / metrics.unitsPerEm, missing };
+}
+
+/**
+ * Measures each caption's lines, split as the band shows them, in the caption
+ * font. A line wider than the video less video.sideMargin at either side, or a
+ * character the font has no glyph for (ffmpeg would draw a box), is a problem.
+ * Widths sum the glyphs' advances and leave out kerning, so they can differ
+ * slightly from the drawn line; the margin absorbs that.
+ */
+export function captionFit(captions, video, metrics) {
+  const room = video.width - 2 * video.sideMargin;
+  const lines = [];
+  const problems = [];
+  for (const [id, text] of Object.entries(captions)) {
+    for (const line of splitCaption(text, video)) {
+      const { width, missing } = textWidth(line, metrics, video.fontSize);
+      lines.push({ id, text: line, width: Math.round(width) });
+      if (width > room) problems.push(`captions.${id}: "${line}" is ${Math.round(width)} px wide; the band leaves ${room} px (video.side_margin is ${video.sideMargin} px at each side)`);
+      if (missing.length) problems.push(`captions.${id}: the caption font has no glyph for ${[...new Set(missing)].map((ch) => JSON.stringify(ch)).join(", ")}`);
+    }
+  }
+  return { room, lines, problems };
 }
 
 /** When to take each caption's still from the finished video: inside its

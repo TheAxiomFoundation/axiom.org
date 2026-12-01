@@ -8,6 +8,7 @@ import {
   ScenarioError,
   buildTimeline,
   captionFilters,
+  captionFit,
   captureIntervals,
   caseFacts,
   centerScroll,
@@ -18,6 +19,7 @@ import {
   feedingInputs,
   findFlashes,
   focusProblems,
+  fontMetrics,
   formatValue,
   frameDiff,
   headlineMatches,
@@ -35,6 +37,7 @@ import {
   splitCaption,
   stillTimes,
   testsUrl,
+  textWidth,
   timelineProblems,
   valuesEqual,
 } from "./lib.mjs";
@@ -85,6 +88,12 @@ describe("checked-in scenarios", () => {
     expect(`${scenario.name}.yaml`).toBe(file);
   });
 
+  it.each(files)("%s's captions fit the band in the caption font", (file) => {
+    const scenario = normalizeScenario(yaml.load(fs.readFileSync(path.join(SCENARIOS, file), "utf8")));
+    const metrics = fontMetrics(fs.readFileSync(path.join(ROOT, DEFAULTS.captionFont)));
+    expect(captionFit(scenario.captions, scenario.video, metrics).problems).toEqual([]);
+  });
+
   it("the Reg F scenario keeps the demo's order, timing and results", () => {
     const scenario = normalizeScenario(yaml.load(fs.readFileSync(path.join(SCENARIOS, "reg-f-1006.yaml"), "utf8")));
     expect(scenario.regression).toBe(true);
@@ -130,6 +139,15 @@ describe("normalizeScenario", () => {
     expect(normalizeScenario({ ...base(), video: { fps: 30 } }).video.fps).toBe(30);
     expect(problemsOf({ ...base(), video: { fps: 0 } })).toEqual(["video.fps: give a whole number from 1 to 60"]);
     expect(problemsOf({ ...base(), video: { fps: 29.97 } })).toEqual(["video.fps: give a whole number from 1 to 60"]);
+  });
+
+  it("styles the band from the site's tokens unless the scenario says otherwise", () => {
+    expect(normalizeScenario(base()).video).toMatchObject({ bandColor: "#1c1917", textColor: "#faf9f6", ruleColor: "#92400e", ruleHeight: 4, sideMargin: 64 });
+    expect(normalizeScenario({ ...base(), video: { band_color: "#000000", rule_height: 0, side_margin: 40 } }).video).toMatchObject({ bandColor: "#000000", ruleHeight: 0, sideMargin: 40 });
+    expect(problemsOf({ ...base(), video: { text_color: "white" } })).toEqual(['video.text_color: give a colour as "#rrggbb"']);
+    expect(problemsOf({ ...base(), video: { rule_color: "#fff" } })).toEqual(['video.rule_color: give a colour as "#rrggbb"']);
+    expect(problemsOf({ ...base(), video: { rule_height: 2.5 } })).toEqual(["video.rule_height: give a whole number of pixels"]);
+    expect(problemsOf({ ...base(), video: { band: 70 } })).toEqual([expect.stringContaining("video.band: 70 px is too short for two caption lines")]);
   });
 
   it("takes video options and checks captions against them", () => {
@@ -458,16 +476,23 @@ describe("captions", () => {
       { id: "b", text: "Done", from: 5, to: null },
     ];
     const { filters, textFiles } = captionFilters(timeline, { ...DEFAULTS, font: "/fonts/Bold: A.ttf" }, (i, j) => `/out/captions/${i}-${j}.txt`);
-    expect(filters[0]).toBe("pad=1280:830:0:0:color=0x1f1f22");
+    // An ink band with a 4 px accent rule along its top edge.
+    expect(filters[0]).toBe("pad=1280:830:0:0:color=0x1c1917");
+    expect(filters[1]).toBe("drawbox=x=0:y=720:w=1280:h=4:color=0x92400e:t=fill");
+    const text = filters.slice(2);
     expect(textFiles.map((file) => file.text)).toEqual(["12 CFR 1006.26(b):", "suing or threatening to sue over a time-barred debt", "Done"]);
-    expect(filters[1]).toContain("enable='gte(t,0.300)*lt(t,5.000)'");
-    expect(filters[1]).toContain("fontfile=/fonts/Bold\\: A.ttf");
-    expect(filters.every((filter, i) => i === 0 || filter.includes("expansion=none"))).toBe(true);
-    expect(filters[3]).toContain("enable='gte(t,5.000)'");
-    // Two lines of 30 px with a 10 px gap, centred in the 110 px band.
-    expect(filters[1]).toContain(":y=740:");
-    expect(filters[2]).toContain(":y=780:");
-    expect(filters[3]).toContain(":y=760:");
+    expect(text[0]).toContain("enable='gte(t,0.300)*lt(t,5.000)'");
+    expect(text[0]).toContain("fontfile=/fonts/Bold\\: A.ttf");
+    expect(text.every((filter) => filter.startsWith("drawtext=") && filter.includes("expansion=none") && filter.includes("fontcolor=0xfaf9f6"))).toBe(true);
+    expect(text[2]).toContain("enable='gte(t,5.000)'");
+    // Two lines of 30 px with a 10 px gap, centred in the 106 px under the rule.
+    expect(text[0]).toContain(":y=742:");
+    expect(text[1]).toContain(":y=782:");
+    expect(text[2]).toContain(":y=762:");
+    // Without a rule the text centres in the whole band.
+    const plain = captionFilters(timeline, { ...DEFAULTS, ruleHeight: 0, font: "/f.ttf" }, (i, j) => `/c/${i}-${j}.txt`).filters;
+    expect(plain.some((filter) => filter.startsWith("drawbox"))).toBe(false);
+    expect(plain[1]).toContain(":y=740:");
   });
 
   it("take one still inside each window", () => {
@@ -529,5 +554,60 @@ describe("video", () => {
     const noisy = grey(100);
     noisy[0] = 103;
     expect(findFlashes([page, page, noisy, page])).toEqual([]);
+  });
+});
+
+// A three-glyph font: .notdef (500 units), A (600), and B and z, which sit past
+// the last full horizontal metric and so share its 600. The cmap maps A-B by
+// delta and z through the glyph id array, in format 4 or format 12.
+function tinyFont(format: 4 | 12): Buffer {
+  const u16 = (...values: number[]) => values.flatMap((v) => [(v >> 8) & 0xff, v & 0xff]);
+  const u32 = (...values: number[]) => values.flatMap((v) => [...u16(v >>> 16), ...u16(v & 0xffff)]);
+  const head = Array(54).fill(0);
+  head.splice(18, 2, ...u16(1000));
+  const hhea = Array(36).fill(0);
+  hhea.splice(34, 2, ...u16(2));
+  const hmtx = [...u16(500, 0, 600, 0), ...u16(0, 0)];
+  const subtable =
+    format === 4
+      ? // endCode, pad, startCode, idDelta (1 - 0x41, 0, 1), idRangeOffset (z: 4 bytes on to glyphIdArray), glyphIdArray
+        [...u16(4, 42, 0, 6, 4, 1, 2), ...u16(0x42, 0x7a, 0xffff), ...u16(0), ...u16(0x41, 0x7a, 0xffff), ...u16((1 - 0x41) & 0xffff, 0, 1), ...u16(0, 4, 0), ...u16(3)]
+      : [...u16(12, 0), ...u32(40, 0, 2), ...u32(0x41, 0x42, 1), ...u32(0x7a, 0x7a, 3)];
+  const cmap = [...u16(0, 1), ...u16(3, format === 4 ? 1 : 10), ...u32(12), ...subtable];
+  const tables: [string, number[]][] = [["cmap", cmap], ["head", head], ["hhea", hhea], ["hmtx", hmtx]];
+  const out = [...u32(0x00010000), ...u16(tables.length, 0, 0, 0)];
+  let offset = 12 + tables.length * 16;
+  for (const [tag, bytes] of tables) {
+    out.push(...[...tag].map((ch) => ch.charCodeAt(0)), ...u32(0, offset, bytes.length));
+    offset += bytes.length;
+  }
+  for (const [, bytes] of tables) out.push(...bytes);
+  return Buffer.from(out);
+}
+
+describe("caption font metrics", () => {
+  it.each([4, 12] as const)("read advances through a format %i cmap", (format) => {
+    const metrics = fontMetrics(tinyFont(format));
+    expect(metrics.unitsPerEm).toBe(1000);
+    expect(["A", "B", "z", "C", "~"].map((ch) => metrics.glyph(ch.codePointAt(0)!))).toEqual([1, 2, 3, 0, 0]);
+    expect([0, 1, 2, 3].map(metrics.advance)).toEqual([500, 600, 600, 600]);
+    expect(textWidth("ABz", metrics, 30)).toEqual({ width: 54, missing: [] });
+    expect(textWidth("AC", metrics, 30)).toEqual({ width: 33, missing: ["C"] });
+  });
+
+  it("fail a line too wide for the band, or a character the font lacks", () => {
+    const metrics = fontMetrics(tinyFont(4));
+    const video = { ...DEFAULTS, width: 200, sideMargin: 10 };
+    // 10 characters at 18 px are 180 px, which fits 200 - 2 x 10.
+    expect(captionFit({ a: "ABABABABAB" }, video, metrics)).toEqual({ room: 180, lines: [{ id: "a", text: "ABABABABAB", width: 180 }], problems: [] });
+    expect(captionFit({ a: "ABABABABABA" }, video, metrics).problems).toEqual(['captions.a: "ABABABABABA" is 198 px wide; the band leaves 180 px (video.side_margin is 10 px at each side)']);
+    expect(captionFit({ a: "AC" }, video, metrics).problems).toEqual(['captions.a: the caption font has no glyph for "C"']);
+  });
+
+  it("measure the default caption font, Geist SemiBold, from the app's dependencies", () => {
+    const metrics = fontMetrics(fs.readFileSync(path.join(ROOT, DEFAULTS.captionFont)));
+    expect([..."Aa1(.):'"].every((ch) => metrics.glyph(ch.codePointAt(0)!) > 0)).toBe(true);
+    expect(textWidth("W", metrics, 30).width).toBeGreaterThan(textWidth("i", metrics, 30).width);
+    expect(textWidth("ABC abc", metrics, 30).width).toBeCloseTo(textWidth("ABC ", metrics, 30).width + textWidth("abc", metrics, 30).width);
   });
 });

@@ -59,7 +59,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Install Chromium, ffmpeg and the caption font
+      - name: Install Chromium, ffmpeg and fallback fonts
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-dejavu-core

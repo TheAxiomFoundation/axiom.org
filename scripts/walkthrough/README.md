@@ -95,9 +95,23 @@ rules:
 sixth frame while the page moved, and a 25 fps encode repeated none;
 `video.capture` in the run log records the screencast's frame gaps).
 
+The caption band takes the site's look from its design tokens
+(`packages/ui/src/styles/tokens.css`): paper text (`#faf9f6`) on an ink band
+(`#1c1917`), with a 4 px accent rule (`#92400e`) along the band's top edge, in
+Geist Sans SemiBold at 30 px. `video:` can change `band_color`, `text_color`
+and `rule_color` (each `"#rrggbb"`), `rule_height` (0 drops the rule) and
+`side_margin` (default 64 px). The font file comes from the app's own `geist`
+dependency (`node_modules/geist/dist/fonts/geist-sans/Geist-SemiBold.ttf`,
+so run `bun install` first); the `CAPTION_FONT` environment variable names
+another. A missing font fails the take; there is no fallback face.
+
 ## What a take checks
 
-- Before recording: each link's compose graph has the rule as its only own and
+- Before recording: each caption line, measured in the caption font, fits the
+  band with `video.side_margin` to spare at either side, and the font has a
+  glyph for every character. Otherwise nothing is recorded. The run log keeps
+  each line's width under `captionFont.lines`.
+- Also before recording: each link's compose graph has the rule as its only own and
   terminal output (so the result panel headlines it), and every fact feeds the
   rule.
 - An unrecorded warm-up run per rule, so no cold compile shows on camera. A
