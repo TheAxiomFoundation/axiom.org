@@ -8,6 +8,7 @@ import {
   ScenarioError,
   buildTimeline,
   captionFilters,
+  captureIntervals,
   caseFacts,
   centerScroll,
   composeApiUrl,
@@ -297,6 +298,13 @@ describe("results", () => {
       expect(out.show).toEqual(["Physical Mental Or Behavioral Health Condition Significantly Impairs Ability"]);
     });
 
+    it("fails a sent fact whose label two rows carry", () => {
+      const twice = [...rows, { label: "Individual Has Serious Or Complex Medical Condition", value: "False" }];
+      const out = resultRowProblems({ "Individual Has Serious Or Complex Medical Condition": controlAnswer("true") }, twice);
+      expect(out.problems).toEqual([expect.stringContaining("2 result rows carry this label")]);
+      expect(out.show).toEqual([]);
+    });
+
     it("notes a fact left at its default that the table calls Not reported, and a fact with no row", () => {
       const out = resultRowProblems({ "Physical Mental Or Behavioral Health Condition Significantly Impairs Ability": controlAnswer(""), "Some Deeper Input": controlAnswer("true") }, rows);
       expect(out).toEqual({ problems: [], show: [], notReported: ["Physical Mental Or Behavioral Health Condition Significantly Impairs Ability"], missing: ["Some Deeper Input"] });
@@ -322,6 +330,11 @@ describe("results", () => {
       expect(centerScroll({ top: 900, bottom: 940 }, { top: 0, bottom: 720 })).toBe(560);
       expect(centerScroll({ top: 900, bottom: 940 }, { top: 0, bottom: 720 }, { scrollTop: 0, scrollMax: 300 })).toBe(300);
       expect(centerScroll({ top: -200, bottom: -160 }, { top: 0, bottom: 720 }, { scrollTop: 100 })).toBe(-100);
+    });
+
+    it("measures the screencast's frame gaps while the page moves", () => {
+      expect(captureIntervals([0, 0.04, 0.08, 0.12, 2.0, 2.04, 2.1])).toEqual({ gaps: 5, medianMs: 40, p90Ms: 60, maxMs: 60 });
+      expect(captureIntervals([0, 1, 2])).toEqual({ gaps: 0, medianMs: null, p90Ms: null, maxMs: null });
     });
 
     it("takes long enough to read as a scroll", () => {

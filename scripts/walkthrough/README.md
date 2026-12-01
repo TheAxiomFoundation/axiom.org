@@ -91,7 +91,9 @@ rules:
 
 `video:` takes `width`, `height` (of the page; the band goes below it),
 `band`, `font_size`, `line_gap`, `max_line`, `single_line_max`, `settle` and
-`fps` (default 25, the screencast's own rate while the page moves).
+`fps` (default 25: in takes on 2026-12-01 a 30 fps encode repeated every
+sixth frame while the page moved, and a 25 fps encode repeated none;
+`video.capture` in the run log records the screencast's frame gaps).
 
 ## What a take checks
 
@@ -104,8 +106,9 @@ rules:
 - Each run: the calculate answer and the result headline both match.
 - Each fact the run sent shows the value sent in the result table, and the
   result panel scrolls, as little as it can, so those rows show with the
-  headline before the result caption. A take whose rows can't show with the
-  headline fails; raise `video.height`. A fact left at its default goes
+  headline, with nothing drawn over them, before the result caption. A take
+  whose rows can't show with the headline fails; raise `video.height`. Two
+  rows with a sent fact's label fail it too. A fact left at its default goes
   unsent, and the table may call it "Not reported" (axiom.org#438); the run
   log notes it under `runs[].table.notReported`, so set only facts the run
   sends. A fact deeper than the rule's own inputs has no row

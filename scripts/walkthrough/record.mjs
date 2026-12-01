@@ -318,18 +318,28 @@ await context.addInitScript(() => {
     return { top: Math.max(r.top, 0), bottom: Math.min(r.bottom, window.innerHeight) };
   };
   window.__walkthrough = {
+    // covered counts the items whose middle point another element draws over.
     measure(el, items) {
       const box = scroller(el);
+      const kept = items.filter(Boolean);
+      const covered = kept.filter((item) => {
+        const r = item.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !(hit && (hit === item || item.contains(hit)));
+      }).length;
       return {
-        items: items.filter(Boolean).map((item) => {
+        items: kept.map((item) => {
           const r = item.getBoundingClientRect();
           return { top: r.top, bottom: r.bottom };
         }),
+        covered,
         view: view(box),
         scrollTop: box.scrollTop,
         scrollMax: box.scrollHeight - box.clientHeight,
       };
     },
+    // Resolves when the scroll ends, or ms + 1 s after it starts if the page
+    // stops painting frames, so a stalled page can't hang the take.
     scrollBy(el, dy, ms) {
       const box = scroller(el);
       const start = box.scrollTop;
@@ -337,17 +347,24 @@ await context.addInitScript(() => {
       box.style.scrollBehavior = "auto";
       const ease = (f) => (f < 0.5 ? 4 * f * f * f : 1 - Math.pow(-2 * f + 2, 3) / 2);
       return new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          box.scrollTop = start + dy;
+          box.style.scrollBehavior = behavior;
+          resolve(box.scrollTop - start);
+        };
         const began = performance.now();
         const frame = (at) => {
+          if (done) return;
           const f = Math.min(1, (at - began) / ms);
           box.scrollTop = start + dy * ease(f);
           if (f < 1) requestAnimationFrame(frame);
-          else {
-            box.style.scrollBehavior = behavior;
-            resolve(box.scrollTop - start);
-          }
+          else finish();
         };
         requestAnimationFrame(frame);
+        setTimeout(finish, ms + 1000);
       });
     },
   };
@@ -508,6 +525,7 @@ async function showResultFacts(stepIndex, record) {
   const after = await measure();
   const check = lib.revealScroll(after.items, after.view, { ...after, margin: 0 });
   if (!check.fits || Math.abs(check.scroll) >= 1) fail(`steps[${stepIndex}]: the rows of the facts this run sent are still off screen after the scroll`);
+  if (after.covered) fail(`steps[${stepIndex}]: something is drawn over ${after.covered} of the result headline and the rows of the facts this run sent`);
 }
 async function unhighlight() {
   await page.evaluate(() => document.getElementById("__walkthrough_highlight")?.remove()).catch(() => {});
@@ -740,7 +758,7 @@ if (VIDEO && firstPaint !== null) {
     for (const flash of flashes) fail(`video: the page flashes for ${flash.frames} frame${flash.frames === 1 ? "" : "s"} at ${flash.t} s`);
     log.timeline = timeline;
     log.lead = lead;
-    log.video = { file: path.basename(mp4), seconds: duration, width: V.width, height: V.height + V.band, screencastFrames: capture.frames.length, flashes, bytes: fs.statSync(mp4).size, sha256: createHash("sha256").update(fs.readFileSync(mp4)).digest("hex") };
+    log.video = { file: path.basename(mp4), seconds: duration, width: V.width, height: V.height + V.band, fps: V.fps, screencastFrames: capture.frames.length, capture: lib.captureIntervals(capture.frames.map((frame) => frame.t)), flashes, bytes: fs.statSync(mp4).size, sha256: createHash("sha256").update(fs.readFileSync(mp4)).digest("hex") };
     lib.stillTimes(timeline, duration).forEach(({ id, t }, i) => {
       execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", t.toFixed(3), "-i", mp4, "-frames:v", "1", path.join(OUT, "frames", `${String(i + 1).padStart(2, "0")}-${id}.png`)]);
     });

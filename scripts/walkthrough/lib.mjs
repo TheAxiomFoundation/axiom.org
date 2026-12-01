@@ -17,8 +17,10 @@ export const DEFAULTS = Object.freeze({
   // A caption that describes something on screen (a loaded page, a result)
   // waits this long after it appears, so the viewer sees it first.
   settle: 1.0,
-  // Chrome's screencast sends about 25 frames a second while the page moves;
-  // a 30 fps video repeated every fifth frame, a hitch every 0.2 s.
+  // Frames a second in the video. In takes on 2026-12-01 a 30 fps encode
+  // repeated every sixth frame while the page moved (a hitch every 0.2 s)
+  // and a 25 fps encode repeated none. video.capture in the run log records
+  // the screencast's frame intervals, to check this against.
   fps: 25,
   // Default holds, in seconds, after each kind of step.
   openHold: 4.6,
@@ -457,10 +459,16 @@ export function sentFactProblems(expected, sent, applied) {
  * labels of the rows a viewer should see: the sent facts'.
  */
 export function resultRowProblems(answers, rows) {
-  const byName = new Map(rows.map((row) => [normalizeName(row.label), row]));
+  const byName = new Map();
+  for (const row of rows) byName.set(normalizeName(row.label), [...(byName.get(normalizeName(row.label)) ?? []), row]);
   const out = { problems: [], show: [], notReported: [], missing: [] };
   for (const [name, answer] of Object.entries(answers)) {
-    const row = byName.get(normalizeName(name));
+    const matches = byName.get(normalizeName(name)) ?? [];
+    if (matches.length > 1) {
+      out.problems.push(`${name}: ${matches.length} result rows carry this label, so the take can't tell which one shows it`);
+      continue;
+    }
+    const row = matches[0];
     if (!row) {
       out.missing.push(name);
       continue;
@@ -505,6 +513,23 @@ export function revealScroll(items, view, { scrollTop = 0, scrollMax = Infinity,
 export function centerScroll(item, view, { scrollTop = 0, scrollMax = Infinity } = {}) {
   const want = (item.top + item.bottom) / 2 - (view.top + view.bottom) / 2;
   return Math.min(Math.max(want, -scrollTop), scrollMax - scrollTop);
+}
+
+/**
+ * The screencast's frame intervals while the page moves, in ms: the gaps
+ * between consecutive frames under `motionGap` seconds (Chrome sends a frame
+ * only when the page changes, so longer gaps are still screens).
+ */
+export function captureIntervals(times, { motionGap = 0.2 } = {}) {
+  const gaps = [];
+  for (let i = 1; i < times.length; i++) {
+    const gap = times[i] - times[i - 1];
+    if (gap > 0 && gap < motionGap) gaps.push(gap * 1000);
+  }
+  if (!gaps.length) return { gaps: 0, medianMs: null, p90Ms: null, maxMs: null };
+  gaps.sort((a, b) => a - b);
+  const at = (q) => Number(gaps[Math.min(gaps.length - 1, Math.floor(q * gaps.length))].toFixed(1));
+  return { gaps: gaps.length, medianMs: at(0.5), p90Ms: at(0.9), maxMs: Number(gaps[gaps.length - 1].toFixed(1)) };
 }
 
 /** How long a scroll of dy px takes: long enough to read as a scroll. */
