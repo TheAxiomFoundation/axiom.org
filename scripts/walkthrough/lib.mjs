@@ -14,8 +14,8 @@ export const DEFAULTS = Object.freeze({
   // splits into two lines of at most maxLine characters each.
   singleLineMax: 56,
   maxLine: 62,
-  // Video frames trail wall-clock events by up to about 0.9 s, so a caption
-  // that describes something on screen waits this long after it appears.
+  // A caption that describes something on screen (a loaded page, a result)
+  // waits this long after it appears, so the viewer sees it first.
   settle: 1.0,
   // Default holds, in seconds, after each kind of step.
   openHold: 4.6,
@@ -536,4 +536,64 @@ export function stillTimes(timeline, duration) {
     const t = window.from + Math.min((end - window.from) / 2, 2.5);
     return { id: window.id, t: Math.max(0, Math.min(t, duration - 0.05)) };
   });
+}
+
+/**
+ * An ffconcat list that plays the screencast's frames on the video's clock.
+ * Frames are { file, t }, t in seconds on the take's clock, in order; Chrome
+ * sends one only when the page changes, so each holds until the next. The
+ * video runs from `from` to `to`: the frame showing at `from` opens it.
+ */
+export function concatList(frames, from, to) {
+  if (!(to > from)) throw new Error(`the video would end (${to}) before it starts (${from})`);
+  let first = 0;
+  for (let i = 0; i < frames.length; i++) if (frames[i].t <= from) first = i;
+  const kept = frames.slice(first).filter((frame, i) => i === 0 || frame.t < to);
+  if (!kept.length) throw new Error("the screencast sent no frames");
+  const quote = (file) => `'${file.replace(/'/g, "'\\''")}'`;
+  const lines = ["ffconcat version 1.0"];
+  kept.forEach((frame, i) => {
+    const start = i === 0 ? from : frame.t;
+    const end = i + 1 < kept.length ? kept[i + 1].t : to;
+    if (end - start <= 0) return;
+    lines.push(`file ${quote(frame.file)}`, `duration ${(end - start).toFixed(6)}`);
+  });
+  // The concat demuxer drops the last entry's duration unless the file repeats.
+  lines.push(`file ${quote(kept[kept.length - 1].file)}`);
+  return `${lines.join("\n")}\n`;
+}
+
+/** Mean absolute difference of two equal-length 8-bit grey frames. */
+export function frameDiff(a, b) {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+  return sum / a.length;
+}
+
+/**
+ * One- or two-frame flashes in the page: a frame that differs from the one
+ * before it while the frame one or two later matches that earlier frame
+ * again. (Playwright's own recording blinked this way at each VP8 keyframe,
+ * every 5.12 s.) Returns [{ frame, span, diff, back }], frame 0-based.
+ * The defaults suit 160x90 grey frames: on three takes made that way the
+ * flashes measured 0.32 to 0.94 against the frame before and 0.01 to 0.21
+ * against the frame after, and nothing else in them matched.
+ */
+export function findFlashes(frames, { threshold = 0.3, ratio = 0.3 } = {}) {
+  const hits = [];
+  for (let i = 1; i + 1 < frames.length; i++) {
+    const diff = frameDiff(frames[i - 1], frames[i]);
+    if (diff < threshold) continue;
+    for (const span of [1, 2]) {
+      const j = i + span;
+      if (j >= frames.length) break;
+      const back = frameDiff(frames[i - 1], frames[j]);
+      if (back < diff * ratio) {
+        hits.push({ frame: i, span, diff, back });
+        i = j - 1;
+        break;
+      }
+    }
+  }
+  return hits;
 }

@@ -301,13 +301,41 @@ if (log.failures.length) {
 
 // ---- The recorded take -----------------------------------------------------------
 
-const context = await browser.newContext({
-  viewport,
-  ...(VIDEO ? { recordVideo: { dir: path.join(OUT, "raw"), size: viewport } } : {}),
-});
+const context = await browser.newContext({ viewport });
 const page = await context.newPage();
 const t0 = Date.now();
 const now = () => (Date.now() - t0) / 1000;
+
+// The video comes from Chrome's screencast: a JPEG each time the page
+// changes, stamped with when Chrome drew it. Playwright's recordVideo
+// re-encodes the same frames as VP8 at 1 Mbit/s with a keyframe every 5.12 s,
+// and each keyframe came out washed out for a frame or two: a visible blink.
+async function startCapture(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const cdp = await context.newCDPSession(page);
+  const frames = [];
+  const writes = [];
+  cdp.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
+    const received = Date.now() / 1000;
+    const drawn = metadata?.timestamp;
+    // Chrome's stamp is wall-clock seconds; fall back to arrival if it is missing or far off.
+    const t = (typeof drawn === "number" && Math.abs(drawn - received) < 2 ? drawn : received) - t0 / 1000;
+    const file = path.join(dir, `${String(frames.length).padStart(6, "0")}.jpg`);
+    frames.push({ file, t });
+    writes.push(fs.promises.writeFile(file, Buffer.from(data, "base64")));
+    cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
+  });
+  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 92, maxWidth: viewport.width, maxHeight: viewport.height, everyNthFrame: 1 });
+  return {
+    frames,
+    async stop() {
+      await cdp.send("Page.stopScreencast").catch(() => {});
+      await Promise.all(writes);
+      await cdp.detach().catch(() => {});
+    },
+  };
+}
+const capture = VIDEO ? await startCapture(path.join(OUT, "raw")) : null;
 const event = (e) => {
   log.events.push({ t: now(), e });
   console.log(`${now().toFixed(1)}s ${e}`);
@@ -368,6 +396,15 @@ async function highlight(locator, what) {
     }, box);
   }
   await page.waitForTimeout(700);
+}
+// Scrolls a form field to the middle of the screen if it is off screen or
+// covered, without drawing a box (setFact draws one when it acts).
+async function bringIntoView(name) {
+  const control = await findControl(name);
+  await control.waitFor({ state: "visible", timeout: 20000 });
+  if (await onScreen(control)) return;
+  await control.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
+  await page.waitForTimeout(400);
 }
 async function unhighlight() {
   await page.evaluate(() => document.getElementById("__walkthrough_highlight")?.remove()).catch(() => {});
@@ -484,6 +521,9 @@ let firstPaint = null;
 try {
   for (const step of scenario.steps) {
     if (step.captionWhen === "before") {
+      // A caption about a field shows once that field is on screen.
+      const first = step.kind === "set" || step.kind === "set_case" ? Object.keys(step.facts)[0] : null;
+      if (first) await bringIntoView(first);
       await showCaption(step.caption);
       await pause(step.lead);
     }
@@ -560,32 +600,49 @@ try {
 }
 
 log.end = now();
-const video = VIDEO ? page.video() : null;
+if (capture) await capture.stop();
 await context.close();
 await browser.close();
 
 // ---- Burn the captions into a band under the page -------------------------------
 
+// The page area of the finished video as 160x90 grey frames, for the flash check.
+function pageFrames(mp4) {
+  const w = 160;
+  const h = Math.round((V.height * w) / V.width);
+  const raw = execFileSync("ffmpeg", ["-v", "error", "-i", mp4, "-vf", `crop=${V.width}:${V.height}:0:0,scale=${w}:${h},format=gray`, "-f", "rawvideo", "-"], { maxBuffer: 512 * 1024 * 1024 });
+  const frames = [];
+  for (let at = 0; at + w * h <= raw.length; at += w * h) frames.push(raw.subarray(at, at + w * h));
+  return frames;
+}
+
 if (VIDEO && firstPaint !== null) {
-  const raw = await video.path();
-  const lead = Math.max(0, firstPaint - 0.3);
-  const timeline = lib.buildTimeline(log.captions, lead);
-  for (const problem of lib.timelineProblems(timeline)) fail(`timeline: ${problem}`);
-  const { filters, textFiles } = lib.captionFilters(timeline, { ...V, font: FONT }, (i, j) => path.join(OUT, "captions", `${i}-${j}.txt`));
-  for (const file of textFiles) fs.writeFileSync(file.path, file.text);
-  const mp4 = path.join(OUT, `${scenario.name}.mp4`);
-  execFileSync(
-    "ffmpeg",
-    ["-y", "-loglevel", "error", "-ss", lead.toFixed(3), "-i", raw, "-vf", filters.join(","), "-r", "30", "-c:v", "libx264", "-preset", "slow", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", mp4],
-    { stdio: "inherit" },
-  );
-  const duration = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", mp4]).toString().trim());
-  log.timeline = timeline;
-  log.lead = lead;
-  log.video = { file: path.basename(mp4), seconds: duration, width: V.width, height: V.height + V.band, bytes: fs.statSync(mp4).size, sha256: createHash("sha256").update(fs.readFileSync(mp4)).digest("hex") };
-  lib.stillTimes(timeline, duration).forEach(({ id, t }, i) => {
-    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", t.toFixed(3), "-i", mp4, "-frames:v", "1", path.join(OUT, "frames", `${String(i + 1).padStart(2, "0")}-${id}.png`)]);
-  });
+  try {
+    const lead = Math.max(0, firstPaint - 0.3);
+    const timeline = lib.buildTimeline(log.captions, lead);
+    for (const problem of lib.timelineProblems(timeline)) fail(`timeline: ${problem}`);
+    const { filters, textFiles } = lib.captionFilters(timeline, { ...V, font: FONT }, (i, j) => path.join(OUT, "captions", `${i}-${j}.txt`));
+    for (const file of textFiles) fs.writeFileSync(file.path, file.text);
+    const list = path.join(OUT, "raw", "frames.ffconcat");
+    fs.writeFileSync(list, lib.concatList(capture.frames, lead, log.end));
+    const mp4 = path.join(OUT, `${scenario.name}.mp4`);
+    execFileSync(
+      "ffmpeg",
+      ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list, "-vf", [`fps=30`, `scale=${V.width}:${V.height}:flags=lanczos`, "setsar=1", ...filters].join(","), "-c:v", "libx264", "-preset", "slow", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", mp4],
+      { stdio: "inherit" },
+    );
+    const duration = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", mp4]).toString().trim());
+    const flashes = lib.findFlashes(pageFrames(mp4)).map((flash) => ({ t: Number((flash.frame / 30).toFixed(2)), frames: flash.span, diff: Number(flash.diff.toFixed(2)), back: Number(flash.back.toFixed(2)) }));
+    for (const flash of flashes) fail(`video: the page flashes for ${flash.frames} frame${flash.frames === 1 ? "" : "s"} at ${flash.t} s`);
+    log.timeline = timeline;
+    log.lead = lead;
+    log.video = { file: path.basename(mp4), seconds: duration, width: V.width, height: V.height + V.band, screencastFrames: capture.frames.length, flashes, bytes: fs.statSync(mp4).size, sha256: createHash("sha256").update(fs.readFileSync(mp4)).digest("hex") };
+    lib.stillTimes(timeline, duration).forEach(({ id, t }, i) => {
+      execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", t.toFixed(3), "-i", mp4, "-frames:v", "1", path.join(OUT, "frames", `${String(i + 1).padStart(2, "0")}-${id}.png`)]);
+    });
+  } catch (err) {
+    fail(`video: ${err?.message ?? err}`);
+  }
   fs.rmSync(path.join(OUT, "raw"), { recursive: true, force: true });
 }
 

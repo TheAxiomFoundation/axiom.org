@@ -73,9 +73,10 @@ Steps, one action each:
 
 Any step can carry `caption: <id>` and `hold: <seconds>` (the wait after the
 step). On `open` and `run` the caption shows once the page or result is on
-screen, after `video.settle` seconds (default 1.0), because recorded frames
-trail the browser by up to about a second. On other steps it shows first, and
-the action follows after `lead` seconds (default 0.9).
+screen, after `video.settle` seconds (default 1.0), so the viewer sees it
+first. On other steps it shows first, and the action follows after `lead`
+seconds (default 0.9). On `set` and `set_case` the first field scrolls into
+view before its caption shows.
 
 To seed facts from companion tests, give the rule a tests source pinned to a
 commit, so the video can't drift with the tests:
@@ -107,6 +108,12 @@ rules:
   over it. The recorder scrolls a hidden one to the middle of the screen first.
 - Caption windows are half-open (`gte(t,from)*lt(t,to)`), so no frame shows
   two captions.
+- The video is built from Chrome's screencast frames (a JPEG each time the
+  page changes, stamped with when Chrome drew it), not Playwright's
+  `recordVideo`, whose VP8 keyframes washed the page out for a frame or two
+  every 5.12 seconds. A finished video whose page flashes for one or two
+  frames and then returns to what it showed before fails the take
+  (`findFlashes` in `lib.mjs`; `video.flashes` in the run log).
 
 `lib.test.ts` runs with the app's tests. It checks that the DOM anchors the
 recorder relies on (`SOURCE_ANCHORS` in `lib.mjs`) are still in the app's

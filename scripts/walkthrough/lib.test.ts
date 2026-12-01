@@ -10,11 +10,14 @@ import {
   captionFilters,
   caseFacts,
   composeApiUrl,
+  concatList,
   controlAnswer,
   defaultTestsSource,
   feedingInputs,
+  findFlashes,
   focusProblems,
   formatValue,
+  frameDiff,
   headlineMatches,
   matchFacts,
   normalizeName,
@@ -397,5 +400,59 @@ describe("captions", () => {
       { id: "a", t: 1.5 },
       { id: "b", t: 4.5 },
     ]);
+  });
+});
+
+describe("video", () => {
+  const frames = [
+    { file: "/out/raw/000000.jpg", t: 0.5 },
+    { file: "/out/raw/000001.jpg", t: 2.0 },
+    { file: "/out/raw/it's.jpg", t: 3.0 },
+    { file: "/out/raw/000003.jpg", t: 9.0 },
+  ];
+
+  it("play each screencast frame until the next, from the frame showing at the start", () => {
+    expect(concatList(frames, 1.5, 4.0).split("\n")).toEqual([
+      "ffconcat version 1.0",
+      "file '/out/raw/000000.jpg'",
+      "duration 0.500000",
+      "file '/out/raw/000001.jpg'",
+      "duration 1.000000",
+      "file '/out/raw/it'\\''s.jpg'",
+      "duration 1.000000",
+      "file '/out/raw/it'\\''s.jpg'",
+      "",
+    ]);
+  });
+
+  it("hold the first frame when the video starts before it", () => {
+    expect(concatList(frames, 0, 1.0)).toBe("ffconcat version 1.0\nfile '/out/raw/000000.jpg'\nduration 1.000000\nfile '/out/raw/000000.jpg'\n");
+  });
+
+  it("refuse an empty or backwards video", () => {
+    expect(() => concatList([], 0, 1)).toThrow("no frames");
+    expect(() => concatList(frames, 2, 2)).toThrow("before it starts");
+  });
+
+  const grey = (level: number) => new Uint8Array(16).fill(level);
+
+  it("measure frame difference as the mean absolute grey-level change", () => {
+    expect(frameDiff(grey(10), grey(10))).toBe(0);
+    expect(frameDiff(grey(10), grey(14))).toBe(4);
+  });
+
+  it("find one- and two-frame flashes and nothing else", () => {
+    const page = grey(100);
+    const washed = grey(101);
+    const next = grey(140);
+    expect(findFlashes([page, page, washed, page, page])).toEqual([{ frame: 2, span: 1, diff: 1, back: 0 }]);
+    expect(findFlashes([page, washed, washed, page])).toEqual([{ frame: 1, span: 2, diff: 1, back: 0 }]);
+    // A change that stays, or moves on to something new, is not a flash.
+    expect(findFlashes([page, next, next, next])).toEqual([]);
+    expect(findFlashes([page, washed, next, next])).toEqual([]);
+    // Nor is noise under the threshold (one pixel in 16 off by 3: 0.19).
+    const noisy = grey(100);
+    noisy[0] = 103;
+    expect(findFlashes([page, page, noisy, page])).toEqual([]);
   });
 });
