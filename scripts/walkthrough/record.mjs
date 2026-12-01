@@ -1,0 +1,556 @@
+#!/usr/bin/env node
+// Records a captioned walkthrough video of the Axiom app (/app) running
+// encoded rules on scenarios. A scenario file names the rules to open, the
+// steps, the captions and the expected results; README.md describes it.
+//
+//   node scripts/walkthrough/record.mjs --scenario scripts/walkthrough/scenarios/reg-f-1006.yaml --out out
+//
+// Options: --out (default out), --base (the app origin; default the
+// scenario's base, else https://axiom.org), --check (check the scenario and
+// preflight it against the app's API, then stop: no browser), --no-video (run
+// and check every step, take a screenshot per caption, encode nothing).
+//
+// The take fails (exit 1) unless every run's calculate answer AND the result
+// panel's headline ("<Rule Name> <True|False|value>") match the expected
+// values. It needs Chromium (Playwright) and ffmpeg; renders run in GitHub
+// Actions (.github/workflows/walkthrough.yml).
+
+import yaml from "js-yaml";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import * as lib from "./lib.mjs";
+
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 && process.argv[i + 1] !== undefined ? process.argv[i + 1] : fallback;
+};
+const flag = (name) => process.argv.includes(`--${name}`);
+
+const scenarioPath = arg("scenario");
+if (!scenarioPath) {
+  console.error("usage: record.mjs --scenario <file.yaml> [--out <dir>] [--base <origin>] [--check] [--no-video]");
+  process.exit(2);
+}
+let scenario;
+try {
+  scenario = lib.normalizeScenario(yaml.load(fs.readFileSync(scenarioPath, "utf8")));
+} catch (err) {
+  console.error(`${scenarioPath}: ${err.message}`);
+  process.exit(2);
+}
+const OUT = path.resolve(arg("out", "out"));
+const FONT = process.env.CAPTION_FONT || "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
+const VIDEO = !flag("no-video");
+const base = arg("base", scenario.base).replace(/\/$/, "");
+const V = scenario.video;
+for (const dir of ["raw", "frames", "captions"]) fs.mkdirSync(path.join(OUT, dir), { recursive: true });
+
+const log = {
+  scenario: scenario.name,
+  file: scenarioPath,
+  base,
+  startedAt: new Date().toISOString(),
+  tests: {},
+  preflight: {},
+  warmup: [],
+  sets: [],
+  runs: [],
+  captions: [],
+  events: [],
+  calculate: [],
+  notes: [],
+  failures: [],
+};
+const fail = (message) => {
+  log.failures.push(message);
+  console.error(`FAIL ${message}`);
+};
+const writeLog = () => fs.writeFileSync(path.join(OUT, "run-log.json"), JSON.stringify(log, null, 2));
+
+async function getJson(url) {
+  const res = await fetch(url, { headers: { accept: "application/json" } });
+  if (!res.ok) throw new Error(`GET ${url}: HTTP ${res.status}`);
+  return res.json();
+}
+async function getText(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`GET ${url}: HTTP ${res.status}`);
+  return res.text();
+}
+
+// ---- Seed facts and expected values from companion tests -------------------
+
+const testDocs = {};
+for (const rule of Object.values(scenario.rules)) {
+  if (!rule.tests) continue;
+  try {
+    const source = rule.tests.local
+      ? fs.readFileSync(path.resolve(path.dirname(scenarioPath), rule.tests.local), "utf8")
+      : await getText(lib.testsUrl(rule.tests));
+    testDocs[rule.key] = yaml.load(source);
+    log.tests[rule.key] = rule.tests.local ? { local: rule.tests.local } : { url: lib.testsUrl(rule.tests) };
+  } catch (err) {
+    fail(`tests for ${rule.key}: ${err.message}`);
+  }
+}
+const caseFor = (ruleKey, name) => lib.resolveCase(testDocs[ruleKey], name);
+for (const step of scenario.steps) {
+  const name = step.kind === "set_case" ? step.arg : step.kind === "run" ? step.arg.case : undefined;
+  if (name === undefined || !testDocs[step.rule]) continue;
+  try {
+    const resolved = caseFor(step.rule, name);
+    const rule = scenario.rules[step.rule];
+    if (resolved.period && rule.period === null) {
+      rule.period = resolved.period;
+      log.notes.push(`${rule.key} runs at ${resolved.period}, the period of case ${name}`);
+    } else if (resolved.period && rule.period !== resolved.period) {
+      log.notes.push(`${rule.key} runs at ${rule.period}; case ${name} is at ${resolved.period}`);
+    }
+  } catch (err) {
+    fail(`${step.rule} case ${name}: ${err.message}`);
+  }
+}
+
+// ---- Preflight: each link must narrow to its rule, and each fact must feed it
+
+for (const rule of Object.values(scenario.rules)) {
+  try {
+    const answer = await getJson(lib.composeApiUrl(base, rule.file, rule.rule));
+    const graph = answer?.data?.graph ?? answer?.graph;
+    for (const problem of lib.focusProblems(graph, rule.legalId)) fail(`${rule.key}: ${problem}`);
+    rule.graph = graph;
+    rule.feeding = lib.feedingInputs(graph, rule.legalId);
+    rule.ruleNames = new Set((graph?.rules ?? []).map((item) => item.name));
+    log.preflight[rule.key] = {
+      url: lib.ruleUrl(base, rule.file, rule.rule, rule.period),
+      ownOutputs: graph?.ownOutputs,
+      terminalOutputs: graph?.terminalOutputs,
+      feedingInputs: [...rule.feeding],
+    };
+  } catch (err) {
+    fail(`${rule.key}: compose graph: ${err.message}`);
+  }
+}
+for (const step of scenario.steps) {
+  const rule = step.rule ? scenario.rules[step.rule] : null;
+  if (!rule?.feeding) continue;
+  const where = `steps[${step.index}]`;
+  if (step.kind === "set") {
+    const { facts, problems } = lib.matchFacts(step.arg, rule.feeding);
+    problems.forEach((problem) => fail(`${where} (${rule.key}): ${problem}`));
+    step.facts = facts;
+  } else if (step.kind === "set_case" && testDocs[rule.key]) {
+    try {
+      const { facts, dropped } = lib.caseFacts(caseFor(rule.key, step.arg), rule.feeding, { skipFalse: step.skipFalse });
+      step.facts = facts;
+      if (dropped.length) log.notes.push(`${where}: case ${step.arg} sets ${dropped.length} inputs that don't feed ${rule.rule}; left unanswered`);
+    } catch (err) {
+      fail(`${where}: ${err.message}`);
+    }
+  } else if (step.kind === "run") {
+    let expect = step.arg.expect;
+    if (step.arg.case !== undefined && testDocs[rule.key]) {
+      try {
+        const resolved = caseFor(rule.key, step.arg.case);
+        expect = {};
+        for (const output of [rule.rule, ...(step.arg.outputs ?? [])]) {
+          if (!Object.hasOwn(resolved.outputs, output)) fail(`${where}: case ${step.arg.case} has no expected ${output}`);
+          else expect[output] = resolved.outputs[output];
+        }
+      } catch (err) {
+        fail(`${where}: ${err.message}`);
+      }
+    }
+    for (const output of Object.keys(expect ?? {})) {
+      if (!rule.ruleNames.has(output)) fail(`${where}: ${output} is not a rule in ${rule.key}'s graph`);
+    }
+    step.expect = expect ?? {};
+  }
+}
+if (log.failures.length) {
+  writeLog();
+  console.error("preflight failed; nothing recorded");
+  process.exit(1);
+}
+if (flag("check")) {
+  writeLog();
+  const plan = scenario.steps
+    .filter((step) => step.facts || step.kind === "run")
+    .map((step) => (step.kind === "run" ? { step: step.index, rule: step.rule, expect: step.expect } : { step: step.index, rule: step.rule, set: step.facts }));
+  console.log(JSON.stringify({ scenario: scenario.name, preflight: log.preflight, plan, notes: log.notes }, null, 2));
+  process.exit(0);
+}
+
+// ---- Browser helpers -----------------------------------------------------------
+
+const calcTimes = [];
+const sentAt = new WeakMap();
+function watchCalculate(page, sink, t0) {
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().includes("/api/axiom/runtime/calculate")) {
+      sentAt.set(req, Date.now());
+      calcTimes.push(Date.now());
+    }
+  });
+  page.on("response", async (res) => {
+    const req = res.request();
+    if (req.method() !== "POST" || !res.url().includes("/api/axiom/runtime/calculate")) return;
+    const at = Date.now();
+    let body = {};
+    try {
+      body = JSON.parse(req.postData() ?? "{}");
+    } catch {}
+    let outputs = null;
+    try {
+      outputs = (await res.json())?.outputs ?? null;
+    } catch {}
+    const entry = { sentAt: sentAt.get(req) ?? at, at, status: res.status(), variables: body.variables ?? null, period: body.period ?? null, outputs };
+    sink.push(entry);
+    log.calculate.push({ t: t0 ? (entry.sentAt - t0) / 1000 : null, seconds: (at - entry.sentAt) / 1000, status: entry.status, root: body.root, period: entry.period, variables: entry.variables, outputs });
+    if (res.status() === 429) fail(`calculate returned 429 (rate limit) for ${body.root}`);
+  });
+}
+
+async function rateGate(page, label) {
+  const wait = lib.rateWait(calcTimes, Date.now());
+  if (wait > 0) {
+    log.notes.push(`${label}: waited ${(wait / 1000).toFixed(1)} s for the calculate rate limit`);
+    await page.waitForTimeout(wait);
+  }
+}
+
+const runSection = (p) => p.locator(lib.SELECTORS.runSection);
+const runButton = (p) => runSection(p).getByRole("button", { name: lib.SELECTORS.runButton, exact: true });
+const tabButton = (p, name) => p.locator(`${lib.SELECTORS.workspaceViews} button`).filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) });
+const sheet = (p) => p.locator(lib.SELECTORS.resultsSheet);
+const titlePattern = (name) => new RegExp(`^\\s*${name.split("_").filter(Boolean).join("\\s+")}\\s*$`, "i");
+
+async function openRule(p, rule) {
+  await p.goto(lib.ruleUrl(base, rule.file, rule.rule, rule.period), { waitUntil: "domcontentloaded" });
+  await p.locator(lib.SELECTORS.workspaceViews).waitFor({ state: "visible", timeout: 90000 });
+  await p.locator(lib.SELECTORS.opening).waitFor({ state: "hidden", timeout: 60000 });
+  await p.getByText(titlePattern(rule.rule)).first().waitFor({ state: "visible", timeout: 60000 });
+  await p.waitForTimeout(800);
+}
+
+async function waitForResult(p, timeout) {
+  await sheet(p).locator(lib.SELECTORS.resultSummary).first().waitFor({ state: "visible", timeout });
+  await p.getByText(lib.SELECTORS.running, { exact: true }).first().waitFor({ state: "hidden", timeout });
+}
+
+async function waitForCalculation(entries, name, timeout) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const found = lib.pickCalculation(entries().sort((a, b) => a.at - b.at), name);
+    if (found) return found;
+    if (Date.now() > deadline) throw new Error(`no calculate answer named ${name} within ${timeout / 1000} s`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+async function readHeadline(p) {
+  return sheet(p)
+    .locator(lib.SELECTORS.resultSummary)
+    .first()
+    .evaluate((h3) => ({ label: h3.querySelector("span")?.textContent?.trim() ?? "", value: h3.querySelector("strong")?.textContent?.trim() ?? "" }))
+    .catch(() => null);
+}
+
+// ---- Warm-up: one unrecorded run per rule, so no cold compile is on camera ----
+
+const { chromium } = await import("playwright");
+const browser = await chromium.launch();
+const viewport = { width: V.width, height: V.height };
+const openOrder = [...new Set(scenario.steps.filter((step) => step.kind === "open").map((step) => step.arg))];
+for (const key of openOrder) {
+  const rule = scenario.rules[key];
+  const context = await browser.newContext({ viewport });
+  const p = await context.newPage();
+  const sink = [];
+  watchCalculate(p, sink, null);
+  const started = Date.now();
+  try {
+    await openRule(p, rule);
+    await tabButton(p, "Run").click();
+    await runButton(p).waitFor({ state: "visible", timeout: 30000 });
+    await rateGate(p, `warm-up ${key}`);
+    const clicked = Date.now();
+    await runButton(p).click();
+    await waitForResult(p, 120000);
+    const calc = await waitForCalculation(() => sink.filter((e) => e.sentAt >= clicked), rule.rule, 30000);
+    log.warmup.push({ rule: key, http: calc.status, calculateSeconds: (calc.at - clicked) / 1000, totalSeconds: (Date.now() - started) / 1000 });
+  } catch (err) {
+    fail(`warm-up ${key}: ${err.message}`);
+    await p.screenshot({ path: path.join(OUT, "frames", `warmup-${key}-error.png`), fullPage: true }).catch(() => {});
+  }
+  await context.close();
+}
+console.log("warm-up", JSON.stringify(log.warmup));
+if (log.failures.length) {
+  await browser.close();
+  writeLog();
+  console.error("warm-up failed; nothing recorded");
+  process.exit(1);
+}
+
+// ---- The recorded take -----------------------------------------------------------
+
+const context = await browser.newContext({
+  viewport,
+  ...(VIDEO ? { recordVideo: { dir: path.join(OUT, "raw"), size: viewport } } : {}),
+});
+const page = await context.newPage();
+const t0 = Date.now();
+const now = () => (Date.now() - t0) / 1000;
+const event = (e) => {
+  log.events.push({ t: now(), e });
+  console.log(`${now().toFixed(1)}s ${e}`);
+};
+const pause = (seconds) => (seconds > 0 ? page.waitForTimeout(seconds * 1000) : Promise.resolve());
+const sink = [];
+watchCalculate(page, sink, t0);
+
+let showing = "";
+async function showCaption(id) {
+  const text = scenario.captions[id];
+  log.captions.push({ id, text, start: now() });
+  showing = text;
+  event(`caption ${id}`);
+  if (!VIDEO) {
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(OUT, "frames", `${String(log.captions.length).padStart(2, "0")}-${id}.png`) });
+  }
+}
+function blank() {
+  if (!showing) return;
+  log.captions.push({ id: "_blank", text: "", start: now() });
+  showing = "";
+  event("caption band cleared");
+}
+
+// Draws a box over the target in its own element, so the page's styles never hide it.
+async function highlight(locator) {
+  await locator.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(150);
+  const box = await locator.boundingBox();
+  if (box) {
+    await page.evaluate(({ x, y, width, height }) => {
+      document.getElementById("__walkthrough_highlight")?.remove();
+      const d = document.createElement("div");
+      d.id = "__walkthrough_highlight";
+      Object.assign(d.style, {
+        position: "fixed", left: `${x - 6}px`, top: `${y - 6}px`, width: `${width + 12}px`, height: `${height + 12}px`,
+        border: "3px solid #c2410c", borderRadius: "8px", zIndex: "2147483647", pointerEvents: "none", boxSizing: "border-box",
+      });
+      document.body.appendChild(d);
+    }, box);
+  }
+  await page.waitForTimeout(700);
+}
+async function unhighlight() {
+  await page.evaluate(() => document.getElementById("__walkthrough_highlight")?.remove()).catch(() => {});
+}
+
+async function findControl(name) {
+  const labels = runSection(page).locator("label");
+  const texts = await labels.evaluateAll((items) =>
+    items.map((label) => [...label.children].find((child) => child.tagName === "SPAN")?.textContent ?? ""),
+  );
+  const want = lib.normalizeName(name);
+  const hits = texts.flatMap((text, i) => (lib.normalizeName(text) === want ? [i] : []));
+  if (hits.length !== 1) {
+    throw new Error(`${hits.length} form fields are labelled ${name} (labels: ${texts.filter(Boolean).slice(0, 60).join(" | ")})`);
+  }
+  return labels.nth(hits[0]).locator("select, input").first();
+}
+
+async function controlState(control) {
+  return control.evaluate((el) => ({
+    tag: el.tagName.toLowerCase(),
+    value: el.value,
+    options: el.tagName === "SELECT" ? [...el.options].map((o) => ({ value: o.value, label: (o.textContent ?? "").trim() })) : null,
+  }));
+}
+
+async function setFact(name, value) {
+  const control = await findControl(name);
+  await control.waitFor({ state: "visible", timeout: 20000 });
+  const state = await controlState(control);
+  let target = String(value);
+  if (state.tag === "select") {
+    const option = state.options.find((o) => o.value === target) ?? state.options.find((o) => o.label === target);
+    if (!option) throw new Error(`${name}: no option ${target} (options: ${state.options.map((o) => o.label).join(", ")})`);
+    target = option.value;
+  }
+  if (state.value === target) {
+    log.sets.push({ t: now(), name, value, unchanged: true });
+    event(`${name} already ${target}`);
+    return;
+  }
+  await highlight(control);
+  if (state.tag === "select") {
+    await control.selectOption(target);
+  } else {
+    await control.fill("");
+    await control.pressSequentially(target, { delay: 90 });
+  }
+  await page.waitForTimeout(600);
+  await unhighlight();
+  const after = await controlState(control);
+  if (after.value !== target) fail(`${name}: wanted ${target}, the field shows ${after.value}`);
+  log.sets.push({ t: now(), name, value, shows: after.value });
+  event(`set ${name} = ${target}`);
+}
+
+let currentRule = null;
+async function runStep(step) {
+  const rule = currentRule;
+  await rateGate(page, `steps[${step.index}]`);
+  const button = runButton(page);
+  await highlight(button);
+  const clicked = Date.now();
+  await button.click();
+  await unhighlight();
+  await waitForResult(page, 60000);
+  const mine = () => sink.filter((e) => e.sentAt >= clicked).sort((a, b) => a.at - b.at);
+  const calc = await waitForCalculation(mine, rule.rule, 30000);
+  const expected = step.expect[rule.rule];
+  // The panel can show the previous answer for a moment; wait for this one.
+  let headline = null;
+  const deadline = Date.now() + 10000;
+  do {
+    headline = await readHeadline(page);
+    if (lib.headlineMatches(headline, rule.rule, expected)) break;
+    await page.waitForTimeout(200);
+  } while (Date.now() < deadline);
+  await sheet(page).first().scrollIntoViewIfNeeded().catch(() => {});
+  const calculateSeconds = (calc.at - clicked) / 1000;
+  const record = { step: step.index, rule: rule.key, t: now(), calculateSeconds, requests: mine().length, period: calc.period, headline, checks: [] };
+  if (calculateSeconds > V.maxCalculateSeconds) fail(`steps[${step.index}]: calculate took ${calculateSeconds.toFixed(1)} s on camera`);
+  if (rule.period && calc.period !== rule.period) fail(`steps[${step.index}]: the run computed period ${calc.period}, not ${rule.period}`);
+  for (const [output, value] of Object.entries(step.expect)) {
+    const answer = output === rule.rule ? calc : lib.pickCalculation(mine(), output);
+    const actual = answer?.outputs?.[output];
+    const ok = answer !== null && lib.valuesEqual(actual, value);
+    record.checks.push({ output, expected: value, api: actual ?? null, ok });
+    if (!ok) fail(`steps[${step.index}]: ${output} expected ${JSON.stringify(value)}, the API returned ${JSON.stringify(actual)}`);
+  }
+  const headlineOk = lib.headlineMatches(headline, rule.rule, expected);
+  record.headlineOk = headlineOk;
+  if (!headlineOk) fail(`steps[${step.index}]: the result headline reads ${JSON.stringify(headline)}, not ${rule.rule} ${lib.formatValue(expected)}`);
+  log.runs.push(record);
+  event(`run ${rule.rule}: api=${JSON.stringify(calc.outputs?.[rule.rule])} headline="${headline?.label} ${headline?.value}"`);
+}
+
+let firstPaint = null;
+try {
+  for (const step of scenario.steps) {
+    if (step.captionWhen === "before") {
+      await showCaption(step.caption);
+      await pause(step.lead);
+    }
+    const firstOpen = step.kind === "open" && firstPaint === null;
+    switch (step.kind) {
+      case "open": {
+        blank(); // a blank band while the page loads
+        currentRule = scenario.rules[step.arg];
+        await openRule(page, currentRule);
+        if (firstPaint === null) firstPaint = now();
+        event(`${step.arg} loaded`);
+        break;
+      }
+      case "caption":
+        await showCaption(step.arg);
+        break;
+      case "blank":
+        blank();
+        break;
+      case "pause":
+        await pause(step.arg);
+        break;
+      case "tab": {
+        const button = tabButton(page, step.arg);
+        await highlight(button);
+        await button.click();
+        await unhighlight();
+        if (step.arg === "Run") await runButton(page).waitFor({ state: "visible", timeout: 30000 });
+        event(`tab ${step.arg}`);
+        break;
+      }
+      case "set":
+      case "set_case":
+        for (const [name, value] of Object.entries(step.facts)) await setFact(name, value);
+        break;
+      case "month": {
+        const field = page.locator(lib.SELECTORS.periodInput);
+        await highlight(field);
+        await field.fill(step.arg);
+        await page.waitForTimeout(600);
+        await unhighlight();
+        const shows = await field.inputValue();
+        if (shows !== step.arg) fail(`steps[${step.index}]: Month shows ${shows}, not ${step.arg}`);
+        currentRule = { ...currentRule, period: step.arg };
+        event(`month ${step.arg}`);
+        break;
+      }
+      case "edit_inputs": {
+        const button = sheet(page).getByRole("button", { name: lib.SELECTORS.editInputs, exact: true });
+        await highlight(button);
+        await button.click();
+        await unhighlight();
+        await runButton(page).waitFor({ state: "visible", timeout: 20000 });
+        event("edit inputs");
+        break;
+      }
+      case "run":
+        await runStep(step);
+        break;
+      default:
+        throw new Error(`unknown step ${step.kind}`);
+    }
+    if (step.captionWhen === "after") {
+      await pause(firstOpen ? 0 : V.settle);
+      await showCaption(step.caption);
+    }
+    await pause(step.hold);
+  }
+} catch (err) {
+  fail(`script error: ${err?.message ?? err}`);
+  await page.screenshot({ path: path.join(OUT, "frames", "error.png"), fullPage: true }).catch(() => {});
+  fs.writeFileSync(path.join(OUT, "error.html"), await page.content().catch(() => ""));
+}
+
+log.end = now();
+const video = VIDEO ? page.video() : null;
+await context.close();
+await browser.close();
+
+// ---- Burn the captions into a band under the page -------------------------------
+
+if (VIDEO && firstPaint !== null) {
+  const raw = await video.path();
+  const lead = Math.max(0, firstPaint - 0.3);
+  const timeline = lib.buildTimeline(log.captions, lead);
+  for (const problem of lib.timelineProblems(timeline)) fail(`timeline: ${problem}`);
+  const { filters, textFiles } = lib.captionFilters(timeline, { ...V, font: FONT }, (i, j) => path.join(OUT, "captions", `${i}-${j}.txt`));
+  for (const file of textFiles) fs.writeFileSync(file.path, file.text);
+  const mp4 = path.join(OUT, `${scenario.name}.mp4`);
+  execFileSync(
+    "ffmpeg",
+    ["-y", "-loglevel", "error", "-ss", lead.toFixed(3), "-i", raw, "-vf", filters.join(","), "-r", "30", "-c:v", "libx264", "-preset", "slow", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", mp4],
+    { stdio: "inherit" },
+  );
+  const duration = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", mp4]).toString().trim());
+  log.timeline = timeline;
+  log.lead = lead;
+  log.video = { file: path.basename(mp4), seconds: duration, width: V.width, height: V.height + V.band, bytes: fs.statSync(mp4).size };
+  lib.stillTimes(timeline, duration).forEach(({ id, t }, i) => {
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", t.toFixed(3), "-i", mp4, "-frames:v", "1", path.join(OUT, "frames", `${String(i + 1).padStart(2, "0")}-${id}.png`)]);
+  });
+  fs.rmSync(path.join(OUT, "raw"), { recursive: true, force: true });
+}
+
+writeLog();
+console.log(JSON.stringify({ runs: log.runs.map((r) => [r.rule, r.checks.map((c) => `${c.output}=${JSON.stringify(c.api)}`).join(" "), r.headline && `${r.headline.label} ${r.headline.value}`]), video: log.video ?? null, failures: log.failures }, null, 2));
+process.exit(log.failures.length ? 1 : 0);

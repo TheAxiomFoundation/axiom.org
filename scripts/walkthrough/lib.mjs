@@ -1,0 +1,504 @@
+// Pure logic for the walkthrough recorder (record.mjs): scenario checks,
+// test-case seeding, caption layout and timing, and result checks. Nothing
+// here touches a browser, a file or the network, so the app's own vitest run
+// covers it (lib.test.ts).
+
+export const DEFAULTS = Object.freeze({
+  base: "https://axiom.org",
+  width: 1280,
+  height: 720,
+  band: 110,
+  fontSize: 30,
+  lineGap: 10,
+  // A caption up to singleLineMax characters stays on one line; a longer one
+  // splits into two lines of at most maxLine characters each.
+  singleLineMax: 56,
+  maxLine: 62,
+  // Video frames trail wall-clock events by up to about 0.9 s, so a caption
+  // that describes something on screen waits this long after it appears.
+  settle: 1.0,
+  // Default holds, in seconds, after each kind of step.
+  openHold: 4.6,
+  runHold: 4.8,
+  captionHold: 1.0,
+  // Pause between a caption shown before an action and the action itself.
+  lead: 0.9,
+  // A recorded calculation slower than this fails the take: a cold compile
+  // on camera means the warm-up missed it.
+  maxCalculateSeconds: 6,
+  // POST /api/axiom/runtime/calculate allows 20 requests a minute per IP.
+  // A run sends one to three, so a run starts only with room for four.
+  rateMax: 20,
+  rateWindowSeconds: 60,
+  rateReserve: 4,
+});
+
+// The DOM the recorder drives. lib.test.ts checks that each anchor still
+// appears in the component it comes from, so an app change that would break a
+// recording fails the app's own test run.
+export const SELECTORS = Object.freeze({
+  workspaceViews: 'nav[aria-label="Workspace views"]',
+  opening: ".workspace-opening",
+  runSection: "section.workspace-run",
+  runButton: "Run scenario",
+  running: "Running…",
+  editInputs: "Edit inputs",
+  resultsSheet: 'section.results-sheet[role="status"]',
+  resultSummary: "h3.result-summary",
+  periodInput: "#run-period-input",
+});
+
+export const SOURCE_ANCHORS = Object.freeze([
+  { file: "src/components/axiom/graph-viewer/rule-workspace.tsx", text: 'aria-label="Workspace views"', why: "workspace tabs" },
+  { file: "src/components/axiom/graph-viewer/rule-workspace.tsx", text: '<section className="workspace-run"', why: "Run tab section" },
+  { file: "src/components/axiom/graph-viewer/rule-workspace.tsx", text: '["run", "Run", Play]', why: "Run tab button" },
+  { file: "src/components/axiom/graph-viewer/viewer-app.tsx", text: '"Running…" : "Run scenario"', why: "Run scenario button" },
+  { file: "src/components/axiom/graph-viewer/viewer-app.tsx", text: '<div className="workspace-opening">', why: "page-loading overlay" },
+  { file: "src/components/axiom/graph-viewer/viewer-app.tsx", text: '<section className="results-sheet" role="status">', why: "result panel" },
+  { file: "src/components/axiom/graph-viewer/viewer-app.tsx", text: 'id="run-period-input"', why: "Month field" },
+  { file: "src/components/axiom/graph-viewer/viewer-app.tsx", text: '<option value="false">false</option><option value="true">true</option>', why: "true/false fact control" },
+  { file: "src/components/axiom/graph-viewer/result-explanation.tsx", text: '<h3 className="result-summary"><span>{label}</span><strong>', why: "result headline" },
+  { file: "src/components/axiom/graph-viewer/result-explanation.tsx", text: ">Edit inputs</button>", why: "Edit inputs button" },
+  { file: "src/components/axiom/graph-viewer/result-explanation.tsx", text: 'return value ? "True" : "False"', why: "headline value format" },
+  { file: "src/components/axiom/graph-viewer/household-composer.tsx", text: "<label key={`${item.id}:${field.name}`}><span>", why: "fact label" },
+]);
+
+const STEP_KINDS = ["open", "caption", "blank", "tab", "set", "set_case", "month", "run", "edit_inputs", "pause"];
+const STEP_OPTIONS = ["hold", "lead", "skip_false"];
+const AFTER_CAPTION = new Set(["open", "run"]);
+
+export class ScenarioError extends Error {
+  constructor(problems) {
+    super(`scenario has ${problems.length} problem${problems.length === 1 ? "" : "s"}:\n- ${problems.join("\n- ")}`);
+    this.problems = problems;
+  }
+}
+
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** Lower-case letters and digits only: a form label and the input or rule name
+ *  it humanizes compare equal ("Applicable Statute Of Limitations Has Expired"
+ *  and applicable_statute_of_limitations_has_expired). */
+export function normalizeName(text) {
+  return String(text).toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** The repository and path of an encoding's companion tests, derived for
+ *  rulespec-us ids (us:regulations/42-cfr/435/554 ->
+ *  us/regulations/42-cfr/435/554.test.yaml). Other repos lay out their paths
+ *  differently, so their scenarios name the repo and path. */
+export function defaultTestsSource(file) {
+  const match = /^us:(.+)$/.exec(file);
+  if (!match) return null;
+  return { repo: "TheAxiomFoundation/rulespec-us", path: `us/${match[1]}.test.yaml` };
+}
+
+export function testsUrl({ repo, ref, path }) {
+  return `https://raw.githubusercontent.com/${repo}/${ref}/${path}`;
+}
+
+/** The app link that opens one rule: compose=<file>#<rule>. A bare compose
+ *  link headlines the module's deepest root on the result panel, whatever the
+ *  selection; naming the rule narrows the run to it. */
+export function ruleUrl(base, file, rule, period) {
+  const url = `${base.replace(/\/$/, "")}/app?compose=${encodeURIComponent(`${file}#${rule}`)}`;
+  return period ? `${url}&period=${period}` : url;
+}
+
+export function composeApiUrl(base, file, rule) {
+  return `${base.replace(/\/$/, "")}/api/axiom/graph/compose?focus=${encodeURIComponent(`${file}#${rule}`)}&v=2`;
+}
+
+/**
+ * Checks a parsed scenario file and returns it in one shape: defaults filled,
+ * each step reduced to { kind, arg, caption, captionWhen, lead, hold, rule }.
+ * Throws a ScenarioError listing every problem found.
+ */
+export function normalizeScenario(raw) {
+  const problems = [];
+  if (!isObject(raw)) throw new ScenarioError(["the file is not a YAML mapping"]);
+  const name = raw.name;
+  if (typeof name !== "string" || !/^[a-z0-9][a-z0-9._-]*$/.test(name)) problems.push("name: give a lower-case file-safe name (letters, digits, . _ -)");
+  const base = raw.base ?? DEFAULTS.base;
+  if (typeof base !== "string" || !/^https?:\/\//.test(base)) problems.push("base: give an http(s) origin");
+
+  const video = { ...DEFAULTS };
+  if (raw.video !== undefined) {
+    if (!isObject(raw.video)) problems.push("video: give a mapping");
+    else {
+      const keys = { width: "width", height: "height", band: "band", font_size: "fontSize", line_gap: "lineGap", max_line: "maxLine", single_line_max: "singleLineMax", settle: "settle" };
+      for (const [key, value] of Object.entries(raw.video)) {
+        if (!(key in keys)) problems.push(`video.${key}: unknown option (known: ${Object.keys(keys).join(", ")})`);
+        else if (!isNumber(value) || value < 0) problems.push(`video.${key}: give a non-negative number`);
+        else video[keys[key]] = value;
+      }
+    }
+  }
+
+  const rules = {};
+  if (!isObject(raw.rules) || Object.keys(raw.rules).length === 0) problems.push("rules: name at least one rule to open");
+  else {
+    for (const [key, spec] of Object.entries(raw.rules)) {
+      const where = `rules.${key}`;
+      if (!isObject(spec)) { problems.push(`${where}: give file and rule`); continue; }
+      const { file, rule, period, tests, ...rest } = spec;
+      for (const extra of Object.keys(rest)) problems.push(`${where}.${extra}: unknown option`);
+      if (typeof file !== "string" || !/^[a-z]{2}(-[a-z]{2})?:[^#\s]+$/.test(file)) problems.push(`${where}.file: give a file legal id such as us:regulations/12-cfr/1006/26`);
+      if (typeof rule !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(rule)) problems.push(`${where}.rule: give the rule's name`);
+      if (period !== undefined && (typeof period !== "string" || !MONTH.test(period))) problems.push(`${where}.period: give a month as "YYYY-MM" (quoted)`);
+      let testsSource = null;
+      if (tests !== undefined) {
+        if (!isObject(tests)) problems.push(`${where}.tests: give repo, ref and path, or path alone for a local file`);
+        else {
+          const derived = typeof file === "string" ? defaultTestsSource(file) : null;
+          testsSource = { repo: tests.repo ?? derived?.repo ?? null, ref: tests.ref ?? null, path: tests.path ?? derived?.path ?? null, local: tests.local ?? null };
+          if (testsSource.local !== null && typeof testsSource.local !== "string") problems.push(`${where}.tests.local: give a path relative to the scenario file`);
+          if (testsSource.local === null) {
+            if (!testsSource.repo || !testsSource.path) problems.push(`${where}.tests: give repo and path (derived only for us: ids)`);
+            if (typeof testsSource.ref !== "string" || !/^[0-9a-f]{7,40}$/.test(testsSource.ref)) problems.push(`${where}.tests.ref: pin a commit sha, so the seeded facts can't drift`);
+          }
+        }
+      }
+      rules[key] = { key, file, rule, period: period ?? null, tests: testsSource, legalId: `${file}#${rule}` };
+    }
+  }
+
+  const captions = {};
+  if (raw.captions !== undefined && !isObject(raw.captions)) problems.push("captions: give a mapping of id to text");
+  for (const [id, text] of Object.entries(isObject(raw.captions) ? raw.captions : {})) {
+    if (!/^[A-Za-z0-9_-]+$/.test(id)) problems.push(`captions.${id}: ids use letters, digits, - and _`);
+    if (typeof text !== "string" || !text.trim()) { problems.push(`captions.${id}: give the caption text`); continue; }
+    if (text !== text.trim() || /\s{2,}|\n/.test(text)) problems.push(`captions.${id}: no leading, trailing, doubled or line-break whitespace`);
+    const lines = splitCaption(text, video);
+    if (lines.some((line) => line.length > video.maxLine)) problems.push(`captions.${id}: does not fit two lines of ${video.maxLine} characters (${lines.map((l) => l.length).join(" + ")})`);
+    captions[id] = text;
+  }
+
+  const steps = [];
+  const used = new Set();
+  let rule = null;
+  if (!Array.isArray(raw.steps) || raw.steps.length === 0) problems.push("steps: give a list of steps");
+  for (const [index, step] of (Array.isArray(raw.steps) ? raw.steps : []).entries()) {
+    const where = `steps[${index}]`;
+    if (!isObject(step)) { problems.push(`${where}: give a mapping`); continue; }
+    const actions = Object.keys(step).filter((key) => STEP_KINDS.includes(key) && !(key === "caption" && Object.keys(step).some((other) => other !== "caption" && STEP_KINDS.includes(other))));
+    const unknown = Object.keys(step).filter((key) => !STEP_KINDS.includes(key) && !STEP_OPTIONS.includes(key));
+    for (const key of unknown) problems.push(`${where}.${key}: unknown key (steps: ${STEP_KINDS.join(", ")}; options: ${STEP_OPTIONS.join(", ")})`);
+    if (actions.length !== 1) { problems.push(`${where}: give exactly one action (${STEP_KINDS.join(", ")})`); continue; }
+    const kind = actions[0];
+    const arg = step[kind];
+    const captionId = kind === "caption" ? arg : step.caption;
+    if (captionId !== undefined) {
+      if (typeof captionId !== "string" || !(captionId in captions)) problems.push(`${where}.caption: "${captionId}" is not in captions`);
+      else used.add(captionId);
+    }
+    for (const option of ["hold", "lead"]) {
+      if (step[option] !== undefined && (!isNumber(step[option]) || step[option] < 0)) problems.push(`${where}.${option}: give seconds as a non-negative number`);
+    }
+    if (step.skip_false !== undefined && (kind !== "set_case" || typeof step.skip_false !== "boolean")) problems.push(`${where}.skip_false: only set_case takes it, as true or false`);
+    if (step.lead !== undefined && (kind === "caption" || AFTER_CAPTION.has(kind) || step.caption === undefined)) problems.push(`${where}.lead: only an action whose caption shows before it takes a lead`);
+    if (kind !== "open" && kind !== "caption" && kind !== "blank" && kind !== "pause" && rule === null) problems.push(`${where}: open a rule first`);
+
+    const out = { index, kind, arg, caption: kind === "caption" ? arg : step.caption ?? null, captionWhen: null, lead: null, hold: step.hold ?? null, rule, skipFalse: step.skip_false ?? false };
+    if (kind === "caption") {
+      out.hold = step.hold ?? video.captionHold;
+    } else if (out.caption) {
+      out.captionWhen = AFTER_CAPTION.has(kind) ? "after" : "before";
+      if (out.captionWhen === "before") out.lead = step.lead ?? video.lead;
+    }
+    switch (kind) {
+      case "open":
+        if (typeof arg !== "string" || !(arg in rules)) problems.push(`${where}.open: "${arg}" is not in rules`);
+        else { rule = arg; out.rule = arg; }
+        if (out.caption && step.hold === undefined) out.hold = video.openHold;
+        break;
+      case "blank":
+        if (arg !== true) problems.push(`${where}.blank: write blank: true`);
+        break;
+      case "pause":
+        if (!isNumber(arg) || arg < 0) problems.push(`${where}.pause: give seconds`);
+        break;
+      case "tab":
+        if (!["Graph", "Read", "Relationships", "Run"].includes(arg)) problems.push(`${where}.tab: give Graph, Read, Relationships or Run`);
+        break;
+      case "edit_inputs":
+        if (arg !== true) problems.push(`${where}.edit_inputs: write edit_inputs: true`);
+        break;
+      case "month":
+        if (typeof arg !== "string" || !MONTH.test(arg)) problems.push(`${where}.month: give a month as "YYYY-MM" (quoted)`);
+        break;
+      case "set":
+        if (!isObject(arg) || Object.keys(arg).length === 0) problems.push(`${where}.set: map each fact (its form label or input name) to a value`);
+        else for (const [fact, value] of Object.entries(arg)) {
+          if (!(typeof value === "boolean" || isNumber(value) || typeof value === "string")) problems.push(`${where}.set.${fact}: give true, false, a number or an option label`);
+        }
+        break;
+      case "set_case":
+        if (typeof arg !== "string" || !arg) problems.push(`${where}.set_case: give a case name from the rule's .test.yaml`);
+        else if (rule !== null && !rules[rule]?.tests) problems.push(`${where}.set_case: rules.${rule} has no tests source`);
+        break;
+      case "run": {
+        if (!isObject(arg)) { problems.push(`${where}.run: give expect: {<output>: <value>} or case: <name>`); break; }
+        const { expect, case: caseName, outputs, ...rest } = arg;
+        for (const extra of Object.keys(rest)) problems.push(`${where}.run.${extra}: unknown option`);
+        if ((expect === undefined) === (caseName === undefined)) problems.push(`${where}.run: give expect or case, not both`);
+        if (expect !== undefined) {
+          if (!isObject(expect) || Object.keys(expect).length === 0) problems.push(`${where}.run.expect: map each output to its expected value`);
+          else {
+            for (const [output, value] of Object.entries(expect)) {
+              if (!(typeof value === "boolean" || isNumber(value) || typeof value === "string")) problems.push(`${where}.run.expect.${output}: give true, false, a number or a string`);
+            }
+            if (rule !== null && rules[rule] && !(rules[rule].rule in expect)) problems.push(`${where}.run.expect: name the open rule (${rules[rule].rule}); the result panel headlines it`);
+          }
+        }
+        if (caseName !== undefined && (typeof caseName !== "string" || (rule !== null && !rules[rule]?.tests))) problems.push(`${where}.run.case: needs a case name and a tests source on the open rule`);
+        if (outputs !== undefined && (!Array.isArray(outputs) || outputs.some((o) => typeof o !== "string"))) problems.push(`${where}.run.outputs: give a list of output names`);
+        if (out.caption && step.hold === undefined) out.hold = video.runHold;
+        break;
+      }
+      default:
+        break;
+    }
+    if (out.hold === null) out.hold = 0;
+    steps.push(out);
+  }
+  if (steps.length && steps[0].kind !== "open") problems.push("steps[0]: the first step opens a rule");
+  for (const id of Object.keys(captions)) if (!used.has(id)) problems.push(`captions.${id}: no step shows it`);
+  if (problems.length) throw new ScenarioError(problems);
+  return { name, title: typeof raw.title === "string" ? raw.title : name, regression: raw.regression === true, base, video, rules, captions, steps };
+}
+
+/** Bare names from a companion-test key: "<file>#input.<name>" or "<file>#<name>". */
+function bareName(key) {
+  const hash = String(key).lastIndexOf("#");
+  const tail = hash >= 0 ? String(key).slice(hash + 1) : String(key);
+  return tail.startsWith("input.") ? tail.slice("input.".length) : tail;
+}
+
+function expectedValue(value) {
+  if (value === "holds") return true;
+  if (value === "not_holds") return false;
+  return value;
+}
+
+/**
+ * One case from a parsed .test.yaml (a list of { name, period, input, output }),
+ * with input and output keys reduced to bare names and holds/not_holds read as
+ * true/false.
+ */
+export function resolveCase(doc, caseName) {
+  const cases = Array.isArray(doc) ? doc : Array.isArray(doc?.cases) ? doc.cases : null;
+  if (!cases) throw new Error("the tests file is not a list of cases");
+  const found = cases.filter((item) => item?.name === caseName);
+  if (found.length !== 1) throw new Error(`the tests file has ${found.length} cases named "${caseName}"`);
+  const item = found[0];
+  const inputs = {};
+  for (const [key, value] of Object.entries(item.input ?? {})) inputs[bareName(key)] = value;
+  const outputs = {};
+  for (const [key, value] of Object.entries(item.output ?? {})) outputs[bareName(key)] = expectedValue(value);
+  const period = item.period === undefined || item.period === null ? null : String(item.period);
+  return { name: caseName, period, inputs, outputs };
+}
+
+/** The input names that feed a rule in a compose graph, through every rule it
+ *  depends on. */
+export function feedingInputs(graph, ruleLegalId) {
+  const rules = new Map((graph?.rules ?? []).map((rule) => [rule.legalId, rule]));
+  const inputs = new Map((graph?.inputs ?? []).map((input) => [input.legalId, input.name]));
+  const names = new Set();
+  const seen = new Set();
+  const visit = (id) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const rule = rules.get(id);
+    if (!rule) return;
+    for (const dep of rule.inputDeps ?? []) names.add(inputs.get(dep) ?? bareName(dep));
+    for (const dep of rule.ruleDeps ?? []) visit(dep);
+  };
+  visit(ruleLegalId);
+  return names;
+}
+
+/** Problems with a compose graph for a rule-focused link: the rule must be
+ *  the graph's only own and terminal output, or the result panel can headline
+ *  another rule. */
+export function focusProblems(graph, ruleLegalId) {
+  const problems = [];
+  if (!graph || !Array.isArray(graph.rules)) return ["the compose answer has no graph"];
+  if (!graph.rules.some((rule) => rule.legalId === ruleLegalId)) problems.push(`${ruleLegalId} is not in the graph`);
+  for (const key of ["ownOutputs", "terminalOutputs"]) {
+    const list = graph[key] ?? [];
+    if (list.length !== 1 || list[0] !== ruleLegalId) problems.push(`${key} is ${JSON.stringify(list)}, not just ${ruleLegalId}`);
+  }
+  return problems;
+}
+
+/** Maps scenario fact keys (form labels or input names) to input names among
+ *  those that feed the rule. Returns { facts: { inputName: value }, problems }. */
+export function matchFacts(facts, feeding) {
+  const byNorm = new Map();
+  for (const name of feeding) {
+    const norm = normalizeName(name);
+    byNorm.set(norm, [...(byNorm.get(norm) ?? []), name]);
+  }
+  const out = {};
+  const problems = [];
+  for (const [key, value] of Object.entries(facts)) {
+    const hits = byNorm.get(normalizeName(key)) ?? [];
+    if (hits.length !== 1) problems.push(hits.length ? `"${key}" matches ${hits.length} inputs (${hits.join(", ")})` : `"${key}" does not feed the rule`);
+    else out[hits[0]] = value;
+  }
+  return { facts: out, problems };
+}
+
+/** A case's facts limited to the inputs that feed the rule; with skipFalse,
+ *  false and 0 answers are left for the engine's defaults. */
+export function caseFacts(resolved, feeding, { skipFalse = false } = {}) {
+  const facts = {};
+  const dropped = [];
+  for (const [name, value] of Object.entries(resolved.inputs)) {
+    if (!feeding.has(name)) { dropped.push(name); continue; }
+    if (skipFalse && (value === false || value === 0)) continue;
+    facts[name] = value;
+  }
+  return { facts, dropped };
+}
+
+/** How the result panel prints a value (result-explanation.tsx format()). */
+export function formatValue(value) {
+  if (value === undefined || value === null) return "Not reported";
+  if (typeof value === "boolean") return value ? "True" : "False";
+  return String(value);
+}
+
+export function valuesEqual(actual, expected) {
+  if (isObject(actual)) {
+    const values = Object.values(actual);
+    return values.length > 0 && values.every((value) => valuesEqual(value, expected));
+  }
+  if (isNumber(actual) && isNumber(expected)) return Math.abs(actual - expected) <= 1e-9 * Math.max(1, Math.abs(expected));
+  return actual === expected;
+}
+
+/** Whether the panel headline names the rule with the expected value. */
+export function headlineMatches(headline, ruleName, expected) {
+  if (!headline) return false;
+  return normalizeName(headline.label) === normalizeName(ruleName) && String(headline.value).trim() === formatValue(expected);
+}
+
+/**
+ * The calculation a run's answer came from. A run can send several calculate
+ * requests (a check of the root, then a traced request); the answer is the
+ * last successful one whose outputs name the rule, preferring requests that
+ * asked for it by name.
+ */
+export function pickCalculation(exchanges, ruleName) {
+  const usable = exchanges.filter((item) => item.status === 200 && item.outputs && Object.hasOwn(item.outputs, ruleName));
+  const named = usable.filter((item) => Array.isArray(item.variables) && item.variables.includes(ruleName));
+  const chosen = (named.length ? named : usable).at(-1);
+  return chosen ?? null;
+}
+
+/** Milliseconds to wait before a run so it has rateReserve requests of room
+ *  under the calculate limit, given the times (ms) of earlier requests. */
+export function rateWait(times, now, { rateMax = DEFAULTS.rateMax, rateWindowSeconds = DEFAULTS.rateWindowSeconds, rateReserve = DEFAULTS.rateReserve } = {}) {
+  const windowMs = rateWindowSeconds * 1000;
+  const recent = times.filter((t) => now - t < windowMs).sort((a, b) => a - b);
+  const allowed = rateMax - rateReserve;
+  if (recent.length <= allowed) return 0;
+  // Wait until enough of the oldest requests leave the window.
+  return recent[recent.length - allowed - 1] + windowMs - now + 50;
+}
+
+/**
+ * Splits a caption into one or two centred lines. One line when it fits
+ * singleLineMax; otherwise at the ": ", ", " or ". " nearest the middle when
+ * both halves fit maxLine, else at the space nearest the middle.
+ */
+export function splitCaption(text, { singleLineMax = DEFAULTS.singleLineMax, maxLine = DEFAULTS.maxLine } = {}) {
+  if (text.length <= singleLineMax) return [text];
+  const mid = text.length / 2;
+  let best = -1;
+  for (const sep of [": ", ", ", ". "]) {
+    for (let i = text.indexOf(sep); i !== -1; i = text.indexOf(sep, i + 1)) {
+      const a = i + 1;
+      const b = text.length - (i + 2);
+      if (a <= maxLine && b <= maxLine && (best === -1 || Math.abs(i - mid) < Math.abs(best - mid))) best = i;
+    }
+  }
+  if (best !== -1) return [text.slice(0, best + 1), text.slice(best + 2)];
+  let space = text.indexOf(" ");
+  if (space === -1) return [text];
+  for (let i = space; i !== -1; i = text.indexOf(" ", i + 1)) if (Math.abs(i - mid) < Math.abs(space - mid)) space = i;
+  return [text.slice(0, space), text.slice(space + 1)];
+}
+
+/**
+ * Caption windows on the trimmed video's clock. Events are { id, text, start }
+ * in seconds since recording began, in order; an empty text clears the band.
+ * Windows are half-open [from, to) and never overlap; the last runs to the end
+ * (to = null). Empty windows and blank windows are dropped.
+ */
+export function buildTimeline(events, lead) {
+  const windows = [];
+  events.forEach((event, i) => {
+    const from = Math.max(0, event.start - lead);
+    const next = events[i + 1];
+    const to = next ? Math.max(0, next.start - lead) : null;
+    if (!event.text) return;
+    if (to !== null && to - from < 1e-6) return;
+    windows.push({ id: event.id, text: event.text, from, to });
+  });
+  return windows;
+}
+
+/** Problems with a timeline: overlap, disorder, or a window that ends before it starts. */
+export function timelineProblems(timeline) {
+  const problems = [];
+  timeline.forEach((window, i) => {
+    if (window.to !== null && !(window.to > window.from)) problems.push(`${window.id}: ends at ${window.to} before it starts at ${window.from}`);
+    const next = timeline[i + 1];
+    if (next && (window.to === null || window.to > next.from + 1e-9)) problems.push(`${window.id} overlaps ${next.id}`);
+    if (window.to === null && next) problems.push(`${window.id} runs to the end but ${next.id} follows`);
+  });
+  return problems;
+}
+
+function filterPath(file) {
+  return file.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'");
+}
+
+/**
+ * ffmpeg filters that pad the video with a band below the page and draw each
+ * caption in it, centred, during its window only (gte(t,from)*lt(t,to), so a
+ * frame on a boundary shows one caption). Returns { filters, textFiles }:
+ * textFiles is [{ path, text }] for the recorder to write first.
+ */
+export function captionFilters(timeline, { width, height, band, fontSize, lineGap, font, singleLineMax, maxLine }, textPath) {
+  const filters = [`pad=${width}:${height + band}:0:0:color=0x1f1f22`];
+  const textFiles = [];
+  timeline.forEach((window, i) => {
+    const lines = splitCaption(window.text, { singleLineMax, maxLine });
+    const blockHeight = lines.length * fontSize + (lines.length - 1) * lineGap;
+    const enable = window.to === null ? `gte(t,${window.from.toFixed(3)})` : `gte(t,${window.from.toFixed(3)})*lt(t,${window.to.toFixed(3)})`;
+    lines.forEach((line, j) => {
+      const file = textPath(i, j);
+      textFiles.push({ path: file, text: line });
+      const y = height + Math.round((band - blockHeight) / 2) + j * (fontSize + lineGap);
+      filters.push(`drawtext=fontfile=${filterPath(font)}:textfile=${filterPath(file)}:expansion=none:fontsize=${fontSize}:fontcolor=white:x=(w-text_w)/2:y=${y}:enable='${enable}'`);
+    });
+  });
+  return { filters, textFiles };
+}
+
+/** When to take each caption's still from the finished video: inside its
+ *  window, up to 2.5 s in (results have settled by then). */
+export function stillTimes(timeline, duration) {
+  return timeline.map((window) => {
+    const end = Math.min(window.to ?? duration, duration);
+    const t = window.from + Math.min((end - window.from) / 2, 2.5);
+    return { id: window.id, t: Math.max(0, Math.min(t, duration - 0.05)) };
+  });
+}

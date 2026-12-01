@@ -1,0 +1,373 @@
+import fs from "node:fs";
+import path from "node:path";
+import yaml from "js-yaml";
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULTS,
+  SOURCE_ANCHORS,
+  ScenarioError,
+  buildTimeline,
+  captionFilters,
+  caseFacts,
+  composeApiUrl,
+  defaultTestsSource,
+  feedingInputs,
+  focusProblems,
+  formatValue,
+  headlineMatches,
+  matchFacts,
+  normalizeName,
+  normalizeScenario,
+  pickCalculation,
+  rateWait,
+  resolveCase,
+  ruleUrl,
+  splitCaption,
+  stillTimes,
+  testsUrl,
+  timelineProblems,
+  valuesEqual,
+} from "./lib.mjs";
+
+// Vitest runs from the repository root, as the app's other tests assume.
+const ROOT = process.cwd();
+const SCENARIOS = path.join(ROOT, "scripts/walkthrough/scenarios");
+
+// The smallest valid scenario; tests override one part at a time.
+const base = () => ({
+  name: "demo",
+  rules: { r: { file: "us:regulations/12-cfr/1006/26", rule: "legal_action_prohibited" } },
+  captions: { title: "A title", result: "The result (True)" },
+  steps: [
+    { open: "r", caption: "title" },
+    { tab: "Run" },
+    { set: { "Debt Collector Action Concerns Consumer": true } },
+    { run: { expect: { legal_action_prohibited: true } }, caption: "result" },
+  ],
+});
+
+const problemsOf = (raw: unknown) => {
+  try {
+    normalizeScenario(raw);
+    return [];
+  } catch (err) {
+    if (err instanceof ScenarioError) return err.problems;
+    throw err;
+  }
+};
+
+describe("the app DOM the recorder drives", () => {
+  it.each(SOURCE_ANCHORS.map((anchor) => [anchor.why, anchor]))("%s is still in the app source", (_why, anchor) => {
+    const source = fs.readFileSync(path.join(ROOT, anchor.file), "utf8");
+    expect(source, `${anchor.file} no longer contains ${anchor.text}; update SELECTORS in scripts/walkthrough/lib.mjs`).toContain(anchor.text);
+  });
+});
+
+describe("checked-in scenarios", () => {
+  const files = fs.readdirSync(SCENARIOS).filter((file) => file.endsWith(".yaml"));
+
+  it("include the regression scenario", () => {
+    expect(files).toContain("reg-f-1006.yaml");
+  });
+
+  it.each(files)("%s is valid and named after its file", (file) => {
+    const scenario = normalizeScenario(yaml.load(fs.readFileSync(path.join(SCENARIOS, file), "utf8")));
+    expect(`${scenario.name}.yaml`).toBe(file);
+  });
+
+  it("the Reg F scenario keeps the demo's order, timing and results", () => {
+    const scenario = normalizeScenario(yaml.load(fs.readFileSync(path.join(SCENARIOS, "reg-f-1006.yaml"), "utf8")));
+    expect(scenario.regression).toBe(true);
+    expect(scenario.steps.map((step) => [step.kind, step.caption, step.captionWhen, step.lead, step.hold])).toEqual([
+      ["open", "t26", "after", null, 4.6],
+      ["tab", "run26", "before", 1.2, 1.6],
+      ["set", "facts26", "before", 0.9, 1.2],
+      ["run", "res26", "after", null, 4.8],
+      ["edit_inputs", "flip26", "before", 0.9, 0],
+      ["set", null, null, null, 1.2],
+      ["run", "res26b", "after", null, 4.8],
+      ["open", "t38", "after", null, 4.6],
+      ["tab", "facts38", "before", 1.0, 1.2],
+      ["set", null, null, null, 1.2],
+      ["run", "res38", "after", null, 5.5],
+    ]);
+    const runs = scenario.steps.filter((step) => step.kind === "run").map((step) => step.arg.expect);
+    expect(runs).toEqual([{ legal_action_prohibited: true }, { legal_action_prohibited: false }, { dispute_collection_must_cease: true }]);
+  });
+});
+
+describe("normalizeScenario", () => {
+  it("fills defaults and tags each step with the open rule", () => {
+    const scenario = normalizeScenario(base());
+    expect(scenario.base).toBe(DEFAULTS.base);
+    expect(scenario.title).toBe("demo");
+    expect(scenario.rules.r.legalId).toBe("us:regulations/12-cfr/1006/26#legal_action_prohibited");
+    expect(scenario.steps.map((step) => step.rule)).toEqual(["r", "r", "r", "r"]);
+    expect(scenario.steps[0]).toMatchObject({ captionWhen: "after", hold: DEFAULTS.openHold });
+    expect(scenario.steps[1]).toMatchObject({ caption: null, hold: 0 });
+    expect(scenario.steps[3]).toMatchObject({ captionWhen: "after", hold: DEFAULTS.runHold });
+  });
+
+  it("shows a caption before an action, after a lead", () => {
+    const raw = base();
+    raw.steps[1] = { tab: "Run", caption: "result", lead: 0.4 } as never;
+    raw.steps[3] = { run: { expect: { legal_action_prohibited: true } } } as never;
+    expect(normalizeScenario(raw).steps[1]).toMatchObject({ captionWhen: "before", lead: 0.4 });
+  });
+
+  it("takes video options and checks captions against them", () => {
+    const raw = { ...base(), video: { max_line: 20, single_line_max: 10 } };
+    expect(problemsOf(raw)).toEqual([]);
+    raw.captions.title = "A caption that is much too long for two short lines";
+    expect(problemsOf(raw)).toEqual([expect.stringContaining("captions.title: does not fit two lines of 20")]);
+  });
+
+  it.each([
+    ["an unknown step key", (raw: any) => { raw.steps[1].click = "x"; }, "steps[1].click: unknown key"],
+    ["two actions in one step", (raw: any) => { raw.steps[1].pause = 1; }, "steps[1]: give exactly one action"],
+    ["a caption no step shows", (raw: any) => { raw.captions.spare = "Spare"; }, "captions.spare: no step shows it"],
+    ["a missing caption", (raw: any) => { raw.steps[1].caption = "nope"; }, 'steps[1].caption: "nope" is not in captions'],
+    ["a first step that isn't open", (raw: any) => { raw.steps.unshift({ pause: 1 }); }, "steps[0]: the first step opens a rule"],
+    ["a run that doesn't name the open rule", (raw: any) => { raw.steps[3].run = { expect: { other: true } }; }, "name the open rule (legal_action_prohibited)"],
+    ["expect and case together", (raw: any) => { raw.steps[3].run.case = "x"; }, "give expect or case, not both"],
+    ["a lead on a step captioned after", (raw: any) => { raw.steps[3].lead = 1; }, "steps[3].lead: only an action whose caption shows before it"],
+    ["an unknown tab", (raw: any) => { raw.steps[1].tab = "Code"; }, "steps[1].tab: give Graph, Read, Relationships or Run"],
+    ["an unquoted month", (raw: any) => { raw.steps[1] = { month: 202701 }; }, 'steps[1].month: give a month as "YYYY-MM"'],
+    ["a fact with a list value", (raw: any) => { raw.steps[2].set = { a: [1] }; }, "steps[2].set.a: give true, false, a number or an option label"],
+    ["set_case without a tests source", (raw: any) => { raw.steps[2] = { set_case: "x" }; }, "steps[2].set_case: rules.r has no tests source"],
+    ["an unpinned tests ref", (raw: any) => { raw.rules.r.tests = { ref: "main" }; }, "rules.r.tests.ref: pin a commit sha"],
+    ["a file id with a rule in it", (raw: any) => { raw.rules.r.file = "us:regulations/12-cfr/1006/26#x"; }, "rules.r.file: give a file legal id"],
+    ["a caption with a line break", (raw: any) => { raw.captions.title = "Two\nlines"; }, "captions.title: no leading, trailing, doubled or line-break whitespace"],
+    ["a name that isn't file-safe", (raw: any) => { raw.name = "My Video"; }, "name: give a lower-case file-safe name"],
+  ])("rejects %s", (_what, change, message) => {
+    const raw = base();
+    change(raw);
+    expect(problemsOf(raw).join("\n")).toContain(message);
+  });
+
+  it("lists every problem at once", () => {
+    const raw: any = base();
+    raw.steps[1].click = "x";
+    raw.captions.spare = "Spare";
+    expect(problemsOf(raw)).toHaveLength(2);
+  });
+
+  it("derives the tests path for a rulespec-us file and needs only a ref", () => {
+    const raw: any = base();
+    raw.rules.r.tests = { ref: "1aaae575b7455f77a6ec082ad1e12d46fd774344" };
+    raw.steps[2] = { set_case: "base case" };
+    expect(normalizeScenario(raw).rules.r.tests).toEqual({
+      repo: "TheAxiomFoundation/rulespec-us",
+      ref: "1aaae575b7455f77a6ec082ad1e12d46fd774344",
+      path: "us/regulations/12-cfr/1006/26.test.yaml",
+      local: null,
+    });
+  });
+});
+
+describe("links", () => {
+  it("open one rule, with an optional month", () => {
+    expect(ruleUrl("https://axiom.org/", "us:regulations/42-cfr/435/554", "medically_frail_or_special_medical_needs", "2027-01")).toBe(
+      "https://axiom.org/app?compose=us%3Aregulations%2F42-cfr%2F435%2F554%23medically_frail_or_special_medical_needs&period=2027-01",
+    );
+    expect(composeApiUrl("https://axiom.org", "us:a/b", "c")).toBe("https://axiom.org/api/axiom/graph/compose?focus=us%3Aa%2Fb%23c&v=2");
+  });
+
+  it("find companion tests", () => {
+    expect(defaultTestsSource("uk:ukpga/2012/5")).toBeNull();
+    expect(testsUrl({ repo: "o/r", ref: "abc1234", path: "us/x.test.yaml" })).toBe("https://raw.githubusercontent.com/o/r/abc1234/us/x.test.yaml");
+  });
+});
+
+describe("companion-test cases", () => {
+  const doc = [
+    {
+      name: "frail",
+      period: "2027-01",
+      input: {
+        "us:regulations/42-cfr/435/554#input.individual_has_serious_or_complex_medical_condition": true,
+        "us:regulations/42-cfr/435/554#input.individual_years_in_recovery_from_substance_use_disorder": 0,
+        unrelated_input: false,
+      },
+      output: { "us:regulations/42-cfr/435/554#medically_frail_or_special_medical_needs": "holds", other: "not_holds", amount: 12.5 },
+    },
+    { name: "twice", input: {}, output: {} },
+    { name: "twice", input: {}, output: {} },
+  ];
+
+  it("reduce keys to bare names and read holds as true", () => {
+    expect(resolveCase(doc, "frail")).toEqual({
+      name: "frail",
+      period: "2027-01",
+      inputs: { individual_has_serious_or_complex_medical_condition: true, individual_years_in_recovery_from_substance_use_disorder: 0, unrelated_input: false },
+      outputs: { medically_frail_or_special_medical_needs: true, other: false, amount: 12.5 },
+    });
+  });
+
+  it("must name exactly one case", () => {
+    expect(() => resolveCase(doc, "twice")).toThrow('2 cases named "twice"');
+    expect(() => resolveCase(doc, "none")).toThrow('0 cases named "none"');
+    expect(() => resolveCase({}, "frail")).toThrow("not a list of cases");
+  });
+
+  it("seed only the inputs that feed the rule", () => {
+    const resolved = resolveCase(doc, "frail");
+    const feeding = new Set(["individual_has_serious_or_complex_medical_condition", "individual_years_in_recovery_from_substance_use_disorder"]);
+    expect(caseFacts(resolved, feeding)).toEqual({
+      facts: { individual_has_serious_or_complex_medical_condition: true, individual_years_in_recovery_from_substance_use_disorder: 0 },
+      dropped: ["unrelated_input"],
+    });
+    expect(caseFacts(resolved, feeding, { skipFalse: true }).facts).toEqual({ individual_has_serious_or_complex_medical_condition: true });
+  });
+});
+
+describe("compose graphs", () => {
+  const graph = {
+    rules: [
+      { legalId: "us:f#top", name: "top", inputDeps: ["us:f#input.a"], ruleDeps: ["us:f#mid"] },
+      { legalId: "us:f#mid", name: "mid", inputDeps: ["us:f#input.b", "us:g#input.c"], ruleDeps: ["us:f#top"] },
+      { legalId: "us:f#side", name: "side", inputDeps: ["us:f#input.d"], ruleDeps: [] },
+    ],
+    inputs: [
+      { legalId: "us:f#input.a", name: "a" },
+      { legalId: "us:f#input.b", name: "b" },
+      { legalId: "us:f#input.d", name: "d" },
+    ],
+    ownOutputs: ["us:f#top"],
+    terminalOutputs: ["us:f#top"],
+  };
+
+  it("collect the inputs that feed a rule through its dependencies", () => {
+    expect([...feedingInputs(graph, "us:f#top")].sort()).toEqual(["a", "b", "c"]);
+  });
+
+  it("must headline only the focused rule", () => {
+    expect(focusProblems(graph, "us:f#top")).toEqual([]);
+    expect(focusProblems({ ...graph, terminalOutputs: ["us:f#top", "us:f#side"] }, "us:f#top")).toEqual([
+      'terminalOutputs is ["us:f#top","us:f#side"], not just us:f#top',
+    ]);
+    expect(focusProblems(graph, "us:f#gone")[0]).toBe("us:f#gone is not in the graph");
+    expect(focusProblems(undefined, "us:f#top")).toEqual(["the compose answer has no graph"]);
+  });
+
+  it("match facts by form label or input name", () => {
+    const feeding = new Set(["applicable_statute_of_limitations_has_expired", "debt_collector_action_concerns_consumer"]);
+    expect(matchFacts({ "Applicable Statute Of Limitations Has Expired": true, debt_collector_action_concerns_consumer: false }, feeding)).toEqual({
+      facts: { applicable_statute_of_limitations_has_expired: true, debt_collector_action_concerns_consumer: false },
+      problems: [],
+    });
+    expect(matchFacts({ "Not An Input": true }, feeding).problems).toEqual(['"Not An Input" does not feed the rule']);
+    expect(normalizeName("Individual Has SNAP-Eligible Income")).toBe("individualhassnapeligibleincome");
+  });
+});
+
+describe("results", () => {
+  it("format values as the result panel does", () => {
+    expect([formatValue(true), formatValue(false), formatValue(null), formatValue(5)]).toEqual(["True", "False", "Not reported", "5"]);
+  });
+
+  it("compare per-entity answers and numbers", () => {
+    expect(valuesEqual({ person_1: true }, true)).toBe(true);
+    expect(valuesEqual({ person_1: true, person_2: false }, true)).toBe(false);
+    expect(valuesEqual({}, true)).toBe(false);
+    expect(valuesEqual(0.1 + 0.2, 0.3)).toBe(true);
+    expect(valuesEqual("true", true)).toBe(false);
+  });
+
+  it("need the headline to name the rule with the expected value", () => {
+    expect(headlineMatches({ label: "Legal Action Prohibited", value: "True" }, "legal_action_prohibited", true)).toBe(true);
+    expect(headlineMatches({ label: "Legal Action Prohibited", value: "False" }, "legal_action_prohibited", true)).toBe(false);
+    expect(headlineMatches({ label: "Duplicative Dispute", value: "True" }, "legal_action_prohibited", true)).toBe(false);
+    expect(headlineMatches(null, "legal_action_prohibited", true)).toBe(false);
+  });
+
+  it("take a run's answer from its last successful calculation of the rule", () => {
+    const root = { status: 200, variables: null, outputs: { x: true } };
+    const traced = { status: 200, variables: ["x", "y"], outputs: { x: false, y: 1 } };
+    const failed = { status: 500, variables: ["x"], outputs: null };
+    expect(pickCalculation([traced, root, failed], "x")).toBe(traced);
+    expect(pickCalculation([root], "x")).toBe(root);
+    expect(pickCalculation([failed], "x")).toBeNull();
+  });
+
+  it("leave room under the calculate rate limit", () => {
+    const now = 100_000;
+    const times = Array.from({ length: 16 }, (_, i) => now - 30_000 + i * 1000);
+    expect(rateWait(times, now)).toBe(0);
+    times.push(now - 1000);
+    // 17 in the window: wait for the oldest to leave it.
+    expect(rateWait(times, now)).toBe(30_050);
+    expect(rateWait([now - 61_000, now - 60_500], now)).toBe(0);
+  });
+});
+
+describe("captions", () => {
+  it("stay on one line when short", () => {
+    expect(splitCaption("Click Run to enter a scenario's facts")).toEqual(["Click Run to enter a scenario's facts"]);
+  });
+
+  it("split at punctuation nearest the middle", () => {
+    expect(splitCaption("12 CFR 1006.26(b): suing or threatening to sue over a time-barred debt")).toEqual([
+      "12 CFR 1006.26(b):",
+      "suing or threatening to sue over a time-barred debt",
+    ]);
+    expect(splitCaption("The limitations period has run, and the collector sued or threatened to sue a consumer")).toEqual([
+      "The limitations period has run,",
+      "and the collector sued or threatened to sue a consumer",
+    ]);
+  });
+
+  it("split at the middle space when no punctuation fits", () => {
+    const [a, b] = splitCaption("The collector must stop collecting until it sends a qualifying response (True)");
+    expect(`${a} ${b}`).toBe("The collector must stop collecting until it sends a qualifying response (True)");
+    expect(Math.abs(a.length - b.length)).toBeLessThan(12);
+  });
+
+  it("show in half-open windows that never overlap", () => {
+    const timeline = buildTimeline(
+      [
+        { id: "a", text: "A", start: 2 },
+        { id: "b", text: "B", start: 5 },
+        { id: "_blank", text: "", start: 9 },
+        { id: "c", text: "C", start: 12 },
+      ],
+      1.5,
+    );
+    expect(timeline).toEqual([
+      { id: "a", text: "A", from: 0.5, to: 3.5 },
+      { id: "b", text: "B", from: 3.5, to: 7.5 },
+      { id: "c", text: "C", from: 10.5, to: null },
+    ]);
+    expect(timelineProblems(timeline)).toEqual([]);
+    expect(timelineProblems([{ id: "a", text: "A", from: 0, to: 4 }, { id: "b", text: "B", from: 3, to: null }])).toEqual(["a overlaps b"]);
+  });
+
+  it("drop a caption replaced at once", () => {
+    expect(buildTimeline([{ id: "a", text: "A", start: 2 }, { id: "b", text: "B", start: 2 }], 0)).toEqual([{ id: "b", text: "B", from: 2, to: null }]);
+  });
+
+  it("burn in with ffmpeg drawtext, one caption per frame", () => {
+    const timeline = [
+      { id: "a", text: "12 CFR 1006.26(b): suing or threatening to sue over a time-barred debt", from: 0.3, to: 5 },
+      { id: "b", text: "Done", from: 5, to: null },
+    ];
+    const { filters, textFiles } = captionFilters(timeline, { ...DEFAULTS, font: "/fonts/Bold: A.ttf" }, (i, j) => `/out/captions/${i}-${j}.txt`);
+    expect(filters[0]).toBe("pad=1280:830:0:0:color=0x1f1f22");
+    expect(textFiles.map((file) => file.text)).toEqual(["12 CFR 1006.26(b):", "suing or threatening to sue over a time-barred debt", "Done"]);
+    expect(filters[1]).toContain("enable='gte(t,0.300)*lt(t,5.000)'");
+    expect(filters[1]).toContain("fontfile=/fonts/Bold\\: A.ttf");
+    expect(filters.every((filter, i) => i === 0 || filter.includes("expansion=none"))).toBe(true);
+    expect(filters[3]).toContain("enable='gte(t,5.000)'");
+    // Two lines of 30 px with a 10 px gap, centred in the 110 px band.
+    expect(filters[1]).toContain(":y=740:");
+    expect(filters[2]).toContain(":y=780:");
+    expect(filters[3]).toContain(":y=760:");
+  });
+
+  it("take one still inside each window", () => {
+    expect(stillTimes([{ id: "a", text: "A", from: 1, to: 2 }, { id: "b", text: "B", from: 2, to: null }], 20)).toEqual([
+      { id: "a", t: 1.5 },
+      { id: "b", t: 4.5 },
+    ]);
+  });
+});

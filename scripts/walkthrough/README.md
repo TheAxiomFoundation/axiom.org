@@ -1,0 +1,108 @@
+# Walkthrough videos
+
+`record.mjs` records a captioned video of the app (`/app`) running encoded
+rules on scenarios. One YAML file describes one video: the rules to open, the
+steps to take, the captions and the results each run must show. The recorder
+drives headless Chromium, checks every result against the calculate API and
+the result panel, and burns the captions into a band under the page with
+ffmpeg.
+
+A take fails, and no video counts, unless each run's calculate answer and the
+result panel's headline (`<Rule Name> <True|False|value>`) both match the
+scenario's expected values.
+
+## Record a video
+
+Renders run in GitHub Actions. Open **Actions → Walkthrough videos → Run
+workflow**, give the scenario path (and an app origin if not production), and
+download the `walkthrough-<run id>` artifact: the `.mp4`, one still per
+caption under `frames/`, and `run-log.json`.
+
+To check a scenario without recording, run it with `--check`. It validates
+the file, fetches any companion tests, asks the app's compose API whether each
+link narrows to its rule and whether each fact feeds it, and prints the facts
+and expected values it would use. It needs no browser.
+
+```bash
+node scripts/walkthrough/record.mjs --scenario scripts/walkthrough/scenarios/reg-f-1006.yaml --check
+```
+
+## Write a scenario
+
+```yaml
+name: reg-f-1006            # the output file name
+regression: true           # also record after every production deploy
+
+rules:                      # each link opens one rule: compose=<file>#<rule>
+  time_barred:
+    file: us:regulations/12-cfr/1006/26
+    rule: legal_action_prohibited
+    period: "2027-01"       # optional: the month the run computes
+
+captions:                   # at most two lines of 62 characters
+  title: "12 CFR 1006.26(b): suing or threatening to sue over a time-barred debt"
+  result: "The collector broke the rule (True)"
+
+steps:
+  - open: time_barred
+    caption: title
+  - tab: Run
+  - set:                    # form label or input name: value
+      Applicable Statute Of Limitations Has Expired: true
+      Debt Collector Action Concerns Consumer: true
+  - run:
+      expect: { legal_action_prohibited: true }
+    caption: result
+```
+
+Steps, one action each:
+
+| Step | Does |
+| --- | --- |
+| `open: <rule key>` | Loads the rule's page. The caption band is blank while it loads. |
+| `tab: Graph \| Read \| Relationships \| Run` | Clicks a workspace tab. |
+| `set: {fact: value}` | Sets facts on the Run form: `true`/`false`, a number, or an option label. |
+| `set_case: <case name>` | Sets the facts of a case in the rule's companion `.test.yaml`. `skip_false: true` leaves false and zero answers at their defaults. |
+| `month: "YYYY-MM"` | Sets the Month field. |
+| `run: {expect: {output: value}}` | Clicks Run scenario and checks the result. `expect` must name the open rule. |
+| `run: {case: <case name>}` | Takes the expected values from a companion-test case; `outputs: [...]` checks more than the open rule. |
+| `edit_inputs: true` | Clicks Edit inputs on the result panel. |
+| `caption: <id>` | Shows a caption on its own. |
+| `blank: true` | Clears the caption band. |
+| `pause: <seconds>` | Waits. |
+
+Any step can carry `caption: <id>` and `hold: <seconds>` (the wait after the
+step). On `open` and `run` the caption shows once the page or result is on
+screen, after `video.settle` seconds (default 1.0), because recorded frames
+trail the browser by up to about a second. On other steps it shows first, and
+the action follows after `lead` seconds (default 0.9).
+
+To seed facts from companion tests, give the rule a tests source pinned to a
+commit, so the video can't drift with the tests:
+
+```yaml
+rules:
+  frailty:
+    file: us:regulations/42-cfr/435/554
+    rule: medically_frail_or_special_medical_needs
+    tests: { ref: <rulespec-us commit sha> }   # repo and path derive for us: ids
+```
+
+`video:` takes `width`, `height`, `band`, `font_size`, `line_gap`, `max_line`,
+`single_line_max` and `settle`.
+
+## What a take checks
+
+- Before recording: each link's compose graph has the rule as its only own and
+  terminal output (so the result panel headlines it), and every fact feeds the
+  rule.
+- An unrecorded warm-up run per rule, so no cold compile shows on camera. A
+  recorded calculation slower than 6 seconds fails the take.
+- Runs wait for room under the calculate API's limit of 20 requests a minute.
+- Each run: the calculate answer and the result headline both match.
+- Caption windows are half-open (`gte(t,from)*lt(t,to)`), so no frame shows
+  two captions.
+
+`lib.test.ts` runs with the app's tests. It checks that the DOM anchors the
+recorder relies on (`SOURCE_ANCHORS` in `lib.mjs`) are still in the app's
+components, and that every scenario here is valid.
