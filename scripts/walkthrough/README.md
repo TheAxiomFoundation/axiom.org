@@ -100,6 +100,8 @@ rules:
   recorded calculation slower than 6 seconds fails the take.
 - Runs wait for room under the calculate API's limit of 20 requests a minute.
 - Each run: the calculate answer and the result headline both match.
+- Each control the recorder clicks or sets sits on screen with nothing drawn
+  over it. The recorder scrolls a hidden one to the middle of the screen first.
 - Caption windows are half-open (`gte(t,from)*lt(t,to)`), so no frame shows
   two captions.
 

@@ -329,9 +329,25 @@ function blank() {
   event("caption band cleared");
 }
 
-// Draws a box over the target in its own element, so the page's styles never hide it.
-async function highlight(locator) {
-  await locator.scrollIntoViewIfNeeded();
+// Whether the target sits fully in the viewport with nothing drawn over its
+// centre (the Run form's sticky footer can cover a field near the bottom).
+const onScreen = (locator) =>
+  locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.left < 0 || r.bottom > window.innerHeight || r.right > window.innerWidth) return false;
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return top === el || el.contains(top);
+  });
+
+// Brings the target to the middle of the screen when it is off screen or
+// covered, then draws a box over it in its own element, so the page's styles
+// never hide the box. A target still covered fails the take.
+async function highlight(locator, what) {
+  if (!(await onScreen(locator))) {
+    await locator.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
+    await page.waitForTimeout(250);
+    if (!(await onScreen(locator))) fail(`${what}: hidden behind another element on screen`);
+  }
   await page.waitForTimeout(150);
   const box = await locator.boundingBox();
   if (box) {
@@ -391,7 +407,7 @@ async function setFact(name, value) {
     event(`${name} already shows ${state.shown}`);
     return;
   }
-  await highlight(control);
+  await highlight(control, name);
   if (state.tag === "select") {
     await control.selectOption(target);
   } else {
@@ -411,7 +427,7 @@ async function runStep(step) {
   const rule = currentRule;
   await rateGate(page, `steps[${step.index}]`);
   const button = runButton(page);
-  await highlight(button);
+  await highlight(button, "Run scenario");
   const clicked = Date.now();
   await button.click();
   await unhighlight();
@@ -474,7 +490,7 @@ try {
         break;
       case "tab": {
         const button = tabButton(page, step.arg);
-        await highlight(button);
+        await highlight(button, `the ${step.arg} tab`);
         await button.click();
         await unhighlight();
         if (step.arg === "Run") await runButton(page).waitFor({ state: "visible", timeout: 30000 });
@@ -487,7 +503,7 @@ try {
         break;
       case "month": {
         const field = page.locator(lib.SELECTORS.periodInput);
-        await highlight(field);
+        await highlight(field, "the Month field");
         await field.fill(step.arg);
         await page.waitForTimeout(600);
         await unhighlight();
@@ -499,7 +515,7 @@ try {
       }
       case "edit_inputs": {
         const button = sheet(page).getByRole("button", { name: lib.SELECTORS.editInputs, exact: true });
-        await highlight(button);
+        await highlight(button, "Edit inputs");
         await button.click();
         await unhighlight();
         await runButton(page).waitFor({ state: "visible", timeout: 20000 });
