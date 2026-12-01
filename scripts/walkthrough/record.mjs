@@ -366,7 +366,9 @@ await context.addInitScript(() => {
       const start = box.scrollTop;
       const behavior = box.style.scrollBehavior;
       box.style.scrollBehavior = "auto";
-      const ease = (f) => (f < 0.5 ? 4 * f * f * f : 1 - Math.pow(-2 * f + 2, 3) / 2);
+      // A sine ease: its peak speed is about 1.6 times its average (a cubic's
+      // is 3 times), so a long scroll moves evenly from frame to frame.
+      const ease = (f) => (1 - Math.cos(Math.PI * f)) / 2;
       return new Promise((resolve) => {
         let done = false;
         const finish = () => {
@@ -764,15 +766,19 @@ if (VIDEO && firstPaint !== null) {
     const lead = Math.max(0, firstPaint - 0.3);
     const timeline = lib.buildTimeline(log.captions, lead);
     for (const problem of lib.timelineProblems(timeline)) fail(`timeline: ${problem}`);
-    const { filters, textFiles } = lib.captionFilters(timeline, { ...V, font: FONT }, (i, j) => path.join(OUT, "captions", `${i}-${j}.txt`));
-    for (const file of textFiles) fs.writeFileSync(file.path, file.text);
+    // ffmpeg runs in OUT and the filters name the font and caption files by
+    // plain relative paths, so no character in a checkout path can reach the
+    // filtergraph's escaping.
+    fs.copyFileSync(FONT, path.join(OUT, "raw", "caption-font.ttf"));
+    const { filters, textFiles } = lib.captionFilters(timeline, { ...V, font: "raw/caption-font.ttf" }, (i, j) => `captions/${i}-${j}.txt`);
+    for (const file of textFiles) fs.writeFileSync(path.join(OUT, file.path), file.text);
     const list = path.join(OUT, "raw", "frames.ffconcat");
     fs.writeFileSync(list, lib.concatList(capture.frames, lead, log.end));
     const mp4 = path.join(OUT, `${scenario.name}.mp4`);
     execFileSync(
       "ffmpeg",
       ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list, "-vf", [`fps=${V.fps}`, `scale=${V.width}:${V.height}:flags=lanczos`, "setsar=1", ...filters].join(","), "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", mp4],
-      { stdio: "inherit" },
+      { stdio: "inherit", cwd: OUT },
     );
     const duration = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", mp4]).toString().trim());
     const flashes = lib.findFlashes(pageFrames(mp4)).map((flash) => ({ t: Number((flash.frame / V.fps).toFixed(2)), frames: flash.span, diff: Number(flash.diff.toFixed(2)), back: Number(flash.back.toFixed(2)) }));

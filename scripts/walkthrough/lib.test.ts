@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
@@ -17,6 +18,7 @@ import {
   controlAnswer,
   defaultTestsSource,
   feedingInputs,
+  filterEscape,
   findFlashes,
   focusProblems,
   fontMetrics,
@@ -356,7 +358,7 @@ describe("results", () => {
     });
 
     it("takes long enough to read as a scroll", () => {
-      expect([scrollMillis(20), scrollMillis(800), scrollMillis(-3000)]).toEqual([400, 780, 1000]);
+      expect([scrollMillis(20), scrollMillis(800), scrollMillis(1000), scrollMillis(-3000)]).toEqual([400, 1260, 1500, 2000]);
     });
   });
 
@@ -482,7 +484,8 @@ describe("captions", () => {
     const text = filters.slice(2);
     expect(textFiles.map((file) => file.text)).toEqual(["12 CFR 1006.26(b):", "suing or threatening to sue over a time-barred debt", "Done"]);
     expect(text[0]).toContain("enable='gte(t,0.300)*lt(t,5.000)'");
-    expect(text[0]).toContain("fontfile=/fonts/Bold\\: A.ttf");
+    // Escaped for both levels ffmpeg unescapes inside -vf.
+    expect(text[0]).toContain(String.raw`fontfile=/fonts/Bold\\: A.ttf`);
     expect(text.every((filter) => filter.startsWith("drawtext=") && filter.includes("expansion=none") && filter.includes("fontcolor=0xfaf9f6"))).toBe(true);
     expect(text[2]).toContain("enable='gte(t,5.000)'");
     // Two lines of 30 px with a 10 px gap, centred in the 106 px under the rule.
@@ -493,6 +496,15 @@ describe("captions", () => {
     const plain = captionFilters(timeline, { ...DEFAULTS, ruleHeight: 0, font: "/f.ttf" }, (i, j) => `/c/${i}-${j}.txt`).filters;
     expect(plain.some((filter) => filter.startsWith("drawbox"))).toBe(false);
     expect(plain[1]).toContain(":y=740:");
+  });
+
+  it("escape filter values for both levels ffmpeg unescapes inside -vf", () => {
+    // The worked example in ffmpeg-filters, "Notes on filtergraph escaping".
+    expect(filterEscape("this is a 'string': may contain one, or more, special characters")).toBe(
+      String.raw`this is a \\\'string\\\'\\: may contain one\, or more\, special characters`,
+    );
+    expect(filterEscape("/f/Max's, [A];.ttf")).toBe(String.raw`/f/Max\\\'s\, \[A\]\;.ttf`);
+    expect(filterEscape("captions/0-1.txt")).toBe("captions/0-1.txt");
   });
 
   it("take one still inside each window", () => {
@@ -557,9 +569,10 @@ describe("video", () => {
   });
 });
 
-// A three-glyph font: .notdef (500 units), A (600), and B and z, which sit past
-// the last full horizontal metric and so share its 600. The cmap maps A-B by
-// delta and z through the glyph id array, in format 4 or format 12.
+// A six-glyph font: .notdef (500 units), A (600), and B, x, y and z, which sit
+// past the last full horizontal metric and so share its 600. The cmap maps A-B
+// (glyphs 1-2) by delta, and x-z (glyphs 3-5) in format 4 through the glyph id
+// array (5, 6, 7) plus a delta of -2, or in format 12 as a second group.
 function tinyFont(format: 4 | 12): Buffer {
   const u16 = (...values: number[]) => values.flatMap((v) => [(v >> 8) & 0xff, v & 0xff]);
   const u32 = (...values: number[]) => values.flatMap((v) => [...u16(v >>> 16), ...u16(v & 0xffff)]);
@@ -567,12 +580,12 @@ function tinyFont(format: 4 | 12): Buffer {
   head.splice(18, 2, ...u16(1000));
   const hhea = Array(36).fill(0);
   hhea.splice(34, 2, ...u16(2));
-  const hmtx = [...u16(500, 0, 600, 0), ...u16(0, 0)];
+  const hmtx = [...u16(500, 0, 600, 0), ...u16(0, 0, 0, 0)];
   const subtable =
     format === 4
-      ? // endCode, pad, startCode, idDelta (1 - 0x41, 0, 1), idRangeOffset (z: 4 bytes on to glyphIdArray), glyphIdArray
-        [...u16(4, 42, 0, 6, 4, 1, 2), ...u16(0x42, 0x7a, 0xffff), ...u16(0), ...u16(0x41, 0x7a, 0xffff), ...u16((1 - 0x41) & 0xffff, 0, 1), ...u16(0, 4, 0), ...u16(3)]
-      : [...u16(12, 0), ...u32(40, 0, 2), ...u32(0x41, 0x42, 1), ...u32(0x7a, 0x7a, 3)];
+      ? // endCode, pad, startCode, idDelta (1 - 0x41, -2, 1), idRangeOffset (x-z: 4 bytes on to glyphIdArray), glyphIdArray
+        [...u16(4, 46, 0, 6, 4, 1, 2), ...u16(0x42, 0x7a, 0xffff), ...u16(0), ...u16(0x41, 0x78, 0xffff), ...u16((1 - 0x41) & 0xffff, -2 & 0xffff, 1), ...u16(0, 4, 0), ...u16(5, 6, 7)]
+      : [...u16(12, 0), ...u32(40, 0, 2), ...u32(0x41, 0x42, 1), ...u32(0x78, 0x7a, 3)];
   const cmap = [...u16(0, 1), ...u16(3, format === 4 ? 1 : 10), ...u32(12), ...subtable];
   const tables: [string, number[]][] = [["cmap", cmap], ["head", head], ["hhea", hhea], ["hmtx", hmtx]];
   const out = [...u32(0x00010000), ...u16(tables.length, 0, 0, 0)];
@@ -589,10 +602,16 @@ describe("caption font metrics", () => {
   it.each([4, 12] as const)("read advances through a format %i cmap", (format) => {
     const metrics = fontMetrics(tinyFont(format));
     expect(metrics.unitsPerEm).toBe(1000);
-    expect(["A", "B", "z", "C", "~"].map((ch) => metrics.glyph(ch.codePointAt(0)!))).toEqual([1, 2, 3, 0, 0]);
-    expect([0, 1, 2, 3].map(metrics.advance)).toEqual([500, 600, 600, 600]);
+    expect(["A", "B", "x", "y", "z", "C", "w", "~"].map((ch) => metrics.glyph(ch.codePointAt(0)!))).toEqual([1, 2, 3, 4, 5, 0, 0, 0]);
+    expect([0, 1, 2, 3, 4, 5].map(metrics.advance)).toEqual([500, 600, 600, 600, 600, 600]);
     expect(textWidth("ABz", metrics, 30)).toEqual({ width: 54, missing: [] });
     expect(textWidth("AC", metrics, 30)).toEqual({ width: 33, missing: ["C"] });
+  });
+
+  it("refuse a file that isn't a single TrueType or OpenType font", () => {
+    const woff2 = Buffer.from("wOF2" + "\0".repeat(60), "latin1");
+    expect(() => fontMetrics(woff2)).toThrow("the caption font is a WOFF2 font; name a single .ttf or .otf file");
+    expect(() => fontMetrics(Buffer.from("not a font at all", "latin1"))).toThrow("not a TrueType or OpenType font");
   });
 
   it("fail a line too wide for the band, or a character the font lacks", () => {
@@ -608,6 +627,16 @@ describe("caption font metrics", () => {
     const metrics = fontMetrics(fs.readFileSync(path.join(ROOT, DEFAULTS.captionFont)));
     expect([..."Aa1(.):'"].every((ch) => metrics.glyph(ch.codePointAt(0)!) > 0)).toBe(true);
     expect(textWidth("W", metrics, 30).width).toBeGreaterThan(textWidth("i", metrics, 30).width);
-    expect(textWidth("ABC abc", metrics, 30).width).toBeCloseTo(textWidth("ABC ", metrics, 30).width + textWidth("abc", metrics, 30).width);
+  });
+
+  it("measure Geist SemiBold 1.7.0 as an independent reader does", () => {
+    // A separate parse of this exact file (a review on 2026-12-01) gives 1000
+    // units per em and 24,883 units for this line, 746.49 px at 30 px. Only
+    // that file is pinned; a geist upgrade skips this check.
+    const bytes = fs.readFileSync(path.join(ROOT, DEFAULTS.captionFont));
+    if (createHash("sha256").update(bytes).digest("hex") !== "8a096dff8c92054201f22475447a0ec02800d3f5eb391f3c936b96af3df94851") return;
+    const metrics = fontMetrics(bytes);
+    expect(metrics.unitsPerEm).toBe(1000);
+    expect(textWidth("suing or threatening to sue over a time-barred debt", metrics, 30).width).toBeCloseTo(746.49, 2);
   });
 });

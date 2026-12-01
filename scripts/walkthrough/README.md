@@ -107,10 +107,12 @@ another. A missing font fails the take; there is no fallback face.
 
 ## What a take checks
 
-- Before recording: each caption line, measured in the caption font, fits the
-  band with `video.side_margin` to spare at either side, and the font has a
-  glyph for every character. Otherwise nothing is recorded. The run log keeps
-  each line's width under `captionFont.lines`.
+- Before recording (and under `--check`): each caption line, measured in the
+  caption font, fits the band with `video.side_margin` to spare at either
+  side, and the font has a glyph for every character, so write captions with
+  plain spaces and no invisible characters. Otherwise nothing is recorded. The
+  run log keeps each line's width under `captionFont.lines`. The band must
+  also hold two lines (two times `font_size`, plus `line_gap`) under the rule.
 - Also before recording: each link's compose graph has the rule as its only own and
   terminal output (so the result panel headlines it), and every fact feeds the
   rule.
@@ -132,8 +134,9 @@ another. A missing font fails the take; there is no fallback face.
   apply it.
 - Each control the recorder clicks or sets sits on screen with nothing drawn
   over it. The recorder scrolls a hidden one to the middle of the screen first,
-  over 0.4 to 1 second with easing (`scrollMillis` in `lib.mjs`), so it reads
-  as a scroll and not a jump.
+  with a sine ease over 0.4 to 2 seconds (1.5 s for 1,000 px; `scrollMillis`
+  in `lib.mjs`), so it reads as a scroll, not a jump, and moves evenly from
+  frame to frame.
 - Caption windows are half-open (`gte(t,from)*lt(t,to)`), so no frame shows
   two captions.
 - The video is built from Chrome's screencast frames (a JPEG each time the

@@ -17,7 +17,8 @@ export const DEFAULTS = Object.freeze({
   // The caption band's look, from the site's design tokens
   // (packages/ui/src/styles/tokens.css): paper text (--color-paper) on an ink
   // band (--color-ink), with an accent rule (--color-accent) along the band's
-  // top edge, in Geist Sans (--f-body, set in src/app/layout.tsx) at SemiBold.
+  // top edge, in Geist Sans (--f-body in tokens.css; src/app/layout.tsx loads
+  // it) at SemiBold.
   // The font file comes from the app's own geist dependency, relative to the
   // repository root; the CAPTION_FONT environment variable names another.
   captionFont: "node_modules/geist/dist/fonts/geist-sans/Geist-SemiBold.ttf",
@@ -552,9 +553,14 @@ export function captureIntervals(times, { motionGap = 0.2 } = {}) {
   return { gaps: gaps.length, medianMs: at(0.5), p90Ms: at(0.9), maxMs: Number(gaps[gaps.length - 1].toFixed(1)) };
 }
 
-/** How long a scroll of dy px takes: long enough to read as a scroll. */
+/** How long a scroll of dy px takes: long enough to read as a scroll, and
+ *  slow enough to move evenly from frame to frame. A frame check of a
+ *  2026-12-01 take found a 1,000 px scroll over 0.9 s (a cubic ease, whose
+ *  peak speed is 3 times its average) jumping up to 152 px a frame, by
+ *  uneven amounts. The recorder now eases with a sine (peak 1.6 times the
+ *  average) over 1.5 s for 1,000 px, about 40 px a frame at the peak. */
 export function scrollMillis(dy) {
-  return Math.round(Math.min(1000, Math.max(400, 300 + Math.abs(dy) * 0.6)));
+  return Math.round(Math.min(2000, Math.max(400, 300 + Math.abs(dy) * 1.2)));
 }
 
 /** Milliseconds to wait before a run so it has rateReserve requests of room
@@ -622,8 +628,16 @@ export function timelineProblems(timeline) {
   return problems;
 }
 
-function filterPath(file) {
-  return file.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'");
+/**
+ * Escapes a value for a filter option inside a -vf filtergraph, which ffmpeg
+ * unescapes twice (ffmpeg-filters, "Notes on filtergraph escaping"): first as
+ * an option value (\ ' :), then as part of the filter description
+ * (\ ' [ ] , ;). The recorder passes plain relative paths, so this is a
+ * guard for other callers.
+ */
+export function filterEscape(value) {
+  const option = value.replace(/[\\':]/g, (ch) => `\\${ch}`);
+  return option.replace(/[\\'[\],;]/g, (ch) => `\\${ch}`);
 }
 
 /** "#rrggbb" as ffmpeg's 0xrrggbb. */
@@ -650,7 +664,7 @@ export function captionFilters(timeline, { width, height, band, fontSize, lineGa
       const file = textPath(i, j);
       textFiles.push({ path: file, text: line });
       const y = height + ruleHeight + Math.round((band - ruleHeight - blockHeight) / 2) + j * (fontSize + lineGap);
-      filters.push(`drawtext=fontfile=${filterPath(font)}:textfile=${filterPath(file)}:expansion=none:fontsize=${fontSize}:fontcolor=${ffColor(textColor)}:x=(w-text_w)/2:y=${y}:enable='${enable}'`);
+      filters.push(`drawtext=fontfile=${filterEscape(font)}:textfile=${filterEscape(file)}:expansion=none:fontsize=${fontSize}:fontcolor=${ffColor(textColor)}:x=(w-text_w)/2:y=${y}:enable='${enable}'`);
     });
   });
   return { filters, textFiles };
@@ -664,7 +678,12 @@ export function captionFilters(timeline, { width, height, band, fontSize, lineGa
  */
 export function fontMetrics(bytes) {
   const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (data.getUint32(0) === 0x74746366) throw new Error("font collections (.ttc) aren't supported; name a single font file");
+  const signature = bytes.byteLength >= 12 ? data.getUint32(0) : 0;
+  // TrueType (0x00010000 or "true") or OpenType CFF ("OTTO").
+  if (![0x00010000, 0x74727565, 0x4f54544f].includes(signature)) {
+    const kind = { 0x74746366: "a font collection (.ttc)", 0x774f4646: "a WOFF font", 0x774f4632: "a WOFF2 font" }[signature] ?? "not a TrueType or OpenType font";
+    throw new Error(`the caption font is ${kind}; name a single .ttf or .otf file`);
+  }
   const tables = {};
   for (let i = 0; i < data.getUint16(4); i++) {
     const at = 12 + i * 16;
@@ -753,7 +772,7 @@ export function captionFit(captions, video, metrics) {
     for (const line of splitCaption(text, video)) {
       const { width, missing } = textWidth(line, metrics, video.fontSize);
       lines.push({ id, text: line, width: Math.round(width) });
-      if (width > room) problems.push(`captions.${id}: "${line}" is ${Math.round(width)} px wide; the band leaves ${room} px (video.side_margin is ${video.sideMargin} px at each side)`);
+      if (Math.round(width) > room) problems.push(`captions.${id}: "${line}" is ${Math.round(width)} px wide; the band leaves ${room} px (video.side_margin is ${video.sideMargin} px at each side)`);
       if (missing.length) problems.push(`captions.${id}: the caption font has no glyph for ${[...new Set(missing)].map((ch) => JSON.stringify(ch)).join(", ")}`);
     }
   }
