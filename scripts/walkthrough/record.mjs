@@ -366,9 +366,12 @@ async function findControl(name) {
 }
 
 async function controlState(control) {
+  // A select shows its chosen option's label: the Run form's true/false
+  // control keeps the default ("false") as the option with value "".
   return control.evaluate((el) => ({
     tag: el.tagName.toLowerCase(),
     value: el.value,
+    shown: el.tagName === "SELECT" ? (el.options[el.selectedIndex]?.textContent ?? "").trim() : el.value,
     options: el.tagName === "SELECT" ? [...el.options].map((o) => ({ value: o.value, label: (o.textContent ?? "").trim() })) : null,
   }));
 }
@@ -384,8 +387,8 @@ async function setFact(name, value) {
     target = option.value;
   }
   if (state.value === target) {
-    log.sets.push({ t: now(), name, value, unchanged: true });
-    event(`${name} already ${target}`);
+    log.sets.push({ t: now(), name, value, shows: state.shown, unchanged: true });
+    event(`${name} already shows ${state.shown}`);
     return;
   }
   await highlight(control);
@@ -398,9 +401,9 @@ async function setFact(name, value) {
   await page.waitForTimeout(600);
   await unhighlight();
   const after = await controlState(control);
-  if (after.value !== target) fail(`${name}: wanted ${target}, the field shows ${after.value}`);
-  log.sets.push({ t: now(), name, value, shows: after.value });
-  event(`set ${name} = ${target}`);
+  if (after.value !== target) fail(`${name}: wanted ${JSON.stringify(value)}, the field shows ${JSON.stringify(after.shown)}`);
+  log.sets.push({ t: now(), name, value, shows: after.shown });
+  event(`set ${name}: shows ${after.shown}`);
 }
 
 let currentRule = null;
