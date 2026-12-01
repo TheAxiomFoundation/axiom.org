@@ -100,6 +100,9 @@ rules:
   recorded calculation slower than 6 seconds fails the take.
 - Runs wait for room under the calculate API's limit of 20 requests a minute.
 - Each run: the calculate answer and the result headline both match.
+- Before each run, every field the scenario set must still show its value. The
+  run must send each answered fact as the form shows it, and the engine must
+  apply it.
 - Each control the recorder clicks or sets sits on screen with nothing drawn
   over it. The recorder scrolls a hidden one to the middle of the screen first.
 - Caption windows are half-open (`gte(t,from)*lt(t,to)`), so no frame shows

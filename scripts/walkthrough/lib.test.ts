@@ -10,6 +10,7 @@ import {
   captionFilters,
   caseFacts,
   composeApiUrl,
+  controlAnswer,
   defaultTestsSource,
   feedingInputs,
   focusProblems,
@@ -22,6 +23,7 @@ import {
   rateWait,
   resolveCase,
   ruleUrl,
+  sentFactProblems,
   splitCaption,
   stillTimes,
   testsUrl,
@@ -288,6 +290,32 @@ describe("results", () => {
     expect(pickCalculation([traced, root, failed], "x")).toBe(traced);
     expect(pickCalculation([root], "x")).toBe(root);
     expect(pickCalculation([failed], "x")).toBeNull();
+  });
+
+  it("read a form control as the answer a run sends", () => {
+    expect(controlAnswer("")).toEqual({ isDefault: true });
+    expect(controlAnswer("true")).toEqual({ isDefault: false, value: true });
+    expect(controlAnswer("false")).toEqual({ isDefault: false, value: false });
+    expect(controlAnswer("4")).toEqual({ isDefault: false, value: 4 });
+    expect(controlAnswer(" ")).toEqual({ isDefault: false, value: " " });
+  });
+
+  it("need every answered fact sent as shown and applied", () => {
+    const form = {
+      individual_has_serious_or_complex_medical_condition: { isDefault: false, value: true },
+      condition_significantly_impairs: { isDefault: true },
+      years_in_recovery: { isDefault: false, value: 4 },
+    };
+    const sent = { "us:f#input.individual_has_serious_or_complex_medical_condition": true, years_in_recovery: 4 };
+    expect(sentFactProblems(form, sent, ["individual_has_serious_or_complex_medical_condition", "years_in_recovery"])).toEqual([]);
+    expect(sentFactProblems(form, sent, null)).toEqual([]);
+    expect(sentFactProblems(form, { years_in_recovery: 5 }, null)).toEqual([
+      "individual_has_serious_or_complex_medical_condition: the field shows true, but the run didn't send it",
+      "years_in_recovery: the field shows 4, but the run sent 5",
+    ]);
+    expect(sentFactProblems(form, sent, ["years_in_recovery"])).toEqual([
+      "individual_has_serious_or_complex_medical_condition: the run sent it, but the engine didn't apply it",
+    ]);
   });
 
   it("leave room under the calculate rate limit", () => {

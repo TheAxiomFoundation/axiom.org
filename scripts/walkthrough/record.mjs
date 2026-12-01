@@ -17,6 +17,7 @@
 
 import yaml from "js-yaml";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import * as lib from "./lib.mjs";
@@ -201,13 +202,17 @@ function watchCalculate(page, sink, t0) {
     try {
       body = JSON.parse(req.postData() ?? "{}");
     } catch {}
-    let outputs = null;
+    let answer = null;
     try {
-      outputs = (await res.json())?.outputs ?? null;
+      answer = await res.json();
     } catch {}
-    const entry = { sentAt: sentAt.get(req) ?? at, at, status: res.status(), variables: body.variables ?? null, period: body.period ?? null, outputs };
+    const outputs = answer?.outputs ?? null;
+    const entry = {
+      sentAt: sentAt.get(req) ?? at, at, status: res.status(), variables: body.variables ?? null, period: body.period ?? null,
+      facts: body.facts ?? null, people: body.people ?? null, outputs, applied: answer?.applied ?? null, dropped: answer?.dropped ?? null,
+    };
     sink.push(entry);
-    log.calculate.push({ t: t0 ? (entry.sentAt - t0) / 1000 : null, seconds: (at - entry.sentAt) / 1000, status: entry.status, root: body.root, period: entry.period, variables: entry.variables, outputs });
+    log.calculate.push({ t: t0 ? (entry.sentAt - t0) / 1000 : null, seconds: (at - entry.sentAt) / 1000, status: entry.status, root: body.root, period: entry.period, variables: entry.variables, facts: entry.facts, people: entry.people, outputs, applied: entry.applied, dropped: entry.dropped });
     if (res.status() === 429) fail(`calculate returned 429 (rate limit) for ${body.root}`);
   });
 }
@@ -403,6 +408,7 @@ async function setFact(name, value) {
     target = option.value;
   }
   if (state.value === target) {
+    setSoFar.set(name, state.value);
     log.sets.push({ t: now(), name, value, shows: state.shown, unchanged: true });
     event(`${name} already shows ${state.shown}`);
     return;
@@ -418,13 +424,24 @@ async function setFact(name, value) {
   await unhighlight();
   const after = await controlState(control);
   if (after.value !== target) fail(`${name}: wanted ${JSON.stringify(value)}, the field shows ${JSON.stringify(after.shown)}`);
+  setSoFar.set(name, after.value);
   log.sets.push({ t: now(), name, value, shows: after.shown });
   event(`set ${name}: shows ${after.shown}`);
 }
 
 let currentRule = null;
+// Every fact the scenario set on the open rule, with its control's value then.
+const setSoFar = new Map();
 async function runStep(step) {
   const rule = currentRule;
+  // "Change one fact" holds only if every other field still shows what the
+  // scenario set: re-read them all before the run.
+  const form = {};
+  for (const [name, recorded] of setSoFar) {
+    const state = await controlState(await findControl(name));
+    if (state.value !== recorded) fail(`steps[${step.index}]: ${name} changed from ${JSON.stringify(recorded)} to ${JSON.stringify(state.value)} (shows ${state.shown}) before the run`);
+    form[name] = lib.controlAnswer(state.value);
+  }
   await rateGate(page, `steps[${step.index}]`);
   const button = runButton(page);
   await highlight(button, "Run scenario");
@@ -445,7 +462,8 @@ async function runStep(step) {
   } while (Date.now() < deadline);
   await sheet(page).first().scrollIntoViewIfNeeded().catch(() => {});
   const calculateSeconds = (calc.at - clicked) / 1000;
-  const record = { step: step.index, rule: rule.key, t: now(), calculateSeconds, requests: mine().length, period: calc.period, headline, checks: [] };
+  const record = { step: step.index, rule: rule.key, t: now(), calculateSeconds, requests: mine().length, period: calc.period, headline, form, sent: calc.facts, applied: calc.applied, dropped: calc.dropped, checks: [] };
+  for (const problem of lib.sentFactProblems(form, calc.facts, calc.applied)) fail(`steps[${step.index}]: ${problem}`);
   if (calculateSeconds > V.maxCalculateSeconds) fail(`steps[${step.index}]: calculate took ${calculateSeconds.toFixed(1)} s on camera`);
   if (rule.period && calc.period !== rule.period) fail(`steps[${step.index}]: the run computed period ${calc.period}, not ${rule.period}`);
   for (const [output, value] of Object.entries(step.expect)) {
@@ -474,6 +492,7 @@ try {
       case "open": {
         blank(); // a blank band while the page loads
         currentRule = scenario.rules[step.arg];
+        setSoFar.clear();
         await openRule(page, currentRule);
         if (firstPaint === null) firstPaint = now();
         event(`${step.arg} loaded`);
@@ -563,7 +582,7 @@ if (VIDEO && firstPaint !== null) {
   const duration = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", mp4]).toString().trim());
   log.timeline = timeline;
   log.lead = lead;
-  log.video = { file: path.basename(mp4), seconds: duration, width: V.width, height: V.height + V.band, bytes: fs.statSync(mp4).size };
+  log.video = { file: path.basename(mp4), seconds: duration, width: V.width, height: V.height + V.band, bytes: fs.statSync(mp4).size, sha256: createHash("sha256").update(fs.readFileSync(mp4)).digest("hex") };
   lib.stillTimes(timeline, duration).forEach(({ id, t }, i) => {
     execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", t.toFixed(3), "-i", mp4, "-frames:v", "1", path.join(OUT, "frames", `${String(i + 1).padStart(2, "0")}-${id}.png`)]);
   });

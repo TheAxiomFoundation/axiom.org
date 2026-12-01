@@ -403,6 +403,39 @@ export function pickCalculation(exchanges, ruleName) {
   return chosen ?? null;
 }
 
+/** A form control's value as the run should send it: "" is the default
+ *  (unanswered), "true"/"false" are booleans, numerals are numbers. */
+export function controlAnswer(raw) {
+  if (raw === "") return { isDefault: true };
+  if (raw === "true" || raw === "false") return { isDefault: false, value: raw === "true" };
+  const number = Number(raw);
+  return { isDefault: false, value: raw.trim() !== "" && Number.isFinite(number) ? number : raw };
+}
+
+/**
+ * Problems with the facts a run sent, given what the form shows. expected
+ * maps each fact the scenario set on the open rule to controlAnswer() of its
+ * control; sent is the request's facts (keys may be legal ids); applied is the
+ * response's applied list, or null when the response has none. A fact left at
+ * its default (the engine's own, which the form names) needs nothing; every
+ * other fact must travel with the value the form shows and, when the response
+ * lists them, be applied.
+ */
+export function sentFactProblems(expected, sent, applied) {
+  const problems = [];
+  const sentByName = new Map(Object.entries(sent ?? {}).map(([key, value]) => [bareName(key), value]));
+  const appliedNames = Array.isArray(applied) ? new Set(applied.map(bareName)) : null;
+  for (const [name, answer] of Object.entries(expected)) {
+    if (answer.isDefault) continue;
+    const has = sentByName.has(name);
+    const value = sentByName.get(name);
+    if (!has) problems.push(`${name}: the field shows ${JSON.stringify(answer.value)}, but the run didn't send it`);
+    else if (!valuesEqual(value, answer.value)) problems.push(`${name}: the field shows ${JSON.stringify(answer.value)}, but the run sent ${JSON.stringify(value)}`);
+    else if (appliedNames && !appliedNames.has(name)) problems.push(`${name}: the run sent it, but the engine didn't apply it`);
+  }
+  return problems;
+}
+
 /** Milliseconds to wait before a run so it has rateReserve requests of room
  *  under the calculate limit, given the times (ms) of earlier requests. */
 export function rateWait(times, now, { rateMax = DEFAULTS.rateMax, rateWindowSeconds = DEFAULTS.rateWindowSeconds, rateReserve = DEFAULTS.rateReserve } = {}) {
