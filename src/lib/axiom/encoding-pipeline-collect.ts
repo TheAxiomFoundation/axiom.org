@@ -801,7 +801,10 @@ export function dispatchLandings(manifestPrs: ManifestPr[]): Set<string> {
   const keys = new Set<string>();
   for (const pr of manifestPrs) {
     const onDefault = pr.state === "MERGED" && !!pr.defaultBranch && pr.baseRefName === pr.defaultBranch;
-    const commit = onDefault ? pr.mergeCommit : pr.via?.state === "MERGED" ? pr.via.mergeCommit : null;
+    // As landingCommit reads the dispatch row: merged into a side branch, or closed and carried by a train,
+    // and that branch's PR or train merged. An open signed PR has not landed, whatever its side branch did.
+    const viaLanded = pr.via?.state === "MERGED" && (pr.state === "CLOSED" || (pr.state === "MERGED" && !!pr.defaultBranch && pr.baseRefName !== pr.defaultBranch));
+    const commit = onDefault ? pr.mergeCommit : viaLanded ? pr.via!.mergeCommit : null;
     if (!commit) continue;
     const paths = onDefault ? rulespecModulePaths(pr.files) : ownOrSignedModules(pr.files);
     for (const path of paths) keys.add(`${pr.repo}@${commit}:${path}`);
@@ -2689,6 +2692,8 @@ function dependentAttempt(
     run_status: "completed",
     run_conclusion: record.status === "apply_applied" || record.status === "applied" ? "success" : "failure",
     dispatched_by: host.dispatched_by ?? null,
+    // What the host run was asked for: a module written inside a promotion run is the local queue's.
+    ...(host.dispatch_record ? { dispatch_record: host.dispatch_record } : {}),
     encoder_sha: host.encoder_sha ?? null,
     encoder_version: record.encoder_version ?? host.encoder_version ?? null,
   };
@@ -3077,32 +3082,52 @@ interface BlobAnswer {
 
 /**
  * What a provenanceQuery answer says per row and module: the module's
- * SHA-256 (null when it is not at the commit) and the first manifest found
- * (parsed; "unreadable" when it does not parse; null when there is none).
- * A module blob GraphQL does not return whole (binary or truncated) is left
- * out, so it is not classified this pass.
+ * SHA-256 (null when it is not at the commit) and every manifest found
+ * (parsed; "unreadable" when it does not parse).
+ * A row is left out whole, for a later pass, when GraphQL reported an error
+ * on its repo or one of its objects, or returned one of its modules not
+ * whole (binary or truncated).
  */
 export function provenanceReads(
   data: Record<string, Record<string, BlobAnswer | null> | null>,
   objects: ProvenanceObject[],
-  sha256: (text: string) => string
+  sha256: (text: string) => string,
+  errors: Array<{ path?: unknown[] }> = []
 ): Map<string, Map<string, ModuleRead>> {
+  // A field GraphQL could not answer (a timeout, a repo not found) reads as null, the same as a file not at
+  // the commit: every row that touches one is left for the next pass, never recorded as "no module".
+  const failed = new Set<string>();
+  for (const e of errors) {
+    const path = Array.isArray(e?.path) ? e.path.map(String) : [];
+    if (path[0]) failed.add(path.length > 1 ? `${path[0]}.${path[1]}` : path[0]);
+  }
+  const skip = new Set<string>();
+  for (const o of objects) {
+    const repo = data[o.repo];
+    const names = [o.module, ...o.manifests];
+    const blob = repo?.[o.module];
+    if (!repo || failed.has(o.repo) || names.some((name) => failed.has(`${o.repo}.${name}`))) skip.add(o.id);
+    // A module GraphQL does not return whole (binary or truncated) cannot be hashed: the row waits rather
+    // than take a class from its other modules alone.
+    else if (blob && (blob.isBinary || blob.isTruncated || typeof blob.text !== "string")) skip.add(o.id);
+  }
   const reads = new Map<string, Map<string, ModuleRead>>();
   for (const o of objects) {
-    const repo = data[o.repo] ?? {};
+    if (skip.has(o.id)) continue;
+    const repo = data[o.repo]!;
     const blob = repo[o.module];
-    if (blob && (blob.isBinary || blob.isTruncated || typeof blob.text !== "string")) continue;
-    const found = o.manifests.map((name) => repo[name]).find((m) => m && typeof m.text === "string");
-    let manifest: unknown = null;
-    if (found) {
-      try {
-        manifest = JSON.parse(found.text!);
-      } catch {
-        manifest = "unreadable";
-      }
-    }
+    const manifests = o.manifests
+      .map((name) => repo[name])
+      .filter((m): m is BlobAnswer => !!m && typeof m.text === "string")
+      .map((m) => {
+        try {
+          return JSON.parse(m.text!) as unknown;
+        } catch {
+          return "unreadable";
+        }
+      });
     const row = reads.get(o.id) ?? new Map<string, ModuleRead>();
-    row.set(o.path, { sha256: blob ? sha256(blob.text!) : null, manifest });
+    row.set(o.path, { sha256: blob ? sha256(blob.text!) : null, manifests });
     reads.set(o.id, row);
   }
   return reads;

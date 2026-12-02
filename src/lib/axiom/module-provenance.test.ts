@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   asProvenanceRecord,
+  classifyAgainst,
   classifyModule,
   DISPATCH_RECORD_SINCE,
   manifestPathsFor,
@@ -74,6 +75,15 @@ describe("classifyModule", () => {
     expect(classifyModule(MODULE, sha(BYTES), short)?.class).toBe("hosted_encode");
   });
 
+  it("takes the manifest copy that vouches for the bytes when the root and jurisdiction copies differ", () => {
+    const tool = "axiom-encode promote-reviewed-candidate";
+    const stale = manifest(tool, MODULE, "older bytes");
+    const current = manifest(tool, MODULE, BYTES);
+    expect(classifyAgainst(MODULE, sha(BYTES), [stale, current])?.class).toBe("local_promoted");
+    expect(classifyAgainst(MODULE, sha(BYTES), [stale])).toMatchObject({ class: "direct", reason: "module bytes differ from the signed manifest" });
+    expect(classifyAgainst(MODULE, sha(BYTES), [])).toMatchObject({ class: "direct", reason: "no signed encoding manifest" });
+  });
+
   it("does not measure a module that is not at the commit", () => {
     expect(classifyModule(MODULE, null, manifest("axiom-encode encode --apply", MODULE, BYTES))).toBeNull();
   });
@@ -94,12 +104,12 @@ describe("a merge train", () => {
   const unsigned = "us-ia/policies/hhs/em/7-a/page-14.yaml";
   const repaired = "us/statutes/7/2014/c.yaml";
   const reads = new Map<string, ModuleRead>([
-    [promoted, { sha256: sha("a"), manifest: manifest("axiom-encode promote-reviewed-candidate", promoted, "a") }],
-    [hosted, { sha256: sha("b"), manifest: manifest("axiom-encode encode --apply", hosted, "b") }],
-    [edited, { sha256: sha("c-edited"), manifest: manifest("axiom-encode promote-reviewed-candidate", edited, "c") }],
-    [unsigned, { sha256: sha("d"), manifest: null }],
-    [repaired, { sha256: sha("e"), manifest: manifest("axiom-encode repair-imported-test-inputs", repaired, "e") }],
-    ["us/gone.yaml", { sha256: null, manifest: null }],
+    [promoted, { sha256: sha("a"), manifests: [manifest("axiom-encode promote-reviewed-candidate", promoted, "a")] }],
+    [hosted, { sha256: sha("b"), manifests: [manifest("axiom-encode encode --apply", hosted, "b")] }],
+    [edited, { sha256: sha("c-edited"), manifests: [manifest("axiom-encode promote-reviewed-candidate", edited, "c")] }],
+    [unsigned, { sha256: sha("d"), manifests: [] }],
+    [repaired, { sha256: sha("e"), manifests: [manifest("axiom-encode repair-imported-test-inputs", repaired, "e")] }],
+    ["us/gone.yaml", { sha256: null, manifests: [] }],
   ]);
   const record = provenanceRecord("2f6a0ace", reads, "2026-12-02T15:00:00Z")!;
 
@@ -123,7 +133,7 @@ describe("a merge train", () => {
   it("records nothing when nothing was read", () => {
     expect(provenanceRecord("c", new Map(), "t")).toBeNull();
     // Read, but every module gone: an empty record, checked and not read again.
-    expect(provenanceRecord("c", new Map([["x.yaml", { sha256: null, manifest: null }]]), "t")).toEqual({ commit: "c", checked_at: "t", modules: {} });
+    expect(provenanceRecord("c", new Map([["x.yaml", { sha256: null, manifests: [] }]]), "t")).toEqual({ commit: "c", checked_at: "t", modules: {} });
   });
 });
 
@@ -149,6 +159,7 @@ describe("rowProvenance", () => {
 
   it("gives a module written inside another run its host's class", () => {
     expect(rowProvenance({ id: "dep:1", dispatched_at: after }, "dependent")).toEqual({ class: "hosted_encode", basis: "host_run" });
+    expect(rowProvenance({ id: "dep:1", dispatched_at: after, dispatch_record: { kind: "promotion" } }, "dependent")).toEqual({ class: "local_promoted", basis: "host_run" });
   });
 
   it("ignores a stored value that is not a record", () => {

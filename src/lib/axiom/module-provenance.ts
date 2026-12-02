@@ -134,8 +134,28 @@ export function classifyModule(path: string, moduleSha256: string | null, manife
 export interface ModuleRead {
   /** SHA-256 of the module file's bytes; null when it is not at the commit. */
   sha256: string | null;
-  /** The first manifest found at manifestPathsFor (parsed), null for none, "unreadable" when it does not parse. */
-  manifest: unknown;
+  /**
+   * Every manifest found at manifestPathsFor, in that order (parsed, or
+   * "unreadable" when it does not parse); empty for none. rulespec-us holds
+   * both copies for some modules (the repo root's and the jurisdiction
+   * folder's), and one of them can be stale.
+   */
+  manifests: unknown[];
+}
+
+/**
+ * Classify a module against every manifest found for it: the one that
+ * vouches for its bytes wins (the strongest class among those), so a stale
+ * second copy does not make it a direct change. With none that does, the
+ * first manifest's reason.
+ */
+export function classifyAgainst(path: string, moduleSha256: string | null, manifests: unknown[]): ModuleProvenance | null {
+  if (!manifests.length) return classifyModule(path, moduleSha256, null);
+  const results = manifests.map((m) => classifyModule(path, moduleSha256, m));
+  if (results[0] === null) return null;
+  const vouched = results.filter((r): r is ModuleProvenance => !!r && r.class !== "direct");
+  vouched.sort((a, b) => PROVENANCE_CLASSES.indexOf(a.class) - PROVENANCE_CLASSES.indexOf(b.class));
+  return vouched[0] ?? results[0];
 }
 
 /**
@@ -148,7 +168,7 @@ export function provenanceRecord(commit: string, reads: Map<string, ModuleRead>,
   if (!reads.size) return null;
   const modules: Record<string, ModuleProvenance> = {};
   for (const [path, read] of [...reads].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const result = classifyModule(path, read.sha256, read.manifest);
+    const result = classifyAgainst(path, read.sha256, read.manifests);
     if (result) modules[path] = result;
   }
   return { commit, checked_at: checkedAt, modules };
@@ -198,9 +218,10 @@ export function rowProvenance(
   const record = asProvenanceRecord(row.provenance);
   const checked = record ? weakestClass(Object.values(record.modules).map((m) => m.class)) : null;
   if (checked) return { class: checked, basis: "manifest" };
-  if (source === "dependent") return { class: "hosted_encode", basis: "host_run" };
   if (source === "outside") return null;
   const kind = row.dispatch_record?.kind ?? null;
+  // A module written inside another run takes its host run's lane (the collector copies its dispatch record).
+  if (source === "dependent") return kind === "promotion" ? { class: "local_promoted", basis: "host_run" } : { class: "hosted_encode", basis: "host_run" };
   if (kind === "promotion") return { class: "local_promoted", basis: "dispatch_record" };
   if (kind) return { class: "hosted_encode", basis: "dispatch_record" };
   if (Date.parse(row.dispatched_at) < Date.parse(DISPATCH_RECORD_SINCE)) return { class: "hosted_encode", basis: "before_dispatch_record" };

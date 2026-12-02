@@ -76,6 +76,10 @@ describe("a merge train that lands promotion-lane candidates", () => {
     ]);
     // Not landed yet: no landing.
     expect([...dispatchLandings([signedPr({ via: { ...signedPr().via!, state: "OPEN", mergeCommit: null } })])]).toEqual([]);
+    // An open signed PR whose side branch merged has not landed: the train keeps its own row for the module.
+    expect([...dispatchLandings([signedPr({ state: "OPEN", mergedAt: null })])]).toEqual([]);
+    // Closed, and carried by a train: the train's commit.
+    expect([...dispatchLandings([signedPr({ state: "CLOSED", mergedAt: null })])]).toEqual([`rulespec-us@${TRAIN_COMMIT}:${GA}`]);
   });
 
   it("keeps one row per module: the signing run's, not the train's as well", () => {
@@ -140,7 +144,7 @@ describe("manifest checks", () => {
       applied_files: [{ path: GA, sha256: sha("rule") }],
       signature: { value: "c2ln" },
     };
-    const reads = new Map([[a.id, new Map<string, ModuleRead>([[GA, { sha256: sha("rule"), manifest }]])]]);
+    const reads = new Map([[a.id, new Map<string, ModuleRead>([[GA, { sha256: sha("rule"), manifests: [manifest] }]])]]);
     expect(applyProvenance([a, b], reads, lookups, "2026-12-02T15:00:00Z")).toBe(1);
     expect(a.provenance).toEqual({
       commit: "c1",
@@ -195,9 +199,29 @@ describe("the GraphQL read", () => {
       },
     };
     const reads = provenanceReads(data, objects, sha);
-    expect(reads.get("a")?.get("a.yaml")).toEqual({ sha256: sha("rule"), manifest: { tool: "t" } });
-    expect(reads.get("b")?.get("b.yaml")).toEqual({ sha256: null, manifest: null });
+    expect(reads.get("a")?.get("a.yaml")).toEqual({ sha256: sha("rule"), manifests: [{ tool: "t" }] });
+    expect(reads.get("b")?.get("b.yaml")).toEqual({ sha256: null, manifests: [] });
     expect(reads.has("c")).toBe(false);
-    expect(reads.get("d")?.get("d.yaml")).toEqual({ sha256: sha("rule"), manifest: "unreadable" });
+    expect(reads.get("d")?.get("d.yaml")).toEqual({ sha256: sha("rule"), manifests: ["unreadable"] });
+  });
+
+  it("leaves every row an error touched for the next pass, not recorded as 'no module'", () => {
+    const objects = [
+      { id: "a", path: "a.yaml", repo: "r0", module: "o0", manifests: ["o1", "o2"] },
+      { id: "b", path: "b.yaml", repo: "r1", module: "o3", manifests: ["o4", "o5"] },
+      { id: "c", path: "c.yaml", repo: "r1", module: "o6", manifests: ["o7", "o8"] },
+    ];
+    const data = { r0: null, r1: { o3: { text: "rule", isTruncated: false, isBinary: false }, o4: null, o5: null, o6: null, o7: null, o8: null } };
+    const reads = provenanceReads(data, objects, sha, [{ path: ["r0"] }, { path: ["r1", "o6"] }]);
+    expect([...reads.keys()]).toEqual(["b"]);
+  });
+
+  it("leaves a row out whole when one of its modules cannot be hashed", () => {
+    const objects = [
+      { id: "a", path: "a.yaml", repo: "r0", module: "o0", manifests: ["o1", "o2"] },
+      { id: "a", path: "b.yaml", repo: "r0", module: "o3", manifests: ["o4", "o5"] },
+    ];
+    const data = { r0: { o0: { text: "rule", isTruncated: false, isBinary: false }, o3: { text: null, isTruncated: true, isBinary: false } } };
+    expect(provenanceReads(data, objects, sha).size).toBe(0);
   });
 });

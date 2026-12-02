@@ -1600,7 +1600,9 @@ async function readProvenance(lookups) {
     try {
       const body = await githubJson("graphql", { method: "POST", body: JSON.stringify({ query }) });
       if (!body?.data) throw new Error(body?.errors?.[0]?.message ?? "no data");
-      for (const [id, rows] of provenanceReads(body.data, objects, sha256)) reads.set(id, rows);
+      const got = provenanceReads(body.data, objects, sha256, body.errors ?? []);
+      if (body.errors?.length) console.warn(`provenance read: ${body.errors.length} GraphQL errors, ${chunk.length - got.size} rows left for the next pass`);
+      for (const [id, rows] of got) reads.set(id, rows);
     } catch (error) {
       console.warn(`provenance read for ${chunk.length} rows: ${error.message}`);
     }

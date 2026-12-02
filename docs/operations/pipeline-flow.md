@@ -205,6 +205,13 @@ The manifest's `tool` names the producer:
 | any other (`repair-*`, `sign-applied-files`, `generate-*`, `manual-apply-manifest`, …) | `signed_tool` | Signed by a tool |
 | no manifest, unsigned, module not listed, or bytes differ | `direct` | Direct changes |
 
+rulespec-us holds both copies of the manifest for some modules (the repo
+root's and the jurisdiction folder's, 256 of 5,168 on 2026-12-02); the copy
+that vouches for the bytes wins, so a stale second copy does not make a
+module a direct change. A row is read again on a later pass when GraphQL
+reports an error on any of its objects or returns a module not whole
+(binary or truncated), never recorded as "no module".
+
 Signing runs only in axiom-encode's hosted workflow, so an `encode`
 manifest means a hosted run. A row with several modules (a dispatch) takes
 its weakest class for the line; the accepted count classes each module.
