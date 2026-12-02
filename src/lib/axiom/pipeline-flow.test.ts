@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { attemptEvents, type PipelineEvent } from "./pipeline-events";
-import { agentBrief, caseDetail, caseOracle, encodeState, causeOrigin, causeText, citationLanes, formatDuration, inJurisdiction, mineFlow, noTryRecordSentence, quantile, rankStations, retryCutoff, ruleWords, splitMessage, trendSentence, type FlowEdge } from "./pipeline-flow";
+import type { PipelineAttempt } from "./encoding-pipeline";
+import { agentBrief, caseDetail, caseOracle, casePopulation, inPopulation, provenanceLine, encodeState, causeOrigin, causeText, citationLanes, formatDuration, inJurisdiction, mineFlow, noTryRecordSentence, quantile, rankStations, retryCutoff, ruleWords, splitMessage, trendSentence, type FlowEdge } from "./pipeline-flow";
 import { mergedAttempt, pipelineAttempt } from "@/test/pipeline-attempt";
 import { ingestEvents, type IngestInputs } from "./pipeline-ingest";
 
@@ -181,11 +182,49 @@ describe("mineFlow", () => {
     );
     const both = [...log(), ...outside];
     const all = mineFlow(both, { now: NOW, days: 30 });
-    expect(all.populations).toEqual({ all: 6, runs: 5, prs: 1, modules: 0 });
+    // The five runs predate the dispatch record: hosted encodes by date. The PR merge has no manifest check yet.
+    expect(all.populations).toEqual({ all: 6, hosted: 5, local: 0, signed: 0, direct: 0, runs: 5, prs: 1, modules: 0 });
+    expect(all.provenance).toEqual({ measured: 5, unmeasured: 1, by_basis: { before_dispatch_record: 5 }, unmeasured_prs: 1 });
     const prs = mineFlow(both, { now: NOW, days: 30, population: "prs" });
     expect(prs.population).toBe("prs");
     expect(prs.totals.cases).toBe(1);
     expect(prs.stations[0].flow.joined).toBe(1);
+    // A direct change is not counted while its manifest is unread: the brief says so instead of a number.
+    expect(mineFlow(both, { now: NOW, days: 30, population: "direct" }).totals.cases).toBe(0);
+    expect(provenanceLine(all)).toContain("direct changes not measured (1 module merges with no linked dispatch have no manifest check yet)");
+    expect(provenanceLine(all)).toContain("5 by before dispatch record");
+  });
+
+  it("splits cases by the provenance of their bytes, a promotion run and a train's modules included", () => {
+    const signed = (cls: string) => ({ commit: "c0ffee", checked_at: "2026-09-22T00:00:00Z", modules: { "statutes/x.yaml": { class: cls, tool: null, run_id: null, reason: "" } } });
+    const pr = (n: number, cls: string | null) =>
+      attemptEvents(
+        mergedAttempt({
+          id: `pr:rulespec-us#${n}:statutes/x.yaml`,
+          citation: `us/x${n}`,
+          pr_merge_commit: "c0ffee",
+          provenance: cls ? (signed(cls) as PipelineAttempt["provenance"]) : null,
+        })
+      );
+    const promotion = attemptEvents(
+      mergedAttempt({ id: "777", citation: "us/p", dispatched_at: "2026-09-20T08:00:00Z", dispatch_record: { kind: "promotion", open_pr: true, pr_base_branch: "claude/x", repair_run_id: null } })
+    );
+    const events = [...log(), ...promotion, ...pr(1, "local_promoted"), ...pr(2, "direct"), ...pr(3, "signed_tool"), ...pr(4, null)];
+    const model = mineFlow(events, { now: NOW, days: 30 });
+    expect(model.populations).toMatchObject({ all: 10, hosted: 5, local: 2, signed: 1, direct: 1, runs: 6, prs: 4 });
+    expect(model.provenance).toMatchObject({ measured: 9, unmeasured: 1, unmeasured_prs: 1 });
+    expect(model.provenance.by_basis).toEqual({ before_dispatch_record: 5, dispatch_record: 1, manifest: 3 });
+    expect(mineFlow(events, { now: NOW, days: 30, population: "local" }).totals.cases).toBe(2);
+    expect(mineFlow(events, { now: NOW, days: 30, population: "direct" }).totals.cases).toBe(1);
+  });
+
+  it("counts a dispatch whose run is gone (pr:<repo>#<n>) as a run, not a PR merge", () => {
+    expect(casePopulation("pr:rulespec-us#12")).toBe("runs");
+    expect(casePopulation("pr:rulespec-us#12:statutes/x.yaml")).toBe("prs");
+    expect(casePopulation("dep:abc")).toBe("modules");
+    expect(inPopulation("123", "local_promoted", "local")).toBe(true);
+    expect(inPopulation("123", "local_promoted", "runs")).toBe(true);
+    expect(inPopulation("123", null, "hosted")).toBe(false);
   });
 
   it("writes an agent brief with the alerts, stations and rules", () => {

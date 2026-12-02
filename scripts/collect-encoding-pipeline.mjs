@@ -44,6 +44,12 @@
  *   --check-error-lookups N  failing PR jobs whose log to read per pass
  *                        (default 60): what the check printed before failing.
  *                        One request each, read once per job.
+ *   --provenance-lookups N  landed rows whose signed encoding manifests to
+ *                        read per pass (default 300), newest landing first:
+ *                        where the module bytes came from (module-provenance.ts).
+ *                        GraphQL, 10 rows to a request; read once per landing
+ *                        commit, so the first passes after the provenance
+ *                        migration work through the history.
  *
  * Each dispatch also records the axiom-encode commit it ran and that commit's
  * package version (pyproject.toml, read from raw.githubusercontent.com once
@@ -77,6 +83,7 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -84,6 +91,8 @@ import { createClient } from "@supabase/supabase-js";
 import yaml from "js-yaml";
 import {
   activeWaivers,
+  applyProvenance,
+  carryProvenance,
   pendingOracleModules,
   buildAttempts,
   carrierFileLookups,
@@ -114,6 +123,9 @@ import {
   parseVersion,
   prCitation,
   prGate,
+  provenanceLookups,
+  provenanceQuery,
+  provenanceReads,
   runDetailLookups,
   sideBranchLookups,
   syncWindowStart,
@@ -139,6 +151,7 @@ const lookupLimit = Number(argValue("--failure-lookups") ?? 60);
 const runDetailLimit = Number(argValue("--run-detail-lookups") ?? 80);
 const checkErrorLimit = Number(argValue("--check-error-lookups") ?? 60);
 const mergeTestLimit = Number(argValue("--merge-test-lookups") ?? 40);
+const provenanceLimit = Number(argValue("--provenance-lookups") ?? 300);
 const dryRun = Boolean(outPath);
 
 function argValue(name) {
@@ -298,6 +311,9 @@ const DISPATCH_CARRIED = ["dispatch_record"];
 // Added by the 2026-11-12 terminal-outcome migration: how the encode of a
 // run with no encoder record ended, from the encoder's live row for the run.
 const EXIT_CARRIED = ["encode_exit_status", "encode_exit_rule", "encode_last_phase"];
+// Added by the 2026-12-02 provenance migration: where the landed module bytes
+// came from, from the signed manifests read at the landing commit.
+const PROVENANCE_CARRIED = ["provenance"];
 
 async function columnsExist(columns) {
   const { error } = await supabase.from("pipeline_attempts").select(columns.join(",")).limit(1);
@@ -328,6 +344,8 @@ async function readPrevious() {
     if (await columnsExist(DISPATCH_CARRIED)) columns += `,${DISPATCH_CARRIED.join(",")}`;
     // With the run attempt: a stored end is kept only for the attempt it was read for.
     if (await columnsExist(EXIT_CARRIED)) columns += `,${EXIT_CARRIED.join(",")},run_attempt`;
+    // A stored manifest check is kept while it was read at the row's landing commit (carryProvenance).
+    if (await columnsExist(PROVENANCE_CARRIED)) columns += `,${PROVENANCE_CARRIED.join(",")}`;
     const rows = await read(columns);
     // Rows of modules merged outside the pipeline carry their PR whole (its
     // files are never read again), and dependent rows their stages: read every column.
@@ -1221,6 +1239,7 @@ async function upsert(rows) {
     ["PR gate", GATE_COLUMNS],
     ["dispatch record", DISPATCH_CARRIED],
     ["encode exit", EXIT_CARRIED],
+    ["provenance", PROVENANCE_CARRIED],
   ]) {
     if (await columnsExist(group)) continue;
     console.log(`${name} columns not written yet (migration not applied)`);
@@ -1539,6 +1558,17 @@ async function main() {
     },
   });
 
+  // Where the landed bytes came from: each row's signed manifests at its landing commit.
+  if (dryRun || (await columnsExist(PROVENANCE_CARRIED))) {
+    carryProvenance(attempts, previous);
+    const lookups = provenanceLookups(attempts, provenanceLimit);
+    const reads = await readProvenance(lookups);
+    const set = applyProvenance(attempts, reads, lookups, new Date(nowMs).toISOString());
+    console.log(`provenance: read the signed manifests of ${set} of ${lookups.length} landed rows due a check`);
+  } else {
+    console.log("provenance column not written yet (migration not applied)");
+  }
+
   if (dryRun) {
     writeFileSync(outPath, JSON.stringify(attempts, null, 1));
     console.log(`wrote ${attempts.length} attempts to ${outPath}`);
@@ -1552,6 +1582,35 @@ async function main() {
   await removeStale(previous, attempts);
   await dispatchSyncIfNeeded(oldestUnsyncedMerge(attempts, nowMs));
   logRequests();
+}
+
+const PROVENANCE_ROWS_PER_QUERY = 10;
+
+/**
+ * For each lookup, every module's bytes (SHA-256) and its signed manifest at
+ * the landing commit, ten rows to a GraphQL request (provenanceQuery). A
+ * request that fails leaves its rows for the next pass.
+ */
+async function readProvenance(lookups) {
+  const reads = new Map();
+  const sha256 = (text) => createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex");
+  for (let i = 0; i < lookups.length; i += PROVENANCE_ROWS_PER_QUERY) {
+    const chunk = lookups.slice(i, i + PROVENANCE_ROWS_PER_QUERY);
+    const { query, objects } = provenanceQuery(chunk, GITHUB_ORG);
+    try {
+      const body = await githubJson("graphql", { method: "POST", body: JSON.stringify({ query }) });
+      if (!body?.data) throw new Error(body?.errors?.[0]?.message ?? "no data");
+      // An error that names no field may have touched any row: the whole chunk waits.
+      const pathless = (body.errors ?? []).find((e) => !Array.isArray(e?.path) || !e.path.length);
+      if (pathless) throw new Error(pathless.message ?? "GraphQL error with no path");
+      const got = provenanceReads(body.data, objects, sha256, body.errors ?? []);
+      if (body.errors?.length) console.warn(`provenance read: ${body.errors.length} GraphQL errors, ${chunk.length - got.size} rows left for the next pass`);
+      for (const [id, rows] of got) reads.set(id, rows);
+    } catch (error) {
+      console.warn(`provenance read for ${chunk.length} rows: ${error.message}`);
+    }
+  }
+  return reads;
 }
 
 function logRequests() {

@@ -11,6 +11,7 @@
 
 import { classifyFailure, FAILURE_CLASS_COPY, FAILURE_CLASSES, type FailureBasis, type FailureClassId } from "./failure-class";
 import { encodeExitKnown, encodeExitLabel, encodeExitSentence, type EncodeExit } from "./encoding-pipeline";
+import type { ProvenanceClass } from "./module-provenance";
 import type { PipelineEvent } from "./pipeline-events";
 import { isReleaseCase } from "./pipeline-ingest";
 
@@ -528,6 +529,8 @@ export interface FlowModel {
   population: Population;
   /** Window cases of each kind, for the population control. */
   populations: Record<Population, number>;
+  /** How many window cases have a provenance class, and how many do not yet. */
+  provenance: ProvenanceCoverage;
   jurisdiction: string | null;
   stations: StationStats[];
   /** Where cases wait now, over all time: per station and reason, most cases first. */
@@ -551,6 +554,22 @@ export interface FlowModel {
   generated_at: string;
 }
 
+/**
+ * How far the window's cases are classed by provenance. `by_basis` says how
+ * each measured class was found: `manifest` (the signed manifest read at
+ * the landing commit), or a labelled fallback (`dispatch_record`,
+ * `before_dispatch_record`, `host_run`; see rowProvenance).
+ * `unmeasured_prs` counts module merges with no linked dispatch whose
+ * manifest is not read yet: while it is above zero, the direct-change count
+ * is not measured.
+ */
+export interface ProvenanceCoverage {
+  measured: number;
+  unmeasured: number;
+  by_basis: Record<string, number>;
+  unmeasured_prs: number;
+}
+
 export interface WorkflowSignal {
   label: string;
   grade: string;
@@ -559,24 +578,68 @@ export interface WorkflowSignal {
 }
 
 /**
- * Which cases the line shows. The log holds three kinds, told apart by id:
- * a dispatched re-encode run (the GitHub run id), a module file a PR merged
- * with no run behind it (`pr:`), and a module the encoder wrote inside
- * another citation's run (`dep:`).
+ * Which cases the line shows.
+ *
+ * By provenance of the rule bytes (module-provenance.ts), the split the
+ * page offers: `hosted` (a hosted encode run), `local` (a local-queue encode
+ * the promotion lane signed: its signing run, or a PR or merge train that
+ * carried it), `signed` (signed by a repair or backfill tool), `direct` (no
+ * signed encoder manifest for the bytes: a direct change, the only
+ * population that means "made by hand"). A case whose provenance is not
+ * measured yet is in none of them (FlowModel.provenance counts it).
+ *
+ * By how the case entered, told apart by id (older links keep working):
+ * `runs`, every dispatched run of the targeted workflow (hosted encodes and
+ * promotion signing runs alike); `prs`, a module file a PR merged with no
+ * dispatch linked to it (`pr:`), whatever its provenance; `modules`, a
+ * module the encoder wrote inside another citation's run (`dep:`).
  */
-export type Population = "all" | "runs" | "prs" | "modules";
+export type Population = "all" | "hosted" | "local" | "signed" | "direct" | "runs" | "prs" | "modules";
 
 export const POPULATION_LABELS: Record<Population, string> = {
   all: "All cases",
-  runs: "Dispatched runs",
-  prs: "PRs merged without a run",
+  hosted: "Hosted encode runs",
+  local: "Local-queue encodes, promoted",
+  signed: "Signed by a repair or backfill tool",
+  direct: "Direct changes (no signed encoder manifest)",
+  runs: "Dispatched runs (hosted encodes and promotion signing runs)",
+  prs: "Module merges with no linked dispatch (any provenance)",
   modules: "Modules inside another run",
 };
 
-export function casePopulation(caseId: string): Exclude<Population, "all"> {
-  if (caseId.startsWith("pr:")) return "prs";
+/** The provenance populations, in the order the page offers them. */
+export const PROVENANCE_POPULATIONS = ["hosted", "local", "signed", "direct"] as const;
+type ProvenancePopulation = (typeof PROVENANCE_POPULATIONS)[number];
+
+const CLASS_POPULATION: Record<ProvenanceClass, ProvenancePopulation> = {
+  hosted_encode: "hosted",
+  local_promoted: "local",
+  signed_tool: "signed",
+  direct: "direct",
+};
+
+/** How a case entered the line, by its id. */
+export function casePopulation(caseId: string): "runs" | "prs" | "modules" {
+  if (caseId.startsWith("pr:")) return casePrId(caseId) ? "prs" : "runs";
   if (caseId.startsWith("dep:")) return "modules";
   return "runs";
+}
+
+/** A `pr:<repo>#<n>:<path>` module row (not `pr:<repo>#<n>`, a dispatch whose run is gone). */
+function casePrId(caseId: string): boolean {
+  return /^pr:[^#]+#\d+:.+$/.test(caseId);
+}
+
+/** The provenance population of a case's class, or null when it is not measured. */
+export function provenancePopulation(provenance: unknown): ProvenancePopulation | null {
+  return typeof provenance === "string" && provenance in CLASS_POPULATION ? CLASS_POPULATION[provenance as ProvenanceClass] : null;
+}
+
+/** Whether a case belongs to a population. */
+export function inPopulation(caseId: string, provenance: unknown, population: Population): boolean {
+  if (population === "all") return true;
+  if (population === "runs" || population === "prs" || population === "modules") return casePopulation(caseId) === population;
+  return provenancePopulation(provenance) === population;
 }
 
 export interface FlowOptions {
@@ -874,14 +937,34 @@ export function mineFlow(events: PipelineEvent[], options: FlowOptions): FlowMod
   const all = buildCases(scoped);
   const population = options.population ?? "all";
   const everyFactory = [...all.values()].filter((c) => c.source === "pipeline_attempts" || c.source === "failure_bundle" || c.source === "corpus_release");
-  const populations: Record<Population, number> = { all: 0, runs: 0, prs: 0, modules: 0 };
+  // Each case's provenance class, from its events (pipeline-events.ts puts it on every event of the case).
+  const classOf = new Map<string, unknown>();
+  const basisOf = new Map<string, unknown>();
+  for (const e of scoped) {
+    if (e.attrs?.provenance !== undefined && !classOf.has(e.case_id)) {
+      classOf.set(e.case_id, e.attrs.provenance);
+      basisOf.set(e.case_id, e.attrs.provenance_basis);
+    }
+  }
+  const populations: Record<Population, number> = { all: 0, hosted: 0, local: 0, signed: 0, direct: 0, runs: 0, prs: 0, modules: 0 };
+  const provenance: ProvenanceCoverage = { measured: 0, unmeasured: 0, by_basis: {}, unmeasured_prs: 0 };
   for (const c of everyFactory) {
     if (c.start < from || c.start > now || isReleaseCase(c.id)) continue;
     populations.all++;
     populations[casePopulation(c.id)]++;
+    const pop = provenancePopulation(classOf.get(c.id));
+    if (pop) {
+      populations[pop]++;
+      provenance.measured++;
+      const basis = String(basisOf.get(c.id) ?? "manifest");
+      provenance.by_basis[basis] = (provenance.by_basis[basis] ?? 0) + 1;
+    } else {
+      provenance.unmeasured++;
+      if (casePopulation(c.id) === "prs") provenance.unmeasured_prs++;
+    }
   }
   // Corpus releases feed every path: the ingest stations count them whatever the population.
-  const factory = population === "all" ? everyFactory : everyFactory.filter((c) => isReleaseCase(c.id) || casePopulation(c.id) === population);
+  const factory = population === "all" ? everyFactory : everyFactory.filter((c) => isReleaseCase(c.id) || inPopulation(c.id, classOf.get(c.id), population));
   const windowCases = factory.filter((c) => c.start >= from && c.start <= now);
   // Encodes: what the totals, sinks and data trust count.
   const encodeCases = windowCases.filter((c) => !isReleaseCase(c.id));
@@ -1175,6 +1258,7 @@ export function mineFlow(events: PipelineEvent[], options: FlowOptions): FlowMod
     window: { from: new Date(from).toISOString(), to: new Date(now).toISOString(), days },
     population,
     populations,
+    provenance,
     jurisdiction: options.jurisdiction ?? null,
     stations,
     waiting: waiting.sort((a, b) => b.cases - a.cases || a.since.localeCompare(b.since)),
@@ -2077,6 +2161,27 @@ export function trendSentence(t: StationStats["trend"]): string {
   return `${volume}; ${yieldText}.`;
 }
 
+/**
+ * The window's cases by provenance of their rule bytes, for the brief. The
+ * direct-change count reads "not measured" while any module merge with no
+ * linked dispatch has no manifest check yet: a number there would be wrong.
+ */
+export function provenanceLine(model: FlowModel): string {
+  const p = model.populations;
+  const cov = model.provenance;
+  const direct = cov.unmeasured_prs ? `direct changes not measured (${cov.unmeasured_prs} module merges with no linked dispatch have no manifest check yet)` : `${p.direct} direct changes`;
+  const fallback = Object.entries(cov.by_basis)
+    .filter(([basis]) => basis !== "manifest")
+    .map(([basis, n]) => `${n} by ${basis.replace(/_/g, " ")}`)
+    .join(", ");
+  const scope = model.population === "all" ? "" : ` Showing: ${POPULATION_LABELS[model.population].toLowerCase()}.`;
+  return (
+    `By provenance of the rule bytes (all ${p.all} cases in the window): ${p.hosted} hosted encode runs, ${p.local} local-queue encodes promoted, ${p.signed} signed by a repair or backfill tool, ${direct}; ${cov.unmeasured} not measured.` +
+    (fallback ? ` Classed without a manifest check (fallback): ${fallback}.` : "") +
+    scope
+  );
+}
+
 /** Markdown brief of the pipeline, for an agent to read before it dispatches. */
 export function agentBrief(model: FlowModel, siteUrl: string): string {
   const lines: string[] = [];
@@ -2087,6 +2192,8 @@ export function agentBrief(model: FlowModel, siteUrl: string): string {
   lines.push(
     `Last ${model.window.days} days to ${model.window.to.slice(0, 16)}Z: ${t.dispatched} runs dispatched, ${t.dispatched_merged} merged (${pct(t.dispatched ? t.dispatched_merged / t.dispatched : null)}), ${t.dispatched_landed} cleared every station. Dispatch to merge, median ${formatDuration(t.dispatch_to_merge_p50_ms)}. ${t.waiting} items wait at a station now, ${t.waiting_over_sla} over their SLA.`
   );
+  lines.push("");
+  lines.push(provenanceLine(model));
   lines.push("");
   const leaving = model.stations.filter((st) => st.flow.failed_here + st.flow.cancelled_here > 0).sort((a, b) => b.flow.failed_here + b.flow.cancelled_here - (a.flow.failed_here + a.flow.cancelled_here));
   if (leaving.length) {

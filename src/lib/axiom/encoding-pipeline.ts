@@ -9,6 +9,7 @@
  * derivation over those rows, so a new stage rule never needs a backfill.
  */
 
+import type { ProvenanceRecord } from "./module-provenance";
 import { normalizeCitation } from "./ops-citations";
 
 /**
@@ -186,6 +187,9 @@ export interface PipelineAttempt {
   pr_requested?: boolean | null;
   /** What the dispatch asked for, from the run's "Record dispatch" job; null for a run without that job. */
   dispatch_record?: DispatchRecord | null;
+  /** Where the landed module bytes came from: the signed manifests read at
+   *  the landing commit (see module-provenance.ts). Null until read. */
+  provenance?: ProvenanceRecord | null;
   /** The module's jurisdiction validation (compile, companion tests,
    *  source-unit rules) on the default branch at a commit with the merge. */
   tests_status?: "pass" | "fail" | "waived" | null;
@@ -433,6 +437,13 @@ export function mainMergedAt(attempt: PipelineAttempt): string | null {
   if (!reachedMain(attempt)) return null;
   if (carriedToMain(attempt)) return attempt.pr_via_merged_at ?? null;
   return attempt.pr_targets_default === false ? (attempt.pr_via_merged_at ?? null) : attempt.pr_merged_at;
+}
+
+/** The default-branch commit that brought the attempt's modules there: its own merge, or its side branch's or merge train's. */
+export function landingCommit(attempt: PipelineAttempt): string | null {
+  if (!reachedMain(attempt)) return null;
+  if (carriedToMain(attempt) || attempt.pr_targets_default === false) return attempt.pr_via_merge_commit ?? null;
+  return attempt.pr_merge_commit ?? null;
 }
 
 /** The side branch's own PR, as "rulespec-us#911". */

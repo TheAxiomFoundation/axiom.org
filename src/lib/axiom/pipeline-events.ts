@@ -14,6 +14,7 @@
 
 import { attemptSource, carriedToMain, encodeExit, failedStepStation, mainMergedAt, type PipelineAttempt, type PipelineTry } from "./encoding-pipeline";
 import { compareVersions } from "./encoding-pipeline-insights";
+import { moduleClasses, rowProvenance } from "./module-provenance";
 
 export type EventKind = "enter" | "leave" | "fail" | "cancel" | "wait" | "issue" | "change";
 
@@ -143,6 +144,10 @@ export function attemptEvents(attempt: PipelineAttempt): PipelineEvent[] {
   const events: PipelineEvent[] = [];
   const seq = new Map<string, number>();
   const kindSource = attemptSource(attempt);
+  // Where the case's rule bytes came from (module-provenance.ts): on every
+  // event, so the line can split cases by it; absent when not measured.
+  const provenance = rowProvenance(attempt, kindSource);
+  const caseAttrs = provenance ? { case_source: kindSource, provenance: provenance.class, provenance_basis: provenance.basis } : { case_source: kindSource };
   const builder: Builder = {
     push(event) {
       const key = `${event.station}/${event.kind}`;
@@ -156,7 +161,7 @@ export function attemptEvents(attempt: PipelineAttempt): PipelineEvent[] {
         source: "pipeline_attempts",
         encoder_version: attempt.encoder_version ?? null,
         ...event,
-        attrs: { case_source: kindSource, ...(event.attrs ?? {}) },
+        attrs: { ...caseAttrs, ...(event.attrs ?? {}) },
       });
     },
   };
@@ -527,6 +532,8 @@ function prEvents(
     return;
   }
   const mergeOracle = attempt.oracle_status ?? (attempt.index_status === "indexed" ? "none" : null);
+  // Each module's own manifest check, when the row has one: the accepted-module count classes each file by it.
+  const perModule = moduleClasses(attempt);
   // The merged module files: the accepted-module count keys on them.
   ev({
     station: "merge",
@@ -537,7 +544,13 @@ function prEvents(
     ref_url: attempt.pr_via_url ?? prUrl,
     // oracle: the comparison state of the merged module; "none" when it is indexed, no report compares it and
     // no ledger lists it. Before the index the state is not computed: no attr.
-    attrs: { repo: attempt.pr_repo, modules: attempt.module_paths ?? [], ...(mergeOracle ? { oracle: mergeOracle } : {}), ...(carried ? { carried_by: attempt.pr_via_number ?? null } : {}) },
+    attrs: {
+      repo: attempt.pr_repo,
+      modules: attempt.module_paths ?? [],
+      ...(mergeOracle ? { oracle: mergeOracle } : {}),
+      ...(carried ? { carried_by: attempt.pr_via_number ?? null } : {}),
+      ...(Object.keys(perModule).length ? { module_provenance: perModule } : {}),
+    },
   });
 
   // Index (the rulespec_files sync) and tests on main both start at the
