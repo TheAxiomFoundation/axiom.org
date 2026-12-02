@@ -7,7 +7,7 @@ export interface FlowParams {
   j: string | null;
   /** The scope is `j` alone, without the jurisdictions under it (`only=1`). */
   only: boolean;
-  /** Which cases the line counts: every case, dispatched runs, or PRs merged without a run. */
+  /** Which cases the line counts: every case, or one provenance of the rule bytes (see Population). */
   pop: Population;
   view: FlowView;
   station: string | null;

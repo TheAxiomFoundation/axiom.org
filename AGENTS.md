@@ -97,6 +97,11 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   Citation views (stages, ledger, journey, bundles' latest stage)
   include them; run statistics (flow, attempts, versions, the weekly runs,
   approvals) count dispatches only, and cost adds the dependent records.
+  Each landed row's `provenance` (where the module bytes came from: a hosted
+  encode, a local-queue encode the promotion lane signed, a repair tool, or
+  a direct change) comes from the signed encoding manifests read at the
+  landing commit (`module-provenance.ts`, docs/operations/pipeline-flow.md);
+  the /ops line splits cases by it, never by PR titles.
   `scripts/collect-encoding-pipeline.mjs` rebuilds it every 30 minutes from
   GitHub and Supabase (and dispatches the index sync after merges); the pace
   comes from `collector-heartbeat.yml`, which starts the collector workflow

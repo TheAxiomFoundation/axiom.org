@@ -1,6 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import dashboard from "@/components/axiom/ops-dashboard.module.css";
 import {
+  POPULATION_LABELS,
   stationLabel,
   type CaseDetail,
   type CitationLane,
@@ -16,12 +17,32 @@ import styles from "./flow.module.css";
 
 export { flowHref, type FlowParams, type FlowView } from "./flow-params";
 
-/** The paths into the line: every case, dispatched runs, or PRs merged without a run. */
+/**
+ * The cases the line counts, by provenance of the rule bytes
+ * (module-provenance.ts): every case, hosted encode runs, local-queue
+ * encodes the promotion lane signed, modules signed by a repair or backfill
+ * tool, and direct changes (no signed encoder manifest for the bytes). An
+ * older link's `pop=runs`, `prs` or `modules` still works and shows with its
+ * own label.
+ */
 const PATHS: Array<{ pop: FlowParams["pop"]; label: string }> = [
   { pop: "all", label: "All" },
-  { pop: "runs", label: "Encode runs" },
-  { pop: "prs", label: "Hand-made PRs" },
+  { pop: "hosted", label: "Hosted encode runs" },
+  { pop: "local", label: "Local-queue encodes" },
+  { pop: "signed", label: "Signed by a tool" },
+  { pop: "direct", label: "Direct changes" },
 ];
+
+/** Why some cases have no provenance yet, or null when every case has one. */
+export function provenanceNote(model: Pick<FlowModel, "provenance" | "population">): string | null {
+  const { unmeasured, unmeasured_prs } = model.provenance;
+  if (!unmeasured) return null;
+  const direct =
+    unmeasured_prs > 0
+      ? ` The direct-change count is not measured: ${unmeasured_prs} module merges with no linked dispatch have no manifest check yet, so they are in no provenance group.`
+      : "";
+  return `Provenance not measured for ${unmeasured} cases in this window: the collector has not read the signed manifest at their merge, and no dispatch record names their lane.${direct}`;
+}
 
 /**
  * The /ops "Pipeline" tab (`?tab=line`): each stage's counts, times and
@@ -66,10 +87,10 @@ export function FlowLine({
           </div>
           <div className={styles.control}>
             <span className={styles.controlLabel} aria-hidden="true">
-              Runs
+              Provenance
             </span>
-            <nav className={styles.seg} aria-label="Runs">
-              {PATHS.map((p) =>
+            <nav className={styles.seg} aria-label="Provenance">
+              {(PATHS.some((p) => p.pop === params.pop) ? PATHS : [...PATHS, { pop: params.pop, label: POPULATION_LABELS[params.pop] }]).map((p) =>
                 p.pop === params.pop ? (
                   <span key={p.pop} aria-current="page">
                     {p.label}
@@ -98,6 +119,7 @@ export function FlowLine({
       </header>
 
       {error ? <p className={styles.note}>Could not read the event log: {error}</p> : null}
+      {provenanceNote(model) ? <p className={styles.note}>{provenanceNote(model)}</p> : null}
 
       {!model.stations.length ? (
         <p className={styles.note}>No events in this window and scope. Choose a longer window or another jurisdiction.</p>

@@ -4,7 +4,7 @@ import { attemptEvents } from "@/lib/axiom/pipeline-events";
 import { caseDetail, citationLanes, mineFlow, type StationStats } from "@/lib/axiom/pipeline-flow";
 import { ingestEvents } from "@/lib/axiom/pipeline-ingest";
 import { mergedAttempt, pipelineAttempt } from "@/test/pipeline-attempt";
-import { FlowLine, flowHref, JourneyView, type FlowParams } from "./flow-page";
+import { FlowLine, flowHref, JourneyView, provenanceNote, type FlowParams } from "./flow-page";
 import { layoutRows, wrapWords } from "./pipeline-diagram";
 
 // The canvases need a real browser (React Flow measures the DOM).
@@ -118,7 +118,7 @@ describe("FlowLine", () => {
   it("labels the three filters and gives the Stages panel no subtitle", () => {
     line();
     const filters = screen.getByRole("navigation", { name: "Window" }).closest("header")!;
-    expect(filters.textContent).toMatch(/^Window.*Runs.*Jurisdiction/);
+    expect(filters.textContent).toMatch(/^Window.*Provenance.*Jurisdiction/);
     expect(screen.getByRole("combobox", { name: "Jurisdiction" })).toBeTruthy();
     const stages = screen.getByRole("region", { name: "Stages" });
     expect(stages.querySelector("header p")).toBeNull();
@@ -145,11 +145,27 @@ describe("FlowLine", () => {
     expect(wrapWords("one two three four five six seven eight nine ten eleven twelve", 10, 2)).toEqual(["one two", "three fou…"]);
   });
 
-  it("switches the path and keeps the window and scope", () => {
+  it("switches the provenance and keeps the window and scope", () => {
     line({ window: 7, j: "us" });
-    const path = screen.getByRole("navigation", { name: "Runs" });
+    const path = screen.getByRole("navigation", { name: "Provenance" });
     expect(path.querySelector('[aria-current="page"]')?.textContent).toBe("All");
-    expect(screen.getByRole("link", { name: "Hand-made PRs" }).getAttribute("href")).toBe("/ops?tab=line&window=7&j=us&pop=prs");
+    expect([...path.querySelectorAll("a, span")].map((el) => el.textContent)).toEqual(["All", "Hosted encode runs", "Local-queue encodes", "Signed by a tool", "Direct changes"]);
+    expect(screen.getByRole("link", { name: "Direct changes" }).getAttribute("href")).toBe("/ops?tab=line&window=7&j=us&pop=direct");
+    expect(screen.getByRole("link", { name: "Local-queue encodes" }).getAttribute("href")).toBe("/ops?tab=line&window=7&j=us&pop=local");
+    expect(screen.queryByText("Hand-made PRs")).toBeNull();
+  });
+
+  it("keeps an older link's pop=prs, under an honest label", () => {
+    line({ pop: "prs" });
+    const path = screen.getByRole("navigation", { name: "Provenance" });
+    expect(path.querySelector('[aria-current="page"]')?.textContent).toBe("Module merges with no linked dispatch (any provenance)");
+  });
+
+  it("says when provenance is not measured, and that the direct-change count is not either", () => {
+    const note = provenanceNote({ population: "all", provenance: { measured: 5, unmeasured: 2, by_basis: {}, unmeasured_prs: 1 } });
+    expect(note).toContain("Provenance not measured for 2 cases in this window");
+    expect(note).toContain("The direct-change count is not measured: 1 module merges with no linked dispatch have no manifest check yet");
+    expect(provenanceNote({ population: "all", provenance: { measured: 5, unmeasured: 0, by_basis: {}, unmeasured_prs: 0 } })).toBeNull();
   });
 });
 

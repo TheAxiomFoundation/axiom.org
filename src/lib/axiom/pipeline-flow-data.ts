@@ -35,7 +35,7 @@ export const FLOW_WORKFLOWS: WorkflowSpec[] = [
 export const WINDOW_OPTIONS = [7, 30, 90] as const;
 export const DEFAULT_WINDOW = 30;
 
-const POPULATIONS: Population[] = ["all", "runs", "prs", "modules"];
+const POPULATIONS: Population[] = ["all", "hosted", "local", "signed", "direct", "runs", "prs", "modules"];
 
 /** The line's population from a query value; every case by default. */
 export function parsePopulation(value: string | string[] | null | undefined): Population {

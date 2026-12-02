@@ -153,19 +153,104 @@ included) until it passes again.
 
 ### Route and sub-route
 
-Each module carries the route of its merge, and a sub-route:
+Each module carries a route and a sub-route by the **provenance of its
+bytes** on the default branch (see "Provenance of the rule bytes" below),
+not by how the PR that carried them was opened:
 
 - **pipeline**: the encoder wrote it. Sub-routes:
-  - **dispatch**: a targeted re-encode run;
+  - **dispatch**: a hosted encode run;
   - **dep**: a `dep:` row, a module the encoder wrote inside another
-    citation's run.
-- **hand**: a `pr:<repo>#<n>:<path>` row, a PR merged into the default
-  branch with no dispatch behind it.
+    citation's run;
+  - **local**: a local-queue encode that the promotion lane reviewed and
+    signed (its signing run, or the PR or merge train that carried it).
+- **tool**: a repair, backfill or generator tool signed it, not an encode.
+- **direct**: no signed encoder manifest matches its bytes at the merge: a
+  direct change. This is the only route that means "merged by hand".
+- **unknown**: its provenance is not measured yet (no manifest check, and
+  no dispatch record names its lane). It is never counted as direct.
 
-Every count has the form `{pipeline, dispatch, dep, hand}`, where
-`pipeline = dispatch + dep`, so the headline can show the pipeline whole or
-split. The route comes from the case id today (`attemptSource`). When axiom-encode #1750 lands, the GitHub Actions run id on each
-encoder record replaces the time-window join for the pipeline route.
+Every count has the form
+`{pipeline, dispatch, dep, local, tool, direct, unknown}`, where
+`pipeline = dispatch + dep + local`. The brief's headline reads "N
+accepted: P encoder output (… hosted encode runs, … inside another run, …
+local-queue encodes promoted), T signed by a repair or backfill tool, D
+direct changes (merged by hand, …), U provenance not measured". Until
+2026-12-02 the counts had a `hand` field: every module a PR merged with no
+linked dispatch, whatever wrote it. That field is gone; `direct` is not the
+same number.
+
+A merge train counts each of its modules on its own: the collector keeps a
+row per module (`pr:<repo>#<n>:<path>`), and each row's manifest check
+classes it.
+
+### Provenance of the rule bytes
+
+Code: `src/lib/axiom/module-provenance.ts`. Column:
+`pipeline_attempts.provenance` (migration
+`supabase/migrations/20261202120000_pipeline_attempts_provenance.sql`).
+
+The authoritative signal is the signed owner manifest beside each module,
+`.axiom/encoding-manifests/<module path>.json` (or
+`<jurisdiction>/.axiom/encoding-manifests/<rest>.json`), read **at the
+commit that brought the module to the default branch** (`landingCommit`:
+the PR's merge commit, or its side branch's PR or merge train's). A module
+is encoder output only when that manifest is signed, lists the module in
+`applied_files`, and its `sha256` equals the module's bytes at that commit.
+The manifest's `tool` names the producer:
+
+| `tool` | class | population |
+|---|---|---|
+| `axiom-encode encode …` (any flags) | `hosted_encode` | Hosted encode runs |
+| `axiom-encode promote-reviewed-candidate` | `local_promoted` | Local-queue encodes |
+| any other (`repair-*`, `sign-applied-files`, `generate-*`, `manual-apply-manifest`, …) | `signed_tool` | Signed by a tool |
+| no manifest, unsigned, module not listed, or bytes differ | `direct` | Direct changes |
+
+Signing runs only in axiom-encode's hosted workflow, so an `encode`
+manifest means a hosted run. A row with several modules (a dispatch) takes
+its weakest class for the line; the accepted count classes each module.
+
+The collector reads the manifests through GraphQL object expressions
+(`<commit>:<path>`), at most `--provenance-lookups` rows per pass (default
+300), newest landing first, and keeps a check while the row's landing
+commit is the one it read. So the first passes after the migration work
+through the history (the backfill), and later passes read new landings
+only.
+
+Until a row has a check, labelled fallbacks apply, and PR titles are never
+read:
+
+- a dispatch whose run recorded what it was asked for
+  (`dispatch_record.kind`): `promotion` is a local-queue encode the run
+  signed, any other kind a hosted encode (basis `dispatch_record`);
+- a dispatch before axiom-encode's dispatch record existed
+  (`DISPATCH_RECORD_SINCE`, 2026-11-12 19:00 UTC, which was also the first
+  promotion-lane signing run): a hosted encode (basis
+  `before_dispatch_record`);
+- a `dep:` module: its host run's class (basis `host_run`);
+- anything else, every `pr:` module row included: **not measured**. The
+  line then says the direct-change count is not measured instead of
+  showing a number.
+
+The brief's opening section has one line with the window's cases by
+provenance and how many were classed by a fallback.
+
+Not covered: files outside the module buckets (`programs/` ProgramSpecs,
+`oracle-coverage-pending.yaml`, docs, tooling) have no rows, so a direct
+change to a program file is not on the line or in the accepted count.
+
+### One row per landed module
+
+A merge train merges candidate branches, and GitHub then marks each
+candidate PR merged at the train's own merge commit, about a second after
+the train. A promotion-lane signed PR's side-branch PR (`via`) is that
+candidate PR, so its signing run's row lands the module at the train's
+commit, and before 2026-12-02 the train's own `pr:` row for the same
+module, at the same commit, counted a second time as a merge with no
+dispatch and won the module's first merge by that second
+(rulespec-us#2651 and #2580, both at `2f6a0ace`). `dispatchLandings` now
+drops a `pr:` row whose repo, commit and module a dispatch already landed;
+the collector's stale-row cleanup removes the old duplicates on its next
+pass.
 
 ### Program
 
@@ -306,8 +391,17 @@ parameters keep the place):
    the stations with the biggest share of all exits glow red. A window selector (7/30/90 days) and a jurisdiction filter
    re-mine the log. The line counts every case: dispatched runs, PRs
    merged without a run and modules inside another run, which start at
-   different stations (Dispatch, PR checks, Generate). The page has no
-   filter by kind; the API still takes `pop`.
+   different stations (Dispatch, PR checks, Generate). A "Provenance"
+   control narrows it by provenance of the rule bytes: All, Hosted encode
+   runs (`pop=hosted`), Local-queue encodes (`pop=local`), Signed by a tool
+   (`pop=signed`) and Direct changes (`pop=direct`). An older link's
+   `pop=runs` (every dispatched run, hosted encodes and promotion signing
+   runs alike), `pop=prs` (module merges with no linked dispatch, any
+   provenance; it was labelled "Hand-made PRs", which was wrong) and
+   `pop=modules` still work and show with those labels. When some cases
+   have no provenance yet, a note above the line says how many, and that
+   the direct-change count is not measured while any module merge with no
+   linked dispatch lacks a check.
 2. **Station** (`?station=validate`). Opens beside the diagram: targets, the
    week's trend, every failure the station raised (also the tries a later
    try recovered) and the oldest open items.
@@ -362,7 +456,10 @@ depth-first walk marks back edges as loops).
 edges, alerts, top failure modes, issue transitions, looping citations, and
 links. `GET /api/ops/flow?format=md` returns the same as a short markdown
 brief for an agent prompt ("read this before you dispatch"). Both take
-`window` (days), `j` (jurisdiction) and `pop` (population). The brief
+`window` (days), `j` (jurisdiction) and `pop` (population: `all`,
+`hosted`, `local`, `signed`, `direct`, or the older `runs`, `prs`,
+`modules`). The JSON's `provenance` says how many window cases have a
+class (`measured`, `unmeasured`, `by_basis`, `unmeasured_prs`). The brief
 opens with where cases leave the line and why, each reason tagged with the
 system that reported it. Both are read-only and need no key,
 like the rest of `/ops`.

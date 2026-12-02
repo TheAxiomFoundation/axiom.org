@@ -82,7 +82,7 @@ describe("loadAccepted", () => {
     const accepted = await loadAccepted(events, NOW);
     expect(getBundleIndex).toHaveBeenCalledWith(["us/statute/7/2017/a"]);
     expect(accepted.modules.accepted[0].programs).toEqual(["snap"]);
-    expect(accepted.totals.programs).toEqual({ snap: { pipeline: 1, dispatch: 1, dep: 0, hand: 0 } });
+    expect(accepted.totals.programs).toEqual({ snap: { pipeline: 1, dispatch: 1, dep: 0, local: 0, tool: 0, direct: 0, unknown: 0 } });
   });
 
   it("keeps them untagged when the lookup finds nothing", async () => {
