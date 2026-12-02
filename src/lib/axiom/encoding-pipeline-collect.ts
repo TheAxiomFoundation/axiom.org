@@ -27,6 +27,7 @@ import {
   attemptSource,
   dependentAttemptId,
   dependentQueueRef,
+  landingCommit,
   mainMergedAt,
   outsideAttemptId,
   outsideIdParts,
@@ -38,6 +39,7 @@ import {
   isInfraRule,
   type PipelineTryPhase,
 } from "./encoding-pipeline";
+import { asProvenanceRecord, manifestPathsFor, provenanceRecord, type ModuleRead } from "./module-provenance";
 import { parseRuleSpec } from "./rulespec/doc";
 import { moduleSourcePaths } from "./rulespec/source-citations";
 
@@ -782,6 +784,31 @@ export function isModuleBucketPath(path: string): boolean {
   return parts.length > 2 && JURISDICTION_RE.test(parts[0]) && MODULE_BUCKETS.has(parts[1]);
 }
 
+/**
+ * The module landings a dispatch row already stands for, as
+ * `<repo>@<default-branch commit>:<module path>`: each signed manifest PR's
+ * modules at the commit that brought them to the default branch (its own
+ * merge into it, or its side branch's PR or merge train's merge).
+ *
+ * A merge train merges candidate branches whose PRs GitHub then marks merged
+ * at the train's own merge commit, a second later: the signed PR's side
+ * branch PR (its `via`) is the candidate PR, not the train, so without this
+ * the train's row for the same module, at the same commit, counted a second
+ * time as a merge with no dispatch, and won the module's first merge by
+ * that second (rulespec-us#2651 and #2580, at 2f6a0ace).
+ */
+export function dispatchLandings(manifestPrs: ManifestPr[]): Set<string> {
+  const keys = new Set<string>();
+  for (const pr of manifestPrs) {
+    const onDefault = pr.state === "MERGED" && !!pr.defaultBranch && pr.baseRefName === pr.defaultBranch;
+    const commit = onDefault ? pr.mergeCommit : pr.via?.state === "MERGED" ? pr.via.mergeCommit : null;
+    if (!commit) continue;
+    const paths = onDefault ? rulespecModulePaths(pr.files) : ownOrSignedModules(pr.files);
+    for (const path of paths) keys.add(`${pr.repo}@${commit}:${path}`);
+  }
+  return keys;
+}
+
 export function outsideModules(
   merged: MergedPr[],
   previous: Map<string, Partial<PipelineAttempt>>,
@@ -790,6 +817,7 @@ export function outsideModules(
 ): OutsideModule[] {
   const index = Array.isArray(mirror) ? buildMirrorIndex(mirror) : mirror;
   const linked = dispatchPrKeys(manifestPrs, previous);
+  const landed = dispatchLandings(manifestPrs);
   const carried = new Map<string, Set<string>>();
   for (const pr of manifestPrs) {
     if (!pr.via) continue;
@@ -804,6 +832,8 @@ export function outsideModules(
   const add = (pr: MergedPr, path: string) => {
     if (!isModuleBucketPath(path)) return;
     if (carried.get(prKey(pr.repo, pr.number))?.has(path)) return;
+    // The same module at the same commit is a dispatch's landing: one module, one row.
+    if (pr.mergeCommit && landed.has(`${pr.repo}@${pr.mergeCommit}:${path}`)) return;
     const id = outsideAttemptId(pr.repo, pr.number, path);
     const { citation, citationFrom } = outsideCitation(pr.repo, path, index, previous.get(id)?.citation);
     const jurisdiction = jurisdictionOf(citation);
@@ -2933,4 +2963,147 @@ export function checkErrorFromLog(log: string): string | null {
   if (cause) return clipLine(cause);
   if (output.length === 0) return clipLine(lines[generic].replace(/^##\[error\]/, ""));
   return clipLine((output.length <= PRINTED_LINES ? output : output.slice(-2)).join(" "));
+}
+
+// ---- Provenance of the landed bytes ----------------------------------------
+
+/** One row whose landed modules' signed manifests to read, at the commit that brought them to the default branch. */
+export interface ProvenanceLookup {
+  id: string;
+  repo: string;
+  commit: string;
+  paths: string[];
+}
+
+/**
+ * Keep each row's stored provenance (module-provenance.ts) while it was read
+ * at the row's landing commit now: a manifest check is a fact about that
+ * commit's bytes, so it never needs reading again. A row that landed at
+ * another commit since (a later train) loses it and is read again. Returns
+ * the attempts, changed in place.
+ */
+export function carryProvenance(attempts: PipelineAttempt[], previous: Map<string, Partial<PipelineAttempt>>): PipelineAttempt[] {
+  for (const attempt of attempts) {
+    const stored = asProvenanceRecord(previous.get(attempt.id)?.provenance);
+    const commit = landingCommit(attempt);
+    if (stored && commit && stored.commit === commit) attempt.provenance = stored;
+  }
+  return attempts;
+}
+
+/**
+ * Rows that reached the default branch with module files and no manifest
+ * check at their landing commit, newest landing first, at most `limit`: the
+ * first passes after the column exists work through the history (the
+ * backfill), and later passes read only new landings.
+ */
+export function provenanceLookups(attempts: PipelineAttempt[], limit: number): ProvenanceLookup[] {
+  const due: Array<ProvenanceLookup & { at: string }> = [];
+  for (const attempt of attempts) {
+    if (attempt.provenance || !attempt.pr_repo || !attempt.module_paths?.length) continue;
+    const commit = landingCommit(attempt);
+    const at = mainMergedAt(attempt);
+    if (!commit || !at) continue;
+    due.push({ id: attempt.id, repo: attempt.pr_repo, commit, paths: [...attempt.module_paths].sort(), at });
+  }
+  due.sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+  return due.slice(0, Math.max(0, limit)).map(({ id, repo, commit, paths }) => ({ id, repo, commit, paths }));
+}
+
+/** Set each looked-up row's provenance from what was read (provenanceRecord); a row with nothing classified keeps none. */
+export function applyProvenance(
+  attempts: PipelineAttempt[],
+  reads: Map<string, Map<string, ModuleRead>>,
+  lookups: ProvenanceLookup[],
+  checkedAt: string
+): number {
+  const byId = new Map(attempts.map((attempt) => [attempt.id, attempt]));
+  let set = 0;
+  for (const lookup of lookups) {
+    const read = reads.get(lookup.id);
+    const attempt = byId.get(lookup.id);
+    if (!read || !attempt) continue;
+    const record = provenanceRecord(lookup.commit, read, checkedAt);
+    if (record) {
+      attempt.provenance = record;
+      set += 1;
+    }
+  }
+  return set;
+}
+
+/** Where one module's read sits in a provenanceQuery answer. */
+export interface ProvenanceObject {
+  id: string;
+  path: string;
+  repo: string;
+  /** The alias of the module's blob, then of each place its manifest may sit (manifestPathsFor). */
+  module: string;
+  manifests: string[];
+}
+
+/**
+ * One GraphQL query that reads, for each lookup, every module file and the
+ * places its signed manifest may sit, at the landing commit
+ * (`object(expression: "<commit>:<path>")`), one aliased `repository` per repo.
+ */
+export function provenanceQuery(lookups: ProvenanceLookup[], org: string): { query: string; objects: ProvenanceObject[] } {
+  const byRepo = new Map<string, ProvenanceLookup[]>();
+  for (const lookup of lookups) byRepo.set(lookup.repo, [...(byRepo.get(lookup.repo) ?? []), lookup]);
+  const objects: ProvenanceObject[] = [];
+  const repos: string[] = [];
+  let n = 0;
+  for (const [repo, rows] of byRepo) {
+    const repoAlias = `r${repos.length}`;
+    const fields: string[] = [];
+    for (const row of rows) {
+      for (const path of row.paths) {
+        const files = [path, ...manifestPathsFor(path)];
+        const names = files.map(() => `o${n++}`);
+        objects.push({ id: row.id, path, repo: repoAlias, module: names[0], manifests: names.slice(1) });
+        files.forEach((file, k) => fields.push(`${names[k]}: object(expression: ${JSON.stringify(`${row.commit}:${file}`)}) { ... on Blob { text isTruncated isBinary } }`));
+      }
+    }
+    repos.push(`${repoAlias}: repository(owner: ${JSON.stringify(org)}, name: ${JSON.stringify(repo)}) { ${fields.join(" ")} }`);
+  }
+  return { query: `query { ${repos.join(" ")} }`, objects };
+}
+
+interface BlobAnswer {
+  text?: string | null;
+  isTruncated?: boolean;
+  isBinary?: boolean | null;
+}
+
+/**
+ * What a provenanceQuery answer says per row and module: the module's
+ * SHA-256 (null when it is not at the commit) and the first manifest found
+ * (parsed; "unreadable" when it does not parse; null when there is none).
+ * A module blob GraphQL does not return whole (binary or truncated) is left
+ * out, so it is not classified this pass.
+ */
+export function provenanceReads(
+  data: Record<string, Record<string, BlobAnswer | null> | null>,
+  objects: ProvenanceObject[],
+  sha256: (text: string) => string
+): Map<string, Map<string, ModuleRead>> {
+  const reads = new Map<string, Map<string, ModuleRead>>();
+  for (const o of objects) {
+    const repo = data[o.repo] ?? {};
+    const blob = repo[o.module];
+    if (blob && (blob.isBinary || blob.isTruncated || typeof blob.text !== "string")) continue;
+    const found = o.manifests.map((name) => repo[name]).find((m) => m && typeof m.text === "string");
+    let manifest: unknown = null;
+    if (found) {
+      try {
+        manifest = JSON.parse(found.text!);
+      } catch {
+        manifest = "unreadable";
+      }
+    }
+    const row = reads.get(o.id) ?? new Map<string, ModuleRead>();
+    row.set(o.path, { sha256: blob ? sha256(blob.text!) : null, manifest });
+    reads.set(o.id, row);
+  }
+  return reads;
 }
