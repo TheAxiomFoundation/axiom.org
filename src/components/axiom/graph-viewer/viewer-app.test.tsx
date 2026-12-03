@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
@@ -647,6 +648,46 @@ it("keeps a view=run link in Run, with a retry, when the run check cannot answer
   expect(runTab()).toHaveAttribute("aria-current", "page");
 });
 
+it("uses recovered Boolean types and defaults after both catalog reads fail", async () => {
+  composedGraph = regF1006_38;
+  openLink(regF38, "dispute_collection_must_cease");
+  const outage = new Error("The runtime could not check this source (503).");
+  vi.mocked(fetchRootInputs).mockRejectedValueOnce(outage);
+  vi.mocked(fetchRootCatalog).mockRejectedValueOnce(outage);
+  stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  const inputs = boolSlots(regF1006_38).map((slot) => ({ ...slot, default: slot.name === DISPUTE_CEASE_INPUTS[0] }));
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, inputs });
+  fireEvent.click(retry);
+  await screen.findByRole("button", { name: "Run scenario" });
+
+  const fields = within(screen.getByRole("region", { name: "Business inputs" }));
+  expect(fields.queryAllByRole("spinbutton")).toHaveLength(0);
+  expect(fields.getAllByRole("combobox")).toHaveLength(5);
+  const selector = fields.getByRole("combobox", { name: new RegExp(`^${humanizeRuleName(DISPUTE_CEASE_INPUTS[0]!)}`) });
+  expect(within(selector).getByRole("option", { name: "true" })).toHaveProperty("selected", true);
+});
+
+it("keeps catalog choices and their default when the graph supplies numeric input metadata", async () => {
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=run`);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce({
+    ...conventionCatalog,
+    inputs: [{
+      name: "payment_amount", dtype: "integer", default: 1, entity: "Payment",
+      choices: [{ value: 1, label: "One payment" }, { value: 2, label: "Two payments" }],
+    }],
+  });
+  stubCalculate(computed);
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run scenario" });
+  const run = within(screen.getByRole("region", { name: "Scenario workspace" }));
+  expect(run.queryByRole("spinbutton")).not.toBeInTheDocument();
+  const selector = run.getByRole("combobox", { name: /^Payment Amount/i });
+  expect(within(selector).getByRole("option", { name: "One payment" })).toHaveProperty("selected", true);
+  expect(within(selector).getByRole("option", { name: "Two payments" })).toHaveValue("2");
+});
+
 it("keeps the whole form for a file link that chooses no rule", async () => {
   // The section reader links a whole file (no selection=): the module
   // summit the workspace opens on is a default, not the user's question.
@@ -663,6 +704,19 @@ it("keeps the whole form for a file link that chooses no rule", async () => {
   const explanation = await screen.findByRole("region", { name: "Result explanation" });
   expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent("Duplicative Dispute");
   expect(screen.queryByRole("note")).not.toBeInTheDocument();
+});
+
+it("keeps all file-link inputs when the compose graph lists no terminal outputs", async () => {
+  composedGraph = { ...regF1006_38, terminalOutputs: [] };
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(regF38)}&view=run`);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, inputs: boolSlots(regF1006_38) });
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38));
+  stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  const run = await screen.findByRole("region", { name: "Scenario workspace" });
+  const fields = within(await within(run).findByRole("region", { name: "Business inputs" }));
+  expect(fields.getAllByRole("combobox")).toHaveLength(18);
+  expect(within(run).queryByRole("button", { name: /Show all/ })).not.toBeInTheDocument();
 });
 
 it("asks only the facts the selected rule reads, says Scenario, and answers that rule", async () => {
@@ -685,7 +739,7 @@ it("asks only the facts the selected rule reads, says Scenario, and answers that
   const shown = () => within(screen.getByRole("region", { name: "Business inputs" })).getAllByRole("combobox").map((select) => select.closest("label")!.querySelector("span")!.textContent);
   expect(shown().sort()).toEqual(DISPUTE_CEASE_INPUTS.map(humanizeRuleName).sort());
   expect(within(run).getByText(/Showing the 5 inputs that feed/)).toHaveTextContent("Showing the 5 inputs that feed Dispute Collection Must Cease.");
-  // The rest stay one click away, after the five, under their own heading.
+  // This fixture's uncategorized inputs follow the five when expanded.
   fireEvent.click(within(run).getByRole("button", { name: "Show all 18 inputs" }));
   expect(shown()).toHaveLength(18);
   expect(shown().slice(0, 5).sort()).toEqual(DISPUTE_CEASE_INPUTS.map(humanizeRuleName).sort());
@@ -721,6 +775,48 @@ it("says so when the run reported no value for the selected rule, rather than an
   expect(screen.getByRole("note")).toHaveTextContent("This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.");
 });
 
+it("explains the fallback when the selected rule returns null", async () => {
+  readyRegF38();
+  stubCalculate(() => Response.json({ outputs: { duplicative_dispute: false, dispute_collection_must_cease: null }, trace: [] }));
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  const explanation = await screen.findByRole("region", { name: "Result explanation" });
+  expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent(/^Duplicative Dispute\s*False$/);
+  expect(screen.getByRole("note")).toHaveTextContent("This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.");
+});
+
+it("uses the selected rule only after an instance has a recorded value", async () => {
+  readyRegF38();
+  composedGraph = { ...regF1006_38, terminalOutputs: [`${regF38}#dispute_collection_must_cease`, ...regF1006_38.terminalOutputs] };
+  let instanceValue: number | null = null;
+  stubCalculate(() => Response.json({
+    outputs: { duplicative_dispute: false, dispute_collection_must_cease: null },
+    trace: [{ variable: "dispute_collection_must_cease", value: null, instances: [{ entity_id: "business:1", value: instanceValue }] }],
+  }));
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  const explanation = () => within(screen.getByRole("region", { name: "Result explanation" }));
+  await screen.findByRole("region", { name: "Result explanation" });
+  expect(explanation().getByRole("heading", { level: 3 })).toHaveTextContent(/^Duplicative Dispute\s*False$/);
+
+  instanceValue = 0;
+  fireEvent.click(explanation().getByRole("button", { name: "Edit inputs" }));
+  fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
+  expect(await screen.findByRole("heading", { level: 3, name: /^Dispute Collection Must Cease\s*0$/ })).toBeVisible();
+  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+});
+
+it("keeps inputs editable when a selected rule has no reportable fallback", async () => {
+  readyRegF38();
+  stubCalculate(() => Response.json({ outputs: { dispute_collection_must_cease: null }, trace: [] }));
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  expect(await screen.findByRole("note")).toHaveTextContent("This run reported no value for Dispute Collection Must Cease.");
+  expect(screen.queryByRole("region", { name: "Result explanation" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Edit inputs" }));
+  expect(screen.getByRole("button", { name: "Run scenario" })).toBeVisible();
+});
+
 it("answers the headline when the selected rule's bare name is not its own", async () => {
   // Outputs come back by bare name; a second rule of the same name in
   // another file leaves dispute_collection_must_cease's value unattributable.
@@ -754,6 +850,32 @@ it("keeps a user in Run when re-reading a scope that ran fails for a transient r
   expect(await screen.findByText("The runtime could not check whether this scope can run.")).toBeInTheDocument();
   expect(graphTab()).not.toHaveAttribute("aria-current");
   expect(new URL(window.location.href).searchParams.get("view")).toBe("run");
+});
+
+it("keeps a catalog outage and its retry visible beside an earlier Run result", async () => {
+  let attempts = 0;
+  stubCalculate(() => ++attempts === 1 ? computed() : Response.json({ error: "unknown_relation", message: "Relation payment_of_tax_unit is no longer declared." }, { status: 422 }));
+  // Apply the stage rule from the stylesheet mocked by this suite.
+  const stageStyles = readFileSync("src/components/axiom/graph-viewer/workspace.css", "utf8").split("\n")
+    .filter(line => line.includes('[data-run-stage="result"]') && line.includes(".workspace-run"));
+  render(<><style>{stageStyles.join("\n")}</style><GraphViewerApp /></>);
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
+  expect(await screen.findByRole("region", { name: "Result explanation" })).toBeVisible();
+
+  const check = holdRunCheck();
+  fireEvent.click(screen.getByRole("button", { name: "Relationships" }));
+  fireEvent.click(screen.getByRole("button", { name: "Run again" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("no longer declared");
+  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  const wasChecking = Boolean(screen.queryByText("Checking whether this scope can run…"));
+  check.fail(new Error("The runtime could not check this source (503)."));
+
+  const retry = await screen.findByText("Try again", { selector: "button" });
+  expect(retry).toBeVisible();
+  expect(screen.getByText("The runtime could not check whether this scope can run.")).toBeVisible();
+  expect(screen.getByRole("region", { name: "Result explanation" })).toBeVisible();
+  expect(wasChecking).toBe(true);
 });
 
 it("keeps the whole form when the selected rule reads every input", async () => {

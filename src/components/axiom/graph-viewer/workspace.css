@@ -305,6 +305,8 @@ body:has(.has-workspace) .nav-bar { display: none; }
 @keyframes workspace-source-spin { to { transform:rotate(360deg); } }
 .workspace-run-checking { display:flex; align-items:center; gap:10px; color:var(--color-ink-secondary); }
 .workspace-run-checking svg { flex:none; color:var(--color-accent); animation:workspace-source-spin 1s linear infinite; }
+.workspace-subject .workspace-run-checking,
+.workspace-subject .workspace-run-unanswered { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--color-ink-secondary); }
 @media(prefers-reduced-motion:reduce) { .workspace-source-loading svg, .workspace-run-checking svg { animation:none; } }
 
 /* A compact application header, followed directly by workspace navigation. */

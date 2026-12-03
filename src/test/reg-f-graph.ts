@@ -1,7 +1,6 @@
 import type { InputNode, ProgramGraph, RuleNode } from "@/components/axiom/graph-viewer/types";
 
-// CFPB Regulation F modules as partners open them in the Plane: Boolean
-// facts on Business / DebtCollectionAction entities, not a household.
+// Regulation F Run fixtures with Business and DebtCollectionAction inputs.
 
 const rule = (root: string, name: string, entity: string, ruleDeps: string[], inputDeps: string[]): RuleNode => ({
   legalId: `${root}#${name}`, name, fileLegalId: root, kind: "derived", entity, dtype: "Judgment", period: "Day", unit: null,
@@ -9,9 +8,7 @@ const rule = (root: string, name: string, entity: string, ruleDeps: string[], in
 });
 const input = (root: string, name: string, entity: string): InputNode => ({ legalId: `${root}#${name}`, name, fileLegalId: root, entity });
 
-/** Disputes: the live compose graph for `us:regulations/12-cfr/1006/38` (axiom.org, 2026-11-30),
- *  trimmed to the fields the Run form reads. Input ids carry no `input.`
- *  prefix, as the live graph serves them. */
+/** Disputes fixture for `us:regulations/12-cfr/1006/38`. Its input IDs omit the `input.` prefix. */
 export const regF1006_38: ProgramGraph = {
   rules: [
     rule("us:regulations/12-cfr/1006/38", "duplicative_dispute", "Business", [], ["written_dispute_submitted_within_validation_period", "dispute_is_substantially_the_same_as_earlier_written_in_period_dispute", "earlier_dispute_requirements_of_paragraph_d_2_i_satisfied", "dispute_includes_new_and_material_supporting_information"]),
@@ -45,9 +42,7 @@ export const regF1006_38: ProgramGraph = {
   terminalOutputs: ["us:regulations/12-cfr/1006/38#duplicative_dispute", "us:regulations/12-cfr/1006/38#collection_overshadows_disclosed_rights", "us:regulations/12-cfr/1006/38#original_creditor_request_collection_must_cease", "us:regulations/12-cfr/1006/38#dispute_collection_must_cease", "us:regulations/12-cfr/1006/38#failure_to_dispute_is_legal_admission"],
 };
 
-/** Time-barred debt: the live compose graph for `us:regulations/12-cfr/1006/26` (axiom.org, 2026-11-30),
- *  trimmed to the fields the Run form reads. Input ids carry no `input.`
- *  prefix, as the live graph serves them. */
+/** Time-barred debt fixture for `us:regulations/12-cfr/1006/26`. Its input IDs omit the `input.` prefix. */
 export const regF1006_26: ProgramGraph = {
   rules: [
     rule("us:regulations/12-cfr/1006/26", "statute_of_limitations_expired", "DebtCollectionAction", [], ["applicable_statute_of_limitations_has_expired"]),
@@ -65,7 +60,7 @@ export const regF1006_26: ProgramGraph = {
   terminalOutputs: ["us:regulations/12-cfr/1006/26#statute_of_limitations_expired", "us:regulations/12-cfr/1006/26#time_barred_debt", "us:regulations/12-cfr/1006/26#legal_action_prohibited"],
 };
 
-/** The five facts `dispute_collection_must_cease` reads (12 CFR 1006.38(d)(2)). */
+/** The five inputs connected to `dispute_collection_must_cease` in the fixture. */
 export const DISPUTE_CEASE_INPUTS = [
   "written_dispute_submitted_within_validation_period",
   "dispute_received_by_debt_collector",

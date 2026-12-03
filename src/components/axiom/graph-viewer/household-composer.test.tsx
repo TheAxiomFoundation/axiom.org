@@ -113,13 +113,14 @@ describe("a selected rule's inputs", () => {
   const shown = () => screen.getAllByRole("textbox").map(input => input.getAttribute("aria-label"));
 
   it("shows only the inputs the selected rule reads, and the rest on request, after them", () => {
-    render(<HouseholdComposer {...props} fields={facts} focus={focus} />);
+    const categorized = facts.map(field => field.name === "model_form" ? { ...field, category: "Disclosure" } : field);
+    render(<HouseholdComposer {...props} fields={categorized} focus={focus} />);
     expect(shown()).toEqual(["dispute_received", "written_dispute"]);
     expect(screen.getByText(/Showing the 2 inputs that feed/)).toHaveTextContent("Showing the 2 inputs that feed Dispute Collection Must Cease.");
     fireEvent.click(screen.getByRole("button", { name: "Show all 4 inputs" }));
     expect(shown()).toEqual(["dispute_received", "written_dispute", "model_form", "overshadows"]);
-    expect(screen.getAllByRole("group").map(group => group.querySelector("legend")?.textContent)).toEqual(["Feeds Dispute Collection Must Cease", "Other inputs"]);
-    expect(screen.getByText(/are listed first/)).toHaveTextContent("Inputs that feed Dispute Collection Must Cease are listed first.");
+    expect(screen.getAllByRole("group").map(group => group.querySelector("legend")?.textContent)).toEqual(["Feeds Dispute Collection Must Cease", "Disclosure", "Other inputs"]);
+    expect(screen.getByText(/appear first within each entity/)).toHaveTextContent("Inputs that feed Dispute Collection Must Cease appear first within each entity.");
     fireEvent.click(screen.getByRole("button", { name: "Show only those 2" }));
     expect(shown()).toEqual(["dispute_received", "written_dispute"]);
   });

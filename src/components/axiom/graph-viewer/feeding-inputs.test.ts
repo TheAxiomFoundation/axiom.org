@@ -54,6 +54,45 @@ describe("inputsFeeding", () => {
     expect([...inputsFeeding(graph, `${root}#benefit`)!].sort()).toEqual(["earned_income", "member_age", "wages"]);
   });
 
+  it("includes the input that selects an allotment table row", () => {
+    const file = "us:statutes/7/2017";
+    const eligible = { legalId: `${file}#input.eligible`, name: "eligible", fileLegalId: file };
+    const householdSize = { legalId: `${file}#input.household_size`, name: "household_size", fileLegalId: file };
+    const table: RuleNode = {
+      ...regF1006_38.rules[0]!,
+      legalId: `${file}#snap_maximum_allotment_table`,
+      name: "snap_maximum_allotment_table",
+      fileLegalId: file,
+      kind: "parameter",
+      formula: null,
+      ruleDeps: [],
+      inputDeps: [],
+      relationDeps: [],
+      table: {
+        indexedBy: householdSize.name,
+        rows: [{ key: "2", value: 546 }, { key: "3", value: 785 }],
+        rowCount: 2,
+      },
+    };
+    const reader: RuleNode = {
+      ...regF1006_38.rules[0]!,
+      legalId: `${file}#snap_maximum_allotment`,
+      name: "snap_maximum_allotment",
+      fileLegalId: file,
+      ruleDeps: [table.legalId],
+      inputDeps: [eligible.legalId],
+      relationDeps: [],
+    };
+    const graph: ProgramGraph = {
+      rules: [table, reader],
+      inputs: [eligible, householdSize],
+      relations: [],
+      ownOutputs: [reader.legalId],
+      terminalOutputs: [reader.legalId],
+    };
+    expect(inputsFeeding(graph, reader.legalId)).toEqual(new Set(["eligible", "household_size"]));
+  });
+
   it("terminates on a self-referencing seam", () => {
     // A prior-period reading: the rule consumes an input bearing its own name.
     const graph: ProgramGraph = {

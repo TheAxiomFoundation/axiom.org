@@ -1,18 +1,14 @@
+import { tableIndexId } from "./parameter-table";
 import type { ProgramGraph } from "./types";
 
 /**
- * The names of the inputs a derived rule reads, directly or through the
- * rules it depends on: the questions whose answers can change its value.
+ * The names of the inputs reachable from a derived rule in the loaded graph.
  *
- * The walk follows every edge the Run picker's outline follows, so it
- * never hides an input that feeds the rule: rule and input dependencies,
- * relation dependencies (a relation's member inputs feed whoever reads
- * it), and the name bridge across module seams (an input named like a
- * rule in another module stands for that rule's whole chain).
+ * The walk follows rule and input dependencies and matching rule names
+ * across modules. It also follows relation dependencies to their member
+ * inputs and resolves the index that selects each parameter-table row.
  *
- * Returns null when `ruleId` is not a derived rule in the graph (an
- * input, a parameter, a relation, or an id outside the loaded scope):
- * nothing to narrow the Run form to.
+ * Returns null when `ruleId` is not a derived rule in the loaded graph.
  */
 export function inputsFeeding(graph: ProgramGraph, ruleId: string): Set<string> | null {
   const ruleById = new Map(graph.rules.map((rule) => [rule.legalId, rule]));
@@ -30,6 +26,8 @@ export function inputsFeeding(graph: ProgramGraph, ruleId: string): Set<string> 
     const rule = ruleById.get(id);
     if (rule) {
       stack.push(...rule.ruleDeps, ...rule.inputDeps, ...rule.relationDeps);
+      const indexId = tableIndexId(graph, rule);
+      if (indexId) stack.push(indexId);
       continue;
     }
     const relation = relationById.get(id);

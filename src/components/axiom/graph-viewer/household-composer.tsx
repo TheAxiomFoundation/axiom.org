@@ -110,8 +110,8 @@ export function HouseholdComposer({ fields, members, canAddPeople, running, onAd
   const current = entities.find(item => item.id === selected) ?? entities.find(item => item.inputs.length > 0) ?? entities[0];
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searching = tokens.length > 0;
-  // Inputs the selected rule reads lead their entity's list, under their
-  // own heading, whenever others share the list.
+  // When both sets share an entity's list, feeding inputs lead. The rest keep
+  // their named categories, with “Other inputs” for the uncategorized group.
   const topics = (inputs: Field[]) => {
     const feeding = narrowing ? inputs.filter(feeds) : [];
     const rest = narrowing ? inputs.filter(field => !feeds(field)) : inputs;
@@ -174,7 +174,7 @@ export function HouseholdComposer({ fields, members, canAddPeople, running, onAd
       </header>
       {narrowing && !searching && !showingRelationships && <p className="household-focus-note">
         {showAll
-          ? <>Inputs that feed <strong>{narrowing.label}</strong> are listed first.</>
+          ? <>Inputs that feed <strong>{narrowing.label}</strong> appear first within each entity.</>
           : <>Showing the {feedingCount === 1 ? "one input that feeds" : `${feedingCount} inputs that feed`} <strong>{narrowing.label}</strong>.</>}{" "}
         <button type="button" className="household-focus-toggle" onClick={() => {
           // The panel stays on the entity it shows; only its list changes.

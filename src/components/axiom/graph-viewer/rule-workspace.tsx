@@ -99,7 +99,7 @@ function SourceReader({ rule, id, consumers }: { rule?: RuleNode; id: string; co
   </section>;
 }
 
-export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, runUnavailableReason = null, runError = null }: {
+export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, runUnavailableReason = null, runError = null }: {
   graph: ProgramGraph; rootTarget?: string; selectedId: string; onSelect: (id: string) => void;
   view: WorkspaceView; onViewChange: (view: WorkspaceView) => void;
   scopeLabel: string; truncated: boolean; runReady: boolean; scenario: ReactNode;
@@ -123,7 +123,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
    *  copy is hidden outside Graph. */
   runError?: string | null;
   onOverview?: () => void;
-  valueOf: (id: string) => unknown; hasRun: boolean; stale: boolean;
+  valueOf: (id: string) => unknown; hasRun: boolean; showRunResult?: boolean; stale: boolean;
 }) {
   const [activeDependency, setActiveDependency] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -258,6 +258,11 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   };
   const results = [...entries.values()].filter((entry) => `${label(entry.legalId)} ${entry.legalId}`.toLowerCase().includes(query.toLowerCase()));
   const roots = [...new Set([...graph.terminalOutputs, ...graph.ownOutputs])].filter((id) => entries.has(id));
+  const runCatalogStatus = runChecking
+    ? <p className="workspace-run-checking" role="status"><LoaderCircle size={18} aria-hidden="true" />Checking whether this scope can run…</p>
+    : runCheckFailed
+      ? <p className="workspace-run-unanswered" role="status">The runtime could not check whether this scope can run.{onRetryRunCheck && <> <button type="button" className="status-retry" onClick={onRetryRunCheck}>Try again</button></>}</p>
+      : null;
   return <div className="rule-workspace">
     <nav className="workspace-views" aria-label="Workspace views">
       <button className="workspace-graph-button" aria-current={view === "map" ? "page" : undefined} onClick={() => changeView("map")}><Network size={16} />Graph</button>
@@ -282,6 +287,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
       </div>
       <div><h1>{label(selectedId)}</h1>
         <p className="workspace-citation">{rule?.source ? humanizeSource(rule.source) : "Source not specified"}</p>
+        {view === "run" && showRunResult && runCatalogStatus}
       </div>
       {graphControls}
     </div>
@@ -307,9 +313,10 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
       <MemberCountBreakdown graph={graph} selectedId={selectedId} members={members} run={run} stale={stale} renderInput={renderInput} valueOf={valueOf} onSelect={navigate} roles={roles} />
       {truncated && <p className="workspace-footnote">This graph is partial; additional relationships may exist.</p>}
     </section>}
-    {/* "Scenario", not "Household scenario": a scope's entities may be a
-        business or a debt collection action, not a household. */}
-    {view === "run" && <section className="workspace-run" aria-label="Scenario workspace"><div className="workspace-section-heading"><h2>Scenario</h2></div>{runReady ? scenario : runChecking ? <p className="workspace-run-checking" role="status"><LoaderCircle size={18} aria-hidden="true" />Checking whether this scope can run…</p> : runCheckFailed ? <p className="workspace-run-unanswered" role="status">The runtime could not check whether this scope can run.{onRetryRunCheck && <> <button type="button" className="status-retry" onClick={onRetryRunCheck}>Try again</button></>}</p> : <p role="status">{runUnavailableReason ?? "Execution is not available for this scope."} You can still read and explore its rules.</p>}</section>}
+    {view === "run" && <section className="workspace-run" aria-label="Scenario workspace">
+      <div className="workspace-section-heading"><h2>Scenario</h2></div>
+      {runReady ? scenario : !showRunResult && (runCatalogStatus ?? <p role="status">{runUnavailableReason ?? "Execution is not available for this scope."} You can still read and explore its rules.</p>)}
+    </section>}
   </div>;
 }
 
