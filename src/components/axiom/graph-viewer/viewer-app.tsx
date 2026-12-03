@@ -48,6 +48,7 @@ import {
   fetchProgramGraph,
   programKey,
   programRefFromSummary,
+  type InputMeta as RuntimeInputMeta,
   type RootInputSlot,
 } from "./api";
 import type { Country, DashboardSpec, LegalId, ParameterRule, ProgramGraph, ProgramRef, ProgramSummary, RuleNode, TraceNode } from "./types";
@@ -1811,6 +1812,8 @@ export function GraphViewerApp({
     setComposeRunReady(null);
     setRunBlocked(null);
     if (!composeFocus) return;
+    const reads: RootReads = { requests: 0, latestSuccess: 0 };
+    rootReads.current = reads;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -1838,8 +1841,9 @@ export function GraphViewerApp({
         fetchRootInputs(fileLegalIdOf(composeFocus))
           .then((slots) => {
             if (cancelled) return;
-            const reads = noteRootRead(rootReads, composeFocus, "applied", slots);
-            setInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, slots), slots, reads.checked));
+            reads.applied = slots;
+            const checked = reads.checked;
+            setInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, slots), slots, checked));
           })
           .catch(() => { /* The independent readiness probe controls Run. */ });
         const rulesById = new Map(
@@ -1889,6 +1893,7 @@ export function GraphViewerApp({
       });
     return () => {
       cancelled = true;
+      rootReads.current = null;
     };
   }, [composeFocus]);
 
@@ -1903,24 +1908,31 @@ export function GraphViewerApp({
     setRunBlocked(null);
     setRunUnavailableReason(null);
     if (focusChanged) {
-      rootReads.current = null;
       setComposeRunReady(null);
       setRootRelations({ relations: [], mode: "convention" });
       // Every scope starts with no roles stated (relation-roles.tsx).
       setRelationRoles({});
     }
-    if (!composeFocus) return;
+    const reads = rootReads.current;
+    if (!composeFocus || !reads) return;
     let cancelled = false;
     const root = fileLegalIdOf(composeFocus);
+    const request = ++reads.requests;
     fetchRootCatalog(root)
       .then((catalog) => {
+        // A same-scope retry can supersede relation and readiness updates.
+        // Only a newer successful catalog can supersede default confirmation.
+        if (rootReads.current === reads && request > reads.latestSuccess) {
+          reads.latestSuccess = request;
+          reads.checked = catalog.inputs;
+          const applied = reads.applied;
+          if (applied !== undefined) {
+            setInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
+          }
+        }
         if (cancelled) return;
         setRootRelations({ relations: catalog.relations, mode: catalog.relationMembership });
         if (!focusChanged) setRelationRoles((current) => reconcileRoles(current, catalog.relations));
-        // Record every successful read. Disagreement marks a default as
-        // unconfirmed and preserves the applied defaults, types and choices.
-        const { applied } = noteRootRead(rootReads, composeFocus, "checked", catalog.inputs);
-        if (applied !== undefined) setInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
         rememberRunCapability(root, true);
         setComposeRunReady(true);
       })
@@ -2615,6 +2627,7 @@ export function GraphViewerApp({
   })();
 
   const graphKey = composeFocus ?? (program ? programKey(program) : "workspace");
+  const defaultsMatchScope = shownGraph.current === (composeFocus ? `compose:${composeFocus}` : graphKey);
   const openingWorkspace = launcher !== "open" && !error && (
     (!graph && (programsLoading || Boolean(composeFocus))) || loading || (workspaceView === "map" && spec && Object.keys(structureTraces).length > 0 && readyGraphKey !== graphKey)
   );
@@ -2983,6 +2996,7 @@ export function GraphViewerApp({
                       name,
                       label: name,
                       sample: inputMeta.defaults[name] ?? 0,
+                      entity: null,
                     },
                 );
                 const perPage = 6;
@@ -3030,6 +3044,7 @@ export function GraphViewerApp({
                   </span>
                   <AnswerControl
                     name={field.name}
+                    entity={defaultsMatchScope ? field.entity : null}
                     value={scenario[field.name]}
                     meta={inputMeta}
                     selectClassName="results-adjust-select"
@@ -3297,20 +3312,20 @@ export function GraphViewerApp({
                 </>
               ) : null}
               {(() => {
-                const shownDefault = input
-                  ? inspectorDefaultValue(
-                      input.name,
-                      input.sample,
-                      inputMeta,
-                    )
-                  : undefined;
-                return shownDefault !== undefined && shownDefault !== null ? (
+                if (!input) return null;
+                const shown = inspectorInputValue(
+                  input.name,
+                  defaultsMatchScope ? input.entity : null,
+                  input.sample,
+                  inputMeta,
+                );
+                return shown ? (
                   <>
-                    <dt>Default</dt>
+                    <dt>{shown.label}</dt>
                     <dd className="node-inspector-mono">
-                      {typeof shownDefault === "object"
-                        ? JSON.stringify(shownDefault)
-                        : String(shownDefault)}
+                      {typeof shown.value === "object"
+                        ? JSON.stringify(shown.value)
+                        : String(shown.value)}
                     </dd>
                   </>
                 ) : null;
@@ -3333,6 +3348,7 @@ export function GraphViewerApp({
                             </span>
                             <AnswerControl
                               name={input.name}
+                              entity={defaultsMatchScope ? input.entity : null}
                               value={
                                 member
                                   ? memberScenario[member]?.[input.name]
@@ -3377,6 +3393,7 @@ export function GraphViewerApp({
                     ) : (
                       <AnswerControl
                         name={input.name}
+                        entity={defaultsMatchScope ? input.entity : null}
                         value={scenario[input.name]}
                         meta={inputMeta}
                         selectClassName="node-inspector-answer"
@@ -3881,12 +3898,8 @@ function InputOutlineBranch({
  * The input registry. `unconfirmed` marks census samples and defaults
  * withdrawn after conflicting catalog reads.
  */
-type InputMeta = {
-  dtypes: Record<string, string>;
-  defaults: Record<string, unknown>;
+type InputMeta = RuntimeInputMeta & {
   unconfirmed?: Record<string, true>;
-  options?: Record<string, number[]>;
-  optionLabels?: Record<string, Record<number, string>>;
   presentation?: Record<string, { category?: string; order?: number; label?: string }>;
 };
 
@@ -3925,9 +3938,11 @@ export function withRuntimeInputs(
   slots: RootInputSlot[],
 ): InputMeta {
   if (slots.length === 0) return current;
+  const defaultEntities = new Map<string, string | null>();
   const merged = {
     dtypes: { ...current.dtypes },
     defaults: { ...current.defaults },
+    defaultEntities,
     unconfirmed: { ...current.unconfirmed },
     options: { ...current.options },
     optionLabels: { ...current.optionLabels },
@@ -3935,15 +3950,17 @@ export function withRuntimeInputs(
   };
   for (const slot of slots) {
     merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
+    const numeric = slot.dtype === "integer" || slot.dtype === "decimal";
+    // Text/date slots can't travel the run wire (facts are number|boolean).
+    if (slot.dtype !== "bool" && !numeric) continue;
+    defaultEntities.set(slot.name, defaultEntities.has(slot.name) ? null : slot.entity);
+    merged.defaults[slot.name] = settledRootDefault(slot);
+    delete merged.unconfirmed[slot.name];
     if (slot.dtype === "bool") {
       merged.dtypes[slot.name] = "bool";
-      merged.defaults[slot.name] = settledRootDefault(slot);
-      delete merged.unconfirmed[slot.name];
-    } else if (slot.dtype === "integer" || slot.dtype === "decimal") {
+    } else {
       merged.dtypes[slot.name] =
         slot.dtype === "integer" ? "integer" : "number";
-      merged.defaults[slot.name] = settledRootDefault(slot);
-      delete merged.unconfirmed[slot.name];
       // Only explicit metadata defines the full set of choices.
       delete merged.options[slot.name];
       delete merged.optionLabels[slot.name];
@@ -3952,8 +3969,6 @@ export function withRuntimeInputs(
         merged.optionLabels[slot.name] = Object.fromEntries(slot.choices.map(choice => [choice.value, choice.label]));
       }
     }
-    // text/date slots can't travel the run wire (facts are
-    // number|boolean) — leave their heuristic controls be.
   }
   return merged;
 }
@@ -3999,41 +4014,38 @@ export function withdrawMovedDefaults(
   return { ...current, unconfirmed };
 }
 
-/** A composed scope's catalog reads, as `withdrawMovedDefaults` takes them. */
-type RootReads = { focus: string; applied?: RootInputSlot[]; checked?: RootInputSlot[] };
+/** The applied slots and latest successful readiness read for one scope visit. */
+type RootReads = {
+  requests: number;
+  latestSuccess: number;
+  applied?: RootInputSlot[];
+  checked?: RootInputSlot[];
+};
 
-/** Records one catalog read for `focus`, forgetting another scope's. */
-function noteRootRead(
-  reads: { current: RootReads | null },
-  focus: string,
-  kind: "applied" | "checked",
-  slots: RootInputSlot[],
-): RootReads {
-  const held: RootReads = reads.current?.focus === focus ? reads.current : { focus };
-  const next = kind === "applied" ? { ...held, applied: slots } : { ...held, checked: slots };
-  reads.current = next;
-  return next;
-}
+type DefaultMeta = Pick<InputMeta, "defaults" | "defaultEntities" | "unconfirmed">;
 
-/** True when the inspector row and number hint skip the registry value. */
-function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed">, name: string): boolean {
-  return ownValue(meta.unconfirmed, name) === true;
-}
-
-/**
- * The value the inspector's "Default" row names: the default a runtime
- * source vouches for, which AnswerControl's "default — N" placeholder
- * reads too. Otherwise the row uses the node's own sample, which can
- * equal a withdrawn default. A registry sample is keyed by bare name
- * and may belong to another node with that name.
- */
-export function inspectorDefaultValue(
+/** The runtime default named by the inspector and blank numeric hint. */
+function confirmedInputDefault(
   name: string,
-  sample: unknown,
-  meta: Pick<InputMeta, "defaults" | "unconfirmed">,
+  entity: string | null | undefined,
+  meta: DefaultMeta,
 ): unknown {
-  const known = isUnconfirmed(meta, name) ? undefined : ownValue(meta.defaults, name);
-  return known !== undefined && known !== null ? known : sample;
+  if (entity == null || meta.defaultEntities?.get(name) !== entity ||
+    ownValue(meta.unconfirmed, name) === true) return undefined;
+  return ownValue(meta.defaults, name);
+}
+
+/** An unconfirmed input can still show its own graph sample. */
+export function inspectorInputValue(
+  name: string,
+  entity: string | null | undefined,
+  sample: unknown,
+  meta: DefaultMeta,
+) {
+  const confirmed = confirmedInputDefault(name, entity, meta);
+  if (confirmed != null) return { label: "Default", value: confirmed };
+  if (sample != null) return { label: "Sample", value: sample };
+  return undefined;
 }
 
 /**
@@ -4048,6 +4060,7 @@ export function inspectorDefaultValue(
  */
 export function AnswerControl({
   name,
+  entity,
   value,
   meta,
   onChange,
@@ -4057,6 +4070,7 @@ export function AnswerControl({
   plainDefaults = false,
 }: {
   name: string;
+  entity?: string | null;
   value: number | boolean | undefined;
   meta: InputMeta;
   onChange: (value: number | boolean | undefined) => void;
@@ -4125,9 +4139,10 @@ export function AnswerControl({
   // The runtime can presume 1 for a rate or wage multiplied inside a
   // comparison. A blank non-plain field names a finite, nonzero,
   // confirmed default and otherwise keeps the caller's placeholder.
+  const confirmed = confirmedInputDefault(name, entity, meta);
   const presumedNumber =
-    typeof fallback === "number" && Number.isFinite(fallback) && fallback !== 0 && !isUnconfirmed(meta, name)
-      ? fallback
+    typeof confirmed === "number" && Number.isFinite(confirmed) && confirmed !== 0
+      ? confirmed
       : null;
   return (
     <input

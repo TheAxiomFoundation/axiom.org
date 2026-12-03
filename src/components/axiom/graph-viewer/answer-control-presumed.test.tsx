@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { AnswerControl, censusInputMeta, inspectorDefaultValue, withdrawMovedDefaults, withRuntimeInputs } from "./viewer-app";
+import { AnswerControl, censusInputMeta, inspectorInputValue, withdrawMovedDefaults, withRuntimeInputs } from "./viewer-app";
 
 // viewer-app pulls in the canvas and library views; jsdom renders neither.
 vi.mock("./InteractiveRuleGraph", async () => {
@@ -18,6 +18,11 @@ afterEach(cleanup);
 // These tests render AnswerControl alone; viewer-app.test.tsx renders the
 // inspector around it.
 const meta = {
+  defaultEntities: new Map([
+    ["applicable_minimum_wage_hourly_rate", "Person"],
+    ["national_unemployment_rate", "Person"],
+    ["monthly_income", "Person"],
+  ]),
   dtypes: {
     applicable_minimum_wage_hourly_rate: "number",
     national_unemployment_rate: "number",
@@ -31,7 +36,7 @@ const meta = {
 };
 
 const field = (name: string, placeholder = "answer…", value?: number) => {
-  render(<AnswerControl name={name} value={value} meta={meta} onChange={vi.fn()} placeholder={placeholder} />);
+  render(<AnswerControl entity="Person" name={name} value={value} meta={meta} onChange={vi.fn()} placeholder={placeholder} />);
   return screen.getByRole("spinbutton") as HTMLInputElement;
 };
 
@@ -53,6 +58,7 @@ it("shows the answer, not the default, once the user enters one", () => {
 it("leaves plain-default fields to show the default as their value", () => {
   render(
     <AnswerControl
+      entity="Person"
       name="applicable_minimum_wage_hourly_rate"
       value={undefined}
       meta={meta}
@@ -71,13 +77,13 @@ it("leaves plain-default fields to show the default as their value", () => {
 // the same default the placeholder does, or it reads "Default 0" over
 // "default — 1".
 it("names the runtime default in the inspector row, not the census sample", () => {
-  expect(inspectorDefaultValue("applicable_minimum_wage_hourly_rate", 0, meta)).toBe(1);
-  expect(inspectorDefaultValue("monthly_income", 1200, meta)).toBe(0);
+  expect(inspectorInputValue("applicable_minimum_wage_hourly_rate", "Person", 0, meta)).toEqual({ label: "Default", value: 1 });
+  expect(inspectorInputValue("monthly_income", "Person", 1200, meta)).toEqual({ label: "Default", value: 0 });
 });
 
 it("falls back to the census sample when no default is known", () => {
-  expect(inspectorDefaultValue("county_unemployment_rate", 0.05, meta)).toBe(0.05);
-  expect(inspectorDefaultValue("county_unemployment_rate", undefined, { defaults: { county_unemployment_rate: null } })).toBeUndefined();
+  expect(inspectorInputValue("county_unemployment_rate", "Person", 0.05, meta)).toEqual({ label: "Sample", value: 0.05 });
+  expect(inspectorInputValue("county_unemployment_rate", "Person", undefined, { defaults: { county_unemployment_rate: null } })).toBeUndefined();
 });
 
 // A composed view seeds its registry from the law file's sample values.
@@ -91,7 +97,7 @@ it("names no default while the value is only a census sample", () => {
   ]);
   const placeholder = (current: typeof seeded, name: string) => {
     cleanup();
-    render(<AnswerControl name={name} value={undefined} meta={current} onChange={vi.fn()} placeholder="answer…" />);
+    render(<AnswerControl entity="Person" name={name} value={undefined} meta={current} onChange={vi.fn()} placeholder="answer…" />);
     return (screen.getByRole("spinbutton") as HTMLInputElement).placeholder;
   };
   expect(placeholder(seeded, "applicable_minimum_wage_hourly_rate")).toBe("answer…");
@@ -113,9 +119,9 @@ it("names no default while the value is only a census sample", () => {
 // a second node of that name must show its own until a default is known.
 it("shows each node its own sample until a runtime default is known", () => {
   const seeded = censusInputMeta([{ name: "rate", sample: 7.25 }, { name: "rate", sample: 11 }]);
-  expect(inspectorDefaultValue("rate", 11, seeded)).toBe(11);
+  expect(inspectorInputValue("rate", "Person", 11, seeded)).toEqual({ label: "Sample", value: 11 });
   const loaded = withRuntimeInputs(seeded, [{ name: "rate", dtype: "decimal", default: 1, entity: "Person" }]);
-  expect(inspectorDefaultValue("rate", 11, loaded)).toBe(1);
+  expect(inspectorInputValue("rate", "Person", 11, loaded)).toEqual({ label: "Default", value: 1 });
 });
 
 // A second catalog read preserves the applied default. It withdraws the
@@ -128,7 +134,7 @@ it("keeps the defaults a second catalog read agrees with", () => {
   // Settled values compare: "yes" and true run as the same answer.
   const checked = withdrawMovedDefaults(loaded, applied, [slot("rate", "1"), slot("flag", true, "bool")]);
   expect(checked).toBe(loaded);
-  expect(inspectorDefaultValue("rate", 7.25, checked)).toBe(1);
+  expect(inspectorInputValue("rate", "Person", 7.25, checked)).toEqual({ label: "Default", value: 1 });
 });
 
 it("withdraws a default whose value, type or presence a second read disagrees with", () => {
@@ -139,9 +145,9 @@ it("withdraws a default whose value, type or presence a second read disagrees wi
   // The registry itself stays as the applied read set it.
   expect(checked.defaults).toEqual(loaded.defaults);
   expect(checked.dtypes).toEqual(loaded.dtypes);
-  expect(inspectorDefaultValue("rate", 7.25, checked)).toBe(7.25);
-  expect(inspectorDefaultValue("wage", 7.25, checked)).toBe(2);
-  render(<AnswerControl name="rate" value={undefined} meta={checked} onChange={vi.fn()} placeholder="answer…" />);
+  expect(inspectorInputValue("rate", "Person", 7.25, checked)).toEqual({ label: "Sample", value: 7.25 });
+  expect(inspectorInputValue("wage", "Person", 7.25, checked)).toEqual({ label: "Default", value: 2 });
+  render(<AnswerControl entity="Person" name="rate" value={undefined} meta={checked} onChange={vi.fn()} placeholder="answer…" />);
   expect((screen.getByRole("spinbutton") as HTMLInputElement).placeholder).toBe("answer…");
 });
 
@@ -153,7 +159,7 @@ it("withdraws defaults after a successful empty read and keeps them when no answ
   const checked = withdrawMovedDefaults(loaded, applied, []);
   expect(checked.unconfirmed).toEqual({ rate: true });
   expect(checked.defaults).toBe(loaded.defaults);
-  expect(inspectorDefaultValue("rate", 7.25, checked)).toBe(7.25);
+  expect(inspectorInputValue("rate", "Person", 7.25, checked)).toEqual({ label: "Sample", value: 7.25 });
   expect(withRuntimeInputs(seeded, [])).toBe(seeded);
 });
 
@@ -161,7 +167,7 @@ it("withdraws Person rate when its numeric default changes behind unchanged TaxU
   const companion = slot("rate", "x", "text", "TaxUnit");
   const applied = [slot("rate", 1), companion];
   const loaded = withRuntimeInputs(censusInputMeta([]), applied);
-  const control = (meta: typeof loaded) => <AnswerControl name="rate" value={undefined} meta={meta} onChange={vi.fn()} placeholder="answer…" />;
+  const control = (meta: typeof loaded) => <AnswerControl entity="Person" name="rate" value={undefined} meta={meta} onChange={vi.fn()} placeholder="answer…" />;
   const view = render(control(loaded));
   expect(screen.getByRole("spinbutton")).toHaveAttribute("placeholder", "default — 1");
 
@@ -188,16 +194,16 @@ it.each([
 // Object.prototype member must read only its own entries.
 it("reads an input named after an Object.prototype member by its own entries", () => {
   const loaded = withRuntimeInputs(censusInputMeta([]), [slot("constructor", 1)]);
-  expect(inspectorDefaultValue("constructor", 11, loaded)).toBe(1);
-  expect(inspectorDefaultValue("toString", 5, censusInputMeta([]))).toBe(5);
-  expect(inspectorDefaultValue("toString", 5, { defaults: {} })).toBe(5);
+  expect(inspectorInputValue("constructor", "Person", 11, loaded)).toEqual({ label: "Default", value: 1 });
+  expect(inspectorInputValue("toString", "Person", 5, censusInputMeta([]))).toEqual({ label: "Sample", value: 5 });
+  expect(inspectorInputValue("toString", "Person", 5, { defaults: {} })).toEqual({ label: "Sample", value: 5 });
   const seeded = censusInputMeta([{ name: "constructor", sample: 2 }]);
   expect(Object.hasOwn(seeded.dtypes, "constructor")).toBe(true);
   expect(seeded.unconfirmed).toEqual({ constructor: true });
-  expect(inspectorDefaultValue("constructor", 2, seeded)).toBe(2);
-  render(<AnswerControl name="constructor" value={undefined} meta={loaded} onChange={vi.fn()} placeholder="answer…" />);
+  expect(inspectorInputValue("constructor", "Person", 2, seeded)).toEqual({ label: "Sample", value: 2 });
+  render(<AnswerControl entity="Person" name="constructor" value={undefined} meta={loaded} onChange={vi.fn()} placeholder="answer…" />);
   expect((screen.getByRole("spinbutton") as HTMLInputElement).placeholder).toBe("default — 1");
   cleanup();
-  render(<AnswerControl name="toString" value={undefined} meta={{ dtypes: { toString: "number" }, defaults: {}, options: {} }} onChange={vi.fn()} placeholder="answer…" />);
+  render(<AnswerControl entity="Person" name="toString" value={undefined} meta={{ dtypes: { toString: "number" }, defaults: {}, options: {} }} onChange={vi.fn()} placeholder="answer…" />);
   expect((screen.getByRole("spinbutton") as HTMLInputElement).placeholder).toBe("answer…");
 });
