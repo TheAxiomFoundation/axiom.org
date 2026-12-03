@@ -110,14 +110,14 @@ export function HouseholdComposer({ fields, members, canAddPeople, running, onAd
   const current = entities.find(item => item.id === selected) ?? entities.find(item => item.inputs.length > 0) ?? entities[0];
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searching = tokens.length > 0;
-  // When both sets share an entity's list, feeding inputs lead. The rest keep
-  // their named categories, with “Other inputs” for the uncategorized group.
+  // When both sets share an entity's list, feeding inputs lead and each set
+  // keeps its declared categories.
   const topics = (inputs: Field[]) => {
     const feeding = narrowing ? inputs.filter(feeds) : [];
     const rest = narrowing ? inputs.filter(field => !feeds(field)) : inputs;
     if (!narrowing || !feeding.length || !rest.length) return groupHouseholdInputs(inputs);
     return [
-      { title: `Feeds ${narrowing.label}`, fields: groupHouseholdInputs(feeding).flatMap(group => group.fields) },
+      ...groupHouseholdInputs(feeding).map(group => ({ ...group, title: group.title || `Feeds ${narrowing.label}` })),
       ...groupHouseholdInputs(rest).map(group => ({ ...group, title: group.title || "Other inputs" })),
     ];
   };

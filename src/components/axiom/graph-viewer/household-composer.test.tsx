@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import fc from "fast-check";
 import { HouseholdComposer, groupHouseholdInputs } from "./household-composer";
 const fields = [{name: "income", label: "income", entity: "TaxUnit"}, {name: "age", label: "age", entity: "Person"}];
 it("places inputs directly under their owning entity and targets the selected person", () => {
@@ -123,6 +124,26 @@ describe("a selected rule's inputs", () => {
     expect(screen.getByText(/appear first within each entity/)).toHaveTextContent("Inputs that feed Dispute Collection Must Cease appear first within each entity.");
     fireEvent.click(screen.getByRole("button", { name: "Show only those 2" }));
     expect(shown()).toEqual(["dispute_received", "written_dispute"]);
+  });
+
+  it("preserves declared categories when Show all puts feeding inputs first", () => {
+    const categoryLists = fc.shuffledSubarray(["Disputes", "Requests", "Disclosure"], { minLength: 1 });
+    fc.assert(fc.property(categoryLists, (categories) => {
+      const feeding = categories.map((category, index) => ({ name: `fact_${index}`, label: `Fact ${index}`, category, entity: "Business" }));
+      const other = { name: "model_form", label: "Model form", category: "Disclosure", entity: "Business" };
+      const fields = [other, ...feeding];
+      const view = render(<HouseholdComposer {...props} fields={fields} focus={{ ...focus, names: new Set(feeding.map(field => field.name)) }} />);
+      try {
+        fireEvent.click(view.getByRole("button", { name: `Show all ${fields.length} inputs` }));
+        expect(view.getAllByRole("textbox").at(-1)).toHaveAccessibleName(other.name);
+        for (const field of fields) {
+          const group = view.getByRole("textbox", { name: field.name }).closest("fieldset");
+          expect(group).toHaveAccessibleName(field.category);
+        }
+      } finally {
+        view.unmount();
+      }
+    }), { examples: [[["Disputes"]]], numRuns: 20 });
   });
 
   it("searches every input, the selected rule's first", () => {

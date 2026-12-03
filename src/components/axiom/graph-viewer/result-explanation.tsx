@@ -17,6 +17,10 @@ export type ExplanationRun = {
   submittedPersonIds?: Record<string, string>;
 };
 
+export function hasReportableValue(value: unknown): boolean {
+  return value != null && (typeof value !== "object" || Object.values(value).some(hasReportableValue));
+}
+
 export function recordedEvidence(graph: ProgramGraph, run: ExplanationRun, id: string): { value: unknown; origin: string } | undefined {
   const all = [...graph.rules, ...graph.inputs, ...graph.relations];
   const fragment = id.split("#").at(-1)!;
@@ -237,9 +241,14 @@ export function ResultExplanation({ graph, run, rootId, stale, onRead, onGraph, 
     Object.keys(instances).forEach(instance => ids.add(instance));
     entityGroups.set(type, ids);
   }
+  const focusEntity = entityOf(id);
+  const focusInstances = instanceMap(rawValue(id));
+  const firstReported = Object.entries(focusInstances ?? {}).find(([, value]) => hasReportableValue(value))?.[0];
   const chosenEntity = (type: string) => {
     const ids = entityGroups.get(type);
-    return ids?.has(selectedEntities[type] ?? "") ? selectedEntities[type] : ids?.values().next().value;
+    if (ids?.has(selectedEntities[type] ?? "")) return selectedEntities[type];
+    if (type === focusEntity && firstReported !== undefined) return firstReported;
+    return ids?.values().next().value;
   };
   const displayValue = (key: string) => {
     const raw = rawValue(key), instances = instanceMap(raw);

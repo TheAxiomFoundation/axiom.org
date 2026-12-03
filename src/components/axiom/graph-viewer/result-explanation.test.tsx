@@ -58,6 +58,29 @@ describe("explanation navigation", () => {
   expect(screen.queryByRole("region", {name:"Calculation trace"})).not.toBeInTheDocument();
  });
 
+ it("defaults to the first reportable instance and honors a manual selection", () => {
+  fc.assert(fc.property(fc.integer({ min: 1, max: 8 }), fc.oneof(fc.integer(), fc.boolean()), (missing, value) => {
+   const instances = [
+    ...Array.from({ length: missing }, (_, index) => ({ entity_id: `person_${index + 1}`, value: null })),
+    { entity_id: "reported_person", value },
+    { entity_id: "another_person", value: 42 },
+   ];
+   const trace = [{ variable: "condition", value: null, instances }];
+   const { unmount } = render(<ResultExplanation graph={graph} run={{ outputs: {}, trace }} rootId="law#condition" stale={false} onRead={vi.fn()} />);
+   try {
+    const picker = screen.getByRole("combobox", { name: "Selected Entity" });
+    const summary = screen.getByRole("heading", { level: 3 });
+    expect(picker).toHaveValue("reported_person");
+    const formatted = typeof value === "boolean" ? (value ? "True" : "False") : String(value);
+    expect(summary).toHaveTextContent(new RegExp(`^Condition\\s*${formatted}$`));
+    fireEvent.change(picker, { target: { value: "person_1" } });
+    expect(picker).toHaveValue("person_1");
+    expect(summary).toHaveTextContent("Not reported");
+   } finally {
+    unmount();
+   }
+  }), { seed: 435, numRuns: 12, examples: [[1, 0], [2, false]] });
+ });
 });
 
 

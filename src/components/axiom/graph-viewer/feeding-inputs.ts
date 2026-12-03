@@ -28,13 +28,10 @@ export function inputsFeeding(graph: ProgramGraph, ruleId: string): Set<string> 
       stack.push(...rule.ruleDeps, ...rule.inputDeps, ...rule.relationDeps);
       const indexId = tableIndexId(graph, rule);
       if (indexId) stack.push(indexId);
-      continue;
     }
     const relation = relationById.get(id);
-    if (relation) {
-      stack.push(...(relation.memberInputIds ?? []));
-      continue;
-    }
+    if (relation?.memberInputIds) stack.push(...relation.memberInputIds);
+    if (rule || relation) continue;
     const input = inputById.get(id);
     if (!input) continue;
     names.add(input.name);

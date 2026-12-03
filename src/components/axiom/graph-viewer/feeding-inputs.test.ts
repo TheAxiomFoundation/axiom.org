@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import fc from "fast-check";
 import { DISPUTE_CEASE_INPUTS, regF1006_26, regF1006_38 } from "@/test/reg-f-graph";
 import { inputsFeeding } from "./feeding-inputs";
 import type { ProgramGraph, RuleNode } from "./types";
@@ -52,6 +53,27 @@ describe("inputsFeeding", () => {
       terminalOutputs: [`${root}#benefit`],
     };
     expect([...inputsFeeding(graph, `${root}#benefit`)!].sort()).toEqual(["earned_income", "member_age", "wages"]);
+  });
+
+  it("keeps the inputs reachable through both records when a rule and relation share an ID", () => {
+    const memberFacts = fc.shuffledSubarray(["age", "residency", "citizenship", "employment"], { minLength: 1 });
+    fc.assert(fc.property(memberFacts, (members) => {
+      const relationId = `${root}#member_of_unit`;
+      const benefitId = `${root}#benefit`;
+      const inputId = (name: string) => `${root}#input.${name}`;
+      const base = regF1006_38.rules[0]!;
+      const graph: ProgramGraph = {
+        rules: [
+          { ...base, legalId: benefitId, name: "benefit", inputDeps: [], relationDeps: [relationId] },
+          { ...base, legalId: relationId, name: "member_of_unit", inputDeps: [inputId("income")] },
+        ],
+        inputs: ["income", ...members, "unrelated"].map(name => ({ legalId: inputId(name), name, fileLegalId: root })),
+        relations: [{ legalId: relationId, name: "member_of_unit", fileLegalId: root, memberInputIds: members.map(inputId) }],
+        ownOutputs: [benefitId],
+        terminalOutputs: [benefitId],
+      };
+      expect(inputsFeeding(graph, benefitId)).toEqual(new Set(["income", ...members]));
+    }), { examples: [[["age"]]], numRuns: 32 });
   });
 
   it("includes the input that selects an allotment table row", () => {

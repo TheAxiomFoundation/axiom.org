@@ -7,7 +7,7 @@ import { ConventionNote, RelationRoles } from "./relation-roles";
 import { RelationTuples } from "./relation-tuples";
 import { flattenRoles, instanceKindsOf, kindStem, MAX_KIND_INSTANCES, reconcileRoles, rolesForRun, type InstanceAnswers, type RelationDecl, type RoleMembership } from "@/lib/axiom/runtime/relation-roles";
 import { isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule } from "@/lib/axiom/runtime/run-period";
-import { ResultExplanation, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
+import { ResultExplanation, hasReportableValue, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -96,10 +96,6 @@ function mergeRootInputSlots(current: ScenarioInputMeta, slots: RootInputSlot[])
     }
   }
   return merged;
-}
-
-function hasReportableValue(value: unknown): boolean {
-  return value != null && (typeof value !== "object" || Object.values(value).some(hasReportableValue));
 }
 
 export function GraphViewerApp({
@@ -720,10 +716,17 @@ export function GraphViewerApp({
   const defaultComposeRule = useMemo(() => composeFocus && graph
     ? summitOutput ?? composeRootOutput(graph)
     : null, [composeFocus, graph, summitOutput]);
-  // A link can explicitly choose the default rule by naming it.
-  const [linkedSelection] = useState(() => initialParam("selection"));
+  // Capture choices on entry. The workspace URL also records automatic selections.
+  const [entrySelections, setEntrySelections] = useState(() => [
+    initialParam("selection"),
+    initialParam("focus"),
+  ]);
   const chosenRuleId =
-    composeFocus && inspectedLegalId && (inspectedLegalId !== defaultComposeRule || inspectedLegalId === linkedSelection || inspectedLegalId === composeFocus)
+    composeFocus && inspectedLegalId && (
+      inspectedLegalId !== defaultComposeRule ||
+      inspectedLegalId === composeFocus ||
+      entrySelections.includes(inspectedLegalId)
+    )
       ? inspectedLegalId
       : null;
   // Run can narrow to the inputs connected to a chosen derived rule in a
@@ -821,6 +824,7 @@ export function GraphViewerApp({
     setComposedFiles([]);
     setComposedTruncated(false);
     setReadyGraphKey(null);
+    setEntrySelections(recent ? [recent.selection] : []);
     setComposeFocus(target);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -851,6 +855,7 @@ export function GraphViewerApp({
     setProgram(null);
     setGraph(null);
     setSelectedOutputs([]);
+    setEntrySelections([]);
     setComposeFocus(null);
     setComposedFiles([]);
     setComposedTruncated(false);
@@ -1863,13 +1868,11 @@ export function GraphViewerApp({
     fetchComposedGraph(composeFocus)
       .then((composed) => {
         if (cancelled) return;
-        // Standalone-definition filter: rules nothing feeds and
-        // nothing consumes are wallpaper on a composed canvas — hide
-        // them, except the rule a "#rule" focus names. The count no
-        // longer announces itself on the canvas.
+        // Keep explicitly requested rules available when restoring the workspace.
         const { graph: filteredGraph } = filterStandaloneRules(
           composed.graph,
-          composeFocus.includes("#") ? composeFocus : null,
+          composeFocus,
+          ...entrySelections,
         );
         setGraph(filteredGraph);
         setComposedFiles(composed.files);
@@ -1941,7 +1944,7 @@ export function GraphViewerApp({
     return () => {
       cancelled = true;
     };
-  }, [composeFocus]);
+  }, [composeFocus, entrySelections]);
 
   // Compilation capability is independent of whether an empty household can
   // produce a result. The input catalog compiles without executing a scenario.
@@ -2242,11 +2245,15 @@ export function GraphViewerApp({
     }
     return byFragment;
   }, [graph]);
-  const resultHeadlines = useMemo(() => {
-    if (!runResult) return [];
+  type ResultCandidate = { name: string; legalId: string | null; size: number };
+  const compareResultCandidates = useCallback((a: ResultCandidate, b: ResultCandidate) => {
     // Graph ranks its in-scope summit first, then other visible rules,
     // then the rest. A lens can change which outputs are in scope.
     const priority = (id: string | null) => id && inScopeIds.has(id) ? (id === summitOutput ? 0 : 1) : 2;
+    return priority(a.legalId) - priority(b.legalId) || b.size - a.size || a.name.localeCompare(b.name);
+  }, [inScopeIds, summitOutput]);
+  const resultHeadline = useMemo(() => {
+    if (!runResult) return null;
     return Object.keys(runResult.outputs)
       .filter((name) => !name.includes(":"))
       .map((name) => {
@@ -2257,9 +2264,8 @@ export function GraphViewerApp({
           size: rule ? closureSizeOf(rule.legalId) : 0,
         };
       })
-      .sort((a, b) => priority(a.legalId) - priority(b.legalId) || b.size - a.size || a.name.localeCompare(b.name));
-  }, [runResult, ruleByFragment, closureSizeOf, inScopeIds, summitOutput]);
-  const resultHeadline = resultHeadlines[0] ?? null;
+      .sort(compareResultCandidates)[0] ?? null;
+  }, [runResult, ruleByFragment, closureSizeOf, compareResultCandidates]);
 
   // Run leads with a reportable value attributed to the chosen derived rule.
   // It can fall back to another attributed output using the Graph ranking.
@@ -2267,13 +2273,20 @@ export function GraphViewerApp({
     if (!runResult || !graph) return null;
     const selected = chosenRuleId ? walkRuleById.get(chosenRuleId) : undefined;
     if (selected?.kind !== "derived") return { rootId: resultHeadline?.legalId ?? null, unreported: null };
-    const isReportable = (id: string) => hasReportableValue(recordedEvidence(graph, runResult, id)?.value);
+    const { outputs, trace, submittedPersonIds } = runResult;
+    const result = { outputs, trace, submittedPersonIds };
+    const isReportable = (id: string) => hasReportableValue(recordedEvidence(graph, result, id)?.value);
     if (isReportable(selected.legalId)) {
       return { rootId: selected.legalId, unreported: null };
     }
-    const headlineId = resultHeadlines.find(({ legalId }) => legalId && isReportable(legalId))?.legalId ?? null;
-    return { rootId: headlineId, unreported: selected };
-  }, [runResult, graph, chosenRuleId, walkRuleById, resultHeadline, resultHeadlines]);
+    const resultKeys = new Set([...Object.keys(outputs), ...trace.map(({ variable }) => variable)]);
+    const [headline] = graph.rules.flatMap(({ legalId }) => {
+      const name = legalId.split("#").at(-1)!;
+      if ((!resultKeys.has(legalId) && !resultKeys.has(name)) || !isReportable(legalId)) return [];
+      return [{ name, legalId, size: closureSizeOf(legalId) }];
+    }).sort(compareResultCandidates);
+    return { rootId: headline?.legalId ?? null, unreported: selected };
+  }, [runResult, graph, chosenRuleId, walkRuleById, resultHeadline, closureSizeOf, compareResultCandidates]);
   const runExplanationRootId = runExplanation?.rootId ?? null;
 
   // Take me there — wherever "there" is: in-scope results fly in

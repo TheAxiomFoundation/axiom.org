@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import fc from "fast-check";
 import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
 import { GraphViewerApp } from "./viewer-app";
 import { fetchAllPrograms, fetchInputMeta, fetchRootCatalog, fetchRootInputs, type RootCatalog } from "./api";
 import { DISPUTE_CEASE_INPUTS, regF1006_26, regF1006_38 } from "@/test/reg-f-graph";
 import { humanizeRuleName } from "./citations";
+import type { RecentRule } from "./library-state";
 
 const fixture = vi.hoisted(() => {
   const root = "us:statutes/26/22";
@@ -76,7 +78,15 @@ vi.mock("./InteractiveRuleGraph", async () => {
   };
 });
 vi.mock("./inspector-mini-graph", () => ({ InspectorMiniGraph: () => null }));
-vi.mock("./corpus-library", () => ({ CorpusLibrary: () => null }));
+let overviewFile: string | null = null;
+let overviewRecent: RecentRule | undefined;
+vi.mock("./corpus-library", () => ({
+  CorpusLibrary: ({ active, onPick }: { active: boolean; onPick: (target: string, recent?: RecentRule) => void }) => {
+    const file = overviewFile;
+    if (!active || !file) return null;
+    return <button onClick={() => onPick(file, overviewRecent)}>Open provision</button>;
+  },
+}));
 vi.mock("@/lib/analytics", () => ({ trackAxiomEvent: vi.fn() }));
 // These assertions concern submitted values; canvas styles make jsdom's
 // accessible-role queries spend most of their time computing styles.
@@ -87,6 +97,8 @@ vi.mock("./workspace.css", () => ({}));
 
 beforeEach(() => {
   composedGraph = graph;
+  overviewFile = null;
+  overviewRecent = undefined;
   window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&selection=${encodeURIComponent(fixture.input)}&view=structure`);
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -571,7 +583,7 @@ it("ignores a period= value that is not a month", async () => {
   await waitFor(() => expect(new URL(window.location.href).searchParams.has("period")).toBe(false));
 });
 
-// ── Regulation scenarios: a compose link shared with a partner ──
+// ── Regulation scenario fixtures ──
 
 const regF26 = "us:regulations/12-cfr/1006/26";
 const regF38 = "us:regulations/12-cfr/1006/38";
@@ -669,8 +681,11 @@ it("uses recovered Boolean types and defaults after both catalog reads fail", as
   expect(within(selector).getByRole("option", { name: "true" })).toHaveProperty("selected", true);
 });
 
-it("keeps catalog choices and their default when the graph supplies numeric input metadata", async () => {
+it.each(["on the initial check", "after a retry"])("keeps catalog choices and their default %s when the graph supplies numeric input metadata", async (when) => {
   window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=run`);
+  if (when === "after a retry") {
+    vi.mocked(fetchRootCatalog).mockRejectedValueOnce(new Error("The runtime could not check this source (503)."));
+  }
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce({
     ...conventionCatalog,
     inputs: [{
@@ -680,6 +695,7 @@ it("keeps catalog choices and their default when the graph supplies numeric inpu
   });
   stubCalculate(computed);
   render(<GraphViewerApp />);
+  if (when === "after a retry") fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
   await screen.findByRole("button", { name: "Run scenario" });
   const run = within(screen.getByRole("region", { name: "Scenario workspace" }));
   expect(run.queryByRole("spinbutton")).not.toBeInTheDocument();
@@ -717,6 +733,69 @@ it("keeps all file-link inputs when the compose graph lists no terminal outputs"
   const fields = within(await within(run).findByRole("region", { name: "Business inputs" }));
   expect(fields.getAllByRole("combobox")).toHaveLength(18);
   expect(within(run).queryByRole("button", { name: /Show all/ })).not.toBeInTheDocument();
+});
+
+it("answers a shared Run link's standalone rule when its Boolean differs from the default", async () => {
+  await fc.assert(fc.asyncProperty(fc.boolean(), async (selectedValue) => {
+    composedGraph = regF1006_38;
+    openLink(regF38, "failure_to_dispute_is_legal_admission");
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+    vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38));
+    stubCalculate(() => Response.json({
+      outputs: { failure_to_dispute_is_legal_admission: selectedValue, duplicative_dispute: !selectedValue }, trace: [],
+    }));
+    const workspace = render(<GraphViewerApp />);
+    try {
+      fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+      const result = await screen.findByRole("region", { name: "Result explanation" });
+      expect(within(result).getByRole("heading", { level: 3 })).toHaveTextContent(new RegExp(`^Failure To Dispute Is Legal Admission\\s*${selectedValue ? "True" : "False"}$`));
+      expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    } finally {
+      workspace.unmount();
+    }
+  }), { examples: [[false], [true]], numRuns: 2 });
+});
+
+it("narrows a focus link that explicitly asks the default rule", async () => {
+  composedGraph = regF1006_38;
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(regF38)}&focus=${encodeURIComponent(`${regF38}#duplicative_dispute`)}&view=run`);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38));
+  stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+
+  await screen.findByRole("button", { name: "Run scenario" });
+  expect(within(screen.getByRole("region", { name: "Business inputs" })).getAllByRole("combobox")).toHaveLength(4);
+  expect(screen.getByRole("button", { name: "Show all 18 inputs" })).toBeInTheDocument();
+});
+
+it.each(["plain", "recent"] as const)("uses the current %s entry's selection when reopening a file from Overview", async (entry) => {
+  await fc.assert(fc.asyncProperty(fc.constantFrom("run", "structure"), async (firstView) => {
+    composedGraph = regF1006_38;
+    overviewFile = regF38;
+    const selection = `${regF38}#duplicative_dispute`;
+    overviewRecent = entry === "recent" ? { target: regF38, selection, title: "Duplicative Dispute", view: "map", visitedAt: Date.now() } : undefined;
+    const params = new URLSearchParams({ compose: regF38, view: firstView });
+    if (entry === "plain") params.set("selection", selection);
+    window.history.replaceState({}, "", `/app?${params}`);
+    for (let open = 0; open < 2; open++) {
+      vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+      vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38));
+    }
+    stubCalculate(summitOnly);
+    const workspace = render(<GraphViewerApp />);
+
+    try {
+      await screen.findByRole("button", { name: "Run" });
+      fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+      fireEvent.click(screen.getByRole("button", { name: "Open provision" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+      await screen.findByRole("button", { name: "Run scenario" });
+      expect(within(screen.getByRole("region", { name: "Business inputs" })).getAllByRole("combobox")).toHaveLength(entry === "recent" ? 4 : 18);
+    } finally {
+      workspace.unmount();
+    }
+  }), { examples: [["run"], ["structure"]], numRuns: 2 });
 });
 
 it("asks only the facts the selected rule reads, says Scenario, and answers that rule", async () => {
@@ -785,6 +864,41 @@ it("explains the fallback when the selected rule returns null", async () => {
   expect(screen.getByRole("note")).toHaveTextContent("This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.");
 });
 
+it.each([
+  { source: "trace", outputs: {}, trace: [{ variable: "duplicative_dispute", value: false }] },
+  { source: "qualified output", outputs: { [`${regF38}#duplicative_dispute`]: false }, trace: [] },
+])("explains a $source fallback when the selected rule returns null", async ({ outputs, trace }) => {
+  readyRegF38();
+  stubCalculate(() => Response.json({ outputs: { ...outputs, dispute_collection_must_cease: null }, trace }));
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  expect(await screen.findByRole("note")).toHaveTextContent("This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.");
+  const explanation = screen.getByRole("region", { name: "Result explanation" });
+  expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent(/^Duplicative Dispute\s*False$/);
+});
+
+it("keeps Graph's fallback ranking across evidence sources", async () => {
+  await fc.assert(fc.asyncProperty(fc.oneof(fc.boolean(), fc.integer()), fc.boolean(), async (value, fromTrace) => {
+    readyRegF38();
+    const summit = `${regF38}#duplicative_dispute`;
+    const outputs = { collection_overshadows_disclosed_rights: true, dispute_collection_must_cease: null };
+    const response = fromTrace
+      ? { outputs, trace: [{ variable: summit, value }] }
+      : { outputs: { ...outputs, [summit]: value }, trace: [] };
+    stubCalculate(() => Response.json(response));
+    const { unmount } = render(<GraphViewerApp />);
+    try {
+      fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+      const explanation = await screen.findByRole("region", { name: "Result explanation" });
+      const formatted = typeof value === "boolean" ? (value ? "True" : "False") : String(value);
+      expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent(new RegExp(`^Duplicative Dispute\\s*${formatted}$`));
+      expect(screen.getByRole("note")).toHaveTextContent("so this shows Duplicative Dispute.");
+    } finally {
+      unmount();
+    }
+  }), { seed: 435, numRuns: 6, examples: [[false, true], [0, false]], endOnFailure: true });
+}, 15000);
+
 it("uses the selected rule only after an instance has a recorded value", async () => {
   readyRegF38();
   composedGraph = { ...regF1006_38, terminalOutputs: [`${regF38}#dispute_collection_must_cease`, ...regF1006_38.terminalOutputs] };
@@ -852,7 +966,7 @@ it("keeps a user in Run when re-reading a scope that ran fails for a transient r
   expect(new URL(window.location.href).searchParams.get("view")).toBe("run");
 });
 
-it("keeps a catalog outage and its retry visible beside an earlier Run result", async () => {
+it.each(["before", "after"])("keeps a catalog outage and its retry visible when reopening Run %s the check fails", async (when) => {
   let attempts = 0;
   stubCalculate(() => ++attempts === 1 ? computed() : Response.json({ error: "unknown_relation", message: "Relation payment_of_tax_unit is no longer declared." }, { status: 422 }));
   // Apply the stage rule from the stylesheet mocked by this suite.
@@ -867,15 +981,25 @@ it("keeps a catalog outage and its retry visible beside an earlier Run result", 
   fireEvent.click(screen.getByRole("button", { name: "Relationships" }));
   fireEvent.click(screen.getByRole("button", { name: "Run again" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("no longer declared");
-  fireEvent.click(screen.getByRole("button", { name: "Run" }));
-  const wasChecking = Boolean(screen.queryByText("Checking whether this scope can run…"));
-  check.fail(new Error("The runtime could not check this source (503)."));
+  if (when === "before") {
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(screen.getByText("Checking whether this scope can run…")).toBeVisible();
+  }
+  await act(async () => check.fail(new Error("The runtime could not check this source (503).")));
+  if (when === "after") {
+    expect(screen.getByRole("button", { name: "Relationships" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  }
 
   const retry = await screen.findByText("Try again", { selector: "button" });
   expect(retry).toBeVisible();
   expect(screen.getByText("The runtime could not check whether this scope can run.")).toBeVisible();
   expect(screen.getByRole("region", { name: "Result explanation" })).toBeVisible();
-  expect(wasChecking).toBe(true);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.queryByText("Checking whether this scope can run…")).not.toBeInTheDocument());
+  expect(screen.queryByText("The runtime could not check whether this scope can run.")).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Result explanation" })).toBeVisible();
 });
 
 it("keeps the whole form when the selected rule reads every input", async () => {

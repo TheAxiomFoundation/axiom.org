@@ -258,6 +258,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   };
   const results = [...entries.values()].filter((entry) => `${label(entry.legalId)} ${entry.legalId}`.toLowerCase().includes(query.toLowerCase()));
   const roots = [...new Set([...graph.terminalOutputs, ...graph.ownOutputs])].filter((id) => entries.has(id));
+  const canOpenRun = runReady || ((view === "run" || hasRun) && (runChecking || runCheckFailed));
   const runCatalogStatus = runChecking
     ? <p className="workspace-run-checking" role="status"><LoaderCircle size={18} aria-hidden="true" />Checking whether this scope can run…</p>
     : runCheckFailed
@@ -266,7 +267,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   return <div className="rule-workspace">
     <nav className="workspace-views" aria-label="Workspace views">
       <button className="workspace-graph-button" aria-current={view === "map" ? "page" : undefined} onClick={() => changeView("map")}><Network size={16} />Graph</button>
-      {([ ["read", "Read", BookOpen], ["structure", "Relationships", GitBranch], ["run", "Run", Play] ] as const).filter(([mode]) => mode !== "run" || runReady || ((runChecking || runCheckFailed) && view === "run")).map(([mode, title, Icon]) =>
+      {([ ["read", "Read", BookOpen], ["structure", "Relationships", GitBranch], ["run", "Run", Play] ] as const).filter(([mode]) => mode !== "run" || canOpenRun).map(([mode, title, Icon]) =>
         <button key={mode} aria-current={view === mode ? "page" : undefined} onClick={() => changeView(mode)}><Icon size={16} />{title}</button>)}
       {truncated && <small className="workspace-partial">Partial graph</small>}
       <div className="workspace-nav-finder" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); closeSearch(); } }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setNavigatorOpen(false); }}>

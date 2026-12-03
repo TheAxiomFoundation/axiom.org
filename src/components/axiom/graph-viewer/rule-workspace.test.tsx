@@ -2,6 +2,7 @@ import { clearReaderCache } from "./reader-cache";
 import { useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import fc from "fast-check";
 import { neighborhood, RuleWorkspace, type WorkspaceView } from "./rule-workspace";
 import type { ProgramGraph, RuleNode } from "./types";
 
@@ -82,6 +83,18 @@ describe("rule workspace", () => {
     expect(screen.queryByText("scenario form")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetryRunCheck).toHaveBeenCalledOnce();
+  });
+  it("keeps Run reachable from every workspace view during an unanswered recheck after a result", () => {
+    const view = fc.constantFrom<WorkspaceView>("map", "read", "structure");
+    fc.assert(fc.property(view, fc.boolean(), (view, checking) => {
+      const workspace = render(<RuleWorkspace graph={graph} selectedId="result" onSelect={vi.fn()} view={view} onViewChange={vi.fn()} scopeLabel="Test" truncated={false} runReady={false} runChecking={checking} runCheckFailed={!checking} scenario={null} hasRun stale={false} valueOf={() => 0} />);
+      try {
+        const tabs = within(workspace.getByRole("navigation", { name: "Workspace views" }));
+        expect(tabs.getByRole("button", { name: "Run" })).toBeEnabled();
+      } finally {
+        workspace.unmount();
+      }
+    }), { numRuns: 12, examples: [["structure", false]] });
   });
   it("falls back to the graph for a link asking for Run in a scope that cannot run", () => {
     window.history.replaceState({}, "", "/app?selection=result&view=run");
