@@ -106,17 +106,72 @@ function figure(share: Share, count: Count, unit: string): string {
     .join(" · ");
 }
 
-/** One share as a bar, its percent done beside it, and what it counts under it. */
-function Meter({ share, count, unit }: { share: Share; count: Count; unit: string }) {
+/**
+ * A share on one line, with its percent: "11 of 19 Tier 1 provisions (58%, 11
+ * validated)", or "1 of 3 documents complete (33%, 1 validated) · 1 partly".
+ * `unit` is left out where the line before it named it.
+ */
+function line(share: Share, count: Count, unit: string | null): string {
+  const part = (n: number, words: string) => `${number(n)}\u00a0${words.replace(/ /g, "\u00a0")}`;
+  const validated = share.done > 0 ? `, ${part(share.validated, "validated")}` : "";
+  const named = count === "documents" && share.total === 1 ? "document" : unit;
+  const what = unit ? ` ${named}${count === "documents" ? " complete" : ""}`.replace(/ /g, "\u00a0") : "";
+  return [
+    `${number(share.done)} of ${number(share.total)}${what} (${percent(share)}${validated})`,
+    share.partly > 0 ? part(share.partly, "partly") : null,
+    share.missing > 0 ? part(share.missing, "not in the corpus") : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * A state's own layer in a tier, apart from the federal law its bundle adds:
+ * what the state's own documents count, or that the tier holds none of them.
+ */
+export function stateLayerLine(own: Share, count: Count, unit: string, tierName: string): string {
+  // The collector writes its rows in batches: a read in between can pair a new federal row with an old state row.
+  if (own.total < 0 || own.done < 0 || own.done > own.total) return "State layer: counts are being refreshed";
+  if (own.stateless) return `No state documents in ${tierName}`;
+  if (!own.total) return `State layer: no ${unit} counted yet`;
+  return `State layer: ${line(own, count, unit)}`;
+}
+
+/**
+ * One share as a bar, its percent done beside it, and what it counts under it.
+ * A state's bundle (`own` given) says its own layer first, then the bundle
+ * with the federal law, which the bar and the percent beside it show.
+ */
+function Meter({
+  share,
+  count,
+  unit,
+  own,
+  tierName,
+}: {
+  share: Share;
+  count: Count;
+  unit: string;
+  /** The state's own layer, where the share is a state's bundle (the state and the federal law). */
+  own?: Share;
+  tierName?: string;
+}) {
   return (
     <span className={styles.meter}>
       <Bar share={share} />
       <strong className={styles.percent}>{percent(share)}</strong>
-      <span className={styles.figure}>
-        {share.stateless && !share.total
-          ? "No state documents"
-          : `${figure(share, count, unit)}${share.stateless ? " · no state documents" : ""}`}
-      </span>
+      {own ? (
+        <>
+          <span className={`${styles.figure} ${styles.own}`}>{stateLayerLine(own, count, unit, tierName ?? "this tier")}</span>
+          <span className={styles.figure}>With federal law: {line(share, count, null)}</span>
+        </>
+      ) : (
+        <span className={styles.figure}>
+          {share.stateless && !share.total
+            ? "No state documents"
+            : `${figure(share, count, unit)}${share.stateless ? " · no state documents" : ""}`}
+        </span>
+      )}
     </span>
   );
 }
@@ -136,6 +191,8 @@ interface Row {
   sub?: string;
   href: string;
   share: (tier: BundleTierId) => Share;
+  /** A state's bundle: the state's own layer, shown apart from the bundle's count. */
+  own?: (tier: BundleTierId) => Share;
   pinned?: boolean;
 }
 
@@ -144,7 +201,8 @@ interface Row {
  *
  * By program: the programs, each with its completeness (the federal law once
  * and each state's own documents once); then the chosen program's federal law
- * and each state's bundle as its page shows it (the state and the federal law).
+ * and each state's bundle as its page shows it (the state and the federal law),
+ * with the state's own layer beside it.
  *
  * By state: the federal law and each state, each with the completeness of its
  * own documents across every program; then the chosen jurisdiction's own
@@ -153,12 +211,13 @@ interface Row {
 export function BundleOverview({
   bundles,
   initialProgram,
-  initialCount = "documents",
+  initialCount = "provisions",
   referenceMs,
 }: {
   bundles: BundleSummary[];
   /** The program to open on, as a bundle's "All program bundles" link names it. */
   initialProgram?: string;
+  /** The count to open in: provisions unless a link chose documents. */
   initialCount?: Count;
   /** The page's clock, for how old the numbers are. */
   referenceMs?: number;
@@ -191,6 +250,8 @@ export function BundleOverview({
   const link = (id: string) => bundleHref(id, count);
 
   // A bundle's share as its page shows it; a state's own layer is that less the federal law.
+  // The subtraction is exact: the collector counts a state's bundle as the federal layer's rows
+  // and the state's own rows together (tierCounts adds up row by row), both in one pass.
   const pageShare = (id: string, t: BundleTierId) => shareOf(byId.get(id)?.counts[t], count);
   // A state layer holds no document of its own in a tier: its bundle's documents are all the federal law's.
   const stateless = (j: string, p: string, t: BundleTierId) => {
@@ -264,6 +325,8 @@ export function BundleOverview({
             label: stateName(b.jurisdiction),
             href: link(b.id),
             share: (t: BundleTierId): Share => ({ ...pageShare(b.id, t), stateless: stateless(b.jurisdiction, program, t) }),
+            // With no federal bundle to take away, the bundle is all there is to show.
+            ...(byId.has(`us/${program}`) ? { own: (t: BundleTierId) => ownShare(b.jurisdiction, program, t) } : {}),
           })),
         ]
       : programs
@@ -290,32 +353,45 @@ export function BundleOverview({
               ? "Documents complete (dark green), partly encoded (light green), not started (grey) and not in the corpus (striped)."
               : "Provisions encoded, as each bundle's page counts them (Tier 1: the provisions of the plan's documents and those the reference model cites)."}{" "}
             {view === "program"
-              ? "A state's bundle includes the program's federal law."
+              ? "A state's bundle includes the program's federal law: the bar and the percentage count that bundle, and each state's row also shows the state layer alone (the state's own documents, without the federal law)."
               : "By state, each jurisdiction counts only its own documents: the federal law has its own row."}{" "}
             Validated: done without resting on a validation waiver.
             {newest && referenceMs != null && ` Updated ${ageLabel(newest, referenceMs) ?? "just now"} ago.`}
           </p>
         </div>
         <div className={styles.switches}>
-          <div className={styles.switch} role="radiogroup" aria-label="View by">
-            {(["program", "jurisdiction"] as View[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={view === value}
-                onClick={() => setView(value)}
-              >
-                {value === "program" ? "By program" : "By state"}
-              </button>
-            ))}
+          {/* Two separate choices: what the rows are, and what the bars count.
+              Each has its own name and its own frame, so they do not read as
+              one row of four options. */}
+          <div className={styles.switchGroup}>
+            <span className={styles.switchLabel} aria-hidden="true">
+              Group
+            </span>
+            <div className={styles.switch} role="radiogroup" aria-label="View by">
+              {(["program", "jurisdiction"] as View[]).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={view === value}
+                  onClick={() => setView(value)}
+                >
+                  {value === "program" ? "By program" : "By state"}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className={styles.switch} role="radiogroup" aria-label="Count">
-            {(["documents", "provisions"] as Count[]).map((value) => (
-              <button key={value} type="button" role="radio" aria-checked={count === value} onClick={() => setCount(value)}>
-                {value === "documents" ? "Documents" : "Provisions"}
-              </button>
-            ))}
+          <div className={styles.switchGroup}>
+            <span className={styles.switchLabel} aria-hidden="true">
+              Count
+            </span>
+            <div className={styles.switch} role="radiogroup" aria-label="Count">
+              {(["documents", "provisions"] as Count[]).map((value) => (
+                <button key={value} type="button" role="radio" aria-checked={count === value} onClick={() => setCount(value)}>
+                  {value === "documents" ? "Documents" : "Provisions"}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -385,10 +461,10 @@ export function BundleOverview({
                     {row.sub && <span>{row.sub}</span>}
                   </th>
                   <td data-label="Tier 1">
-                    <Meter share={row.share("screener")} count={count} unit={unit("screener")} />
+                    <Meter share={row.share("screener")} count={count} unit={unit("screener")} own={row.own?.("screener")} tierName="Tier 1" />
                   </td>
                   <td data-label="Tier 2">
-                    <Meter share={row.share("full")} count={count} unit={unit("full")} />
+                    <Meter share={row.share("full")} count={count} unit={unit("full")} own={row.own?.("full")} tierName="Tier 2" />
                   </td>
                 </tr>
               ))}

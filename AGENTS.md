@@ -147,7 +147,14 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   coverage" tab (a programs × states grid, `?tab=programs&program=<program>`,
   and one bundle's page, `?tab=programs&bundle=<jurisdiction>/<program>`) reads
   its bundles only from the tables, and the ledger and journey name each
-  encoding's bundle and tier from them and link into that tab. The old
+  encoding's bundle and tier from them and link into that tab. The tab counts
+  provisions unless the address says `count=documents`, and a state's row in the
+  grid shows the state's own layer beside its bundle: the bundle's counts less
+  the federal layer's, which is exact because the collector counts a state's
+  bundle as the federal rows and the state's rows together in one pass (a
+  read between its write batches can pair rows of two passes; the row then
+  says its counts are being refreshed). A bundle's page opens in the same
+  count. The old
   `?tab=bundles` links and the old `/ops/bundles/<id>` address only redirect.
 - **Everything executable** (packages, graphs, calculate): the hosted
   axiom-api via `src/lib/axiom/runtime/api.ts`, server-side only.
