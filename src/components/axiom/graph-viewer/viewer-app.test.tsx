@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import fc from "fast-check";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
@@ -773,8 +774,80 @@ it("keeps the next package's defaults off the graph still drawn when its own gra
   expect(sampleRow()).toBe("7.25");
 });
 
+it("cannot calculate after a same-ID package switch fails to load the new graph", async () => {
+  const programs = await openPackage("snap", "snap");
+  const requests = stubCalculate(computed);
+  const views = screen.getByRole("navigation", { name: "Workspace views" });
+  fireEvent.click(within(views).getByRole("button", { name: "Run" }));
+  expect(await screen.findByRole("spinbutton", { name: /^Payment amount$/i })).toHaveValue(3);
+
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(9));
+  vi.mocked(fetchProgramGraph).mockRejectedValueOnce(new Error("New York graph request failed"));
+  fireEvent.change(programs, { target: { value: "us-ny/snap" } });
+  await screen.findByText(/New York graph request failed/);
+
+  const run = screen.queryByRole("button", { name: "Run scenario" });
+  if (run) await act(async () => fireEvent.click(run));
+  expect(requests).toEqual([]);
+  expect(screen.queryByRole("spinbutton", { name: /^Payment amount$/i })).not.toBeInTheDocument();
+});
+
+it("keeps shared-ID package defaults scoped to the loaded graph through a failed switch and retry", async () => {
+  await fc.assert(fc.asyncProperty(
+    fc.tuple(fc.integer({ min: 1, max: 999 }), fc.integer({ min: 1, max: 999 }))
+      .filter(([previous, next]) => previous !== next),
+    fc.boolean(),
+    async ([previous, next], graphFirst) => {
+      try {
+        const programs = await openPackage("snap", "snap", amountMeta(previous));
+        const requests = stubCalculate(computed);
+        const views = () => within(screen.getByRole("navigation", { name: "Workspace views" }));
+        const runTab = () => views().queryByRole("button", { name: "Run" });
+        fireEvent.click(runTab()!);
+        const answer = await screen.findByRole("spinbutton", { name: /^Payment amount$/i });
+        fireEvent.change(answer, { target: { value: "1000" } });
+        fireEvent.click(views().getByRole("button", { name: "Graph" }));
+
+        const failedGraph = Promise.withResolvers<ProgramGraph>();
+        vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(next));
+        vi.mocked(fetchProgramGraph).mockReturnValueOnce(failedGraph.promise);
+        fireEvent.change(programs, { target: { value: "us-ny/snap" } });
+        await act(async () => failedGraph.reject(new Error("New York graph request failed")));
+        expect(await screen.findByRole("button", { name: "Retry" })).toBeEnabled();
+        expect(runTab()).not.toBeInTheDocument();
+        expect(defaultRow()).toBeUndefined();
+        expect(sampleRow()).toBe("7.25");
+
+        const retryGraph = Promise.withResolvers<ProgramGraph>();
+        const retryMeta = Promise.withResolvers<Awaited<ReturnType<typeof fetchInputMeta>>>();
+        vi.mocked(fetchProgramGraph).mockReturnValueOnce(retryGraph.promise);
+        vi.mocked(fetchInputMeta).mockReturnValueOnce(retryMeta.promise);
+        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+        if (graphFirst) {
+          await act(async () => retryGraph.resolve(withSample(11)));
+          expect(defaultRow()).toBeUndefined();
+          expect(sampleRow()).toBe("11");
+          await act(async () => retryMeta.resolve(amountMeta(next)));
+        } else {
+          await act(async () => retryMeta.resolve(amountMeta(next)));
+          expect(defaultRow()).toBeUndefined();
+          await act(async () => retryGraph.resolve(withSample(11)));
+        }
+        expect(defaultRow()).toBe(String(next));
+        fireEvent.click(runTab()!);
+        expect(await screen.findByRole("spinbutton", { name: /^Payment amount$/i })).toHaveValue(next);
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" })));
+        expect(requests).toEqual([
+          { jurisdiction: "us-ny", program_id: "snap", values: {}, variables: ["credit"] },
+        ]);
+      } finally {
+        cleanup();
+      }
+    },
+  ), { seed: 408, numRuns: 6 });
+});
+
 it("drops the last package's defaults when the next graph lands before its metadata", async () => {
-  // The two packages share an id, so no program-id reset clears the registry.
   const programs = await openPackage("snap", "snap");
   vi.mocked(fetchInputMeta).mockImplementationOnce(() => new Promise(() => {}));
   vi.mocked(fetchProgramGraph).mockResolvedValueOnce(withSample(11));

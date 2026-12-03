@@ -847,6 +847,8 @@ export function GraphViewerApp({
     };
   }, [composeFocus]);
   const effectiveProgram = program ?? composedProgram;
+  const selectedPackageKey = program ? programKey(program) : null;
+  const packageGraphReady = selectedPackageKey !== null && shownGraph.current === selectedPackageKey;
   const trackNodeOpened = (kind: string) =>
     trackAxiomEvent("axiom_graph_node_opened", {
       node_kind: kind,
@@ -1187,8 +1189,9 @@ export function GraphViewerApp({
   );
 
   const allScenarioFields = scenarioFields;
-  useEffect(() => { setExplanationTrail([]); }, [composeFocus, program?.programId]);
+  useEffect(() => { setExplanationTrail([]); }, [composeFocus, selectedPackageKey]);
 
+  const programResetKey = selectedPackageKey ?? composedProgram?.programId;
   useEffect(() => {
     // A program switch is a clean slate: every piece of state that
     // names rules or inputs of the OLD program must go — a lingering
@@ -1211,7 +1214,7 @@ export function GraphViewerApp({
     savedSelection.current = null;
     restoreFoldedRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveProgram?.programId]);
+  }, [programResetKey]);
 
   useEffect(() => {
     // No presets: only values the user actually typed survive a
@@ -1227,8 +1230,9 @@ export function GraphViewerApp({
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
-    // Compose mode runs only after input-catalog compilation succeeds.
-    if (composeFocus && composeRunReady !== true) return;
+    // Package execution needs the selected package's graph. Composed
+    // execution needs successful input-catalog compilation.
+    if (composeFocus ? composeRunReady !== true : !packageGraphReady) return;
     // A Month field mid-entry names no month yet: a run now would compute
     // the last whole month, which the field no longer shows. Every Run
     // button lands here, Relationships' included.
@@ -1955,9 +1959,7 @@ export function GraphViewerApp({
       });
     return () => { cancelled = true; };
   }, [composeFocus, reloadNonce, catalogNonce]);
-  // The run affordance exists in compose mode only once the probe
-  // confirms the API can execute a composed root.
-  const runAffordanceReady = !runBlocked && (!composeFocus || composeRunReady === true);
+  const runAffordanceReady = !runBlocked && (composeFocus ? composeRunReady === true : packageGraphReady);
   useEffect(() => {
     if (workspaceView === "run" && (runBlocked || (composeFocus && composeRunReady === false))) {
       setWorkspaceView("map");
@@ -2626,7 +2628,7 @@ export function GraphViewerApp({
     );
   })();
 
-  const graphKey = composeFocus ?? (program ? programKey(program) : "workspace");
+  const graphKey = composeFocus ?? selectedPackageKey ?? "workspace";
   const defaultsMatchScope = shownGraph.current === (composeFocus ? `compose:${composeFocus}` : graphKey);
   const openingWorkspace = launcher !== "open" && !error && (
     (!graph && (programsLoading || Boolean(composeFocus))) || loading || (workspaceView === "map" && spec && Object.keys(structureTraces).length > 0 && readyGraphKey !== graphKey)
@@ -3101,7 +3103,7 @@ export function GraphViewerApp({
                 <button
                   type="button"
                   className={`results-rerun ${resultsStale ? "is-stale" : ""}`}
-                  disabled={running}
+                  disabled={running || (!composeFocus && !packageGraphReady)}
                   onClick={() => void runScenario()}
                 >
                   {running ? "Running…" : "Run again"}
@@ -3543,7 +3545,7 @@ export function GraphViewerApp({
               <button
                 type="button"
                 className="node-inspector-lens"
-                disabled={running}
+                disabled={running || (!composeFocus && !packageGraphReady)}
                 onClick={() => void runScenario()}
               >
                 {running ? "Running…" : "Run with these values"}
