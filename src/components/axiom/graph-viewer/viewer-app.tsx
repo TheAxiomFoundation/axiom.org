@@ -1739,7 +1739,8 @@ export function GraphViewerApp({
       .then((nextGraph) => {
         if (cancelled) return;
         graphJustLoaded.current = true;
-        // A retry of the package on screen keeps its registry meanwhile.
+        // The package on screen keeps its registry while retry metadata is
+        // pending. A resolved response replaces it, even with empty maps.
         if (shownGraph.current !== owner) setInputMeta(meta ?? { dtypes: {}, defaults: {} });
         shownGraph.current = owner;
         setGraph(nextGraph);
@@ -1833,9 +1834,10 @@ export function GraphViewerApp({
         // for the run panel's controls.
         setInputMeta(censusInputMeta(filteredGraph.inputs));
         // Runtime metadata supplies input types, choices and presentation.
+        // The independent readiness read starts earlier and either can finish first.
         fetchRootInputs(fileLegalIdOf(composeFocus))
           .then((slots) => {
-            if (cancelled || slots.length === 0) return;
+            if (cancelled) return;
             const reads = noteRootRead(rootReads, composeFocus, "applied", slots);
             setInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, slots), slots, reads.checked));
           })
@@ -1915,14 +1917,10 @@ export function GraphViewerApp({
         if (cancelled) return;
         setRootRelations({ relations: catalog.relations, mode: catalog.relationMembership });
         if (!focusChanged) setRelationRoles((current) => reconcileRoles(current, catalog.relations));
-        // This read leaves the registry's defaults alone. A default it
-        // disagrees with is no longer named in a blank number field or the
-        // inspector's "Default" row.
-        if (catalog.inputs.length > 0) {
-          const reads = noteRootRead(rootReads, composeFocus, "checked", catalog.inputs);
-          const applied = reads.applied;
-          if (applied) setInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
-        }
+        // Record every successful read. Disagreement marks a default as
+        // unconfirmed and preserves the applied defaults, types and choices.
+        const { applied } = noteRootRead(rootReads, composeFocus, "checked", catalog.inputs);
+        if (applied !== undefined) setInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
         rememberRunCapability(root, true);
         setComposeRunReady(true);
       })
@@ -3880,9 +3878,8 @@ function InputOutlineBranch({
 }
 
 /**
- * The input registry. `unconfirmed` names the inputs whose entry in
- * `defaults` no runtime source vouches for: a compose census sample, or
- * a default two catalog reads disagree on.
+ * The input registry. `unconfirmed` marks census samples and defaults
+ * withdrawn after conflicting catalog reads.
  */
 type InputMeta = {
   dtypes: Record<string, string>;
@@ -3915,11 +3912,19 @@ export function censusInputMeta(
   return { dtypes, defaults, unconfirmed };
 }
 
+/** Settle the catalog defaults the same way for applying and comparing them. */
+function settledRootDefault(slot: RootInputSlot): RootInputSlot["default"] {
+  if (slot.dtype === "bool") return Boolean(slot.default);
+  if (slot.dtype === "integer" || slot.dtype === "decimal") return Number(slot.default) || 0;
+  return slot.default;
+}
+
 /** The registry once the runtime catalog's slots replace census samples. */
 export function withRuntimeInputs(
   current: InputMeta,
   slots: RootInputSlot[],
 ): InputMeta {
+  if (slots.length === 0) return current;
   const merged = {
     dtypes: { ...current.dtypes },
     defaults: { ...current.defaults },
@@ -3932,12 +3937,12 @@ export function withRuntimeInputs(
     merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
     if (slot.dtype === "bool") {
       merged.dtypes[slot.name] = "bool";
-      merged.defaults[slot.name] = Boolean(slot.default);
+      merged.defaults[slot.name] = settledRootDefault(slot);
       delete merged.unconfirmed[slot.name];
     } else if (slot.dtype === "integer" || slot.dtype === "decimal") {
       merged.dtypes[slot.name] =
         slot.dtype === "integer" ? "integer" : "number";
-      merged.defaults[slot.name] = Number(slot.default) || 0;
+      merged.defaults[slot.name] = settledRootDefault(slot);
       delete merged.unconfirmed[slot.name];
       // Only explicit metadata defines the full set of choices.
       delete merged.options[slot.name];
@@ -3953,28 +3958,41 @@ export function withRuntimeInputs(
   return merged;
 }
 
+function rootSlotsByName(slots: RootInputSlot[]): Map<string, RootInputSlot[]> {
+  const groups = new Map<string, RootInputSlot[]>();
+  for (const slot of slots) {
+    const group = groups.get(slot.name);
+    if (group) group.push(slot);
+    else groups.set(slot.name, [slot]);
+  }
+  return groups;
+}
+
 /**
- * The registry after a second catalog read. Defaults, types and choices
- * stay as the applied read set them; an input whose type or default the
- * two reads disagree on, or that only one of them lists, becomes
- * unconfirmed, so neither a blank number field nor the inspector's
- * "Default" row names a default the server may no longer apply. Selects
- * and the Run panel's prefilled fields still show the applied default.
- * A read that lists no inputs says nothing.
+ * Marks names unconfirmed when the two catalog reads differ. A successful
+ * empty read withdraws every applied name. The inspector falls back to its
+ * node sample and blank non-plain number fields lose the hint. Selects and
+ * plain fields still use the applied registry.
  */
 export function withdrawMovedDefaults(
   current: InputMeta,
   applied: RootInputSlot[],
   checked: RootInputSlot[] | undefined,
 ): InputMeta {
-  if (!checked?.length) return current;
-  const settled = (slot: RootInputSlot) =>
-    `${slot.dtype}:${String(slot.dtype === "bool" ? Boolean(slot.default) : slot.dtype === "integer" || slot.dtype === "decimal" ? Number(slot.default) || 0 : slot.default)}`;
-  const before = new Map(applied.map((slot) => [slot.name, settled(slot)]));
-  const after = new Map(checked.map((slot) => [slot.name, settled(slot)]));
-  const moved = [...new Set([...before.keys(), ...after.keys()])].filter(
-    (name) => before.get(name) !== after.get(name),
-  );
+  if (checked === undefined) return current;
+  const before = rootSlotsByName(applied);
+  const after = rootSlotsByName(checked);
+  const moved = [...new Set([...before.keys(), ...after.keys()])].filter((name) => {
+    const appliedSlots = before.get(name);
+    const checkedSlots = after.get(name);
+    if (!appliedSlots || !checkedSlots || appliedSlots.length !== checkedSlots.length) return true;
+    // Preserve same-name order because the last slot that writes a default wins.
+    return appliedSlots.some((slot, index) => {
+      const latest = checkedSlots[index];
+      return slot.entity !== latest.entity || slot.dtype !== latest.dtype ||
+        settledRootDefault(slot) !== settledRootDefault(latest);
+    });
+  });
   if (moved.length === 0) return current;
   const unconfirmed = { ...current.unconfirmed };
   for (const name of moved) unconfirmed[name] = true;
@@ -3997,7 +4015,7 @@ function noteRootRead(
   return next;
 }
 
-/** True when no runtime source vouches for `name`'s default. */
+/** True when the inspector row and number hint skip the registry value. */
 function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed">, name: string): boolean {
   return ownValue(meta.unconfirmed, name) === true;
 }
@@ -4005,9 +4023,9 @@ function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed">, name: string): bool
 /**
  * The value the inspector's "Default" row names: the default a runtime
  * source vouches for, which AnswerControl's "default — N" placeholder
- * reads too. Without one it is the node's own sample. The registry's
- * sample is keyed by bare name and may belong to another node of that
- * name.
+ * reads too. Otherwise the row uses the node's own sample, which can
+ * equal a withdrawn default. A registry sample is keyed by bare name
+ * and may belong to another node with that name.
  */
 export function inspectorDefaultValue(
   name: string,
@@ -4022,10 +4040,9 @@ export function inspectorDefaultValue(
  * The one control for answering a scenario input, typed by the input
  * registry: bools are a two-option select, the default (named) and its
  * opposite; closed domains are selects over the statute's own values;
- * everything else is a number field. Outside `plainDefaults`, a number
- * field names a finite, nonzero default that a runtime source vouches
- * for in its placeholder ("default — 1"), so a presumption the engine
- * applies to a blank field is on screen.
+ * everything else is a number field. A blank non-plain number field
+ * names a finite, nonzero, confirmed default in its placeholder.
+ * A plain number field uses its numeric default when unanswered.
  * `undefined` from onChange means "back to the default" — the caller
  * removes the entry from the scenario.
  */
@@ -4105,13 +4122,9 @@ export function AnswerControl({
       </select>
     );
   }
-  // The runtime presumes 1, not 0, for a rate or wage multiplied inside a
-  // comparison (axiom-api derived-package.ts, collectStructuralDemands):
-  // a blank minimum wage runs as $1 an hour. The selects above name their
-  // default; a number field left blank must too, or the run silently
-  // answers with a value nobody entered. A zero default keeps the
-  // caller's placeholder, and so does an unconfirmed one, which may not
-  // be the value a blank field runs with.
+  // The runtime can presume 1 for a rate or wage multiplied inside a
+  // comparison. A blank non-plain field names a finite, nonzero,
+  // confirmed default and otherwise keeps the caller's placeholder.
   const presumedNumber =
     typeof fallback === "number" && Number.isFinite(fallback) && fallback !== 0 && !isUnconfirmed(meta, name)
       ? fallback

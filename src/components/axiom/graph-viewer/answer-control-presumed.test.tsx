@@ -118,9 +118,9 @@ it("shows each node its own sample until a runtime default is known", () => {
   expect(inspectorDefaultValue("rate", 11, loaded)).toBe(1);
 });
 
-// A second catalog read never moves a default. It withdraws each one it
-// disagrees with, so no field names a value the server may not apply.
-const slot = (name: string, value: unknown, dtype = "decimal") => ({ name, dtype, default: value, entity: "Person" }) as Parameters<typeof withRuntimeInputs>[1][number];
+// A second catalog read preserves the applied default. It withdraws the
+// hint from a blank non-plain number field when the reads disagree.
+const slot = (name: string, value: unknown, dtype = "decimal", entity = "Person") => ({ name, dtype, default: value, entity }) as Parameters<typeof withRuntimeInputs>[1][number];
 
 it("keeps the defaults a second catalog read agrees with", () => {
   const applied = [slot("rate", 1), slot("flag", "yes", "bool")];
@@ -145,11 +145,43 @@ it("withdraws a default whose value, type or presence a second read disagrees wi
   expect((screen.getByRole("spinbutton") as HTMLInputElement).placeholder).toBe("answer…");
 });
 
-it("treats a read that lists no inputs as saying nothing", () => {
+it("withdraws defaults after a successful empty read and keeps them when no answer arrives", () => {
   const applied = [slot("rate", 1)];
-  const loaded = withRuntimeInputs(censusInputMeta([]), applied);
-  expect(withdrawMovedDefaults(loaded, applied, [])).toBe(loaded);
+  const seeded = censusInputMeta([{ name: "rate", sample: 7.25 }]);
+  const loaded = withRuntimeInputs(seeded, applied);
   expect(withdrawMovedDefaults(loaded, applied, undefined)).toBe(loaded);
+  const checked = withdrawMovedDefaults(loaded, applied, []);
+  expect(checked.unconfirmed).toEqual({ rate: true });
+  expect(checked.defaults).toBe(loaded.defaults);
+  expect(inspectorDefaultValue("rate", 7.25, checked)).toBe(7.25);
+  expect(withRuntimeInputs(seeded, [])).toBe(seeded);
+});
+
+it("withdraws Person rate when its numeric default changes behind unchanged TaxUnit text", () => {
+  const companion = slot("rate", "x", "text", "TaxUnit");
+  const applied = [slot("rate", 1), companion];
+  const loaded = withRuntimeInputs(censusInputMeta([]), applied);
+  const control = (meta: typeof loaded) => <AnswerControl name="rate" value={undefined} meta={meta} onChange={vi.fn()} placeholder="answer…" />;
+  const view = render(control(loaded));
+  expect(screen.getByRole("spinbutton")).toHaveAttribute("placeholder", "default — 1");
+
+  const checked = withdrawMovedDefaults(loaded, applied, [slot("rate", 2), companion]);
+  view.rerender(control(checked));
+  expect(screen.getByRole("spinbutton")).toHaveAttribute("placeholder", "answer…");
+  expect(checked.defaults.rate).toBe(1);
+});
+
+it.each([
+  { change: "moves a slot to another entity", applied: [slot("rate", 1)], checked: [slot("rate", 1, "decimal", "TaxUnit")] },
+  { change: "loses a same-name slot", applied: [slot("rate", "x", "text", "TaxUnit"), slot("rate", 1)], checked: [slot("rate", 1)] },
+  {
+    change: "changes a shared slot's number type",
+    applied: [slot("rate", 1), slot("rate", "x", "text", "TaxUnit")],
+    checked: [slot("rate", 1, "integer"), slot("rate", "x", "text", "TaxUnit")],
+  },
+])("withdraws a registry name when the catalog $change", ({ applied, checked }) => {
+  const loaded = withRuntimeInputs(censusInputMeta([]), applied);
+  expect(withdrawMovedDefaults(loaded, applied, checked).unconfirmed).toEqual({ rate: true });
 });
 
 // The registry's records are plain objects: an input named after an

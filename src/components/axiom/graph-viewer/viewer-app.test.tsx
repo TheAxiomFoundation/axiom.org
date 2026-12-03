@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
 import { GraphViewerApp } from "./viewer-app";
-import { fetchAllPrograms, fetchInputMeta, fetchProgramGraph, fetchRootCatalog, fetchRootInputs } from "./api";
+import { fetchAllPrograms, fetchInputMeta, fetchProgramGraph, fetchRootCatalog, fetchRootInputs, type RootInputSlot } from "./api";
 
 const fixture = vi.hoisted(() => {
   const root = "us:statutes/26/22";
@@ -571,9 +571,9 @@ it("ignores a period= value that is not a month", async () => {
 // The inspector's "Default" row and its answer field, on the Graph view. The
 // law file's sample (7.25) differs from every default a runtime source names.
 const withSample = (sample: number): ProgramGraph => ({ ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit", sample }] });
-const amountSlot = (value: number) => ({ name: "payment_amount", dtype: "decimal", default: value, entity: "TaxUnit" });
+const amountSlot = (value: number): RootInputSlot => ({ name: "payment_amount", dtype: "decimal", default: value, entity: "TaxUnit" });
 const amountMeta = (value: number) => ({ dtypes: { payment_amount: "number" }, defaults: { payment_amount: value } });
-const conventionCatalog = (inputs: ReturnType<typeof amountSlot>[] = []) => ({ inputs, relationMembership: "convention" as const, relations: [] });
+const conventionCatalog = (inputs: RootInputSlot[]) => ({ inputs, relationMembership: "convention" as const, relations: [] });
 const inspector = () => document.querySelector(".node-inspector");
 const defaultRow = () => [...(inspector()?.querySelectorAll("dt") ?? [])].find((term) => term.textContent === "Default")?.nextElementSibling?.textContent;
 const answerPlaceholder = () => inspector()?.querySelector<HTMLInputElement>("input[type=number]")?.placeholder;
@@ -581,7 +581,7 @@ const refusedRelation = () => Response.json({ error: "unknown_relation", message
 
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 /** Makes a refused run ask for a catalog re-read that answers `inputs`, and waits for it. */
-async function reReadAnswering(inputs: ReturnType<typeof amountSlot>[]) {
+async function reReadAnswering(inputs: RootInputSlot[]) {
   const reads = vi.mocked(fetchRootCatalog).mock.calls.length;
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog(inputs));
   fireEvent.click(document.querySelector(".results-rerun")!);
@@ -589,10 +589,16 @@ async function reReadAnswering(inputs: ReturnType<typeof amountSlot>[]) {
   await settle();
 }
 
-it("names the runtime's default in the inspector's row and field, and withdraws it when a re-read disagrees", async () => {
+const companionSlot: RootInputSlot = { name: "payment_amount", dtype: "text", default: "x", entity: "Person" };
+const reReads = [
+  { change: "changes a shared default", applied: [amountSlot(1), companionSlot], checked: [amountSlot(2), companionSlot] },
+  { change: "lists no inputs", applied: [amountSlot(1)], checked: [] },
+];
+
+it.each(reReads)("withdraws the shown default when a later catalog $change", async ({ applied, checked }) => {
   composedGraph = withSample(7.25);
-  vi.mocked(fetchRootInputs).mockResolvedValueOnce([amountSlot(1)]);
-  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog());
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(applied);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog(applied));
   let refuse = false;
   stubCalculate(() => (refuse ? refusedRelation() : computed()));
   render(<GraphViewerApp />);
@@ -604,21 +610,20 @@ it("names the runtime's default in the inspector's row and field, and withdraws 
   expect(defaultRow()).toBe("1");
   // A re-read that agrees leaves the default named.
   refuse = true;
-  await reReadAnswering([amountSlot(1)]);
+  await reReadAnswering(applied);
   expect(answerPlaceholder()).toBe("default — 1");
   expect(defaultRow()).toBe("1");
-  // One that disagrees withdraws it from the field and the row: neither
-  // names a default the server may no longer apply.
-  await reReadAnswering([amountSlot(2)]);
+  // A disagreement clears the hint and the row falls back to its sample.
+  await reReadAnswering(checked);
   expect(answerPlaceholder()).toBe("answer…");
   expect(defaultRow()).toBe("7.25");
 });
 
-it("names no default when the first catalog answer arrives after a re-read that disagrees", async () => {
+it.each(reReads)("withholds the delayed default when an earlier catalog $change", async ({ applied, checked }) => {
   composedGraph = withSample(7.25);
-  let answer: (slots: ReturnType<typeof amountSlot>[]) => void = () => {};
+  let answer: (slots: RootInputSlot[]) => void = () => {};
   vi.mocked(fetchRootInputs).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
-  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog());
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog(applied));
   let refuse = false;
   stubCalculate(() => (refuse ? refusedRelation() : computed()));
   render(<GraphViewerApp />);
@@ -629,15 +634,17 @@ it("names no default when the first catalog answer arrives after a re-read that 
   await waitFor(() => expect(answerPlaceholder()).toBe("answer…"));
   expect(defaultRow()).toBe("7.25");
   refuse = true;
-  await reReadAnswering([amountSlot(2)]);
-  await act(async () => answer([amountSlot(1)]));
+  await reReadAnswering(checked);
+  await act(async () => answer(applied));
   await settle();
   expect(answerPlaceholder()).toBe("answer…");
   expect(defaultRow()).toBe("7.25");
+  fireEvent.click(screen.getByRole("button", { name: "Edit inputs" }));
+  expect(await screen.findByRole("spinbutton", { name: /^Payment amount$/i })).toHaveValue(1);
 });
 
 const pkg = (jurisdiction: string, programId: string) => ({ jurisdiction, programId, runtimeId: programId, mode: "package", status: "ready", defaultOutputs: [] });
-/** Opens the first package (default 3) and returns its program switch, which needs a second country on show. */
+/** Opens the first package and returns its program switch, which needs a second country on show. The fallback fixture default is 3. */
 async function openPackage(first: string, second: string, meta: { dtypes: Record<string, string>; defaults: Record<string, number> } = amountMeta(3)) {
   vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", first), pkg("us-ny", second), pkg("nz", "best-start")]);
   vi.mocked(fetchInputMeta).mockResolvedValueOnce(meta);
