@@ -48,6 +48,8 @@ import {
   fetchProgramGraph,
   programKey,
   programRefFromSummary,
+  type InputMeta as RuntimeInputMeta,
+  type RootInputSlot,
 } from "./api";
 import type { Country, DashboardSpec, LegalId, ParameterRule, ProgramGraph, ProgramRef, ProgramSummary, RuleNode, TraceNode } from "./types";
 import {
@@ -398,13 +400,12 @@ export function GraphViewerApp({
   // The runtime's input registry: every settable input, its dtype
   // and default — the single source of truth for answer controls.
   // `options` and labels come from explicit enum metadata.
-  const [inputMeta, setInputMeta] = useState<{
-    dtypes: Record<string, string>;
-    defaults: Record<string, unknown>;
-    options?: Record<string, number[]>;
-    optionLabels?: Record<string, Record<number, string>>;
-    presentation?: Record<string, { category?: string; order?: number; label?: string }>;
-  }>({ dtypes: {}, defaults: {} });
+  const [inputMeta, setInputMeta] = useState<InputMeta>({ dtypes: {}, defaults: {} });
+  // Whose graph is on screen: a package key, `compose:<focus>`, or null.
+  const shownGraph = useRef<string | null>(null);
+  // A composed scope's catalog reads: the slots that wrote its defaults,
+  // and the latest readiness read's inputs, which can only withdraw them.
+  const rootReads = useRef<RootReads | null>(null);
   // Bumped by Retry buttons — re-fires the program load effect after
   // a transient graph/registry failure.
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -757,6 +758,7 @@ export function GraphViewerApp({
     pendingFocusRef.current = null;
     setProgram(null);
     setGraph(null);
+    shownGraph.current = null;
     setSelectedOutputs([]);
     setComposedFiles([]);
     setComposedTruncated(false);
@@ -790,6 +792,7 @@ export function GraphViewerApp({
     pendingFocusRef.current = null;
     setProgram(null);
     setGraph(null);
+    shownGraph.current = null;
     setSelectedOutputs([]);
     setComposeFocus(null);
     setComposedFiles([]);
@@ -844,6 +847,8 @@ export function GraphViewerApp({
     };
   }, [composeFocus]);
   const effectiveProgram = program ?? composedProgram;
+  const selectedPackageKey = program ? programKey(program) : null;
+  const packageGraphReady = selectedPackageKey !== null && shownGraph.current === selectedPackageKey;
   const trackNodeOpened = (kind: string) =>
     trackAxiomEvent("axiom_graph_node_opened", {
       node_kind: kind,
@@ -1184,8 +1189,9 @@ export function GraphViewerApp({
   );
 
   const allScenarioFields = scenarioFields;
-  useEffect(() => { setExplanationTrail([]); }, [composeFocus, program?.programId]);
+  useEffect(() => { setExplanationTrail([]); }, [composeFocus, selectedPackageKey]);
 
+  const programResetKey = selectedPackageKey ?? composedProgram?.programId;
   useEffect(() => {
     // A program switch is a clean slate: every piece of state that
     // names rules or inputs of the OLD program must go — a lingering
@@ -1208,7 +1214,7 @@ export function GraphViewerApp({
     savedSelection.current = null;
     restoreFoldedRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveProgram?.programId]);
+  }, [programResetKey]);
 
   useEffect(() => {
     // No presets: only values the user actually typed survive a
@@ -1224,8 +1230,9 @@ export function GraphViewerApp({
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
-    // Compose mode runs only after input-catalog compilation succeeds.
-    if (composeFocus && composeRunReady !== true) return;
+    // Package execution needs the selected package's graph. Composed
+    // execution needs successful input-catalog compilation.
+    if (composeFocus ? composeRunReady !== true : !packageGraphReady) return;
     // A Month field mid-entry names no month yet: a run now would compute
     // the last whole month, which the field no longer shows. Every Run
     // button lands here, Relationships' included.
@@ -1722,13 +1729,25 @@ export function GraphViewerApp({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    void fetchInputMeta(program).then((meta) => {
-      if (!cancelled) setInputMeta(meta);
+    // A package's metadata applies at once unless another package's
+    // graph is on screen. Then it waits for its own graph, which replaces
+    // that package's registry, so nodes on screen never carry another
+    // package's defaults.
+    const owner = programKey(program);
+    let meta: InputMeta | null = null;
+    void fetchInputMeta(program).then((result) => {
+      if (cancelled) return;
+      meta = result;
+      if (shownGraph.current === null || shownGraph.current === owner) setInputMeta(result);
     });
     fetchProgramGraph(program)
       .then((nextGraph) => {
         if (cancelled) return;
         graphJustLoaded.current = true;
+        // The package on screen keeps its registry while retry metadata is
+        // pending. A resolved response replaces it, even with empty maps.
+        if (shownGraph.current !== owner) setInputMeta(meta ?? { dtypes: {}, defaults: {} });
+        shownGraph.current = owner;
         setGraph(nextGraph);
         if (surveyPendingRef.current || !pendingFocusRef.current) {
           // The survey IS the default view: first render shows the
@@ -1797,6 +1816,8 @@ export function GraphViewerApp({
     setComposeRunReady(null);
     setRunBlocked(null);
     if (!composeFocus) return;
+    const reads: RootReads = { requests: 0, latestSuccess: 0 };
+    rootReads.current = reads;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -1812,55 +1833,21 @@ export function GraphViewerApp({
           composeFocus.includes("#") ? composeFocus : null,
         );
         setGraph(filteredGraph);
+        shownGraph.current = `compose:${composeFocus}`;
         setComposedFiles(composed.files);
         setComposedTruncated(composed.truncated);
         // No package registry backs a composed view; the graph's own
         // input census (name + sample) is the best available registry
         // for the run panel's controls.
-        const dtypes: Record<string, string> = {};
-        const defaults: Record<string, unknown> = {};
-        for (const input of filteredGraph.inputs) {
-          if (input.name in dtypes) continue;
-          // Until runtime metadata arrives, use only the sample's actual type.
-          dtypes[input.name] = typeof input.sample === "boolean" ? "bool" : "number";
-          defaults[input.name] = input.sample;
-        }
-        setInputMeta({ dtypes, defaults });
+        setInputMeta(censusInputMeta(filteredGraph.inputs));
         // Runtime metadata supplies input types, choices and presentation.
+        // The independent readiness read starts earlier and either can finish first.
         fetchRootInputs(fileLegalIdOf(composeFocus))
           .then((slots) => {
             if (cancelled) return;
-            if (slots.length === 0) return;
-            setInputMeta((current) => {
-              const merged = {
-                dtypes: { ...current.dtypes },
-                defaults: { ...current.defaults },
-                options: { ...current.options },
-                optionLabels: { ...current.optionLabels },
-                presentation: { ...current.presentation },
-              };
-              for (const slot of slots) {
-                merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
-                if (slot.dtype === "bool") {
-                  merged.dtypes[slot.name] = "bool";
-                  merged.defaults[slot.name] = Boolean(slot.default);
-                } else if (slot.dtype === "integer" || slot.dtype === "decimal") {
-                  merged.dtypes[slot.name] =
-                    slot.dtype === "integer" ? "integer" : "number";
-                  merged.defaults[slot.name] = Number(slot.default) || 0;
-                  // Only explicit metadata defines the full set of choices.
-                  delete merged.options[slot.name];
-                  delete merged.optionLabels[slot.name];
-                  if (slot.choices?.length) {
-                    merged.options[slot.name] = slot.choices.map(choice => choice.value);
-                    merged.optionLabels[slot.name] = Object.fromEntries(slot.choices.map(choice => [choice.value, choice.label]));
-                  }
-                }
-                // text/date slots can't travel the run wire (facts are
-                // number|boolean) — leave their heuristic controls be.
-              }
-              return merged;
-            });
+            reads.applied = slots;
+            const checked = reads.checked;
+            setInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, slots), slots, checked));
           })
           .catch(() => { /* The independent readiness probe controls Run. */ });
         const rulesById = new Map(
@@ -1910,6 +1897,7 @@ export function GraphViewerApp({
       });
     return () => {
       cancelled = true;
+      rootReads.current = null;
     };
   }, [composeFocus]);
 
@@ -1929,11 +1917,23 @@ export function GraphViewerApp({
       // Every scope starts with no roles stated (relation-roles.tsx).
       setRelationRoles({});
     }
-    if (!composeFocus) return;
+    const reads = rootReads.current;
+    if (!composeFocus || !reads) return;
     let cancelled = false;
     const root = fileLegalIdOf(composeFocus);
+    const request = ++reads.requests;
     fetchRootCatalog(root)
       .then((catalog) => {
+        // A same-scope retry can supersede relation and readiness updates.
+        // Only a newer successful catalog can supersede default confirmation.
+        if (rootReads.current === reads && request > reads.latestSuccess) {
+          reads.latestSuccess = request;
+          reads.checked = catalog.inputs;
+          const applied = reads.applied;
+          if (applied !== undefined) {
+            setInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
+          }
+        }
         if (cancelled) return;
         setRootRelations({ relations: catalog.relations, mode: catalog.relationMembership });
         if (!focusChanged) setRelationRoles((current) => reconcileRoles(current, catalog.relations));
@@ -1959,9 +1959,7 @@ export function GraphViewerApp({
       });
     return () => { cancelled = true; };
   }, [composeFocus, reloadNonce, catalogNonce]);
-  // The run affordance exists in compose mode only once the probe
-  // confirms the API can execute a composed root.
-  const runAffordanceReady = !runBlocked && (!composeFocus || composeRunReady === true);
+  const runAffordanceReady = !runBlocked && (composeFocus ? composeRunReady === true : packageGraphReady);
   useEffect(() => {
     if (workspaceView === "run" && (runBlocked || (composeFocus && composeRunReady === false))) {
       setWorkspaceView("map");
@@ -2630,7 +2628,8 @@ export function GraphViewerApp({
     );
   })();
 
-  const graphKey = composeFocus ?? (program ? programKey(program) : "workspace");
+  const graphKey = composeFocus ?? selectedPackageKey ?? "workspace";
+  const defaultsMatchScope = shownGraph.current === (composeFocus ? `compose:${composeFocus}` : graphKey);
   const openingWorkspace = launcher !== "open" && !error && (
     (!graph && (programsLoading || Boolean(composeFocus))) || loading || (workspaceView === "map" && spec && Object.keys(structureTraces).length > 0 && readyGraphKey !== graphKey)
   );
@@ -2999,6 +2998,7 @@ export function GraphViewerApp({
                       name,
                       label: name,
                       sample: inputMeta.defaults[name] ?? 0,
+                      entity: null,
                     },
                 );
                 const perPage = 6;
@@ -3046,6 +3046,7 @@ export function GraphViewerApp({
                   </span>
                   <AnswerControl
                     name={field.name}
+                    entity={defaultsMatchScope ? field.entity : null}
                     value={scenario[field.name]}
                     meta={inputMeta}
                     selectClassName="results-adjust-select"
@@ -3102,7 +3103,7 @@ export function GraphViewerApp({
                 <button
                   type="button"
                   className={`results-rerun ${resultsStale ? "is-stale" : ""}`}
-                  disabled={running}
+                  disabled={running || (!composeFocus && !packageGraphReady)}
                   onClick={() => void runScenario()}
                 >
                   {running ? "Running…" : "Run again"}
@@ -3312,16 +3313,25 @@ export function GraphViewerApp({
                   </dd>
                 </>
               ) : null}
-              {input && input.sample !== undefined && input.sample !== null ? (
-                <>
-                  <dt>Default</dt>
-                  <dd className="node-inspector-mono">
-                    {typeof input.sample === "object"
-                      ? JSON.stringify(input.sample)
-                      : String(input.sample)}
-                  </dd>
-                </>
-              ) : null}
+              {(() => {
+                if (!input) return null;
+                const shown = inspectorInputValue(
+                  input.name,
+                  defaultsMatchScope ? input.entity : null,
+                  input.sample,
+                  inputMeta,
+                );
+                return shown ? (
+                  <>
+                    <dt>{shown.label}</dt>
+                    <dd className="node-inspector-mono">
+                      {typeof shown.value === "object"
+                        ? JSON.stringify(shown.value)
+                        : String(shown.value)}
+                    </dd>
+                  </>
+                ) : null;
+              })()}
               {input && input.name in inputEditValues ? (
                 <>
                   <dt>Your answer</dt>
@@ -3340,6 +3350,7 @@ export function GraphViewerApp({
                             </span>
                             <AnswerControl
                               name={input.name}
+                              entity={defaultsMatchScope ? input.entity : null}
                               value={
                                 member
                                   ? memberScenario[member]?.[input.name]
@@ -3384,6 +3395,7 @@ export function GraphViewerApp({
                     ) : (
                       <AnswerControl
                         name={input.name}
+                        entity={defaultsMatchScope ? input.entity : null}
                         value={scenario[input.name]}
                         meta={inputMeta}
                         selectClassName="node-inspector-answer"
@@ -3533,7 +3545,7 @@ export function GraphViewerApp({
               <button
                 type="button"
                 className="node-inspector-lens"
-                disabled={running}
+                disabled={running || (!composeFocus && !packageGraphReady)}
                 onClick={() => void runScenario()}
               >
                 {running ? "Running…" : "Run with these values"}
@@ -3885,16 +3897,172 @@ function InputOutlineBranch({
 }
 
 /**
+ * The input registry. `unconfirmed` marks census samples and defaults
+ * withdrawn after conflicting catalog reads.
+ */
+type InputMeta = RuntimeInputMeta & {
+  unconfirmed?: Record<string, true>;
+  presentation?: Record<string, { category?: string; order?: number; label?: string }>;
+};
+
+/** Own keys only: an input may be named `constructor`. */
+function ownValue(record: Record<string, unknown> | undefined, key: string): unknown {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+/** A composed view's registry before the runtime catalog loads. */
+export function censusInputMeta(
+  inputs: { name: string; sample?: unknown }[],
+): InputMeta {
+  const dtypes: Record<string, string> = {};
+  const defaults: Record<string, unknown> = {};
+  const unconfirmed: Record<string, true> = {};
+  for (const input of inputs) {
+    if (Object.hasOwn(dtypes, input.name)) continue;
+    // Until runtime metadata arrives, use only the sample's actual type.
+    dtypes[input.name] = typeof input.sample === "boolean" ? "bool" : "number";
+    defaults[input.name] = input.sample;
+    unconfirmed[input.name] = true;
+  }
+  return { dtypes, defaults, unconfirmed };
+}
+
+/** Settle the catalog defaults the same way for applying and comparing them. */
+function settledRootDefault(slot: RootInputSlot): RootInputSlot["default"] {
+  if (slot.dtype === "bool") return Boolean(slot.default);
+  if (slot.dtype === "integer" || slot.dtype === "decimal") return Number(slot.default) || 0;
+  return slot.default;
+}
+
+/** The registry once the runtime catalog's slots replace census samples. */
+export function withRuntimeInputs(
+  current: InputMeta,
+  slots: RootInputSlot[],
+): InputMeta {
+  if (slots.length === 0) return current;
+  const defaultEntities = new Map<string, string | null>();
+  const merged = {
+    dtypes: { ...current.dtypes },
+    defaults: { ...current.defaults },
+    defaultEntities,
+    unconfirmed: { ...current.unconfirmed },
+    options: { ...current.options },
+    optionLabels: { ...current.optionLabels },
+    presentation: { ...current.presentation },
+  };
+  for (const slot of slots) {
+    merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
+    const numeric = slot.dtype === "integer" || slot.dtype === "decimal";
+    // Text/date slots can't travel the run wire (facts are number|boolean).
+    if (slot.dtype !== "bool" && !numeric) continue;
+    defaultEntities.set(slot.name, defaultEntities.has(slot.name) ? null : slot.entity);
+    merged.defaults[slot.name] = settledRootDefault(slot);
+    delete merged.unconfirmed[slot.name];
+    if (slot.dtype === "bool") {
+      merged.dtypes[slot.name] = "bool";
+    } else {
+      merged.dtypes[slot.name] =
+        slot.dtype === "integer" ? "integer" : "number";
+      // Only explicit metadata defines the full set of choices.
+      delete merged.options[slot.name];
+      delete merged.optionLabels[slot.name];
+      if (slot.choices?.length) {
+        merged.options[slot.name] = slot.choices.map(choice => choice.value);
+        merged.optionLabels[slot.name] = Object.fromEntries(slot.choices.map(choice => [choice.value, choice.label]));
+      }
+    }
+  }
+  return merged;
+}
+
+function rootSlotsByName(slots: RootInputSlot[]): Map<string, RootInputSlot[]> {
+  const groups = new Map<string, RootInputSlot[]>();
+  for (const slot of slots) {
+    const group = groups.get(slot.name);
+    if (group) group.push(slot);
+    else groups.set(slot.name, [slot]);
+  }
+  return groups;
+}
+
+/**
+ * Marks names unconfirmed when the two catalog reads differ. A successful
+ * empty read withdraws every applied name. The inspector falls back to its
+ * node sample and blank non-plain number fields lose the hint. Selects and
+ * plain fields still use the applied registry.
+ */
+export function withdrawMovedDefaults(
+  current: InputMeta,
+  applied: RootInputSlot[],
+  checked: RootInputSlot[] | undefined,
+): InputMeta {
+  if (checked === undefined) return current;
+  const before = rootSlotsByName(applied);
+  const after = rootSlotsByName(checked);
+  const moved = [...new Set([...before.keys(), ...after.keys()])].filter((name) => {
+    const appliedSlots = before.get(name);
+    const checkedSlots = after.get(name);
+    if (!appliedSlots || !checkedSlots || appliedSlots.length !== checkedSlots.length) return true;
+    // Preserve same-name order because the last slot that writes a default wins.
+    return appliedSlots.some((slot, index) => {
+      const latest = checkedSlots[index];
+      return slot.entity !== latest.entity || slot.dtype !== latest.dtype ||
+        settledRootDefault(slot) !== settledRootDefault(latest);
+    });
+  });
+  if (moved.length === 0) return current;
+  const unconfirmed = { ...current.unconfirmed };
+  for (const name of moved) unconfirmed[name] = true;
+  return { ...current, unconfirmed };
+}
+
+/** The applied slots and latest successful readiness read for one scope visit. */
+type RootReads = {
+  requests: number;
+  latestSuccess: number;
+  applied?: RootInputSlot[];
+  checked?: RootInputSlot[];
+};
+
+type DefaultMeta = Pick<InputMeta, "defaults" | "defaultEntities" | "unconfirmed">;
+
+/** The runtime default named by the inspector and blank numeric hint. */
+function confirmedInputDefault(
+  name: string,
+  entity: string | null | undefined,
+  meta: DefaultMeta,
+): unknown {
+  if (entity == null || meta.defaultEntities?.get(name) !== entity ||
+    ownValue(meta.unconfirmed, name) === true) return undefined;
+  return ownValue(meta.defaults, name);
+}
+
+/** An unconfirmed input can still show its own graph sample. */
+export function inspectorInputValue(
+  name: string,
+  entity: string | null | undefined,
+  sample: unknown,
+  meta: DefaultMeta,
+) {
+  const confirmed = confirmedInputDefault(name, entity, meta);
+  if (confirmed != null) return { label: "Default", value: confirmed };
+  if (sample != null) return { label: "Sample", value: sample };
+  return undefined;
+}
+
+/**
  * The one control for answering a scenario input, typed by the input
- * registry: bools are a three-way select (default — X / true / false)
- * so the registry default stays visible and an explicit false is
- * distinguishable from "unanswered"; closed domains are selects over
- * the statute's own values; everything else is a number field.
+ * registry: bools are a two-option select, the default (named) and its
+ * opposite; closed domains are selects over the statute's own values;
+ * everything else is a number field. A blank non-plain number field
+ * names a finite, nonzero, confirmed default in its placeholder.
+ * A plain number field uses its numeric default when unanswered.
  * `undefined` from onChange means "back to the default" — the caller
  * removes the entry from the scenario.
  */
-function AnswerControl({
+export function AnswerControl({
   name,
+  entity,
   value,
   meta,
   onChange,
@@ -3904,22 +4072,18 @@ function AnswerControl({
   plainDefaults = false,
 }: {
   name: string;
+  entity?: string | null;
   value: number | boolean | undefined;
-  meta: {
-    dtypes: Record<string, string>;
-    defaults: Record<string, unknown>;
-    options?: Record<string, number[]>;
-    optionLabels?: Record<string, Record<number, string>>;
-    presentation?: Record<string, { category?: string; order?: number; label?: string }>;
-  };
+  meta: InputMeta;
   onChange: (value: number | boolean | undefined) => void;
   selectClassName?: string;
   inputClassName?: string;
   placeholder?: string;
   plainDefaults?: boolean;
 }) {
-  const dtype = meta.dtypes[name];
-  const fallback = meta.defaults[name];
+  // Own keys only, as in `ownValue`: an input may be named `constructor`.
+  const dtype = ownValue(meta.dtypes, name);
+  const fallback = ownValue(meta.defaults, name);
   if (dtype === "bool") {
     // Two options only: the default (named) and its opposite — a
     // separate "false" when the default IS false would be the same
@@ -3943,7 +4107,8 @@ function AnswerControl({
       </select>
     );
   }
-  const domain = meta.options?.[name];
+  const domain = ownValue(meta.options, name) as number[] | undefined;
+  const labels = ownValue(meta.optionLabels, name) as Record<number, string> | undefined;
   if (domain) {
     // Same rule for closed domains: the default's own entry folds into
     // the "default" option instead of appearing twice.
@@ -3962,23 +4127,31 @@ function AnswerControl({
           )
         }
       >
-        <option value="">{plainDefaults ? (meta.optionLabels?.[name]?.[presumed] ?? String(presumed)) : `default — ${(meta.optionLabels?.[name]?.[presumed] ?? String(presumed))}`}</option>
+        <option value="">{plainDefaults ? (labels?.[presumed] ?? String(presumed)) : `default — ${(labels?.[presumed] ?? String(presumed))}`}</option>
         {domain
           .filter((option) => option !== presumed)
           .map((option) => (
             <option key={option} value={String(option)}>
-              {(meta.optionLabels?.[name]?.[option] ?? String(option))}
+              {(labels?.[option] ?? String(option))}
             </option>
           ))}
       </select>
     );
   }
+  // The runtime can presume 1 for a rate or wage multiplied inside a
+  // comparison. A blank non-plain field names a finite, nonzero,
+  // confirmed default and otherwise keeps the caller's placeholder.
+  const confirmed = confirmedInputDefault(name, entity, meta);
+  const presumedNumber =
+    typeof confirmed === "number" && Number.isFinite(confirmed) && confirmed !== 0
+      ? confirmed
+      : null;
   return (
     <input
       type="number"
       className={inputClassName}
       step={dtype === "integer" ? 1 : "any"}
-      placeholder={placeholder}
+      placeholder={presumedNumber !== null && !plainDefaults ? `default — ${presumedNumber}` : placeholder}
       value={typeof value === "number" ? String(value) : plainDefaults && typeof fallback === "number" ? String(fallback) : ""}
       onChange={(event) =>
         onChange(
