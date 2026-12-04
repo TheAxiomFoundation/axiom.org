@@ -1,5 +1,6 @@
 import { fileLegalIdOf } from "./citations";
 import type { LegalId, ProgramGraph } from "./types";
+import type { CalculateProvenance } from "@/lib/axiom/runtime/api";
 
 /**
  * The calculate request for a run: compose mode speaks the
@@ -97,19 +98,33 @@ export interface RunPayload {
     value: unknown;
     instances?: Array<{ entity_id: string; value: unknown }>;
   }>;
+  provenance?: Pick<CalculateProvenance, "certificates"> | null;
 }
 
 /**
  * Fold a follow-up batch's trace into the primary run. The primary
  * wins every overlap — both batches evaluate the same facts, so an
- * overlap only ever repeats a value the primary already holds.
+ * overlap only ever repeats a value the primary already holds. Keep
+ * each output's certificates from the same batch as its value.
  */
-export function mergeRunBatches<T extends RunPayload>(primary: T, extra: RunPayload): T {
+export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayload {
   const traced = new Set(primary.trace.map((entry) => entry.variable));
+  const provenance = primary.provenance ?? extra.provenance;
   return {
     ...primary,
     outputs: { ...extra.outputs, ...primary.outputs },
     trace: [...primary.trace, ...extra.trace.filter((entry) => !traced.has(entry.variable))],
+    ...(provenance && {
+      provenance: {
+        ...primary.provenance,
+        certificates: [
+          ...(primary.provenance?.certificates ?? [])
+            .filter(({ variable }) => Object.hasOwn(primary.outputs, variable)),
+          ...(extra.provenance?.certificates ?? [])
+            .filter(({ variable }) => Object.hasOwn(extra.outputs, variable) && !Object.hasOwn(primary.outputs, variable)),
+        ],
+      },
+    }),
   };
 }
 
