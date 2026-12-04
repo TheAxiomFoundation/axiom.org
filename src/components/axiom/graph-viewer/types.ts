@@ -134,6 +134,8 @@ export interface RelationNode {
 
 export interface ProgramGraph {
   rules: RuleNode[];
+  /** Rules hidden from the canvas still count when resolving bare run evidence. */
+  hiddenRuleIds?: LegalId[];
   inputs: InputNode[];
   relations: RelationNode[];
   ownOutputs: LegalId[];

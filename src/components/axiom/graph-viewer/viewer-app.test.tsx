@@ -798,6 +798,66 @@ it.each(["plain", "recent"] as const)("uses the current %s entry's selection whe
   }), { examples: [["run"], ["structure"]], numRuns: 2 });
 });
 
+it("restores the Run entry's explicit selection on browser Back after reopening the same file", async () => {
+  await fc.assert(fc.asyncProperty(fc.constantFrom("selection", "focus", "automatic", "standalone"), async (entry) => {
+    window.sessionStorage.clear();
+    composedGraph = regF1006_38;
+    overviewFile = regF38;
+    const rule = entry === "standalone" ? "failure_to_dispute_is_legal_admission" : "duplicative_dispute";
+    const selection = `${regF38}#${rule}`;
+    const params = new URLSearchParams({ compose: regF38, view: "run" });
+    if (entry !== "automatic") params.set(entry === "focus" ? "focus" : "selection", selection);
+    window.history.replaceState({}, "", `/app?${params}`);
+    for (let open = 0; open < 2; open++) {
+      vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, inputs: boolSlots(regF1006_38) });
+      vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38));
+    }
+    stubCalculate(summitOnly);
+    const workspace = render(<GraphViewerApp />);
+    const fieldCount = () => within(screen.getByRole("region", { name: "Business inputs" })).getAllByRole("combobox").length;
+    const expected = entry === "selection" || entry === "focus" ? 4 : 18;
+    const relationships = () => screen.getByRole("button", { name: "Relationships" });
+    const selectedHeading = () => screen.getByRole("heading", { level: 1 });
+
+    try {
+      await screen.findByRole("button", { name: "Run scenario" });
+      expect(fieldCount()).toBe(expected);
+      expect(selectedHeading()).toHaveTextContent(humanizeRuleName(rule));
+      if (entry === "automatic") {
+        // Workspace navigation writes selection= for the default too.
+        fireEvent.click(relationships());
+        fireEvent.click(runTab()!);
+        expect(new URL(window.location.href).searchParams.get("selection")).toBe(selection);
+      }
+      const runHref = window.location.href;
+      fireEvent.click(relationships());
+      expect(new URL(window.location.href).searchParams.get("view")).toBe("structure");
+      fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+      fireEvent.click(screen.getByRole("button", { name: "Open provision" }));
+      await screen.findByRole("button", { name: "Run" });
+      expect(graphTab()).toHaveAttribute("aria-current", "page");
+      expect(selectedHeading()).toHaveTextContent("Duplicative Dispute");
+
+      await act(async () => {
+        const navigation = new Promise<void>((resolve) => {
+          window.addEventListener("popstate", () => resolve(), { once: true });
+        });
+        window.history.back();
+        await navigation;
+      });
+
+      await waitFor(() => {
+        expect(runTab()).toHaveAttribute("aria-current", "page");
+        expect(selectedHeading()).toHaveTextContent(humanizeRuleName(rule));
+        expect(fieldCount()).toBe(expected);
+      });
+      expect(window.location.href).toBe(runHref);
+    } finally {
+      workspace.unmount();
+    }
+  }), { examples: [["selection"], ["focus"], ["automatic"], ["standalone"]], numRuns: 4 });
+}, 30_000);
+
 it("asks only the facts the selected rule reads, says Scenario, and answers that rule", async () => {
   composedGraph = regF1006_38;
   openLink(regF38, "dispute_collection_must_cease");
@@ -899,6 +959,18 @@ it("keeps Graph's fallback ranking across evidence sources", async () => {
   }), { seed: 435, numRuns: 6, examples: [[false, true], [0, false]], endOnFailure: true });
 }, 15000);
 
+it("uses the higher-ranked qualified trace when its output is null", async () => {
+  readyRegF38();
+  stubCalculate(() => Response.json({
+    outputs: { duplicative_dispute: null, collection_overshadows_disclosed_rights: true },
+    trace: [{ variable: `${regF38}#duplicative_dispute`, value: false }],
+  }));
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  const explanation = await screen.findByRole("region", { name: "Result explanation" });
+  expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent(/^Duplicative Dispute\s*False$/);
+});
+
 it("uses the selected rule only after an instance has a recorded value", async () => {
   readyRegF38();
   composedGraph = { ...regF1006_38, terminalOutputs: [`${regF38}#dispute_collection_must_cease`, ...regF1006_38.terminalOutputs] };
@@ -944,6 +1016,26 @@ it("answers the headline when the selected rule's bare name is not its own", asy
   const explanation = await screen.findByRole("region", { name: "Result explanation" });
   expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent("Duplicative Dispute");
   expect(within(explanation).queryByText(/did not report a value/)).not.toBeInTheDocument();
+});
+
+it("does not assign a hidden standalone namesake's certified result to the selected rule", async () => {
+  readyRegF38();
+  const name = "failure_to_dispute_is_legal_admission";
+  const selected = regF1006_38.rules.find((rule) => rule.name === name)!;
+  const otherFile = "us:regulations/12-cfr/1006/34";
+  const namesake = { ...selected, fileLegalId: otherFile, legalId: `${otherFile}#${name}` };
+  composedGraph = { ...regF1006_38, rules: [...regF1006_38.rules, namesake] };
+  openLink(regF38, name);
+  stubCalculate(() => Response.json({
+    outputs: { [name]: false, duplicative_dispute: true },
+    trace: [{ variable: name, value: false }],
+    provenance: { certificates: [{ variable: name, legal_id: namesake.legalId, certificate_id: "other", claim: "computed" }] },
+  }));
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  const explanation = await screen.findByRole("region", { name: "Result explanation" });
+  expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent(/^Duplicative Dispute\s*True$/);
+  expect(screen.getByRole("note")).toHaveTextContent("This run reported no value for Failure To Dispute Is Legal Admission, so this shows Duplicative Dispute.");
 });
 
 it("keeps a user in Run when re-reading a scope that ran fails for a transient reason", async () => {

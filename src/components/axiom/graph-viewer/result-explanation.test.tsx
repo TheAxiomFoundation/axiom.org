@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import fc from "fast-check";
+import { filterStandaloneRules } from "./compose-filter";
 import { inputAwareEvidence, recordedEvidence, relevantInputs, resultReason, resultBlockers, ResultExplanation, type ExplanationRun } from "./result-explanation";
 import type { ProgramGraph, RuleNode } from "./types";
 const rule = (legalId: string): RuleNode => ({ legalId, name: legalId.split("#").at(-1)!, fileLegalId: "law", kind: "derived", entity: null, dtype: null, period: null, unit: null, source: null, ruleDeps: [], inputDeps: [], relationDeps: [] });
@@ -23,6 +24,35 @@ describe("execution evidence", () => {
  });
  it("does not guess between duplicate fragments", () => {
   expect(recordedEvidence({...graph,rules:[...graph.rules,rule("other#condition")]},run,"law#condition")).toBeUndefined();
+ });
+ it("preserves evidence ownership when standalone namesakes are hidden", () => {
+  const selected = "law#duplicate";
+  fc.assert(fc.property(fc.integer({ min: 1, max: 8 }), fc.oneof(fc.boolean(), fc.integer()), (hiddenCount, value) => {
+   const namesakes = Array.from({ length: hiddenCount }, (_, index) => `other${index}#duplicate`);
+   const unfiltered = { ...graph, rules: [...graph.rules, rule(selected), ...namesakes.map(rule)] };
+   const filtered = filterStandaloneRules(unfiltered, selected);
+   expect(filtered.hiddenCount).toBe(hiddenCount);
+
+   const bare = { outputs: { duplicate: value }, trace: [{ variable: "duplicate", value }] };
+   const certified = (legalId: string) => ({
+    ...bare,
+    provenance: { certificates: [{ variable: "duplicate", legal_id: legalId, certificate_id: "cert", claim: "computed" }] },
+   });
+   expect(recordedEvidence(filtered.graph, bare, selected)).toBeUndefined();
+   expect(recordedEvidence(filtered.graph, certified(namesakes[0]!), selected)).toBeUndefined();
+   expect(recordedEvidence(filtered.graph, certified(selected), selected)).toEqual({ value, origin: "Returned result" });
+   expect(recordedEvidence(filtered.graph, { ...bare, outputs: { [selected]: value } }, selected)).toEqual({ value, origin: "Returned result" });
+   expect(recordedEvidence(filtered.graph, { ...bare, trace: [{ variable: selected, value }] }, selected)).toEqual({ value, origin: "Recorded by engine" });
+  }), { seed: 435, numRuns: 25, examples: [[1, false], [3, 0]] });
+ });
+ it("uses a reportable scalar trace when the output is null and preserves reportable outputs", () => {
+  fc.assert(fc.property(fc.oneof(fc.boolean(), fc.integer(), fc.string()), (value) => {
+   const id = "law#condition";
+   const trace = [{ variable: id, value }];
+   expect(recordedEvidence(graph, { outputs: { condition: null }, trace }, id)).toEqual({ value, origin: "Recorded by engine" });
+   expect(recordedEvidence(graph, { outputs: { [id]: null }, trace }, id)).toEqual({ value, origin: "Recorded by engine" });
+   expect(recordedEvidence(graph, { outputs: { condition: 0 }, trace }, id)).toEqual({ value: 0, origin: "Returned result" });
+  }), { seed: 435, numRuns: 25, examples: [[false], [0], [""]] });
  });
  it("keeps entity identities attached to values", () => {
   expect(recordedEvidence(graph,{...run,trace:[{variable:"condition",value:null,instances:[{entity_id:"person1",value:false},{entity_id:"person2",value:true}]}]},"law#condition")?.value).toEqual({person1:false,person2:true});

@@ -7,8 +7,9 @@ import { parseFormulaStrict, type AstNode } from "./formula";
 import { resolveLogicIdentifier } from "./rule-logic";
 import { lookedUpTableRow } from "./parameter-table";
 import type { InstanceAnswers } from "@/lib/axiom/runtime/relation-roles";
+import type { RunPayload } from "./run-request";
 
-export type ExplanationRun = {
+export type ExplanationRun = Pick<RunPayload, "provenance"> & {
   outputs: Record<string, unknown>;
   trace: Array<{ variable: string; value: unknown; instances?: Array<{ entity_id: string; value: unknown }>; dependencies?: Array<{ variable: string; entity_id: string; value: unknown }> }>;
   submittedFacts?: Record<string, unknown>;
@@ -22,14 +23,31 @@ export function hasReportableValue(value: unknown): boolean {
 }
 
 export function recordedEvidence(graph: ProgramGraph, run: ExplanationRun, id: string): { value: unknown; origin: string } | undefined {
-  const all = [...graph.rules, ...graph.inputs, ...graph.relations];
   const fragment = id.split("#").at(-1)!;
-  const unique = all.filter((item) => item.legalId.split("#").at(-1) === fragment).length === 1;
-  const trace = run.trace.find((item) => item.variable === id) ?? (unique ? run.trace.find((item) => item.variable === fragment) : undefined);
-  const key = Object.hasOwn(run.outputs, id) ? id : unique && Object.hasOwn(run.outputs, fragment) ? fragment : undefined;
-  if (trace?.instances?.length) return { value: Object.fromEntries(trace.instances.map(item => [Object.entries(run.submittedPersonIds ?? {}).find(([, engineId]) => engineId === item.entity_id)?.[0] ?? item.entity_id, item.value])), origin: "Recorded by engine" };
-  if (key) return { value: run.outputs[key], origin: "Returned result" };
-  if (trace) return { value: trace.instances?.length ? Object.fromEntries(trace.instances.map((item) => [item.entity_id, item.value])) : trace.value, origin: "Recorded by engine" };
+  const visibleIds = [...graph.rules, ...graph.inputs, ...graph.relations].map((item) => item.legalId);
+  const matchingIds = [...visibleIds, ...(graph.hiddenRuleIds ?? [])].filter((legalId) => legalId.split("#").at(-1) === fragment);
+  const unique = matchingIds.length === 1 && matchingIds[0] === id;
+  const certificates = run.provenance?.certificates?.filter((item) => item.variable === fragment) ?? [];
+  const matchesProvenance = certificates.every((item) => item.legal_id === id);
+  // Certificates identify returned outputs. A bare trace still needs a
+  // unique graph name, and a certificate for a different rule rules it out.
+  const bareTraceAllowed = unique && matchesProvenance;
+  const bareOutputAllowed = matchesProvenance && (unique || certificates.length > 0);
+  const trace = run.trace.find((item) => item.variable === id) ??
+    (bareTraceAllowed ? run.trace.find((item) => item.variable === fragment) : undefined);
+  const key = Object.hasOwn(run.outputs, id) ? id : bareOutputAllowed && Object.hasOwn(run.outputs, fragment) ? fragment : undefined;
+  if (trace?.instances?.length) {
+    const instanceIds = Object.entries(run.submittedPersonIds ?? {});
+    const values = trace.instances.map(({ entity_id, value }) => [
+      instanceIds.find(([, engineId]) => engineId === entity_id)?.[0] ?? entity_id,
+      value,
+    ]);
+    return { value: Object.fromEntries(values), origin: "Recorded by engine" };
+  }
+  if (key && (run.outputs[key] != null || !hasReportableValue(trace?.value))) {
+    return { value: run.outputs[key], origin: "Returned result" };
+  }
+  if (trace) return { value: trace.value, origin: "Recorded by engine" };
   const input = graph.inputs.find((item) => item.legalId === id);
   const inputName = input?.name.replace(/^input\./, "");
   if (inputName && input?.entity && Object.hasOwn(run.submittedInstances ?? {}, input.entity)) {

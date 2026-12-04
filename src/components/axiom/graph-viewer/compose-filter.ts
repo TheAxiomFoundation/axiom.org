@@ -37,20 +37,21 @@ export function filterStandaloneRules(
   if (graph.rules.every(isStandalone)) return { graph, hiddenCount: 0 };
   const hides = (rule: RuleNode) => !keep.includes(rule.legalId) && isStandalone(rule);
 
-  const hiddenCount = graph.rules.filter(hides).length;
-  if (hiddenCount === 0) return { graph, hiddenCount: 0 };
+  const hiddenRules = graph.rules.filter(hides);
+  if (hiddenRules.length === 0) return { graph, hiddenCount: 0 };
   const kept = graph.rules.filter((rule) => !hides(rule));
   const keptIds = new Set(kept.map((rule) => rule.legalId));
   return {
     graph: {
       ...graph,
       rules: kept,
+      hiddenRuleIds: [...(graph.hiddenRuleIds ?? []), ...hiddenRules.map((rule) => rule.legalId)],
       ownOutputs: graph.ownOutputs.filter((id) => keptIds.has(id)),
       terminalOutputs: graph.terminalOutputs.filter((id) =>
         keptIds.has(id),
       ),
     },
-    hiddenCount,
+    hiddenCount: hiddenRules.length,
   };
 }
 

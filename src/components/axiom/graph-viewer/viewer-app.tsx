@@ -363,26 +363,14 @@ export function GraphViewerApp({
   }, [lensFocusId, inspected]);
   const [editingRunInputs, setEditingRunInputs] = useState(false);
   const [explanationTrail, setExplanationTrail] = useState<string[]>([]);
-  const [runResult, setRunResult] = useState<{
+  const [runResult, setRunResult] = useState<(RunPayload & {
     submittedFacts?: Record<string, unknown>;
     submittedInstances?: InstanceAnswers;
     submittedPersonIds?: Record<string, string>;
     /** The relation roles this run used, so a stale result is explained by
      *  the roles that produced it, not the ones being edited. */
     submittedRoles?: RoleMembership;
-    outputs: Record<string, number | string | boolean | null>;
-    trace: Array<{
-      variable: string;
-      value: unknown;
-      instances?: Array<{ entity_id: string; value: unknown }>;
-    }>;
-    // Certified-serving provenance — the ledger and vintage the
-    // numbers were computed under, when the engine reports them.
-    provenance?: {
-      ledger_id: string;
-      vintage: { engine_release: string };
-    } | null;
-  } | null>(null);
+  }) | null>(null);
   // A fresh run leads with its results — snap the shared panel back to
   // the top even when a node card was open below.
   useEffect(() => {
@@ -716,11 +704,54 @@ export function GraphViewerApp({
   const defaultComposeRule = useMemo(() => composeFocus && graph
     ? summitOutput ?? composeRootOutput(graph)
     : null, [composeFocus, graph, summitOutput]);
-  // Capture choices on entry. The workspace URL also records automatic selections.
-  const [entrySelections, setEntrySelections] = useState(() => [
-    initialParam("selection"),
-    initialParam("focus"),
-  ]);
+  const composedGraphRef = useRef<ProgramGraph | null>(null);
+  const openComposedGraph = useCallback((composed: ProgramGraph, focus: LegalId, selections: LegalId[]) => {
+    const { graph: filteredGraph } = filterStandaloneRules(composed, focus, ...selections);
+    const rulesById = new Map(filteredGraph.rules.map((rule) => [rule.legalId, rule]));
+    // Prefer outputs with a real computation to draw; fall back to
+    // everything the focus file declares (a parameter-only section
+    // still renders its nodes).
+    const own = filteredGraph.ownOutputs.filter((id) => rulesById.has(id));
+    const derived = own.filter((id) => {
+      const rule = rulesById.get(id);
+      return rule?.kind === "derived" && rule.formula?.trim();
+    });
+    // Root-first: the terminal root with the largest closure leads the
+    // selection, and the opening flight lands on it.
+    const root = composeRootOutput(filteredGraph);
+    const picked = (derived.length > 0 ? derived : own).slice(0, 24);
+    const ordered = root ? [root, ...picked.filter((id) => id !== root)] : picked;
+    const focused = focusedComposeRule(filteredGraph, pendingFocusRef.current);
+    if (focused) {
+      pendingFocusRef.current = null;
+      openingRuleRef.current = focused;
+    }
+    graphJustLoaded.current = true;
+    setGraph(filteredGraph);
+    setSelectedOutputs(focused ? [focused, ...ordered.filter((id) => id !== focused)] : ordered);
+  }, []);
+  // The workspace URL also records automatic selections. Keep the explicit
+  // choices on the history entry so going back can distinguish the two.
+  const [entrySelections, setEntrySelections] = useState(linkEntrySelections);
+  const entrySelectionsRef = useRef(entrySelections);
+  entrySelectionsRef.current = entrySelections;
+  useEffect(() => {
+    if (!composeFocus) return;
+    window.history.replaceState({ ...window.history.state, axiomEntrySelections: entrySelections }, "");
+    const restore = () => {
+      if (initialParam("compose") !== composeFocus) return;
+      const restored: LegalId[] = window.history.state?.axiomEntrySelections ?? linkEntrySelections();
+      if (restored.length === entrySelections.length && restored.every((id, i) => id === entrySelections[i])) return;
+      pendingFocusRef.current = initialParam("selection") ?? initialParam("focus");
+      entrySelectionsRef.current = restored;
+      setEntrySelections(restored);
+      // The historical selection can retain a standalone rule that the
+      // current entry hid. Re-filter the loaded scope and keep its catalog.
+      if (composedGraphRef.current) openComposedGraph(composedGraphRef.current, composeFocus, restored);
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [composeFocus, entrySelections, openComposedGraph]);
   const chosenRuleId =
     composeFocus && inspectedLegalId && (
       inspectedLegalId !== defaultComposeRule ||
@@ -820,6 +851,7 @@ export function GraphViewerApp({
     pendingFocusRef.current = null;
     setProgram(null);
     setGraph(null);
+    composedGraphRef.current = null;
     setSelectedOutputs([]);
     setComposedFiles([]);
     setComposedTruncated(false);
@@ -854,6 +886,7 @@ export function GraphViewerApp({
     pendingFocusRef.current = null;
     setProgram(null);
     setGraph(null);
+    composedGraphRef.current = null;
     setSelectedOutputs([]);
     setEntrySelections([]);
     setComposeFocus(null);
@@ -1629,12 +1662,7 @@ export function GraphViewerApp({
       if (refusal.seen && !outputsOnly) outputsOnly = await runRootOutputs();
       if (!response) response = outputsOnly ?? (await runOutputsOnly());
       lastRunRequest.current = requestBody(askedFor.get(response) ?? []);
-      let data = (await response.json()) as RunPayload & {
-        provenance?: {
-          ledger_id: string;
-          vintage: { engine_release: string };
-        } | null;
-      };
+      let data = (await response.json()) as RunPayload;
       if (overflowNames.length > 0) {
         try {
           const extra = await attempt(overflowNames);
@@ -1859,8 +1887,6 @@ export function GraphViewerApp({
   // Compose mode: fetch the on-demand graph for the focus legal id. The
   // server narrows ownOutputs to the focus rule when a #fragment is given.
   useEffect(() => {
-    setComposeRunReady(null);
-    setRunBlocked(null);
     if (!composeFocus) return;
     let cancelled = false;
     setLoading(true);
@@ -1868,13 +1894,8 @@ export function GraphViewerApp({
     fetchComposedGraph(composeFocus)
       .then((composed) => {
         if (cancelled) return;
-        // Keep explicitly requested rules available when restoring the workspace.
-        const { graph: filteredGraph } = filterStandaloneRules(
-          composed.graph,
-          composeFocus,
-          ...entrySelections,
-        );
-        setGraph(filteredGraph);
+        composedGraphRef.current = composed.graph;
+        openComposedGraph(composed.graph, composeFocus, entrySelectionsRef.current);
         setComposedFiles(composed.files);
         setComposedTruncated(composed.truncated);
         // No package registry backs a composed view; the graph's own
@@ -1882,7 +1903,7 @@ export function GraphViewerApp({
         // for the run panel's controls.
         const dtypes: Record<string, string> = {};
         const defaults: Record<string, unknown> = {};
-        for (const input of filteredGraph.inputs) {
+        for (const input of composed.graph.inputs) {
           if (input.name in dtypes) continue;
           // Until runtime metadata arrives, use only the sample's actual type.
           dtypes[input.name] = typeof input.sample === "boolean" ? "bool" : "number";
@@ -1896,44 +1917,6 @@ export function GraphViewerApp({
             setBaseInputMeta((current) => mergeRootInputSlots(current, slots));
           })
           .catch(() => { /* The independent readiness probe controls Run. */ });
-        const rulesById = new Map(
-          filteredGraph.rules.map((rule) => [rule.legalId, rule]),
-        );
-        // Prefer outputs with a real computation to draw; fall back to
-        // everything the focus file declares (a parameter-only section
-        // still renders its nodes).
-        const own = filteredGraph.ownOutputs.filter((id) => rulesById.has(id));
-        const derived = own.filter((id) => {
-          const rule = rulesById.get(id);
-          return rule?.kind === "derived" && rule.formula?.trim();
-        });
-        // Root-first: the terminal root with the largest closure
-        // (computed here, never trusted from array order) leads the
-        // selection, and the opening flight lands on it.
-        const root = composeRootOutput(filteredGraph);
-        const picked = (derived.length > 0 ? derived : own).slice(0, 24);
-        const ordered = root
-          ? [root, ...picked.filter((id) => id !== root)]
-          : picked;
-        // ?focus=us:statutes/26/24/d#refundable_ctc beside ?compose=
-        // names the rule the reader came for: lead the selection with
-        // it and land the opening flight there, not on the subtree's
-        // summit (often a sibling — the non-refundable credit that
-        // consumes the refundable one).
-        const focused = focusedComposeRule(
-          filteredGraph,
-          pendingFocusRef.current,
-        );
-        if (focused) {
-          pendingFocusRef.current = null;
-          openingRuleRef.current = focused;
-        }
-        graphJustLoaded.current = true;
-        setSelectedOutputs(
-          focused
-            ? [focused, ...ordered.filter((id) => id !== focused)]
-            : ordered,
-        );
       })
       .catch((err) => {
         if (!cancelled) setError(String(err));
@@ -1944,7 +1927,7 @@ export function GraphViewerApp({
     return () => {
       cancelled = true;
     };
-  }, [composeFocus, entrySelections]);
+  }, [composeFocus, openComposedGraph]);
 
   // Compilation capability is independent of whether an empty household can
   // produce a result. The input catalog compiles without executing a scenario.
@@ -2273,9 +2256,8 @@ export function GraphViewerApp({
     if (!runResult || !graph) return null;
     const selected = chosenRuleId ? walkRuleById.get(chosenRuleId) : undefined;
     if (selected?.kind !== "derived") return { rootId: resultHeadline?.legalId ?? null, unreported: null };
-    const { outputs, trace, submittedPersonIds } = runResult;
-    const result = { outputs, trace, submittedPersonIds };
-    const isReportable = (id: string) => hasReportableValue(recordedEvidence(graph, result, id)?.value);
+    const { outputs, trace } = runResult;
+    const isReportable = (id: string) => hasReportableValue(recordedEvidence(graph, runResult, id)?.value);
     if (isReportable(selected.legalId)) {
       return { rootId: selected.legalId, unreported: null };
     }
@@ -4129,12 +4111,17 @@ function initialParam(name: string): string | null {
   return value && value.trim().length > 0 ? value.trim() : null;
 }
 
+function linkEntrySelections(): LegalId[] {
+  return [initialParam("selection"), initialParam("focus")].filter((id) => id !== null);
+}
+
 function syncCountryToUrl(country: Country) {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
   if (country === "us") url.searchParams.delete("country");
   else url.searchParams.set("country", country);
-  window.history.replaceState({}, "", url.toString());
+  const axiomEntrySelections: LegalId[] | undefined = window.history.state?.axiomEntrySelections;
+  window.history.replaceState(axiomEntrySelections ? { axiomEntrySelections } : {}, "", url.toString());
 }
 
 
