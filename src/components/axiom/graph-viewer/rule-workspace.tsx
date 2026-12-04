@@ -100,10 +100,16 @@ function SourceReader({ rule, id, consumers }: { rule?: RuleNode; id: string; co
   </section>;
 }
 
-export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, scenario, graphControls, onOverview, valueOf, hasRun, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, runUnavailableReason = null, headerSlot = null, subjectExtras = null, conflictsPanel = null, runError = null }: {
+export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, runUnavailableReason = null, headerSlot = null, subjectExtras = null, conflictsPanel = null, runError = null }: {
   graph: ProgramGraph; rootTarget?: string; selectedId: string; onSelect: (id: string) => void;
   view: WorkspaceView; onViewChange: (view: WorkspaceView) => void;
   scopeLabel: string; truncated: boolean; runReady: boolean; scenario: ReactNode;
+  /** Whether this scope can run is still being checked. A link that asks
+   *  for Run waits on the answer rather than reading "not yet" as "no". */
+  runChecking?: boolean;
+  /** The check could not answer (a timeout, an outage): Run stays and
+   *  offers to ask again; only a refusal sends a link to the graph. */
+  runCheckFailed?: boolean; onRetryRunCheck?: () => void;
   graphControls?: ReactNode;
   explanationTrail?: string[]; onExplanationTrailChange?: (trail: string[]) => void;
   renderInput?: (id: string, member?: string | null) => ReactNode;
@@ -122,11 +128,11 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   /** The selected rule's known source conflicts, shown in Read and
    *  Relationships (the graph view's inspector carries its own). */
   conflictsPanel?: ReactNode;
-  /** The last run's error, shown beside Run household: the graph stage's
+  /** The last run's error, shown beside Run scenario: the graph stage's
    *  copy is hidden outside Graph. */
   runError?: string | null;
   onOverview?: () => void;
-  valueOf: (id: string) => unknown; hasRun: boolean; stale: boolean;
+  valueOf: (id: string) => unknown; hasRun: boolean; showRunResult?: boolean; stale: boolean;
 }) {
   const [activeDependency, setActiveDependency] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -169,8 +175,9 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
     lastInputAt.current = Number.NEGATIVE_INFINITY;
     const entry = { ...next, url: locationHref(next, window.location.href) };
     // Leaving a run the engine now refuses is a correction, not a step:
-    // recording it would bounce Back straight into the refused view.
-    const correction = previous.view === "run" && next.view === "map" && !runReady && previous.id === next.id;
+    // recording it would bounce Back straight into the refused view. A
+    // step out while the check is still out is the user's own.
+    const correction = previous.view === "run" && next.view === "map" && !runReady && !runChecking && !runCheckFailed && previous.id === next.id;
     if (!byUser || correction) {
       window.history.replaceState(window.history.state, "", entry.url);
       commitTrail(replaceStep(trailRef.current, entry));
@@ -195,8 +202,8 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
     ...graph.inputs.map((input) => [input.legalId, { ...input, kind: "Input" }] as const),
     ...graph.relations.map((relation) => [relation.legalId, { ...relation, kind: "Relation" }] as const),
   ]), [graph]);
-  const navigationRef = useRef({ onSelect, onViewChange, onExplanationTrailChange, runReady });
-  navigationRef.current = { onSelect, onViewChange, onExplanationTrailChange, runReady };
+  const navigationRef = useRef({ onSelect, onViewChange, onExplanationTrailChange, runReady, runChecking, runCheckFailed });
+  navigationRef.current = { onSelect, onViewChange, onExplanationTrailChange, runReady, runChecking, runCheckFailed };
   useEffect(() => {
     // Arriving on an entry (load, reload, back, forward): take the
     // trail's location for it without recording a new step. An entry
@@ -206,7 +213,11 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
       const params = new URLSearchParams(window.location.search);
       const selection = entry?.id ?? params.get("selection");
       const requested = entry?.view ?? params.get("view");
-      const mode = requested === "run" && !navigationRef.current.runReady ? "map" : requested;
+      // A link asking for Run lands there even while the runtime is still
+      // checking the scope (Run shows the check); only a scope that cannot
+      // run falls back to the graph, here or once the check refuses.
+      const { runReady: ready, runChecking: checking, runCheckFailed: unanswered } = navigationRef.current;
+      const mode = requested === "run" && !ready && !checking && !unanswered ? "map" : requested;
       const current = previousLocation.current;
       const target: TrailLocation = {
         id: selection && entries.has(selection) ? selection : current.id,
@@ -256,8 +267,14 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   };
   const results = [...entries.values()].filter((entry) => `${label(entry.legalId)} ${entry.legalId}`.toLowerCase().includes(query.toLowerCase()));
   const roots = [...new Set([...graph.terminalOutputs, ...graph.ownOutputs])].filter((id) => entries.has(id));
+  const canOpenRun = runReady || ((view === "run" || hasRun) && (runChecking || runCheckFailed));
+  const runCatalogStatus = runChecking
+    ? <p className="workspace-run-checking" role="status"><LoaderCircle size={18} aria-hidden="true" />Checking whether this scope can run…</p>
+    : runCheckFailed
+      ? <p className="workspace-run-unanswered" role="status">The runtime could not check whether this scope can run.{onRetryRunCheck && <> <button type="button" className="status-retry" onClick={onRetryRunCheck}>Try again</button></>}</p>
+      : null;
   const views = <nav className="workspace-views" aria-label="Workspace views">
-      {([ ["map", "Graph", Network], ["read", "Read", BookOpen], ["structure", "Relationships", GitBranch], ["run", "Run", Play] ] as const).filter(([mode]) => mode !== "run" || runReady).map(([mode, title, Icon]) =>
+      {([ ["map", "Graph", Network], ["read", "Read", BookOpen], ["structure", "Relationships", GitBranch], ["run", "Run", Play] ] as const).filter(([mode]) => mode !== "run" || canOpenRun).map(([mode, title, Icon]) =>
         <button key={mode} className="workspace-view-tab" aria-current={view === mode ? "page" : undefined} onClick={() => changeView(mode)}><Icon size={15} aria-hidden="true" />{title}</button>)}
       <div className="workspace-nav-finder" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); closeSearch(); } }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setNavigatorOpen(false); }}>
         {navigatorOpen ? <>
@@ -279,6 +296,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
           {!runReady && runUnavailableReason && <details className="workspace-run-unavailable" role="status"><summary><CircleAlert size={13} aria-hidden="true" />Run unavailable</summary><div className="workspace-run-unavailable-reason"><strong>Run unavailable.</strong> {runUnavailableReason}</div></details>}
           {subjectExtras}
         </div>
+        {view === "run" && showRunResult && runCatalogStatus}
       </div>
       {graphControls}
     </div>
@@ -286,8 +304,8 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
     {view === "read" && conflictsPanel}
     {view === "read" && <SourceReader key={selectedId} rule={rule} id={selectedId} consumers={consumers} />}
     {view === "structure" && <section className="workspace-structure" aria-label="Immediate dependencies">
-      <div className="workspace-section-heading"><h2>Direct relationships</h2>{onRun && runReady && <div className="workspace-run-actions">{hasRun && stale && <span className="workspace-stale-inline" role="status">Inputs changed · run again to update</span>}<button className={`workspace-button${hasRun && stale && !running ? " workspace-run-needed" : ""}`} disabled={running} onClick={onRun}>{running ? "Running…" : hasRun ? "Run again" : "Run household"}</button></div>}</div>
-      {/* Shown even once a refusal folds Run household away (a rollback 404
+      <div className="workspace-section-heading"><h2>Direct relationships</h2>{onRun && runReady && <div className="workspace-run-actions">{hasRun && stale && <span className="workspace-stale-inline" role="status">Inputs changed · run again to update</span>}<button className={`workspace-button${hasRun && stale && !running ? " workspace-run-needed" : ""}`} disabled={running} onClick={onRun}>{running ? "Running…" : hasRun ? "Run again" : "Run scenario"}</button></div>}</div>
+      {/* Shown even once a refusal folds Run scenario away (a rollback 404
           clears run readiness): the graph stage's copy is hidden here. */}
       {onRun && runError && <p className="run-error" role="alert">{runError}</p>}
       <RelationshipDiagram activeId={activeDependency}><div className={`workspace-neighborhood ${dependencies.length ? "has-dependencies" : ""} ${consumers.length ? "has-consumers" : ""}`} key={selectedId}>
@@ -306,7 +324,10 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
       <MemberCountBreakdown graph={graph} selectedId={selectedId} members={members} run={run} stale={stale} renderInput={renderInput} valueOf={valueOf} onSelect={navigate} roles={roles} />
       {truncated && <p className="workspace-footnote">This graph is partial; additional relationships may exist.</p>}
     </section>}
-    {view === "run" && <section className="workspace-run" aria-label="Scenario workspace"><div className="workspace-section-heading"><h2>Household scenario</h2></div>{runReady ? scenario : <p role="status">{runUnavailableReason ?? "Execution is not available for this scope."} You can still read and explore its rules.</p>}</section>}
+    {view === "run" && <section className="workspace-run" aria-label="Scenario workspace">
+      <div className="workspace-section-heading"><h2>Scenario</h2></div>
+      {runReady ? scenario : !showRunResult && (runCatalogStatus ?? <p role="status">{runUnavailableReason ?? "Execution is not available for this scope."} You can still read and explore its rules.</p>)}
+    </section>}
   </div>;
 }
 

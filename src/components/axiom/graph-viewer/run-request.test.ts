@@ -198,6 +198,23 @@ describe("mergeRunBatches", () => {
     ]);
     expect(merged.provenance).toBeNull();
   });
+
+  it("keeps output certificates with the batch that supplied each merged value", () => {
+    const certificate = (variable: string, file: string) => ({
+      variable, legal_id: `${file}#${variable}`, certificate_id: file, claim: "computed",
+    });
+    const primary = {
+      outputs: { shared: false, bare_primary: false }, trace: [],
+      provenance: { certificates: [certificate("shared", "primary"), certificate("bare_extra", "primary")] },
+    };
+    const extra = {
+      outputs: { shared: true, bare_primary: true, bare_extra: true, certified_extra: true }, trace: [],
+      provenance: { certificates: [certificate("shared", "extra"), certificate("bare_primary", "extra"), certificate("certified_extra", "extra")] },
+    };
+    const merged = mergeRunBatches(primary, extra);
+    expect(merged.outputs).toEqual({ shared: false, bare_primary: false, bare_extra: true, certified_extra: true });
+    expect(merged.provenance?.certificates).toEqual([certificate("shared", "primary"), certificate("certified_extra", "extra")]);
+  });
 });
 
 describe("classifyRunRefusal", () => {

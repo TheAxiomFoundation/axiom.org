@@ -101,6 +101,7 @@ body:has(.has-workspace) .nav-bar { display: none; }
 .graph-viewer-root.has-workspace .scenario-field input, .graph-viewer-root.has-workspace .scenario-field select { min-height: 40px; }
 .graph-viewer-root.has-workspace .run-actions { max-width: 360px; margin: 20px 0; }
 .workspace-stale { padding: 14px 0; color: var(--color-accent); font-size: 14px; }
+.workspace-result-fallback { margin: 0 0 12px; font-size: 13px; line-height: 1.45; color: var(--color-ink-secondary); }
 @media (max-width: 900px) {
   .graph-viewer-root.has-workspace .viewer-panel { padding: 16px; }
   .workspace-neighborhood { gap: 24px; grid-template-columns: minmax(0, 1fr) minmax(160px, .8fr) minmax(0, 1fr); }
@@ -302,7 +303,11 @@ body:has(.has-workspace) .nav-bar { display: none; }
 .workspace-source-loading { display:flex; align-items:center; gap:10px; }
 .workspace-source-loading svg { flex:none; color:var(--color-accent); animation:workspace-source-spin 1s linear infinite; }
 @keyframes workspace-source-spin { to { transform:rotate(360deg); } }
-@media(prefers-reduced-motion:reduce) { .workspace-source-loading svg { animation:none; } }
+.workspace-run-checking { display:flex; align-items:center; gap:10px; color:var(--color-ink-secondary); }
+.workspace-run-checking svg { flex:none; color:var(--color-accent); animation:workspace-source-spin 1s linear infinite; }
+.workspace-subject .workspace-run-checking,
+.workspace-subject .workspace-run-unanswered { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--color-ink-secondary); }
+@media(prefers-reduced-motion:reduce) { .workspace-source-loading svg, .workspace-run-checking svg { animation:none; } }
 
 /* A compact application header, followed directly by workspace navigation. */
 .graph-viewer-root.has-workspace .viewer-panel { padding-top:0; }
@@ -517,6 +522,10 @@ body:has(.has-workspace) .nav-bar { display: none; }
 .household-input-section > h4 { margin: 0 0 12px; font-size: 13px; color: var(--color-accent); }
 .household-entity-inputs input[type=search] { width: 270px; max-width: 100%; min-width: 0; }
 .household-clear-search { border: 0; background: none; color: var(--color-accent); cursor: pointer; font: inherit; font-size: 12px; }
+/* The selected rule's inputs: a one-line note and the way to the rest. */
+.household-focus-note { margin: -6px 0 18px; font-size: 13px; line-height: 1.5; color: var(--color-ink-secondary); }
+.household-focus-note strong { color: var(--color-ink); font-weight: 600; }
+.household-focus-toggle { border: 0; background: none; padding: 0; color: var(--color-accent); cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 @media(max-width:760px) { .household-entity-inputs header { flex-wrap: wrap; } .household-entity-inputs input[type=search] { flex: 1; } }
 
 .workspace-anchor .relationship-result { padding: 16px; margin: -8px 0 20px; border: 1px solid var(--color-rule); border-radius: 6px; background: var(--color-paper); }
