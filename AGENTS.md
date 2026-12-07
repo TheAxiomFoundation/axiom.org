@@ -40,6 +40,16 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   it covers at it, so what those pairs serve can change at once. A pair already
   on that release keeps its pointer, and every other pair stays on the release
   that serves it.
+  The v2 corpus pages read through `src/lib/axiom/corpus-page-reads.ts`:
+  each read unit (a path's resolution, a section's corpus reads, its
+  encodings, a browse level) is kept in the Data Cache per citation path,
+  tagged `corpus-pages` and `corpus-pages:<jurisdiction>`, for 24 h (corpus
+  text) or 1 h (anything with encodings), per deployment. Every database read
+  in a unit stops after `OPS_DB_TIMEOUT_MS` and shares the `/ops` skip window
+  (`src/lib/axiom/corpus-read.ts`). A unit with a failed, skipped or pending
+  read, or a unit that ran 1.5 s or more, is served to that request only and
+  never cached; a path that resolves to nothing while a read failed shows the
+  unavailable notice instead of a 404.
 - **RuleSpec encodings**: `encodings.rulespec_files` mirror first (live-synced
   from the rulespec-* repos), legacy GitHub-raw fallback second. Never add
   request-time GitHub reads to hot paths. Each mirror row's

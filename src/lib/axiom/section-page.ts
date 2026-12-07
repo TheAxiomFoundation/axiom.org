@@ -1353,31 +1353,77 @@ async function getSectionEncodingAcrossPaths(
   );
 }
 
+/** The section page's corpus reads: provision text, references, and its
+ *  place in the navigation index. */
+export interface SectionCorpusReads {
+  subtree: { provisions: Rule[]; truncated: boolean };
+  rootRefs: RuleReference[];
+  node: NavigationNodeRow | null;
+  prev: SectionNeighbor | null;
+  next: SectionNeighbor | null;
+}
+
+export async function getSectionCorpusReads(
+  resolution: Pick<SectionResolution, "citationPath" | "prefetchedSubtree">,
+): Promise<SectionCorpusReads> {
+  const { citationPath, prefetchedSubtree } = resolution;
+  const [subtree, rootRefs, node] = await Promise.all([
+    prefetchedSubtree ?? getSubtreeProvisions(citationPath),
+    getRuleReferences(citationPath).catch(() => [] as RuleReference[]),
+    getNavigationNode(citationPath),
+  ]);
+  const [prev, next] = node
+    ? await Promise.all([getNeighbor(node, "prev"), getNeighbor(node, "next")])
+    : [null, null];
+  return { subtree, rootRefs, node, prev, next };
+}
+
+/** The section page's read of the encodings mirror. */
+export function getSectionEncodingReads(
+  resolution: Pick<SectionResolution, "root" | "citationPath" | "requestedPath">,
+): Promise<SectionEncoding> {
+  return getSectionEncodingAcrossPaths(resolution.root.id, resolution).catch(
+    () => ({
+      encoding: null,
+      encodingRootPath: null,
+      fileAnchors: {},
+      ruleFiles: {},
+      citedByFiles: [],
+      citedByOverflow: 0,
+      citedByOverflowUnit: "rules" as const,
+    }),
+  );
+}
+
+/** Where the section page's database reads come from. The route passes
+ *  cached reads (corpus-page-reads.ts); the default reads directly. */
+export interface SectionReadSources {
+  corpus: (resolution: SectionResolution) => Promise<SectionCorpusReads>;
+  encoding: (resolution: SectionResolution) => Promise<SectionEncoding>;
+}
+
+const DIRECT_SECTION_READS: SectionReadSources = {
+  corpus: getSectionCorpusReads,
+  encoding: getSectionEncodingReads,
+};
+
 export async function getSectionPageDataFromResolution(
   resolution: SectionResolution,
+  reads: SectionReadSources = DIRECT_SECTION_READS,
 ): Promise<SectionPageData | null> {
-  const { citationPath, focusAnchor, prefetchedSubtree } = resolution;
+  const { citationPath, focusAnchor } = resolution;
   let root = resolution.root;
 
-  const [subtree, rootRefs, node, sectionEncoding, programs, parityCases] =
+  const [corpusReads, sectionEncoding, programs, parityCases] =
     await Promise.all([
-      prefetchedSubtree ?? getSubtreeProvisions(citationPath),
-      getRuleReferences(citationPath).catch(() => [] as RuleReference[]),
-      getNavigationNode(citationPath),
-      getSectionEncodingAcrossPaths(root.id, resolution).catch(() => ({
-        encoding: null,
-        encodingRootPath: null,
-        fileAnchors: {},
-        ruleFiles: {},
-        citedByFiles: [],
-        citedByOverflow: 0,
-        citedByOverflowUnit: "rules" as const,
-      })),
+      reads.corpus(resolution),
+      reads.encoding(resolution),
       getProvisionCoverage(citationPath).catch(
         () => [] as ProvisionProgramCoverage[],
       ),
       listParityCases().catch(() => []),
     ]);
+  const { subtree, rootRefs, prev, next } = corpusReads;
   const encoding = sectionEncoding.encoding;
 
   const refBody = root.body;
@@ -1401,10 +1447,6 @@ export async function getSectionPageDataFromResolution(
       body: [last.rule.body, split.flush].filter(Boolean).join("\n\n"),
     };
   }
-
-  const [prev, next] = node
-    ? await Promise.all([getNeighbor(node, "prev"), getNeighbor(node, "next")])
-    : [null, null];
 
   // Corpus rows are the preferred structure source; body parsing is
   // the fallback for section-granular corpora (the common case).

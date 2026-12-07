@@ -11,16 +11,19 @@ import { JsonLd } from "@/components/json-ld";
 import { DEFAULT_SHARE_IMAGE, SITE_NAME } from "@/lib/share";
 import {
   getSectionPageDataFromResolution,
-  resolveSection,
   structuralFocus,
   type SectionResolution,
 } from "@/lib/axiom/section-page";
+import {
+  CACHED_SECTION_READS,
+  cachedBrowsePageData,
+  cachedResolveSection,
+} from "@/lib/axiom/corpus-page-reads";
 import { SectionReader } from "@/components/axiom/section/section-reader";
 import { SectionSkeleton } from "@/components/axiom/section/section-skeleton";
 import {
   browsePageHref,
   browseTitle,
-  getBrowsePageData,
   MAX_BROWSE_SEGMENTS,
 } from "@/lib/axiom/browse-page";
 import {
@@ -54,9 +57,10 @@ interface PageProps {
 }
 
 /** The reader's resolution of a path, once per request: React cache
- *  memoizes by argument, so the decoded segments are keyed as a string. */
+ *  memoizes by argument, so the decoded segments are keyed as a string.
+ *  Across requests the Data Cache keeps it (corpus-page-reads.ts). */
 const resolveSectionOnce = cache((key: string) =>
-  resolveSection(JSON.parse(key) as string[]),
+  cachedResolveSection(JSON.parse(key) as string[]),
 );
 const resolveDecoded = (decoded: string[]) =>
   resolveSectionOnce(JSON.stringify(decoded));
@@ -89,7 +93,7 @@ export async function generateMetadata({
   }
   // Metadata describes what the reader renders, so canonical and og:url
   // name the resolved section, never an unmatched suffix of the request.
-  const resolution = await resolveDecoded(decoded);
+  const { value: resolution } = await resolveDecoded(decoded);
   const meta = resolution
     ? readerMetadata(resolution)
     : unresolvedMetadata(decoded.join("/"));
@@ -121,7 +125,10 @@ async function SectionBody({
   resolution: SectionResolution;
   highlightRule: string | null;
 }) {
-  const data = await getSectionPageDataFromResolution(resolution);
+  const data = await getSectionPageDataFromResolution(
+    resolution,
+    CACHED_SECTION_READS,
+  );
   if (!data) notFound();
 
   const jsonLd = buildLegislationJsonLd(readerMetadata(resolution));
@@ -170,7 +177,7 @@ export default async function SectionPage({
   // Browse depth (jurisdiction / doc type / title) renders the list
   // view; section depth and deeper renders the reader.
   if (decoded.length <= MAX_BROWSE_SEGMENTS) {
-    const browse = await getBrowsePageData(decoded, page);
+    const browse = await cachedBrowsePageData(decoded, page);
     if (browse === "unavailable") {
       // Transient backend failure — render a retryable notice, never
       // a 404 for a valid URL.
@@ -181,20 +188,25 @@ export default async function SectionPage({
     return shell(<BrowseView data={browse} />);
   }
 
-  const resolution = await resolveDecoded(decoded);
+  const { value: resolution, degraded } = await resolveDecoded(decoded);
 
   // Container paths (a CFR part, a statute chapter) — bodyless roots
   // whose subtrees blow the reader cap — divert to the browse view
   // when the navigation index can list children here. Sections stay
   // readers; see SectionResolution.containerCandidate.
   if (!resolution || resolution.containerCandidate) {
-    const browse = await getBrowsePageData(decoded, page, {
+    const browse = await cachedBrowsePageData(decoded, page, {
       allowDeep: true,
     }).catch(() => null);
     if (browse && browse !== "unavailable") {
       if ("lastPage" in browse) return toLastPage(browse.lastPage);
       if (browse.nodes.length > 0) return shell(<BrowseView data={browse} />);
     }
+  }
+  // No provision found while the database did not answer: the path may
+  // exist, so say the data is unavailable rather than answer 404.
+  if (!resolution && degraded) {
+    return shell(<BrowseUnavailable path={decoded.join("/")} />);
   }
   if (!resolution) notFound();
 
