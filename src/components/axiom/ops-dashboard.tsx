@@ -71,6 +71,8 @@ interface OpsDashboardProps {
    * waits for approval or is still in setup.
    */
   starting?: StartingRuns;
+  /** One meta line when the tab shows a saved copy because the database did not answer. */
+  dataNote?: string | null;
 }
 
 /** Unfinished dispatches as the pipeline index last read them. */
@@ -262,6 +264,7 @@ export function OpsDashboard({
   initialTab = "now",
   shared = {},
   starting,
+  dataNote = null,
 }: OpsDashboardProps) {
   const searchParams = useSearchParams();
   const [status, setStatus] = useState(initialStatus);
@@ -356,6 +359,8 @@ export function OpsDashboard({
             </Link>
           ))}
         </nav>
+
+        {dataNote ? <p className={styles.dataNote}>{dataNote}</p> : null}
 
         {tab === "now" ? (
           <>
