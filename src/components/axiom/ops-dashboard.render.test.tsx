@@ -513,4 +513,15 @@ describe("OpsDashboard", () => {
       delete (document as { visibilityState?: unknown }).visibilityState;
     }
   });
+
+  it("shows one meta line under the tabs when the page shows a saved copy", () => {
+    const props = { initialStatus: status({}), encodingError: null };
+    render(<OpsDashboard {...props} />);
+    expect(screen.queryByText(/live database not reachable/)).not.toBeInTheDocument();
+    cleanup();
+    const note = "Data from Dec 7, 14:05 UTC; live database not reachable";
+    render(<OpsDashboard {...props} initialTab="programs" panel={<p>bundles</p>} dataNote={note} />);
+    expect(screen.getAllByText(note)).toHaveLength(1);
+    expect(screen.getByText("bundles")).toBeInTheDocument();
+  });
 });

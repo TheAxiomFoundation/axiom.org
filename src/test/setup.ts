@@ -86,3 +86,9 @@ if (typeof window !== "undefined" && typeof window.matchMedia === "undefined") {
   })
 }
 // re-trigger CI run on axiom-landing branch
+
+// /ops reads skip the database for a while after it did not answer, and keep
+// last good copies (src/lib/axiom/ops-live.ts). Start every test fresh.
+import { resetOpsLive } from '@/lib/axiom/ops-live'
+import { beforeEach } from 'vitest'
+beforeEach(() => resetOpsLive())

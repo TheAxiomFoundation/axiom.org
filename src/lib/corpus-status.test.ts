@@ -9,6 +9,7 @@ import {
   supabaseRestUrl,
   type SupabaseRestConfig,
 } from "./corpus-status";
+import { resetOpsLive } from "@/lib/axiom/ops-live";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -259,8 +260,11 @@ describe("getEncodingStatus", () => {
     expect(status.error).not.toContain("access-key");
     expect(status.error).not.toContain("abc123");
 
+    resetOpsLive();
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject("Bearer thrown-string-token")));
-    expect((await getEncodingStatus()).error).toBe("Bearer [redacted]");
+    const thrown = (await getEncodingStatus()).error;
+    expect(thrown).toContain("Bearer [redacted]");
+    expect(thrown).not.toContain("thrown-string-token");
   });
 });
 

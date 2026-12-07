@@ -110,6 +110,13 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   includes the corpus panel's, and the full `/api/ops/flow` answer (no nonempty
   `citation` and no `accepted` parameter) adds workflow health
   (`workflow-health.ts`, 5 minutes).
+  Every `readSupabaseRows` call stops after `OPS_DB_TIMEOUT_MS` (4 s,
+  `src/lib/axiom/ops-live.ts`). A timeout, a network error or a gateway
+  status (502-504, 520-527) means the database did not answer: reads then
+  fail at once for `OPS_DB_RETRY_MS` (30 s), and each `/ops` tab shows the
+  last good copy this server instance holds, with one "Data from <time>"
+  line, or one line that says the database is not reachable. A 404 (no
+  table) or a plain 500 is an answer, not an outage.
 - **Program bundles** (`encodings.program_bundle_documents`): the documents of
   each delivery tier of the 13 core programs (axiom-corpus
   `manifests/program-bundles/<program>.yaml`: screener-level parity and the
