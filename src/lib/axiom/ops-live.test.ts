@@ -140,14 +140,14 @@ describe("opsRead", () => {
 
     const saved = await opsRead("k", async () => down, (r) => r.error);
     expect(saved).toEqual({ value: ok, savedAt: Date.UTC(2026, 11, 7, 14, 5), down: true });
-    expect(savedNote([live, saved])).toBe("Temporarily unavailable. Showing the last saved data, from Dec 7, 14:05 UTC.");
+    expect(savedNote([live, saved])).toBe("We’re doing some maintenance. Showing the last saved data, from Dec 7, 14:05 UTC.");
   });
 
   it("says unreachable, not empty, when there is no saved copy", async () => {
     const read = await opsRead("none", async () => down, (r) => r.error);
     expect(read).toEqual({ value: down, savedAt: null, down: true });
     expect(savedNote([read])).toBeNull();
-    expect(NO_SAVED_COPY).toBe("Temporarily unavailable. Please try again in a few minutes.");
+    expect(NO_SAVED_COPY).toBe("We’re doing some maintenance. Please try again in a few minutes.");
   });
 
   it("passes other errors through without the saved copy", async () => {

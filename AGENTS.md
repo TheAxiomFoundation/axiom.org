@@ -116,8 +116,9 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   520-527) or two timeouts in a row mean the database did not answer: reads
   then fail at once for `OPS_DB_RETRY_MS` (30 s); one slow read alone does
   not. Each `/ops` tab then shows the last good copy this server instance
-  holds, with one "Showing the last saved data" line, or one "Temporarily
-  unavailable" line. A 404 (no table) or a plain 500 is an answer, not an
+  holds, with one "We’re doing some maintenance. Showing the last saved
+  data, from <time>." line, or one "We’re doing some maintenance. Please
+  try again in a few minutes." line. A 404 (no table) or a plain 500 is an answer, not an
   outage.
 - **Program bundles** (`encodings.program_bundle_documents`): the documents of
   each delivery tier of the 13 core programs (axiom-corpus

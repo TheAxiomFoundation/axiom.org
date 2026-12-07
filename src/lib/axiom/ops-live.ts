@@ -6,7 +6,7 @@
  * reads of the next OPS_DB_RETRY_MS fail at once (so a page of serial reads,
  * or the next tab, does not wait again). One slow read alone does not start
  * that window. The page then shows the last good copy this server holds, with
- * its time, or one line that says the data is temporarily unavailable.
+ * its time, or one line that says the site is under maintenance.
  */
 
 /** How long one /ops database read may take by default before it stops waiting. */
@@ -126,12 +126,12 @@ export async function opsRead<T>(
 export function savedNote(reads: Array<Pick<OpsRead<unknown>, "savedAt" | "down">>): string | null {
   const times = reads.filter((r) => r.down && r.savedAt != null).map((r) => r.savedAt as number);
   if (!times.length) return null;
-  return `Temporarily unavailable. Showing the last saved data, from ${formatUtc(Math.min(...times))}.`;
+  return `We’re doing some maintenance. Showing the last saved data, from ${formatUtc(Math.min(...times))}.`;
 }
 
-/** The one line for a tab whose read failed and has no saved copy: the same
- *  words as the site's OutageNote (OUTAGE_NOTE_TEXT in outage-note.tsx). */
-export const NO_SAVED_COPY = "Temporarily unavailable. Please try again in a few minutes.";
+/** The one line for a tab whose read failed and has no saved copy. Both
+ *  lines use the words of the site's OutageNote (outage-note.tsx). */
+export const NO_SAVED_COPY = "We’re doing some maintenance. Please try again in a few minutes.";
 
 function formatUtc(ms: number): string {
   const d = new Date(ms);
