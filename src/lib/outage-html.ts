@@ -9,9 +9,11 @@ const MESSAGE = "This page will be back shortly. Please try again in a few minut
  * The unavailable screen as one self-contained HTML document, for answers
  * that do not go through React: an API URL opened in a browser, and the
  * proxy's 503 for crawlers. It mirrors UnavailableScreen (same words, the
- * site's paper, ink and accent tokens, serif headline) and needs no
- * script to work: Try again is a link to the same address and the page
- * asks again on its own after Retry-After.
+ * site's paper, ink and accent tokens, serif headline): the headline, the
+ * sentence and Try again, nothing else on screen. It needs no script to
+ * work: Try again is a link to the same address and the page asks again on
+ * its own after Retry-After, with no countdown shown. The reference for
+ * support stays in a data attribute.
  */
 
 const esc = (value: string) =>
@@ -34,7 +36,6 @@ export function renderOutageHtml({
   const ref = formatOutageReference({ ...reference, status: reference?.status ?? status });
   // Only a same-origin path may be the retry target.
   const href = retryHref.startsWith("/") && !retryHref.startsWith("//") ? retryHref : "";
-  const minutes = Math.max(1, Math.round(retryAfterSeconds / 60));
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -42,7 +43,7 @@ export function renderOutageHtml({
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta http-equiv="refresh" content="${retryAfterSeconds}">
-<title>Temporarily unavailable · Axiom</title>
+<title>${HEADLINE} · Axiom</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
 :root{--paper:#faf9f6;--paper-elevated:#fff;--ink:#1c1917;--ink-secondary:#57534e;--ink-muted:#78716c;--rule:#e7e5e4;--accent:#92400e;--focus:#92400e}
@@ -52,34 +53,25 @@ body{font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-
 header{border-bottom:1px solid var(--rule);padding:18px 20px}
 header a{font-family:ui-monospace,"JetBrains Mono",Menlo,monospace;font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink);text-decoration:none}
 main{max-width:42rem;margin:0 auto;padding:80px 20px 96px}
-.eyebrow{display:flex;align-items:center;gap:8px;margin:0;font-family:ui-monospace,"JetBrains Mono",Menlo,monospace;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent)}
-.eyebrow::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
-h1{margin:16px 0 0;font-family:Newsreader,Georgia,"Times New Roman",serif;font-weight:400;font-size:clamp(1.75rem,4.2vw,2.5rem);line-height:1.15}
+h1{margin:0;font-family:Newsreader,Georgia,"Times New Roman",serif;font-weight:400;font-size:clamp(1.75rem,4.2vw,2.5rem);line-height:1.15}
 .message{margin:16px 0 0;max-width:36rem;font-size:1.0625rem;line-height:1.65;color:var(--ink-secondary)}
 .actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
 .btn{display:inline-flex;align-items:center;border-radius:4px;padding:.875rem 1.75rem;font-size:.95rem;font-weight:500;text-decoration:none}
 .btn-primary{background:linear-gradient(to right,var(--accent),var(--ink));color:#fff}
-.btn-outline{border:1px solid var(--rule);color:var(--ink)}
 .btn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.auto{margin:16px 0 0;font-size:13px;color:var(--ink-muted)}
-.ref{margin:40px 0 0;font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--ink-muted);overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 <header><a href="/">Axiom</a></header>
 <main>
-<section aria-labelledby="unavailable-title">
+<section aria-labelledby="unavailable-title"${ref ? ` data-reference="${esc(ref)}"` : ""}>
 <div role="alert">
-<p class="eyebrow">Temporarily unavailable</p>
 <h1 id="unavailable-title">${HEADLINE}</h1>
 <p class="message">${MESSAGE}</p>
 </div>
 <div class="actions">
 <a class="btn btn-primary" href="${esc(href)}">Try again</a>
-<a class="btn btn-outline" href="/">Go to the home page</a>
 </div>
-<p class="auto">Trying again in about ${minutes} minute${minutes === 1 ? "" : "s"}.</p>
-${ref ? `<p class="ref">Reference for support: ${esc(ref)}</p>` : ""}
 </section>
 </main>
 </body>

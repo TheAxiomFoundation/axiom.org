@@ -251,9 +251,11 @@ describe("OpsDashboard", () => {
     // A calm line and the status for support; never the raw error text.
     const note = screen.getByTestId("outage-note");
     expect(note).toHaveTextContent(
-      "Temporarily unavailable. Please try again in a few minutes.",
+      "We’re doing some maintenance. Please try again in a few minutes.",
     );
-    expect(note).toHaveTextContent("Reference for support: HTTP 522");
+    // The status for support stays off screen, in a data attribute.
+    expect(note).toHaveAttribute("data-reference", "HTTP 522");
+    expect(note).not.toHaveTextContent(/Reference|522/);
     expect(document.body.textContent).not.toMatch(/Supabase returned|encodings\.encoding_runs/);
   });
 

@@ -39,8 +39,9 @@ describe("TreeNodeList", () => {
       />
     );
     const note = screen.getByRole("status");
-    expect(note).toHaveTextContent("Temporarily unavailable. Please try again in a few minutes.");
-    expect(note).toHaveTextContent("Reference for support: HTTP 522");
+    expect(note).toHaveTextContent("We’re doing some maintenance. Please try again in a few minutes.");
+    expect(note).toHaveAttribute("data-reference", "HTTP 522");
+    expect(note).not.toHaveTextContent(/Reference|522/);
     expect(note).not.toHaveTextContent(/Supabase|current_navigation_nodes/);
   });
 

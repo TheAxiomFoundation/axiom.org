@@ -30,6 +30,9 @@ export interface UnavailableScreenProps {
   /** Retry quietly on a backoff (15 s, 30 s, 60 s, ... 5 min), with no
    *  countdown on screen. */
   autoRetry?: boolean;
+  /** One plain "Go to the home page" link under the button (the route
+   *  error screen; not the root-layout one). */
+  homeLink?: boolean;
   /** Move keyboard focus to the headline when the screen appears. */
   focusOnMount?: boolean;
 }
@@ -48,8 +51,9 @@ function useDocumentVisible(): boolean {
 /**
  * The one "temporarily unavailable" screen, short and plain (owner,
  * 2026-12-07): the headline, one sentence and Try again (retries without a
- * full reload), with a quiet automatic retry on a backoff. Nothing else is
- * on screen: no label, no countdown, no codes. The preformatted reference
+ * full reload), with a quiet automatic retry on a backoff, and at most one
+ * plain home page link. Nothing else is on screen: no label, no countdown,
+ * no codes. The preformatted reference
  * for support stays in a data attribute; an error message, a response body
  * or a stack trace is never rendered.
  */
@@ -61,6 +65,7 @@ export function UnavailableScreen({
   retrying = false,
   attempt = 0,
   autoRetry = true,
+  homeLink = false,
   focusOnMount = variant === "page",
 }: UnavailableScreenProps) {
   const headingId = useId();
@@ -153,6 +158,13 @@ export function UnavailableScreen({
           {buttonLabel}
         </button>
       </div>
+      {homeLink ? (
+        <p className="mt-6 text-[0.95rem]">
+          <a href="/" className="text-[var(--color-ink-secondary)] underline underline-offset-4">
+            Go to the home page
+          </a>
+        </p>
+      ) : null}
     </section>
   );
 }

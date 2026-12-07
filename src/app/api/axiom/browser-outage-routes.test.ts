@@ -70,7 +70,9 @@ describe("/api/axiom/graph/compose during an API outage", () => {
     const response = await compose(BROWSER);
     expect(response.status).toBe(503);
     const html = await response.text();
-    expect(html).toContain("Reference for support: HTTP 503 · mirror_unavailable · request req_5");
+    // The code and request id stay in a data attribute, not on screen.
+    expect(html).toContain('data-reference="HTTP 503 · mirror_unavailable · request req_5"');
+    expect(html).not.toContain("Reference for support");
     expect(html).not.toContain("upstream detail");
   });
 });

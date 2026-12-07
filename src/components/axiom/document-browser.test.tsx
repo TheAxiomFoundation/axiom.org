@@ -218,7 +218,7 @@ describe("AxiomBrowser", () => {
 
       render(<AxiomBrowser segments={["us"]} />);
       expect(screen.getByTestId("outage-note")).toHaveTextContent(
-        "Temporarily unavailable. Please try again in a few minutes."
+        "We’re doing some maintenance. Please try again in a few minutes."
       );
       expect(screen.queryByText(/Failed to connect/)).toBeNull();
     });

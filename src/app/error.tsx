@@ -16,5 +16,5 @@ export default function RouteError({
   reset: () => void;
   unstable_retry?: () => void;
 }) {
-  return <RouteErrorScreen error={error} reset={reset} retry={unstable_retry} />;
+  return <RouteErrorScreen error={error} reset={reset} retry={unstable_retry} homeLink />;
 }

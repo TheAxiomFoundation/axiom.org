@@ -8,6 +8,7 @@ vi.mock("next/navigation", async (original) => ({
 }));
 
 import RouteError from "@/app/error";
+import GlobalError from "@/app/global-error";
 import { _resetRouteErrorRetries, MAX_AUTO_RETRIES } from "./route-error-screen";
 
 beforeEach(() => {
@@ -90,6 +91,52 @@ describe("app/error.tsx", () => {
     expect(retry).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it("gives a path its five automatic tries again after it rendered once", () => {
+    vi.useFakeTimers();
+    pathname = "/us/statute/26/32";
+    const retry = vi.fn();
+    for (let attempt = 0; attempt < MAX_AUTO_RETRIES; attempt++) {
+      render(<RouteError error={serverError("x", "abc")} reset={vi.fn()} unstable_retry={retry} />);
+      act(() => { vi.advanceTimersByTime(300_000); });
+      cleanup();
+    }
+    expect(retry).toHaveBeenCalledTimes(MAX_AUTO_RETRIES);
+    // The route rendered: the screen went away and nothing replaced it.
+    act(() => { vi.advanceTimersByTime(0); });
+    // A later failure starts again at the first quiet retry (15 s).
+    render(<RouteError error={serverError("y", "def")} reset={vi.fn()} unstable_retry={retry} />);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+    act(() => { vi.advanceTimersByTime(15_000); });
+    expect(retry).toHaveBeenCalledTimes(MAX_AUTO_RETRIES + 1);
+  });
+
+  it("counts a failed retry when the boundary keeps the same screen with a new error", () => {
+    vi.useFakeTimers();
+    pathname = "/ops";
+    const retry = vi.fn();
+    const { rerender } = render(<RouteError error={serverError("x", "a1")} reset={vi.fn()} unstable_retry={retry} />);
+    act(() => { vi.advanceTimersByTime(15_000); });
+    expect(retry).toHaveBeenCalledOnce();
+    rerender(<RouteError error={serverError("x", "a2")} reset={vi.fn()} unstable_retry={retry} />);
+    // Second failure: the button waits 2 s and the next quiet retry 30 s.
+    expect(screen.getByRole("button", { name: "Try again in 2 s" })).toBeDisabled();
+    act(() => { vi.advanceTimersByTime(29_000); });
+    expect(retry).toHaveBeenCalledOnce();
+    act(() => { vi.advanceTimersByTime(1_000); });
+    expect(retry).toHaveBeenCalledTimes(2);
+  });
+
+  it("has one plain home page link under the button; the root-layout screen has none", () => {
+    pathname = "/";
+    render(<RouteError error={serverError("x", "1")} reset={vi.fn()} />);
+    expect(screen.getByRole("link", { name: "Go to the home page" })).toHaveAttribute("href", "/");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    cleanup();
+    render(<GlobalError error={serverError("x", "1")} reset={vi.fn()} />);
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("falls back to reset without unstable_retry", () => {

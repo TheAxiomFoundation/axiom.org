@@ -23,7 +23,7 @@ export type ApiFailureKind = "unavailable" | "not_found" | "client";
 // One plain wording for every outage (owner, 2026-12-07). The two names
 // stay so the mapping by error code stays visible.
 export const UNAVAILABLE_MESSAGE =
-  "Temporarily unavailable. Please try again in a few minutes.";
+  "We’re doing some maintenance. Please try again in a few minutes.";
 export const MIRROR_UNAVAILABLE_MESSAGE = UNAVAILABLE_MESSAGE;
 
 /** A failed API request. `message` is always a sentence written for the

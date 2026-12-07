@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UnavailableScreen } from "./unavailable-screen";
 import { RefreshingUnavailable } from "./refreshing-unavailable";
+import { OutageNote } from "./outage-note";
 
 const refresh = vi.fn();
 vi.mock("next/navigation", async (original) => ({
@@ -114,5 +115,19 @@ describe("RefreshingUnavailable", () => {
     } finally {
       Object.defineProperty(window, "location", { configurable: true, value: original });
     }
+  });
+});
+
+describe("OutageNote", () => {
+  it("is one short line, with the saved copy's time when there is one", () => {
+    render(<OutageNote error="Supabase returned 522 for encodings.x" />);
+    const note = screen.getByTestId("outage-note");
+    expect(note).toHaveTextContent(/^We’re doing some maintenance\. Please try again in a few minutes\.$/);
+    expect(note).toHaveAttribute("data-reference", "HTTP 522");
+    cleanup();
+    render(<OutageNote savedFrom="Dec 7, 14:05 UTC" />);
+    expect(screen.getByTestId("outage-note")).toHaveTextContent(
+      /^We’re doing some maintenance\. Showing the last saved data, from Dec 7, 14:05 UTC\.$/,
+    );
   });
 });

@@ -38,7 +38,8 @@ describe("withBrowserOutagePage", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
     const html = await response.text();
     expect(html).toContain("We’re doing some maintenance");
-    expect(html).toContain("Reference for support: HTTP 503 · mirror_unavailable · request req_9");
+    expect(html).toContain('data-reference="HTTP 503 · mirror_unavailable · request req_9"');
+    expect(html).not.toContain("Reference for support");
     expect(html).not.toContain("10.0.0.5");
     expect(html).not.toContain('"status":"error"');
   });
