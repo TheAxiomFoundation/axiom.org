@@ -2,6 +2,7 @@ import { clearReaderCache } from "./reader-cache";
 import { useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import fc from "fast-check";
 import { neighborhood, RuleWorkspace, type WorkspaceView } from "./rule-workspace";
 import type { ProgramGraph, RuleNode } from "./types";
 
@@ -36,6 +37,71 @@ describe("rule workspace", () => {
     rerender(<RuleWorkspace graph={graph} selectedId="result" onSelect={vi.fn()} view="map" onViewChange={vi.fn()} scopeLabel="Test" truncated={false} runReady runUnavailableReason={reason} scenario={null} hasRun={false} stale={false} valueOf={() => undefined} />);
     expect(screen.queryByText(reason)).toBeNull();
     expect(screen.getByRole("button", { name: "Run" })).toBeTruthy();
+  });
+  it("lands a link asking for Run in Run while the run check is still out", () => {
+    window.history.replaceState({}, "", "/app?selection=result&view=run");
+    const onViewChange = vi.fn();
+    const props = { graph, selectedId: "result", onSelect: vi.fn(), view: "map" as WorkspaceView, onViewChange, scopeLabel: "Test", truncated: false, scenario: <p>scenario form</p>, hasRun: false, stale: false, valueOf: () => undefined };
+    const { rerender } = render(<RuleWorkspace {...props} runReady={false} runChecking />);
+    // Not ready is not "cannot run" while the check is out.
+    expect(onViewChange).toHaveBeenCalledWith("run");
+    rerender(<RuleWorkspace {...props} view="run" runReady={false} runChecking />);
+    const views = screen.getByRole("navigation", { name: "Workspace views" });
+    expect(within(views).getByRole("button", { name: "Run" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("heading", { level: 2, name: "Scenario" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Checking whether this scope can run…");
+    expect(screen.queryByText("scenario form")).toBeNull();
+    rerender(<RuleWorkspace {...props} view="run" runReady runChecking={false} />);
+    expect(screen.getByText("scenario form")).toBeInTheDocument();
+    // On another view the check adds no Run tab of its own.
+    rerender(<RuleWorkspace {...props} view="map" runReady={false} runChecking />);
+    expect(within(views).queryByRole("button", { name: "Run" })).toBeNull();
+  });
+  it("records a step out of Run the user takes while the run check is still out", () => {
+    window.history.replaceState({}, "", "/app?selection=result&view=run");
+    function Checking() {
+      const [view, setView] = useState<WorkspaceView>("run");
+      return <RuleWorkspace graph={graph} selectedId="result" onSelect={vi.fn()} view={view} onViewChange={setView} scopeLabel="Test" truncated={false} runReady={false} runChecking scenario={null} hasRun={false} stale={false} valueOf={() => undefined} />;
+    }
+    render(<Checking />);
+    const before = window.history.length;
+    // Leaving a refused Run is a correction; leaving one still checking is
+    // the user's own step, which Back returns from.
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Graph" }));
+    expect(window.history.length).toBe(before + 1);
+    expect(new URLSearchParams(window.location.search).get("view")).toBe("map");
+  });
+  it("keeps a link asking for Run in Run when the check could not answer, and asks again on request", () => {
+    window.history.replaceState({}, "", "/app?selection=result&view=run");
+    const onViewChange = vi.fn(), onRetryRunCheck = vi.fn();
+    const props = { graph, selectedId: "result", onSelect: vi.fn(), onViewChange, scopeLabel: "Test", truncated: false, scenario: <p>scenario form</p>, hasRun: false, stale: false, valueOf: () => undefined, runReady: false, runCheckFailed: true, onRetryRunCheck };
+    const { rerender } = render(<RuleWorkspace {...props} view="map" />);
+    expect(onViewChange).toHaveBeenCalledWith("run");
+    rerender(<RuleWorkspace {...props} view="run" />);
+    expect(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Run" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("status")).toHaveTextContent("The runtime could not check whether this scope can run.");
+    expect(screen.queryByText("scenario form")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetryRunCheck).toHaveBeenCalledOnce();
+  });
+  it("keeps Run reachable from every workspace view during an unanswered recheck after a result", () => {
+    const view = fc.constantFrom<WorkspaceView>("map", "read", "structure");
+    fc.assert(fc.property(view, fc.boolean(), (view, checking) => {
+      const workspace = render(<RuleWorkspace graph={graph} selectedId="result" onSelect={vi.fn()} view={view} onViewChange={vi.fn()} scopeLabel="Test" truncated={false} runReady={false} runChecking={checking} runCheckFailed={!checking} scenario={null} hasRun stale={false} valueOf={() => 0} />);
+      try {
+        const tabs = within(workspace.getByRole("navigation", { name: "Workspace views" }));
+        expect(tabs.getByRole("button", { name: "Run" })).toBeEnabled();
+      } finally {
+        workspace.unmount();
+      }
+    }), { numRuns: 12, examples: [["structure", false]] });
+  });
+  it("falls back to the graph for a link asking for Run in a scope that cannot run", () => {
+    window.history.replaceState({}, "", "/app?selection=result&view=run");
+    const onViewChange = vi.fn();
+    render(<RuleWorkspace graph={graph} selectedId="result" onSelect={vi.fn()} view="structure" onViewChange={onViewChange} scopeLabel="Test" truncated={false} runReady={false} scenario={null} hasRun={false} stale={false} valueOf={() => undefined} />);
+    expect(onViewChange).toHaveBeenCalledWith("map");
+    expect(onViewChange).not.toHaveBeenCalledWith("run");
   });
   it("keeps shared dependencies and relation edges without duplicating a dependency", () => {
     const data = { ...graph, rules: [{ ...graph.rules[0]!, inputDeps: ["shared"], relationDeps: ["people"] }, ...graph.rules.slice(1)] };

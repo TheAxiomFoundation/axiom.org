@@ -159,7 +159,11 @@ describe("ProgramBundle", () => {
     render(<ProgramBundle bundle={withParts} documents={documents} available referenceMs={NOW} />);
     expect(screen.getByRole("heading", { name: "Arizona SNAP" })).toBeInTheDocument();
     // The page sits in the /ops bundles tab; its back link returns to the grid on its program.
-    expect(screen.getByRole("link", { name: "All program bundles" })).toHaveAttribute("href", "/ops?tab=programs&program=snap");
+    // The grid opens on provisions, so the link back from a page counting documents names them.
+    expect(screen.getByRole("link", { name: "All program bundles" })).toHaveAttribute(
+      "href",
+      "/ops?tab=programs&program=snap&count=documents"
+    );
     const matrix = screen.getByRole("table", { name: "Parts of the program by tier" });
     const headers = within(matrix).getAllByRole("columnheader");
     // Both tiers lead with how much is encoded; under the screener tier's, its comparison run.

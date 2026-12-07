@@ -206,6 +206,8 @@ export async function fetchProgramGraph(program: ProgramRef): Promise<ProgramGra
 export interface InputMeta {
   dtypes: Record<string, string>;
   defaults: Record<string, unknown>;
+  /** A bare-name default can be shown only for the sole slot that wrote it. */
+  defaultEntities?: ReadonlyMap<string, string | null>;
   options?: Record<string, number[]>;
   optionLabels?: Record<string, Record<number, string>>;
 }
@@ -228,19 +230,21 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
     };
     const dtypes: Record<string, string> = {};
     const defaults: Record<string, unknown> = {};
+    const defaultEntities = new Map<string, string | null>();
     const options: Record<string, number[]> = {};
     const optionLabels: Record<string, Record<number, string>> = {};
     for (const entity of json.data?.package?.entities ?? []) {
       for (const input of entity.inputs ?? []) {
         dtypes[input.name] = input.dtype ?? "number";
         defaults[input.name] = input.default;
+        defaultEntities.set(input.name, defaultEntities.has(input.name) ? null : entity.entity);
         if (input.choices?.length) {
           options[input.name] = input.choices.map(choice => choice.value);
           optionLabels[input.name] = Object.fromEntries(input.choices.map(choice => [choice.value, choice.label]));
         }
       }
     }
-    return { dtypes, defaults, options, optionLabels };
+    return { dtypes, defaults, defaultEntities, options, optionLabels };
   } catch {
     return { dtypes: {}, defaults: {} };
   }

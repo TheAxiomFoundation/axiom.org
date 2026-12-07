@@ -95,6 +95,7 @@ import {
   containsKey,
   errorRule,
   failureLookups,
+  hostedEncoderRows,
   mergeValidationKey,
   mergeValidationLookups,
   needsLogRead,
@@ -231,17 +232,18 @@ async function readAll(table, select, build = (query) => query) {
 }
 
 const ENCODER_COLUMNS =
-  "id,timestamp,citation,status:outcome->>status,apply_error:outcome->>apply_error,note,generation_attempt_count,estimated_cost_usd,iterations,loop_timing:outcome->encode_loop_timing,file_path,encoder_version";
+  "id,timestamp,citation,status:outcome->>status,apply_error:outcome->>apply_error,note,generation_attempt_count,estimated_cost_usd,iterations,loop_timing:outcome->encode_loop_timing,file_path,encoder_version,data_source";
 
 /** Encoder records, with their Actions run id once axiom-encode's migration 008 adds it. */
 async function readEncoderRuns(since) {
   const read = (columns) =>
     readAll("encoding_runs", columns, (query) => query.gte("timestamp", since).order("timestamp"));
+  // Local batch records belong to no dispatch (see hostedEncoderRows).
   try {
-    return await read(`${ENCODER_COLUMNS},github_run_id`);
+    return hostedEncoderRows(await read(`${ENCODER_COLUMNS},github_run_id`));
   } catch (error) {
     if (!/github_run_id/.test(error.message)) throw error;
-    return read(ENCODER_COLUMNS);
+    return hostedEncoderRows(await read(ENCODER_COLUMNS));
   }
 }
 

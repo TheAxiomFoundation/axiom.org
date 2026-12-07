@@ -99,7 +99,35 @@ describe("buildRunRequestBody", () => {
   });
 });
 
+describe("buildRunRequestBody period", () => {
+  it("sends the month a composed run computes", () => {
+    expect(
+      buildRunRequestBody("us:statutes/42/1396a/xx", null, { age: 30 }, ["out"], undefined, undefined, undefined, "2027-01"),
+    ).toEqual({ root: "us:statutes/42/1396a/xx", facts: { age: 30 }, period: "2027-01", variables: ["out"] });
+  });
+
+  it("leaves the period out when none is set, so the runtime picks its default", () => {
+    expect(buildRunRequestBody("us:statutes/42/1396a/xx", null, {}, [], undefined, undefined, undefined, null)).toEqual({
+      root: "us:statutes/42/1396a/xx",
+      facts: {},
+      variables: [],
+    });
+  });
+
+  it("keeps package programs on their own coordinates", () => {
+    expect(
+      buildRunRequestBody(null, { jurisdiction: "us-co", programId: "snap" }, {}, [], undefined, undefined, undefined, "2027-01"),
+    ).not.toHaveProperty("period");
+  });
+});
+
 describe("scenarioKey (explicit runs only — edits mark staleness)", () => {
+  it("treats a different month as a different run, and no month as before", () => {
+    expect(scenarioKey({ a: 1 }, "2027-01")).not.toBe(scenarioKey({ a: 1 }, "2027-02"));
+    expect(scenarioKey({ a: 1 }, "2027-01")).not.toBe(scenarioKey({ a: 1 }));
+    expect(scenarioKey({ a: 1 }, null)).toBe(scenarioKey({ a: 1 }));
+  });
+
   it("ignores insertion order, catches value and key changes", () => {
     expect(
       scenarioKey({ household_size: 2, member_age: 40 }),
@@ -169,6 +197,23 @@ describe("mergeRunBatches", () => {
       ["snap_asset_limit", 3000],
     ]);
     expect(merged.provenance).toBeNull();
+  });
+
+  it("keeps output certificates with the batch that supplied each merged value", () => {
+    const certificate = (variable: string, file: string) => ({
+      variable, legal_id: `${file}#${variable}`, certificate_id: file, claim: "computed",
+    });
+    const primary = {
+      outputs: { shared: false, bare_primary: false }, trace: [],
+      provenance: { certificates: [certificate("shared", "primary"), certificate("bare_extra", "primary")] },
+    };
+    const extra = {
+      outputs: { shared: true, bare_primary: true, bare_extra: true, certified_extra: true }, trace: [],
+      provenance: { certificates: [certificate("shared", "extra"), certificate("bare_primary", "extra"), certificate("certified_extra", "extra")] },
+    };
+    const merged = mergeRunBatches(primary, extra);
+    expect(merged.outputs).toEqual({ shared: false, bare_primary: false, bare_extra: true, certified_extra: true });
+    expect(merged.provenance?.certificates).toEqual([certificate("shared", "primary"), certificate("certified_extra", "extra")]);
   });
 });
 

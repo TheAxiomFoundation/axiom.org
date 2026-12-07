@@ -1,5 +1,6 @@
 import { fileLegalIdOf } from "./citations";
 import type { LegalId, ProgramGraph } from "./types";
+import type { CalculateProvenance } from "@/lib/axiom/runtime/api";
 
 /**
  * The calculate request for a run: compose mode speaks the
@@ -20,6 +21,9 @@ import type { LegalId, ProgramGraph } from "./types";
  * `instances` carries the scenario's per-request instances (kind → key →
  * answers, e.g. payments) for scopes that allocate them; every kind
  * travels, an empty object included, since `{}` is the answer "none".
+ *
+ * `period` is the month the run computes ("YYYY-MM"), compose mode only.
+ * Omitted, the runtime uses its own default month.
  */
 export function buildRunRequestBody(
   composeFocus: string | null,
@@ -29,6 +33,7 @@ export function buildRunRequestBody(
   people?: Record<string, Record<string, number | boolean>>,
   relations?: Record<string, string[]>,
   instances?: Record<string, Record<string, Record<string, number | boolean>>>,
+  period?: string | null,
 ): Record<string, unknown> {
   if (composeFocus) {
     return {
@@ -38,6 +43,7 @@ export function buildRunRequestBody(
       // Explicit roles travel whole — an empty list is an answer.
       ...(relations ? { relations } : {}),
       ...(instances && Object.keys(instances).length > 0 ? { instances } : {}),
+      ...(period ? { period } : {}),
       variables,
     };
   }
@@ -57,10 +63,14 @@ export function buildRunRequestBody(
  */
 export function scenarioKey(
   scenario: Record<string, number | boolean>,
+  period?: string | null,
 ): string {
-  return JSON.stringify(
+  const key = JSON.stringify(
     Object.entries(scenario).sort(([a], [b]) => a.localeCompare(b)),
   );
+  // A different month is a different question: changing it marks the
+  // results stale exactly like editing a value.
+  return period ? `${key}@${period}` : key;
 }
 
 /**
@@ -88,19 +98,33 @@ export interface RunPayload {
     value: unknown;
     instances?: Array<{ entity_id: string; value: unknown }>;
   }>;
+  provenance?: Pick<CalculateProvenance, "certificates"> | null;
 }
 
 /**
  * Fold a follow-up batch's trace into the primary run. The primary
  * wins every overlap — both batches evaluate the same facts, so an
- * overlap only ever repeats a value the primary already holds.
+ * overlap only ever repeats a value the primary already holds. Keep
+ * each output's certificates from the same batch as its value.
  */
-export function mergeRunBatches<T extends RunPayload>(primary: T, extra: RunPayload): T {
+export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayload {
   const traced = new Set(primary.trace.map((entry) => entry.variable));
+  const provenance = primary.provenance ?? extra.provenance;
   return {
     ...primary,
     outputs: { ...extra.outputs, ...primary.outputs },
     trace: [...primary.trace, ...extra.trace.filter((entry) => !traced.has(entry.variable))],
+    ...(provenance && {
+      provenance: {
+        ...primary.provenance,
+        certificates: [
+          ...(primary.provenance?.certificates ?? [])
+            .filter(({ variable }) => Object.hasOwn(primary.outputs, variable)),
+          ...(extra.provenance?.certificates ?? [])
+            .filter(({ variable }) => Object.hasOwn(extra.outputs, variable) && !Object.hasOwn(primary.outputs, variable)),
+        ],
+      },
+    }),
   };
 }
 

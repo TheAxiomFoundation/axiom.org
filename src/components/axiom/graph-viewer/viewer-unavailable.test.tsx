@@ -81,17 +81,5 @@ it("paces a second Retry when the outage continues", async () => {
   expect(await screen.findByRole("button", { name: /Retry in \d+ s/ })).toBeDisabled();
 });
 
-it("says why Run is absent when only the run check is down, and offers a retry", async () => {
-  vi.mocked(api.fetchComposedGraph).mockResolvedValue({ graph, files: [root], truncated: false });
-  vi.mocked(api.fetchRootCatalog)
-    .mockRejectedValueOnce(new api.ApiRequestError("unavailable", api.MIRROR_UNAVAILABLE_MESSAGE, { status: 503, code: "mirror_unavailable" }))
-    .mockResolvedValue({ inputs: [], relationMembership: "convention", relations: [] });
-  render(<GraphViewerApp />);
-
-  const reason = await screen.findByText(api.MIRROR_UNAVAILABLE_MESSAGE);
-  expect(reason.closest("p")).toHaveTextContent("Run unavailable.");
-  const before = vi.mocked(api.fetchRootCatalog).mock.calls.length;
-  fireEvent.click(within(reason.closest("p")!).getByRole("button", { name: "Retry" }));
-  await waitFor(() => expect(screen.queryByText(api.MIRROR_UNAVAILABLE_MESSAGE)).toBeNull());
-  expect(vi.mocked(api.fetchRootCatalog).mock.calls.length).toBeGreaterThan(before);
-});
+// The run-check outage notice ("could not check whether this scope can run")
+// and its retry are covered in viewer-app.test.tsx.
