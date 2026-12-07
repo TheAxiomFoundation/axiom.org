@@ -11,6 +11,8 @@ const navigation = vi.hoisted(() => ({ total: 0 }) as FakeNavigationIndex);
 // The request headers the page reads, as Next hands them over.
 const incoming = vi.hoisted(() => ({ headers: new Headers() }));
 
+// The corpus reads go through the Data Cache in the app; here they run directly.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn }));
 vi.mock("@/lib/supabase", async (importOriginal) => {
   const { fakeEmptyClient, fakeNavigationCorpus } = await import(
     "@/test/navigation-index-fake"

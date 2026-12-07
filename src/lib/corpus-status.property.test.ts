@@ -13,6 +13,7 @@ import {
   type EncodingStatusRun,
   type LiveEncodingRun,
 } from "./corpus-status";
+import { resetOpsLive } from "@/lib/axiom/ops-live";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -90,6 +91,7 @@ describe("getEncodingStatus properties", () => {
   it("returns what /ops reads, resolved from only the rows it asked for", async () => {
     await fc.assert(
       fc.asyncProperty(scenario, async (s) => {
+        resetOpsLive();
         const { fetchMock, requested } = stubSupabase(s);
         graph.citations = new Set(s.graph);
 
@@ -191,6 +193,7 @@ describe("getEncodingStatus properties", () => {
         scenario,
         fc.constantFrom<500 | 503 | "non-array">(500, 503, "non-array"),
         async (s, failure) => {
+          resetOpsLive();
           stubSupabase(s, failure);
 
           const status = await getEncodingStatus();
@@ -267,17 +270,19 @@ function stubSupabase(s: Scenario, runsFailure?: 500 | 503 | "non-array") {
       if (runsFailure) return json({ message: "down" }, runsFailure);
       return json(runRows(s));
     }
+    // One table's read failing (a 500: PostgREST answering about that query).
+    // A gateway error (503, 522) means the database is down and skips the rest.
     if (table === "live_encoding_runs") {
-      return s.base.liveFails ? json({ message: "down" }, 503) : json(liveRows(s));
+      return s.base.liveFails ? json({ message: "failed" }, 500) : json(liveRows(s));
     }
     if (table === "current_navigation_nodes") {
       return s.base.navFails
-        ? json({ message: "down" }, 503)
+        ? json({ message: "failed" }, 500)
         : json(s.nav.filter((row) => inList.has(row.path)));
     }
     if (table === "current_provisions") {
       return s.base.provisionsFails
-        ? json({ message: "down" }, 503)
+        ? json({ message: "failed" }, 500)
         : json(
             s.provisions.filter(
               (row) => row.citation_path != null && inList.has(row.citation_path)

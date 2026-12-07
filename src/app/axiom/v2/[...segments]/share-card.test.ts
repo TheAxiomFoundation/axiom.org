@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Rule } from "@/lib/supabase";
 
+// The corpus reads go through the Data Cache in the app; here they run directly.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn }));
 vi.mock("@/lib/axiom/section-page", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/axiom/section-page")>()),
   resolveSection: vi.fn(),

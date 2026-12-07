@@ -4,6 +4,7 @@ import { attemptJurisdiction, inScope, parseScope } from "@/lib/axiom/encoding-p
 import { runRows } from "@/lib/axiom/encoding-pipeline-runs";
 import { getCitationMetadata } from "@/lib/corpus-status";
 import { getBundleIndex } from "@/lib/axiom/program-bundles-data";
+import { opsRead } from "@/lib/axiom/ops-live";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,8 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const params = Object.fromEntries(new URL(request.url).searchParams);
   const scope = parseScope(params);
-  const pipeline = await getPipelineAttempts();
+  // When the database does not answer, the last good copy this server holds.
+  const pipeline = (await opsRead("runs:attempts", getPipelineAttempts, (r) => r.error)).value;
   if (!pipeline.available) {
     return NextResponse.json({ error: pipeline.error ?? "pipeline unavailable" }, { status: 503 });
   }

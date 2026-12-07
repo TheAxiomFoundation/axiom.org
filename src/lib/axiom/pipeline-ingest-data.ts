@@ -70,7 +70,7 @@ async function graphql<T>(query: string, variables: Record<string, unknown>, tok
 async function readAll<T>(config: SupabaseRestConfig, table: string, query: Record<string, string>): Promise<T[]> {
   const rows: T[] = [];
   for (let page = 0; page < MAX_ROW_PAGES; page++) {
-    const chunk = await readSupabaseRows<T>(config, "corpus", table, { ...query, limit: String(ROW_PAGE), offset: String(page * ROW_PAGE) }, { fresh: true });
+    const chunk = await readSupabaseRows<T>(config, "corpus", table, { ...query, limit: String(ROW_PAGE), offset: String(page * ROW_PAGE) }, { fresh: true, timeoutMs: REQUEST_TIMEOUT_MS });
     rows.push(...chunk);
     if (chunk.length < ROW_PAGE) return rows;
   }
