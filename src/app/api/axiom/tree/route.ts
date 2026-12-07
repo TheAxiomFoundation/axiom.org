@@ -4,10 +4,11 @@ import {
   NavigationIndexMissingError,
   NavigationIndexUnavailableError,
 } from "@/lib/axiom/navigation-index/read";
+import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const dbJurisdictionId = params.get("jurisdiction") ?? "";
   const hasCitationPaths = params.get("hasCitationPaths") === "1";
@@ -70,3 +71,6 @@ function decodeSegment(segment: string): string {
     return segment;
   }
 }
+
+/** A browser opening this address on a failure gets the unavailable screen. */
+export const GET = withBrowserOutagePage(handleGet);

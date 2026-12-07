@@ -7,6 +7,7 @@ import {
 } from "@/lib/axiom/runtime/relation-roles";
 import { NextResponse } from "next/server";
 import { runtimeProxyGet } from "@/lib/axiom/runtime/api";
+import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 const ROOT_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]+(?:#[\w-]+)?$/;
 
@@ -15,7 +16,7 @@ const ROOT_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]+(?:#[\w-]+)?$/;
  *  the runtime inferred from the compiled artifact — so controls are
  *  typed by the engine's truth, not by name-shape guessing. The source
  *  relations the scenario must answer ride along as `data.relations`. */
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   const root = new URL(request.url).searchParams.get("root")?.trim();
   if (!root || !ROOT_RE.test(root)) {
     return NextResponse.json(
@@ -72,3 +73,6 @@ export async function GET(request: Request) {
     headers: { "cache-control": "public, max-age=300" },
   });
 }
+
+/** A browser opening this address on a failure gets the unavailable screen. */
+export const GET = withBrowserOutagePage(handleGet);

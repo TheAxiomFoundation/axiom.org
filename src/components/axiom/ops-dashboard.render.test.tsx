@@ -245,12 +245,16 @@ describe("OpsDashboard", () => {
     render(
       <OpsDashboard
         initialStatus={null}
-        encodingError="supabase down"
+        encodingError="Supabase returned 522 for encodings.encoding_runs"
       />,
     );
-    expect(
-      screen.getByText(/Encoding telemetry is unavailable — supabase down/),
-    ).toBeInTheDocument();
+    // A calm line and the status for support; never the raw error text.
+    const note = screen.getByTestId("outage-note");
+    expect(note).toHaveTextContent(
+      "Encoding telemetry is not reachable right now. This is on our side. The board recovers on the next refresh.",
+    );
+    expect(note).toHaveTextContent("Reference for support: HTTP 522");
+    expect(document.body.textContent).not.toMatch(/Supabase returned|encodings\.encoding_runs/);
   });
 
   it("says when the last encode is a synced local batch run", () => {

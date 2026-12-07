@@ -487,3 +487,11 @@
     min-height: 70vh;
   }
 }
+
+/* An outage while loading a graph: the site's unavailable screen, as a
+   panel centered where the graph would be. */
+.graph-viewer-root .load-failure-panel{
+  display: flex;
+  justify-content: center;
+  padding: clamp(16px, 6vh, 64px) 16px;
+}

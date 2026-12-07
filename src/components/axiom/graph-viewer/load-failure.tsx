@@ -1,14 +1,9 @@
 import { useEffect, useState } from "react";
+import { UnavailableScreen } from "@/components/unavailable/unavailable-screen";
+import { retryDelaySeconds } from "@/lib/outage";
 import type { LoadFailure } from "./api";
 
-/** Seconds to wait before retry number `attempt` (0 = the first retry). The
- *  first retry is immediate; repeated ones wait 2, 4, 8, 16, then 30 s, so a
- *  visitor who keeps pressing Retry does not add load to a service that is
- *  already down. */
-export function retryDelaySeconds(attempt: number): number {
-  if (attempt <= 0) return 0;
-  return Math.min(30, 2 ** attempt);
-}
+export { retryDelaySeconds };
 
 const TITLES: Record<LoadFailure["kind"], string> = {
   unavailable: "Temporarily unavailable",
@@ -18,9 +13,11 @@ const TITLES: Record<LoadFailure["kind"], string> = {
 };
 
 /**
- * A failed load, said calmly. The visitor reads a plain sentence and a
- * Retry button; the status, error code and request id stay in one small
- * reference line for support. A response body is never rendered.
+ * A failed load, said calmly. An outage (the API or the database did not
+ * answer) shows the site's unavailable screen as a panel where the graph
+ * would be: a headline, the sentence, Try again with backoff, a quiet
+ * automatic retry and one reference line for support. Other failures keep
+ * the compact notice. A response body is never rendered.
  */
 export function LoadFailureNotice({
   failure,
@@ -42,12 +39,22 @@ export function LoadFailureNotice({
     return () => window.clearTimeout(timer);
   }, [remaining]);
 
-  const unavailable = failure.kind === "unavailable";
+  if (failure.kind === "unavailable") {
+    return (
+      <div className="load-failure-panel">
+        <UnavailableScreen
+          variant="panel"
+          headline="The rules graph can’t load right now"
+          message={failure.message}
+          reference={failure.reference}
+          attempt={attempt}
+          onRetry={onRetry}
+        />
+      </div>
+    );
+  }
   return (
-    <div
-      className={`status ${unavailable ? "unavailable" : "error"}`}
-      role={unavailable ? "status" : "alert"}
-    >
+    <div className="status error" role="alert">
       <strong className="status-title">{TITLES[failure.kind]}</strong>
       <span className="status-message">{failure.message}</span>
       <button

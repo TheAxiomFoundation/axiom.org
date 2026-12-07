@@ -13,6 +13,7 @@ import { flowHref, type FlowParams } from "./flow-params";
 import { PipelineEvidence } from "./pipeline-evidence";
 import { ScopeNav } from "./scope-nav";
 import styles from "./flow.module.css";
+import { OutageNote } from "@/components/unavailable/outage-note";
 
 export { flowHref, type FlowParams, type FlowView } from "./flow-params";
 
@@ -97,7 +98,7 @@ export function FlowLine({
         </div>
       </header>
 
-      {error ? <p className={styles.note}>Could not read the event log: {error}</p> : null}
+      {error ? <OutageNote className={styles.note} what="The event log" error={error} /> : null}
 
       {!model.stations.length ? (
         <p className={styles.note}>No events in this window and scope. Choose a longer window or another jurisdiction.</p>
@@ -169,7 +170,7 @@ export function JourneyView({
           </nav>
         ) : null}
 
-        {error ? <p className={styles.note}>Could not read the event log: {error}</p> : null}
+        {error ? <OutageNote className={styles.note} what="The event log" error={error} /> : null}
 
         {detail ? (
           <div className={styles.floor} data-panel="true">

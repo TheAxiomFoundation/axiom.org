@@ -217,7 +217,10 @@ describe("AxiomBrowser", () => {
       });
 
       render(<AxiomBrowser segments={["us"]} />);
-      expect(screen.getByText("Failed to connect")).toBeInTheDocument();
+      expect(screen.getByTestId("outage-note")).toHaveTextContent(
+        "The law index is not reachable right now."
+      );
+      expect(screen.queryByText(/Failed to connect/)).toBeNull();
     });
 
     it("shows empty state", () => {

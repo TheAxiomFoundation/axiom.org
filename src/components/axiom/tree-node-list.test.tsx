@@ -29,16 +29,19 @@ describe("TreeNodeList", () => {
     expect(screen.getByText("Loading...")).toBeInTheDocument();
   });
 
-  it("shows error message", () => {
+  it("says an outage calmly and never shows the raw error", () => {
     render(
       <TreeNodeList
         nodes={[]}
         onNavigate={vi.fn()}
         loading={false}
-        error="Connection failed"
+        error="Supabase returned 522 for corpus.current_navigation_nodes"
       />
     );
-    expect(screen.getByText("Connection failed")).toBeInTheDocument();
+    const note = screen.getByRole("status");
+    expect(note).toHaveTextContent("The law index is not reachable right now. This is on our side.");
+    expect(note).toHaveTextContent("Reference for support: HTTP 522");
+    expect(note).not.toHaveTextContent(/Supabase|current_navigation_nodes/);
   });
 
   it("shows empty state", () => {

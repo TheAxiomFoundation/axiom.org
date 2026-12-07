@@ -553,9 +553,13 @@ describe("AxiomSearch", () => {
     });
     flush(250);
 
+    // A calm sentence; the error text stays in the console.
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("boom");
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Search is not reachable right now. This is on our side."
+      );
     });
+    expect(screen.getByRole("alert")).not.toHaveTextContent("boom");
   });
 
   it("renders <mark> tokens from corpus snippets as styled <mark> elements", async () => {

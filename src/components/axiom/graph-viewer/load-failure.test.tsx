@@ -18,15 +18,17 @@ describe("retry pacing", () => {
 });
 
 describe("LoadFailureNotice", () => {
-  it("says an outage calmly: a status, the sentence, Retry and one reference line", () => {
+  it("shows an outage as the site's unavailable screen: headline, sentence, Try again, one reference line", () => {
     const onRetry = vi.fn();
     render(<LoadFailureNotice failure={unavailable} attempt={0} onRetry={onRetry} />);
-    const notice = screen.getByRole("status");
-    expect(notice).toHaveTextContent("Temporarily unavailable");
-    expect(notice).toHaveTextContent(UNAVAILABLE_MESSAGE);
-    expect(notice).toHaveTextContent("Reference for support: HTTP 503 · mirror_unavailable · request req-123");
+    const screenPanel = screen.getByTestId("unavailable-screen");
+    expect(screenPanel).toHaveAttribute("data-variant", "panel");
+    expect(screen.getByRole("status")).toHaveTextContent("Temporarily unavailable");
+    expect(screen.getByRole("heading", { level: 2, name: "The rules graph can’t load right now" })).toBeInTheDocument();
+    expect(screenPanel).toHaveTextContent(UNAVAILABLE_MESSAGE);
+    expect(screenPanel).toHaveTextContent("Reference for support: HTTP 503 · mirror_unavailable · request req-123");
     expect(screen.queryByRole("alert")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
@@ -34,14 +36,14 @@ describe("LoadFailureNotice", () => {
     vi.useFakeTimers();
     const onRetry = vi.fn();
     render(<LoadFailureNotice failure={unavailable} attempt={1} onRetry={onRetry} />);
-    const button = screen.getByRole("button", { name: "Retry in 2 s" });
+    const button = screen.getByRole("button", { name: "Try again in 2 s" });
     expect(button).toBeDisabled();
     fireEvent.click(button);
     expect(onRetry).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(1000); });
-    expect(screen.getByRole("button", { name: "Retry in 1 s" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Try again in 1 s" })).toBeDisabled();
     act(() => { vi.advanceTimersByTime(1000); });
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledOnce();
   });
 

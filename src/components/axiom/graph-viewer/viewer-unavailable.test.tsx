@@ -59,8 +59,9 @@ it("shows a calm unavailable state for a compose outage, then the graph after Re
     .mockResolvedValueOnce({ graph, files: [root], truncated: false });
   render(<GraphViewerApp />);
 
-  const notice = (await screen.findByText("Temporarily unavailable")).closest(".status")!;
-  expect(notice).toHaveAttribute("role", "status");
+  const notice = await screen.findByTestId("unavailable-screen");
+  expect(within(notice).getByRole("status")).toHaveTextContent("Temporarily unavailable");
+  expect(within(notice).getByRole("heading", { name: "The rules graph can’t load right now" })).toBeInTheDocument();
   expect(notice).toHaveTextContent(api.UNAVAILABLE_MESSAGE);
   expect(notice).toHaveTextContent("Reference for support: HTTP 500 · internal_error · request req-123");
   // Never the raw failure text or a response body.
@@ -68,17 +69,17 @@ it("shows a calm unavailable state for a compose outage, then the graph after Re
   // The original error is in the console for support.
   expect(console.warn).toHaveBeenCalledWith("[axiom] load failed", "HTTP 500 · internal_error · request req-123", expect.any(api.ApiRequestError));
 
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(api.fetchComposedGraph).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(screen.queryByText("Temporarily unavailable")).toBeNull());
+  await waitFor(() => expect(screen.queryByTestId("unavailable-screen")).toBeNull());
 });
 
 it("paces a second Retry when the outage continues", async () => {
   vi.mocked(api.fetchComposedGraph).mockRejectedValue(outage());
   render(<GraphViewerApp />);
-  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
   await waitFor(() => expect(api.fetchComposedGraph).toHaveBeenCalledTimes(2));
-  expect(await screen.findByRole("button", { name: /Retry in \d+ s/ })).toBeDisabled();
+  expect(await screen.findByRole("button", { name: /Try again in \d+ s/ })).toBeDisabled();
 });
 
 // The run-check outage notice ("could not check whether this scope can run")

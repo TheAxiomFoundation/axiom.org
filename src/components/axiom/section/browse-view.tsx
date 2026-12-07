@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RefreshingUnavailable } from "@/components/unavailable/refreshing-unavailable";
 import type { BrowsePageData, EncodedEntry } from "@/lib/axiom/browse-page";
 import { TrackView } from "@/components/axiom/track-view";
 import { baseDirection } from "@/lib/axiom/text-direction";
@@ -67,32 +68,20 @@ export function BrowseUnavailable({
   known?: boolean;
 }) {
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 pt-24 pb-16">
-      <div
-        data-testid="browse-unavailable"
-        className="rounded-md border border-[var(--color-rule)] bg-[var(--color-paper-elevated)] p-8 text-center"
-      >
-        <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-muted)]">
-          {path}
-        </p>
-        <p
-          className="mt-3 text-base text-[var(--color-ink)]"
-          style={{ fontFamily: "var(--f-serif)" }}
-        >
-          Navigation data is temporarily unavailable
-        </p>
-        <p className="mt-2 text-sm text-[var(--color-ink-muted)] leading-relaxed">
-          {known
-            ? "The index didn't answer in time — this level exists, the backend hiccupped."
-            : "The rules database didn't answer in time. This is on our side. Please try again in a few minutes."}
-        </p>
-        <a
-          href={`/${path}`}
-          className="mt-5 inline-block rounded border border-[var(--color-rule)] px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-secondary)] no-underline hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition-colors"
-        >
-          reload
-        </a>
-      </div>
+    <div data-testid="browse-unavailable">
+      <RefreshingUnavailable
+        headline={
+          known
+            ? "This list of laws can’t load right now"
+            : "This law page can’t load right now"
+        }
+        message={
+          known
+            ? "Our law index is not answering. The problem is on our side, not with your connection."
+            : undefined
+        }
+        subject={path}
+      />
     </div>
   );
 }

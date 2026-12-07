@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { runtimeProxyGet } from "@/lib/axiom/runtime/api";
+import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 const SLUG_RE = /^[a-z0-9-]{1,64}$/;
 
 /** Program-graph passthrough for the in-app graph viewer. */
-export async function GET(
+async function handleGet(
   _request: Request,
   context: { params: Promise<{ jurisdiction: string; programId: string }> }
 ) {
@@ -25,3 +26,6 @@ export async function GET(
     headers: { "cache-control": "public, max-age=300" },
   });
 }
+
+/** A browser opening this address on a failure gets the unavailable screen. */
+export const GET = withBrowserOutagePage(handleGet);

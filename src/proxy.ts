@@ -1,5 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, userAgent, type NextFetchEvent } from "next/server";
 import { PUBLIC_PATH_HEADER } from "@/lib/axiom/public-path";
+import { outageHtmlResponse } from "@/lib/outage-html";
+import { corpusLooksDown } from "@/lib/outage-probe";
 
 const SITE_HOST = "axiom.org";
 const APP_HOST = "app.axiom-foundation.org";
@@ -114,7 +116,7 @@ function rewrite(
   return NextResponse.rewrite(target, { request: { headers } });
 }
 
-export function proxy(request: NextRequest) {
+export function proxy(request: NextRequest, event?: NextFetchEvent) {
   const host = cleanHost(request);
   const { pathname } = request.nextUrl;
 
@@ -209,6 +211,23 @@ export function proxy(request: NextRequest) {
   // subdomain-clean bare paths; without this rewrite they 404
   // anywhere the APP_HOST branch above doesn't apply.
   if (APP_ROOT_PREFIX_RE.test(pathname)) {
+    // A crawler asking for a law page while the corpus database is down
+    // gets a real 503 with Retry-After, so the page is neither indexed as
+    // an error nor dropped. The page itself cannot answer 503 (its loading
+    // skeleton commits 200 first). Visitors still get the page, which
+    // shows the unavailable screen or what the cache still has.
+    if (
+      request.method === "GET" &&
+      userAgent(request).isBot &&
+      corpusLooksDown(Date.now(), (work) => event?.waitUntil(work))
+    ) {
+      return outageHtmlResponse({
+        status: 503,
+        headline: "This law page can’t load right now",
+        subject: pathname.slice(1),
+        retryHref: pathname,
+      });
+    }
     const target = request.nextUrl.clone();
     target.pathname = appPagePath(pathname);
     return rewrite(request, target);

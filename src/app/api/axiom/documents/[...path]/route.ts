@@ -9,6 +9,7 @@ import {
   getAxiomDocumentByCitationPath,
   parseAxiomDocumentTreeOptions,
 } from "@/lib/axiom-api";
+import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ export function OPTIONS() {
   return axiomApiOptions();
 }
 
-export async function GET(
+async function handleGet(
   request: NextRequest,
   context: { params: Promise<{ path?: string[] }> }
 ) {
@@ -46,3 +47,6 @@ export async function GET(
   }
 }
 /* v8 ignore stop */
+
+/** A browser opening this address on a failure gets the unavailable screen. */
+export const GET = withBrowserOutagePage(handleGet);
