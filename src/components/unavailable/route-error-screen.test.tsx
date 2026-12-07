@@ -54,7 +54,7 @@ describe("app/error.tsx", () => {
     // The boundary renders again after a failed retry: the next press waits.
     cleanup();
     render(<RouteError error={serverError("x")} reset={reset} unstable_retry={retry} />);
-    expect(screen.getByRole("button", { name: "Try again in 2 s" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
   });
 
   it("marks the page noindex", () => {
@@ -121,7 +121,7 @@ describe("app/error.tsx", () => {
     expect(retry).toHaveBeenCalledOnce();
     rerender(<RouteError error={serverError("x", "a2")} reset={vi.fn()} unstable_retry={retry} />);
     // Second failure: the button waits 2 s and the next quiet retry 30 s.
-    expect(screen.getByRole("button", { name: "Try again in 2 s" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
     act(() => { vi.advanceTimersByTime(29_000); });
     expect(retry).toHaveBeenCalledOnce();
     act(() => { vi.advanceTimersByTime(1_000); });

@@ -33,17 +33,27 @@ describe("LoadFailureNotice", () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
-  it("holds a repeated retry for the backoff, counting down", () => {
+  it("holds a repeated retry for the backoff; the button always reads Try again", () => {
     vi.useFakeTimers();
     const onRetry = vi.fn();
     render(<LoadFailureNotice failure={unavailable} attempt={1} onRetry={onRetry} />);
-    const button = screen.getByRole("button", { name: "Try again in 2 s" });
+    const button = screen.getByRole("button", { name: "Try again" });
     expect(button).toBeDisabled();
     fireEvent.click(button);
     expect(onRetry).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(1000); });
-    expect(screen.getByRole("button", { name: "Try again in 1 s" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
     act(() => { vi.advanceTimersByTime(1000); });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("retries an outage by itself at most five times, then waits for the button", () => {
+    vi.useFakeTimers();
+    const onRetry = vi.fn();
+    render(<LoadFailureNotice failure={unavailable} attempt={5} onRetry={onRetry} />);
+    act(() => { vi.advanceTimersByTime(3_600_000); });
+    expect(onRetry).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledOnce();
   });

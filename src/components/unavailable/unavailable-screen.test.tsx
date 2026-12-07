@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { UnavailableScreen } from "./unavailable-screen";
+import { MAX_AUTO_RETRIES, UnavailableScreen } from "./unavailable-screen";
 import { RefreshingUnavailable } from "./refreshing-unavailable";
 import { OutageNote } from "./outage-note";
 
@@ -64,7 +64,7 @@ describe("UnavailableScreen (page)", () => {
     vi.useFakeTimers();
     const onRetry = vi.fn();
     render(<UnavailableScreen onRetry={onRetry} attempt={2} />);
-    expect(screen.getByRole("button", { name: "Try again in 4 s" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
     act(() => { vi.advanceTimersByTime(59_000); });
     expect(onRetry).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(1_000); });
@@ -84,11 +84,36 @@ describe("UnavailableScreen (page)", () => {
     vi.useFakeTimers();
     const onRetry = vi.fn();
     render(<UnavailableScreen onRetry={onRetry} retrying />);
-    const button = screen.getByRole("button", { name: "Trying again…" });
+    const button = screen.getByRole("button", { name: "Try again" });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("aria-busy", "true");
     act(() => { vi.advanceTimersByTime(60_000); });
     expect(onRetry).not.toHaveBeenCalled();
+  });
+});
+
+describe("automatic retry cap", () => {
+  it("stops retrying by itself after MAX_AUTO_RETRIES failed attempts; the button still works", () => {
+    vi.useFakeTimers();
+    const onRetry = vi.fn();
+    render(<UnavailableScreen onRetry={onRetry} attempt={MAX_AUTO_RETRIES - 1} />);
+    act(() => { vi.advanceTimersByTime(300_000); });
+    expect(onRetry).toHaveBeenCalledOnce();
+    cleanup();
+    onRetry.mockReset();
+    render(<UnavailableScreen onRetry={onRetry} attempt={MAX_AUTO_RETRIES} />);
+    act(() => { vi.advanceTimersByTime(3_600_000); });
+    expect(onRetry).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("caps RefreshingUnavailable at five automatic refreshes", () => {
+    vi.useFakeTimers();
+    render(<RefreshingUnavailable />);
+    // The route never comes back: each refresh counts as a failed attempt.
+    for (let i = 0; i < 10; i++) act(() => { vi.advanceTimersByTime(3_600_000); });
+    expect(refresh).toHaveBeenCalledTimes(MAX_AUTO_RETRIES);
   });
 });
 

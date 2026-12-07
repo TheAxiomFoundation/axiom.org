@@ -80,7 +80,7 @@ it("paces a second Retry when the outage continues", async () => {
   render(<GraphViewerApp />);
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
   await waitFor(() => expect(api.fetchComposedGraph).toHaveBeenCalledTimes(2));
-  expect(await screen.findByRole("button", { name: /Try again in \d+ s/ })).toBeDisabled();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled());
 });
 
 // The run-check outage notice ("could not check whether this scope can run")

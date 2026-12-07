@@ -13,6 +13,9 @@ export const UNAVAILABLE_HEADLINE = "We’re doing some maintenance";
 export const UNAVAILABLE_MESSAGE =
   "This page will be back shortly. Please try again in a few minutes.";
 
+/** Automatic retries before the screen waits for a press of Try again. */
+export const MAX_AUTO_RETRIES = 5;
+
 export interface UnavailableScreenProps {
   /** "page" fills the content area of a route; "panel" sits inside an app. */
   variant?: "page" | "panel";
@@ -28,7 +31,7 @@ export interface UnavailableScreenProps {
   /** Failed retries so far; paces the button and the automatic retry. */
   attempt?: number;
   /** Retry quietly on a backoff (15 s, 30 s, 60 s, ... 5 min), with no
-   *  countdown on screen. */
+   *  countdown on screen, while `attempt` is below MAX_AUTO_RETRIES. */
   autoRetry?: boolean;
   /** One plain "Go to the home page" link under the button (the route
    *  error screen; not the root-layout one). */
@@ -64,10 +67,12 @@ export function UnavailableScreen({
   onRetry,
   retrying = false,
   attempt = 0,
-  autoRetry = true,
+  autoRetry: autoRetryAllowed = true,
   homeLink = false,
   focusOnMount = variant === "page",
 }: UnavailableScreenProps) {
+  // After MAX_AUTO_RETRIES failed attempts only the button retries.
+  const autoRetry = autoRetryAllowed && attempt < MAX_AUTO_RETRIES;
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const visible = useDocumentVisible();
@@ -105,11 +110,6 @@ export function UnavailableScreen({
   const page = variant === "page";
   // A panel sits inside a page that has its own h1.
   const Heading = page ? "h1" : "h2";
-  const buttonLabel = retrying
-    ? "Trying again…"
-    : paced > 0
-      ? `Try again in ${paced} s`
-      : "Try again";
 
   return (
     <section
@@ -155,7 +155,7 @@ export function UnavailableScreen({
           aria-busy={retrying || undefined}
           onClick={onRetry}
         >
-          {buttonLabel}
+          Try again
         </button>
       </div>
       {homeLink ? (

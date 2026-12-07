@@ -3,10 +3,9 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo } from "react";
 import { formatOutageReference } from "@/lib/outage";
-import { UnavailableScreen } from "./unavailable-screen";
+import { MAX_AUTO_RETRIES, UnavailableScreen } from "./unavailable-screen";
 
-/** Automatic retries of a server error before the screen waits for a press. */
-export const MAX_AUTO_RETRIES = 5;
+export { MAX_AUTO_RETRIES };
 
 // Failed retries per path. After a failed retry the boundary may keep this
 // instance (with a new error) or mount a fresh one, so the count lives
@@ -77,7 +76,7 @@ export function RouteErrorScreen({
       <UnavailableScreen
         reference={formatOutageReference({ digest: error.digest })}
         attempt={attempt}
-        autoRetry={!!error.digest && attempt < MAX_AUTO_RETRIES}
+        autoRetry={!!error.digest}
         homeLink={homeLink}
         onRetry={() => {
           failedRetries.set(key, attempt + 1);
