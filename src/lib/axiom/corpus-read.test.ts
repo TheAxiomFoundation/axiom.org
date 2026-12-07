@@ -136,7 +136,7 @@ describe("corpus read fetch", () => {
     expect(dbSkipped()).toBe(false);
   });
 
-  it("does not count the timeout of a read nobody waits for any more", async () => {
+  it("in a hang where every caller gives up first, the second fetch abort starts the window", async () => {
     // Read timeouts that fire when the test says so.
     const timeouts: AbortController[] = [];
     const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
@@ -145,34 +145,32 @@ describe("corpus read fetch", () => {
       return controller.signal;
     });
     const fire = async () => {
-      for (const c of timeouts.splice(0)) c.abort(new DOMException("timed out", "TimeoutError"));
+      timeouts.shift()?.abort(new DOMException("timed out", "TimeoutError"));
       await new Promise((resolve) => setTimeout(resolve, 0));
     };
     const fetchMock = hangingFetch();
     vi.stubGlobal("fetch", fetchMock);
+    // A page view: its caller stops waiting (its own 1.2-4 s limit) and
+    // uses a fallback before the fetch abort, so the unit returns first.
+    const pageView = () =>
+      withCorpusReads(async () => {
+        void client.from("current_provisions").select("*").then(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return "fallback";
+      });
     try {
-      // Two runs that each give up on their read (a section read's own limit).
-      for (let i = 0; i < 2; i++) {
-        const run = await withCorpusReads(async () => {
-          void client.from("current_provisions").select("*").then(() => undefined);
-          await new Promise((resolve) => setTimeout(resolve, 5));
-          return null;
-        });
-        expect(run.degraded).toBe(true);
-      }
+      expect((await pageView()).degraded).toBe(true);
+      expect((await pageView()).degraded).toBe(true);
       expect(fetchMock).toHaveBeenCalledTimes(2);
       await fire();
       expect(dbSkipped()).toBe(false);
-
-      // The same two timeouts while the corpus read still waits do count.
-      const waited = withCorpusReads(() =>
-        Promise.all([client.from("current_provisions").select("*"), client.from("current_navigation_nodes").select("*")])
-      );
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      expect(fetchMock).toHaveBeenCalledTimes(4);
       await fire();
-      expect((await waited).degraded).toBe(true);
       expect(dbSkipped()).toBe(true);
+
+      // The next page view makes no database request.
+      const next = await withCorpusReads(() => client.from("current_navigation_nodes").select("*"));
+      expect(next.degraded).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     } finally {
       spy.mockRestore();
     }

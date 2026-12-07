@@ -8,9 +8,9 @@
  * - Every database read made inside a corpus read (`corpusRead`) stops
  *   after OPS_DB_TIMEOUT_MS and shares the skip window of ops-live.ts:
  *   after a network error, a gateway status or two timeouts in a row,
- *   reads fail at once for OPS_DB_RETRY_MS. The timeout of a read that the
- *   corpus read no longer waits for does not count. A read that gets no
- *   answer is not retried by the client either.
+ *   reads fail at once for OPS_DB_RETRY_MS. Every fetch timeout counts,
+ *   also of a read whose caller already used its fallback. A read that
+ *   gets no answer is not retried by the client either.
  * - `corpusRead` keeps its result in the Data Cache per citation path, so
  *   a repeated view of a page reads nothing. A result built while a read
  *   failed, timed out or was skipped is returned to that request only and
@@ -68,8 +68,6 @@ interface ReadScope {
   failed: boolean;
   /** Reads started and not yet answered. */
   pending: number;
-  /** The corpus read returned: a read still running is no longer waited for. */
-  done: boolean;
 }
 
 const scopes = new AsyncLocalStorage<ReadScope>();
@@ -125,11 +123,11 @@ export async function corpusReadFetch(
     // A DOMException is not always an Error instance (another realm).
     const name = typeof error === "object" && error !== null && "name" in error ? String(error.name) : "";
     // The caller's own abort is not an outage. A network error is; a
-    // timeout counts toward two in a row, unless nobody waits for the read
-    // any more (the corpus read already returned).
+    // timeout counts toward two in a row, also when the caller already gave
+    // up on the read (in a hang every caller does, before the fetch abort).
     if (!init?.signal?.aborted) {
       if (name !== "TimeoutError") markDbUnreachable();
-      else if (!scope.done) noteDbTimeout();
+      else noteDbTimeout();
     }
     throw abortError(
       `${DB_UNREACHABLE}: ${name === "TimeoutError" ? `no answer within ${OPS_DB_TIMEOUT_MS / 1000} s` : String(error)}`
@@ -169,16 +167,11 @@ export async function withCorpusReads<T>(
   read: () => PromiseLike<T>,
   now: () => number = performance.now.bind(performance)
 ): Promise<CorpusReadRun<T>> {
-  const scope: ReadScope = { failed: false, pending: 0, done: false };
+  const scope: ReadScope = { failed: false, pending: 0 };
   const started = now();
   // Awaited inside the scope: a query builder starts its request when it
   // is awaited, and that must happen where the scope is visible.
-  let value: T;
-  try {
-    value = await scopes.run(scope, async () => await read());
-  } finally {
-    scope.done = true;
-  }
+  const value = await scopes.run(scope, async () => await read());
   return {
     value,
     degraded: scope.failed || scope.pending > 0,
