@@ -517,9 +517,9 @@ describe("OpsDashboard", () => {
   it("shows one meta line under the tabs when the page shows a saved copy", () => {
     const props = { initialStatus: status({}), encodingError: null };
     render(<OpsDashboard {...props} />);
-    expect(screen.queryByText(/Temporarily unavailable/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Showing the last saved data/)).not.toBeInTheDocument();
     cleanup();
-    const note = "Temporarily unavailable. Showing the last saved data, from Dec 7, 14:05 UTC.";
+    const note = "We’re doing some maintenance. Showing the last saved data, from Dec 7, 14:05 UTC.";
     render(<OpsDashboard {...props} initialTab="programs" panel={<p>bundles</p>} dataNote={note} />);
     expect(screen.getAllByText(note)).toHaveLength(1);
     expect(screen.getByText("bundles")).toBeInTheDocument();
