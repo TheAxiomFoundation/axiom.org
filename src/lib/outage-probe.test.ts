@@ -50,11 +50,17 @@ describe("corpusLooksDown", () => {
     expect(probe).toHaveBeenCalledOnce();
   });
 
-  it("stops trusting an old down result", async () => {
+  it("keeps a down result until a newer probe says up", async () => {
     const scheduled: Array<Promise<unknown>> = [];
-    await corpusLooksDown(0, (work) => scheduled.push(work), async () => true);
+    corpusLooksDown(0, (work) => scheduled.push(work), async () => true);
     await Promise.all(scheduled);
-    const never = vi.fn(() => new Promise<boolean>(() => {}));
-    expect(corpusLooksDown(Date.now() + 61_000, () => {}, never)).toBe(false);
+    const recovered = vi.fn(async () => false);
+    // Ten minutes later: still down while the new probe runs...
+    expect(corpusLooksDown(Date.now() + 600_000, (work) => scheduled.push(work), recovered)).toBe(true);
+    expect(recovered).toHaveBeenCalledOnce();
+    await Promise.all(scheduled);
+    // ...and up once it answers.
+    expect(corpusLooksDown(Date.now() + 600_000, () => {}, recovered)).toBe(false);
   });
+
 });

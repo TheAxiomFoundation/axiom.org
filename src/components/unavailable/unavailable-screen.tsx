@@ -3,6 +3,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { autoRetryDelaySeconds, retryDelaySeconds } from "@/lib/outage";
 
+// The site's font variables with explicit fallbacks: inside the app the
+// shorthand tokens can resolve to nothing and fall back to the app's font.
+const SERIF = "var(--font-serif, Georgia), Georgia, \"Times New Roman\", serif";
+const MONO = "var(--font-mono, ui-monospace), ui-monospace, Menlo, monospace";
+
 export interface StillWorksLink {
   label: string;
   href: string;
@@ -128,7 +133,7 @@ export function UnavailableScreen({
       }
     >
       <div role={page ? "alert" : "status"}>
-        <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-[var(--color-accent)]">
+        <p style={{ fontFamily: MONO }} className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-[var(--color-accent)]">
           <span
             aria-hidden
             className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--color-accent)] motion-safe:animate-pulse"
@@ -139,10 +144,10 @@ export function UnavailableScreen({
           id={headingId}
           ref={headingRef}
           tabIndex={-1}
-          className={`mt-4 text-[var(--color-ink)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus-ring)] focus-visible:ring-offset-4 focus-visible:ring-offset-[var(--color-paper)] ${
+          className={`mt-4 text-[var(--color-ink)] outline-none ${
             page ? "text-[clamp(1.75rem,4.2vw,2.5rem)] leading-[1.15]" : "text-[1.5rem] leading-tight"
           }`}
-          style={{ fontFamily: "var(--f-serif)", fontWeight: 400 }}
+          style={{ fontFamily: SERIF, fontWeight: 400 }}
         >
           {headline}
         </Heading>
@@ -156,7 +161,7 @@ export function UnavailableScreen({
       </div>
 
       {subject ? (
-        <p className="mt-5 inline-block max-w-full break-words rounded border border-[var(--color-rule)] bg-[var(--color-paper-elevated)] px-2.5 py-1 font-mono text-[12px] text-[var(--color-ink-secondary)]">
+        <p style={{ fontFamily: MONO }} className="mt-5 inline-block max-w-full break-words rounded border border-[var(--color-rule)] bg-[var(--color-paper-elevated)] px-2.5 py-1 text-[12px] text-[var(--color-ink-secondary)]">
           {subject}
         </p>
       ) : null}
@@ -192,7 +197,7 @@ export function UnavailableScreen({
 
       {stillWorks && stillWorks.length > 0 ? (
         <div className="mt-10 border-t border-[var(--color-rule)] pt-6">
-          <Subheading className="font-mono text-[11px] font-normal uppercase tracking-[0.18em] text-[var(--color-ink-muted)]">
+          <Subheading style={{ fontFamily: MONO }} className="text-[11px] font-normal uppercase tracking-[0.18em] text-[var(--color-ink-muted)]">
             Still working
           </Subheading>
           <p className="mt-2 text-[0.95rem] leading-relaxed text-[var(--color-ink-secondary)]">
@@ -211,7 +216,7 @@ export function UnavailableScreen({
       ) : null}
 
       {reference ? (
-        <p className="mt-8 break-words font-mono text-[11px] text-[var(--color-ink-muted)]">
+        <p style={{ fontFamily: MONO }} className="mt-8 break-words text-[11px] text-[var(--color-ink-muted)]">
           Reference for support: {reference}
         </p>
       ) : null}

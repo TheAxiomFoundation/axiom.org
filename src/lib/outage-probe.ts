@@ -18,8 +18,6 @@ const PROBE_TIMEOUT_MS = 2500;
 /** How long a result stands before the next request starts a new probe. */
 const UP_FRESH_MS = 30_000;
 const DOWN_FRESH_MS = 10_000;
-/** A "down" result older than this is no longer trusted at all. */
-const DOWN_TRUST_MS = 60_000;
 
 interface ProbeState {
   down: boolean;
@@ -87,5 +85,8 @@ export function corpusLooksDown(
       });
     schedule(inflight);
   }
-  return Boolean(state?.down && now - state.at < DOWN_TRUST_MS);
+  // A down result stands until a newer probe says up: a stale one has
+  // already started that probe, and on a quiet instance expiring it would
+  // hand the next crawler a 200 error page instead.
+  return Boolean(state?.down);
 }
