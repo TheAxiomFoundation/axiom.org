@@ -7,8 +7,10 @@
  *
  * - Every database read made inside a corpus read (`corpusRead`) stops
  *   after OPS_DB_TIMEOUT_MS and shares the skip window of ops-live.ts:
- *   after one read gets no answer, reads fail at once for OPS_DB_RETRY_MS.
- *   A read that gets no answer is not retried by the client either.
+ *   after a network error, a gateway status or two timeouts in a row,
+ *   reads fail at once for OPS_DB_RETRY_MS. The timeout of a read that the
+ *   corpus read no longer waits for does not count. A read that gets no
+ *   answer is not retried by the client either.
  * - `corpusRead` keeps its result in the Data Cache per citation path, so
  *   a repeated view of a page reads nothing. A result built while a read
  *   failed, timed out or was skipped is returned to that request only and
@@ -27,6 +29,8 @@ import {
   dbSkipped,
   isUnreachableStatus,
   markDbUnreachable,
+  noteDbAnswered,
+  noteDbTimeout,
 } from "./ops-live";
 
 /** Tag on every cached corpus read: `revalidateTag(CORPUS_PAGE_TAG)` drops them all. */
@@ -64,6 +68,8 @@ interface ReadScope {
   failed: boolean;
   /** Reads started and not yet answered. */
   pending: number;
+  /** The corpus read returned: a read still running is no longer waited for. */
+  done: boolean;
 }
 
 const scopes = new AsyncLocalStorage<ReadScope>();
@@ -99,8 +105,14 @@ export async function corpusReadFetch(
     if (isUnreachableStatus(response.status)) {
       scope.failed = true;
       markDbUnreachable();
-    } else if (response.status >= 500 || response.status === 429) {
-      scope.failed = true;
+    } else {
+      noteDbAnswered();
+      // Any error status but "no row" (404, 406 for .single()) may have
+      // left the page without data: never cache it (a 401 or 403 would
+      // otherwise cache empty lists).
+      if (response.status >= 400 && response.status !== 404 && response.status !== 406) {
+        scope.failed = true;
+      }
     }
     const empty = response.status === 204 || response.status === 205 || response.status === 304;
     return new Response(empty ? null : body, {
@@ -110,9 +122,15 @@ export async function corpusReadFetch(
     });
   } catch (error) {
     scope.failed = true;
-    // The caller's own abort is not an outage; a timeout or a network error is.
-    if (!init?.signal?.aborted) markDbUnreachable();
-    const name = error instanceof Error ? error.name : "";
+    // A DOMException is not always an Error instance (another realm).
+    const name = typeof error === "object" && error !== null && "name" in error ? String(error.name) : "";
+    // The caller's own abort is not an outage. A network error is; a
+    // timeout counts toward two in a row, unless nobody waits for the read
+    // any more (the corpus read already returned).
+    if (!init?.signal?.aborted) {
+      if (name !== "TimeoutError") markDbUnreachable();
+      else if (!scope.done) noteDbTimeout();
+    }
     throw abortError(
       `${DB_UNREACHABLE}: ${name === "TimeoutError" ? `no answer within ${OPS_DB_TIMEOUT_MS / 1000} s` : String(error)}`
     );
@@ -151,11 +169,16 @@ export async function withCorpusReads<T>(
   read: () => PromiseLike<T>,
   now: () => number = performance.now.bind(performance)
 ): Promise<CorpusReadRun<T>> {
-  const scope: ReadScope = { failed: false, pending: 0 };
+  const scope: ReadScope = { failed: false, pending: 0, done: false };
   const started = now();
   // Awaited inside the scope: a query builder starts its request when it
   // is awaited, and that must happen where the scope is visible.
-  const value = await scopes.run(scope, async () => await read());
+  let value: T;
+  try {
+    value = await scopes.run(scope, async () => await read());
+  } finally {
+    scope.done = true;
+  }
   return {
     value,
     degraded: scope.failed || scope.pending > 0,
@@ -164,8 +187,12 @@ export async function withCorpusReads<T>(
 }
 
 class NotCached<T> extends Error {
-  constructor(readonly result: CorpusReadRun<T>) {
+  declare readonly result: CorpusReadRun<T>;
+  constructor(result: CorpusReadRun<T>) {
     super("corpus read not cached");
+    // Not enumerable: Next logs this error when a stale entry fails to
+    // refresh, and the log line must not carry the whole page's data.
+    Object.defineProperty(this, "result", { value: result, enumerable: false });
   }
 }
 

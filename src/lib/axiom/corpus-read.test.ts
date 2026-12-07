@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // kept per key, and a callback that throws keeps nothing.
 const cacheStore = vi.hoisted(() => new Map<string, unknown>());
 const cacheCalls = vi.hoisted(() => [] as Array<{ key: string[]; tags?: string[]; revalidate?: number | false }>);
+const cacheErrors = vi.hoisted(() => [] as unknown[]);
 vi.mock("next/cache", () => ({
   unstable_cache:
     <T,>(fn: () => Promise<T>, key: string[], options: { tags?: string[]; revalidate?: number | false }) =>
@@ -12,12 +13,19 @@ vi.mock("next/cache", () => ({
       cacheCalls.push({ key, ...options });
       const id = JSON.stringify(key);
       if (cacheStore.has(id)) return cacheStore.get(id) as T;
-      const value = await fn();
+      let value: T;
+      try {
+        value = await fn();
+      } catch (error) {
+        cacheErrors.push(error);
+        throw error;
+      }
       cacheStore.set(id, value);
       return value;
     },
 }));
 
+import { inspect } from "node:util";
 import { clientFetch } from "@/lib/supabase";
 import {
   CORPUS_PAGE_TAG,
@@ -55,6 +63,7 @@ const client = createClient("https://db.example.test", "anon-key", {
 beforeEach(() => {
   cacheStore.clear();
   cacheCalls.length = 0;
+  cacheErrors.length = 0;
 });
 
 afterEach(() => {
@@ -84,7 +93,7 @@ describe("corpus read fetch", () => {
     expect(fetchMock).toHaveBeenCalledWith("https://db.example.test/rest/v1/x", init);
   });
 
-  it("stops a read after OPS_DB_TIMEOUT_MS, does not retry it, and skips the database after", async () => {
+  it("stops a read after OPS_DB_TIMEOUT_MS and does not retry it; one slow read does not skip the database", async () => {
     vi.useFakeTimers();
     const fetchMock = hangingFetch();
     vi.stubGlobal("fetch", fetchMock);
@@ -101,16 +110,72 @@ describe("corpus read fetch", () => {
     // no answer is not asked three more times.
     await vi.advanceTimersByTimeAsync(10_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(dbSkipped()).toBe(false);
+  });
+
+  it("skips the database after two timeouts in a row, then asks again after the window", async () => {
+    vi.useFakeTimers();
+    const fetchMock = hangingFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const pending = withCorpusReads(() =>
+      Promise.all([client.from("current_provisions").select("*"), client.from("current_navigation_nodes").select("*")])
+    );
+    await vi.advanceTimersByTimeAsync(OPS_DB_TIMEOUT_MS + 100);
+    expect((await pending).degraded).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
     // The next read of any render fails at once, without a request.
     expect(dbSkipped()).toBe(true);
     const next = await withCorpusReads(() => client.from("current_navigation_nodes").select("*"));
     expect(next.degraded).toBe(true);
     expect(next.value.error?.message).toContain(DB_UNREACHABLE);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
     await vi.advanceTimersByTimeAsync(OPS_DB_RETRY_MS);
     expect(dbSkipped()).toBe(false);
+  });
+
+  it("does not count the timeout of a read nobody waits for any more", async () => {
+    // Read timeouts that fire when the test says so.
+    const timeouts: AbortController[] = [];
+    const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+      const controller = new AbortController();
+      timeouts.push(controller);
+      return controller.signal;
+    });
+    const fire = async () => {
+      for (const c of timeouts.splice(0)) c.abort(new DOMException("timed out", "TimeoutError"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    const fetchMock = hangingFetch();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      // Two runs that each give up on their read (a section read's own limit).
+      for (let i = 0; i < 2; i++) {
+        const run = await withCorpusReads(async () => {
+          void client.from("current_provisions").select("*").then(() => undefined);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          return null;
+        });
+        expect(run.degraded).toBe(true);
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await fire();
+      expect(dbSkipped()).toBe(false);
+
+      // The same two timeouts while the corpus read still waits do count.
+      const waited = withCorpusReads(() =>
+        Promise.all([client.from("current_provisions").select("*"), client.from("current_navigation_nodes").select("*")])
+      );
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      await fire();
+      expect((await waited).degraded).toBe(true);
+      expect(dbSkipped()).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("does not retry a network error either", async () => {
@@ -125,7 +190,7 @@ describe("corpus read fetch", () => {
     expect(dbSkipped()).toBe(true);
   });
 
-  it("calls a gateway error degraded and unreachable, a 500 degraded only, and a 400 or 404 an answer", async () => {
+  it("calls a gateway error degraded and unreachable, another error status degraded only, and a 404 or 406 an answer", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ message: "origin" }, 522)));
     expect((await withCorpusReads(() => client.from("current_provisions").select("*"))).degraded).toBe(true);
     expect(dbSkipped()).toBe(true);
@@ -135,8 +200,15 @@ describe("corpus read fetch", () => {
     expect((await withCorpusReads(() => client.from("current_provisions").select("*"))).degraded).toBe(true);
     expect(dbSkipped()).toBe(false);
 
-    for (const status of [400, 404]) {
+    // A 401 or 403 (a key or grant problem) would otherwise cache empty lists.
+    for (const status of [400, 401, 403, 429]) {
       vi.stubGlobal("fetch", vi.fn(async () => json({ message: "bad" }, status)));
+      expect((await withCorpusReads(() => client.from("current_provisions").select("*"))).degraded).toBe(true);
+      expect(dbSkipped()).toBe(false);
+    }
+
+    for (const status of [404, 406]) {
+      vi.stubGlobal("fetch", vi.fn(async () => json({ message: "no rows" }, status)));
       expect((await withCorpusReads(() => client.from("current_provisions").select("*"))).degraded).toBe(false);
     }
   });
@@ -209,6 +281,17 @@ describe("corpusRead", () => {
     expect(await corpusRead(["resolve", "us"], read, { revalidate: 60 })).toEqual({ value: [], degraded: false });
     expect(cacheStore.size).toBe(0);
     now.mockRestore();
+  });
+
+  it("keeps the page data out of the error Next logs for an uncached result", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({}, 522)));
+    const big = "x".repeat(10_000);
+    const read = vi.fn(async () => ({ big, rows: (await client.from("current_provisions").select("*")).data }));
+    expect((await corpusRead(["resolve", "us"], read, { revalidate: 60 })).value.big).toBe(big);
+    expect(cacheErrors).toHaveLength(1);
+    const error = cacheErrors[0] as object;
+    expect(Object.keys(error)).not.toContain("result");
+    expect(inspect(error)).not.toContain(big);
   });
 
   it("does not cache a value the caller marks uncacheable", async () => {
