@@ -6,7 +6,6 @@ import { autoRetryDelaySeconds, retryDelaySeconds } from "@/lib/outage";
 // The site's font variables with explicit fallbacks: inside the app the
 // shorthand tokens can resolve to nothing and fall back to the app's font.
 const SERIF = "var(--font-serif, Georgia), Georgia, \"Times New Roman\", serif";
-const MONO = "var(--font-mono, ui-monospace), ui-monospace, Menlo, monospace";
 
 /** One wording on every surface (owner, 2026-12-07): no mention of what is
  *  down or why. Shared with the standalone HTML page (outage-html.ts). */
@@ -20,14 +19,16 @@ export interface UnavailableScreenProps {
   /** The page the visitor asked for (a citation path). Not shown; kept in
    *  the accessible text so a screen reader names the page. */
   subject?: string | null;
-  /** Preformatted reference for support (see formatOutageReference). */
+  /** Preformatted reference for support (see formatOutageReference). Not
+   *  shown: kept in a data attribute only, no internal codes on screen. */
   reference?: string | null;
   onRetry: () => void;
   /** True while a retry is in flight. */
   retrying?: boolean;
   /** Failed retries so far; paces the button and the automatic retry. */
   attempt?: number;
-  /** Retry quietly on a backoff (15 s, 30 s, 60 s, ... 5 min). */
+  /** Retry quietly on a backoff (15 s, 30 s, 60 s, ... 5 min), with no
+   *  countdown on screen. */
   autoRetry?: boolean;
   /** Move keyboard focus to the headline when the screen appears. */
   focusOnMount?: boolean;
@@ -45,11 +46,12 @@ function useDocumentVisible(): boolean {
 }
 
 /**
- * The one "temporarily unavailable" screen: the headline, one short
- * sentence, Try again (retries without a full reload), Go to the home page,
- * a quiet automatic retry with backoff, and one small reference line for
- * support at the bottom. It never renders an error message, a response
- * body or a stack trace: callers pass only the preformatted reference.
+ * The one "temporarily unavailable" screen, short and plain (owner,
+ * 2026-12-07): the headline, one sentence and Try again (retries without a
+ * full reload), with a quiet automatic retry on a backoff. Nothing else is
+ * on screen: no label, no countdown, no codes. The preformatted reference
+ * for support stays in a data attribute; an error message, a response body
+ * or a stack trace is never rendered.
  */
 export function UnavailableScreen({
   variant = "page",
@@ -109,6 +111,7 @@ export function UnavailableScreen({
       aria-labelledby={headingId}
       data-testid="unavailable-screen"
       data-variant={variant}
+      data-reference={reference ?? undefined}
       className={
         page
           ? "mx-auto w-full max-w-2xl px-5 pt-20 pb-24 md:pt-28"
@@ -116,18 +119,11 @@ export function UnavailableScreen({
       }
     >
       <div role={page ? "alert" : "status"}>
-        <p style={{ fontFamily: MONO }} className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-[var(--color-accent)]">
-          <span
-            aria-hidden
-            className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--color-accent)] motion-safe:animate-pulse"
-          />
-          Temporarily unavailable
-        </p>
         <Heading
           id={headingId}
           ref={headingRef}
           tabIndex={-1}
-          className={`mt-4 text-[var(--color-ink)] outline-none ${
+          className={`text-[var(--color-ink)] outline-none ${
             page ? "text-[clamp(1.75rem,4.2vw,2.5rem)] leading-[1.15]" : "text-[1.5rem] leading-tight"
           }`}
           style={{ fontFamily: SERIF, fontWeight: 400 }}
@@ -156,29 +152,7 @@ export function UnavailableScreen({
         >
           {buttonLabel}
         </button>
-        <a
-          href="/"
-          className={`btn-outline no-underline ${page ? "" : "!px-5 !py-2.5 !text-[0.9rem]"}`}
-        >
-          Go to the home page
-        </a>
       </div>
-
-      {autoRetry ? (
-        <p className="mt-4 text-[13px] text-[var(--color-ink-muted)]" aria-live="polite">
-          {retrying
-            ? "Checking again…"
-            : !visible
-              ? "Automatic retry is paused while this tab is in the background."
-              : `Trying again in ${auto} s.`}
-        </p>
-      ) : null}
-
-      {reference ? (
-        <p style={{ fontFamily: MONO }} className="mt-10 break-words text-[11px] text-[var(--color-ink-muted)]">
-          Reference for support: {reference}
-        </p>
-      ) : null}
     </section>
   );
 }

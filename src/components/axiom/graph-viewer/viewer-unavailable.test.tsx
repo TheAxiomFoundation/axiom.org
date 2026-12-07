@@ -60,10 +60,11 @@ it("shows a calm unavailable state for a compose outage, then the graph after Re
   render(<GraphViewerApp />);
 
   const notice = await screen.findByTestId("unavailable-screen");
-  expect(within(notice).getByRole("status")).toHaveTextContent("Temporarily unavailable");
   expect(within(notice).getByRole("heading", { name: "We’re doing some maintenance" })).toBeInTheDocument();
   expect(notice).toHaveTextContent("This page will be back shortly. Please try again in a few minutes.");
-  expect(notice).toHaveTextContent("Reference for support: HTTP 500 · internal_error · request req-123");
+  // The reference stays off screen, in a data attribute for support.
+  expect(notice).toHaveAttribute("data-reference", "HTTP 500 · internal_error · request req-123");
+  expect(notice).not.toHaveTextContent(/Reference|req-123/);
   // Never the raw failure text or a response body.
   expect(document.body.textContent).not.toMatch(/compose request failed|"status":"error"|ApiRequestError/);
   // The original error is in the console for support.

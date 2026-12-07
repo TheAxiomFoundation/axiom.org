@@ -17,19 +17,21 @@ afterEach(() => {
 });
 
 describe("UnavailableScreen (page)", () => {
-  it("says it plainly: an alert with the headline, one sentence, Try again and the home page", () => {
+  it("says it plainly: an alert with the headline, one sentence and Try again, nothing else", () => {
     render(<UnavailableScreen subject="us-ca/statute/wic/14717.2/c" onRetry={vi.fn()} />);
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Temporarily unavailable");
     expect(alert).toHaveTextContent("We’re doing some maintenance");
     expect(alert).toHaveTextContent("This page will be back shortly. Please try again in a few minutes.");
     // The path is not shown; it stays in the accessible text only.
     expect(screen.getByText("Page: us-ca/statute/wic/14717.2/c")).toHaveClass("sr-only");
     expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
-    expect(screen.getByRole("link", { name: "Go to the home page" })).toHaveAttribute("href", "/");
-    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+    expect(screen.getByTestId("unavailable-screen")).toHaveTextContent(
+      "We’re doing some maintenanceThis page will be back shortly. Please try again in a few minutes.Page: us-ca/statute/wic/14717.2/cTry again",
+      { normalizeWhitespace: true },
+    );
     expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
-    expect(document.body.textContent).not.toMatch(/database|our side|connection|Still working/);
+    expect(document.body.textContent).not.toMatch(/database|our side|connection|Still working|Temporarily unavailable|Trying again in|Reference/);
   });
 
   it("moves focus to the headline so keyboard and screen reader users land on it", () => {
@@ -37,19 +39,20 @@ describe("UnavailableScreen (page)", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   });
 
-  it("shows one reference line only when there is one", () => {
+  it("keeps the reference in a data attribute, never on screen", () => {
     render(<UnavailableScreen onRetry={vi.fn()} reference="HTTP 503 · mirror_unavailable" />);
-    expect(screen.getByText("Reference for support: HTTP 503 · mirror_unavailable")).toBeInTheDocument();
+    expect(screen.getByTestId("unavailable-screen")).toHaveAttribute("data-reference", "HTTP 503 · mirror_unavailable");
+    expect(document.body.textContent).not.toMatch(/503|mirror_unavailable|Reference/);
     cleanup();
     render(<UnavailableScreen onRetry={vi.fn()} />);
-    expect(screen.queryByText(/Reference for support/)).toBeNull();
+    expect(screen.getByTestId("unavailable-screen")).not.toHaveAttribute("data-reference");
   });
 
-  it("retries quietly after 15 s, and announces the countdown politely", () => {
+  it("retries quietly after 15 s, with no countdown on screen", () => {
     vi.useFakeTimers();
     const onRetry = vi.fn();
     render(<UnavailableScreen onRetry={onRetry} />);
-    expect(screen.getByText("Trying again in 15 s.")).toHaveAttribute("aria-live", "polite");
+    expect(screen.queryByText(/Trying again in/)).toBeNull();
     act(() => { vi.advanceTimersByTime(14_000); });
     expect(onRetry).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(1_000); });
@@ -72,7 +75,6 @@ describe("UnavailableScreen (page)", () => {
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
     const onRetry = vi.fn();
     render(<UnavailableScreen onRetry={onRetry} />);
-    expect(screen.getByText(/paused while this tab is in the background/)).toBeInTheDocument();
     act(() => { vi.advanceTimersByTime(60_000); });
     expect(onRetry).not.toHaveBeenCalled();
   });
@@ -92,7 +94,7 @@ describe("UnavailableScreen (page)", () => {
 describe("UnavailableScreen (panel)", () => {
   it("is a status inside an app: an h2 and no focus move", () => {
     render(<UnavailableScreen variant="panel" onRetry={vi.fn()} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Temporarily unavailable");
+    expect(screen.getByRole("status")).toHaveTextContent("We’re doing some maintenance");
     expect(screen.queryByRole("alert")).toBeNull();
     const heading = screen.getByRole("heading", { level: 2, name: "We’re doing some maintenance" });
     expect(heading).not.toHaveFocus();

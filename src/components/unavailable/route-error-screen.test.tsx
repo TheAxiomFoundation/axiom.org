@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let pathname = "/";
@@ -8,7 +8,7 @@ vi.mock("next/navigation", async (original) => ({
 }));
 
 import RouteError from "@/app/error";
-import { _resetRouteErrorRetries } from "./route-error-screen";
+import { _resetRouteErrorRetries, MAX_AUTO_RETRIES } from "./route-error-screen";
 
 beforeEach(() => {
   _resetRouteErrorRetries();
@@ -16,6 +16,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -34,8 +35,9 @@ describe("app/error.tsx", () => {
     // One wording on every surface, also on a law path.
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("We’re doing some maintenance");
     expect(screen.getByText("This page will be back shortly. Please try again in a few minutes.")).toBeInTheDocument();
-    expect(screen.getByText("Reference for support: ref 3141592653")).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/Supabase|upstream|srv\/x\.js|corpus\.provisions|database|our side/);
+    // The digest stays out of sight, in a data attribute for support.
+    expect(screen.getByTestId("unavailable-screen")).toHaveAttribute("data-reference", "ref 3141592653");
+    expect(document.body.textContent).not.toMatch(/Supabase|upstream|srv\/x\.js|corpus\.provisions|database|our side|3141592653|Reference/);
     // The error itself goes to the console for support.
     expect(console.error).toHaveBeenCalledWith(error);
   });
@@ -52,6 +54,42 @@ describe("app/error.tsx", () => {
     cleanup();
     render(<RouteError error={serverError("x")} reset={reset} unstable_retry={retry} />);
     expect(screen.getByRole("button", { name: "Try again in 2 s" })).toBeDisabled();
+  });
+
+  it("marks the page noindex", () => {
+    render(<RouteError error={serverError("x", "1")} reset={vi.fn()} />);
+    // React hoists the tag into the head.
+    expect(document.querySelector('meta[name="robots"]')).toHaveAttribute("content", "noindex");
+  });
+
+  it("retries a server error by itself, and stops after the fifth try", () => {
+    vi.useFakeTimers();
+    pathname = "/us/statute/26/21";
+    const retry = vi.fn();
+    for (let attempt = 0; attempt < MAX_AUTO_RETRIES; attempt++) {
+      render(<RouteError error={serverError("x", "abc")} reset={vi.fn()} unstable_retry={retry} />);
+      act(() => { vi.advanceTimersByTime(300_000); });
+      expect(retry).toHaveBeenCalledTimes(attempt + 1);
+      cleanup();
+    }
+    // Five tries done: the same screen, waiting for a press.
+    render(<RouteError error={serverError("x", "abc")} reset={vi.fn()} unstable_retry={retry} />);
+    act(() => { vi.advanceTimersByTime(600_000); });
+    expect(retry).toHaveBeenCalledTimes(MAX_AUTO_RETRIES);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("We’re doing some maintenance");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalledTimes(MAX_AUTO_RETRIES + 1);
+  });
+
+  it("does not retry a client-side exception by itself", () => {
+    vi.useFakeTimers();
+    pathname = "/ops";
+    const retry = vi.fn();
+    render(<RouteError error={new TypeError("x is undefined")} reset={vi.fn()} unstable_retry={retry} />);
+    act(() => { vi.advanceTimersByTime(600_000); });
+    expect(retry).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalledOnce();
   });
 
   it("falls back to reset without unstable_retry", () => {

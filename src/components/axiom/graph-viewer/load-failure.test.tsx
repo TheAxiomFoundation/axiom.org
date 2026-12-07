@@ -18,15 +18,16 @@ describe("retry pacing", () => {
 });
 
 describe("LoadFailureNotice", () => {
-  it("shows an outage as the site's unavailable screen: headline, sentence, Try again, one reference line", () => {
+  it("shows an outage as the site's unavailable screen: headline, sentence, Try again, the reference off screen", () => {
     const onRetry = vi.fn();
     render(<LoadFailureNotice failure={unavailable} attempt={0} onRetry={onRetry} />);
     const screenPanel = screen.getByTestId("unavailable-screen");
     expect(screenPanel).toHaveAttribute("data-variant", "panel");
-    expect(screen.getByRole("status")).toHaveTextContent("Temporarily unavailable");
+    expect(screen.getByRole("status")).toHaveTextContent("We’re doing some maintenance");
     expect(screen.getByRole("heading", { level: 2, name: "We’re doing some maintenance" })).toBeInTheDocument();
     expect(screenPanel).toHaveTextContent("This page will be back shortly. Please try again in a few minutes.");
-    expect(screenPanel).toHaveTextContent("Reference for support: HTTP 503 · mirror_unavailable · request req-123");
+    expect(screenPanel).toHaveAttribute("data-reference", "HTTP 503 · mirror_unavailable · request req-123");
+    expect(screenPanel).not.toHaveTextContent(/Reference|req-123|503/);
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledOnce();
