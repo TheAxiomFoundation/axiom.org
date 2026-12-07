@@ -218,7 +218,7 @@ describe("AxiomBrowser", () => {
 
       render(<AxiomBrowser segments={["us"]} />);
       expect(screen.getByTestId("outage-note")).toHaveTextContent(
-        "The law index is not reachable right now."
+        "Temporarily unavailable. Please try again in a few minutes."
       );
       expect(screen.queryByText(/Failed to connect/)).toBeNull();
     });

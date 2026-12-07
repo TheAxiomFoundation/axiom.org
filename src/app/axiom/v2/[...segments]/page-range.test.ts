@@ -427,7 +427,7 @@ describe("v2 browse page past its last page", () => {
     render(await visit("/us/statute/26?page=1"));
 
     expect(screen.getByTestId("browse-unavailable")).toHaveTextContent(
-      "This list of laws can’t load right now"
+      "We’re doing some maintenance"
     );
     expect(redirect).not.toHaveBeenCalled();
   });

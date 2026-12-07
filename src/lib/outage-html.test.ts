@@ -5,29 +5,23 @@ describe("renderOutageHtml", () => {
   it("is a complete page with the headline, sentence, Try again and the reference", () => {
     const html = renderOutageHtml({
       status: 503,
-      headline: "This law page can’t load right now",
-      subject: "us/statute/26/21",
       reference: { code: "mirror_unavailable", requestId: "req_1" },
       retryHref: "/us/statute/26/21",
     });
     expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
     expect(html).toContain('<div role="alert">');
-    expect(html).toContain("This law page can’t load right now");
-    expect(html).toContain("The problem is on our side, not with your connection.");
+    expect(html).toContain("We’re doing some maintenance");
+    expect(html).toContain("This page will be back shortly. Please try again in a few minutes.");
+    expect(html).toContain("Trying again in about 2 minutes.");
+    expect(html).not.toMatch(/database|our side|connection|Still working/);
     expect(html).toContain('<a class="btn btn-primary" href="/us/statute/26/21">Try again</a>');
     expect(html).toContain("Reference for support: HTTP 503 · mirror_unavailable · request req_1");
     expect(html).toContain('<meta name="robots" content="noindex">');
     expect(html).toContain('<meta http-equiv="refresh" content="120">');
   });
 
-  it("escapes what it shows and refuses an off-site retry target", () => {
-    const html = renderOutageHtml({
-      status: 503,
-      subject: '<script>alert("x")</script>',
-      retryHref: "//evil.example/",
-    });
-    expect(html).not.toContain("<script>");
-    expect(html).toContain("&#60;script&#62;");
+  it("refuses an off-site retry target", () => {
+    const html = renderOutageHtml({ status: 503, retryHref: "//evil.example/" });
     expect(html).toContain('<a class="btn btn-primary" href="">Try again</a>');
   });
 });

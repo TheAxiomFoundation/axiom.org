@@ -519,9 +519,7 @@ function DocketBand({
       {status == null ? (
         <OutageNote
           className="font-mono text-sm text-[var(--color-code-comment)]"
-          what="Encoding telemetry"
           error={error}
-          after="The board recovers on the next refresh."
         />
       ) : running.length > 0 ? (
         <>

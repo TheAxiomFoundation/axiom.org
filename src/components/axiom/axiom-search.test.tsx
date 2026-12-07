@@ -556,7 +556,7 @@ describe("AxiomSearch", () => {
     // A calm sentence; the error text stays in the console.
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(
-        "Search is not reachable right now. This is on our side."
+        "Temporarily unavailable. Please try again in a few minutes."
       );
     });
     expect(screen.getByRole("alert")).not.toHaveTextContent("boom");

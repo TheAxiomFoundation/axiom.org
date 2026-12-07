@@ -20,10 +20,11 @@ export const API_BASE = "/api/axiom";
  *  "not_found" is a real absence; "client" is a request the API refused. */
 export type ApiFailureKind = "unavailable" | "not_found" | "client";
 
+// One plain wording for every outage (owner, 2026-12-07). The two names
+// stay so the mapping by error code stays visible.
 export const UNAVAILABLE_MESSAGE =
-  "The rules service is not reachable right now. This is on our side. Please try again in a few minutes.";
-export const MIRROR_UNAVAILABLE_MESSAGE =
-  "The rules database is not reachable right now. This is on our side. Please try again in a few minutes.";
+  "Temporarily unavailable. Please try again in a few minutes.";
+export const MIRROR_UNAVAILABLE_MESSAGE = UNAVAILABLE_MESSAGE;
 
 /** A failed API request. `message` is always a sentence written for the
  *  visitor: it never carries a response body. `status`, `code` and

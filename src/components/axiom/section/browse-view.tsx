@@ -60,28 +60,15 @@ function Breadcrumbs({ data }: { data: BrowsePageData }) {
  *  users never see a valid level as nonexistent. */
 export function BrowseUnavailable({
   path,
-  known = true,
 }: {
   path: string;
-  /** False when the outage also hid whether this path exists (the reader
-   *  could not resolve it and the index did not answer). */
+  /** No longer changes the screen (one wording everywhere); kept so
+   *  callers that pass it still compile. */
   known?: boolean;
 }) {
   return (
-    <div data-testid="browse-unavailable">
-      <RefreshingUnavailable
-        headline={
-          known
-            ? "This list of laws can’t load right now"
-            : "This law page can’t load right now"
-        }
-        message={
-          known
-            ? "Our law index is not answering. The problem is on our side, not with your connection."
-            : undefined
-        }
-        subject={path}
-      />
+    <div data-testid="browse-unavailable" data-path={path}>
+      <RefreshingUnavailable subject={path} />
     </div>
   );
 }

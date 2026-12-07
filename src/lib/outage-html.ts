@@ -1,9 +1,14 @@
 import { formatOutageReference, RETRY_AFTER_SECONDS, type OutageReference } from "@/lib/outage";
 
+// The same words as UnavailableScreen (unavailable-screen.tsx), which is a
+// client module and cannot be imported here.
+const HEADLINE = "We’re doing some maintenance";
+const MESSAGE = "This page will be back shortly. Please try again in a few minutes.";
+
 /**
  * The unavailable screen as one self-contained HTML document, for answers
  * that do not go through React: an API URL opened in a browser, and the
- * proxy's 503 for crawlers. It mirrors UnavailableScreen (same copy, the
+ * proxy's 503 for crawlers. It mirrors UnavailableScreen (same words, the
  * site's paper, ink and accent tokens, serif headline) and needs no
  * script to work: Try again is a link to the same address and the page
  * asks again on its own after Retry-After.
@@ -14,9 +19,6 @@ const esc = (value: string) =>
 
 export interface OutageHtmlOptions {
   status: number;
-  headline?: string;
-  message?: string;
-  subject?: string | null;
   reference?: OutageReference | null;
   /** Same-origin path to retry; defaults to the current address. */
   retryHref?: string;
@@ -25,9 +27,6 @@ export interface OutageHtmlOptions {
 
 export function renderOutageHtml({
   status,
-  headline = "This page can’t load right now",
-  message = "Our rules database is not answering. The problem is on our side, not with your connection.",
-  subject = null,
   reference = null,
   retryHref = "",
   retryAfterSeconds = RETRY_AFTER_SECONDS,
@@ -57,19 +56,13 @@ main{max-width:42rem;margin:0 auto;padding:80px 20px 96px}
 .eyebrow::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
 h1{margin:16px 0 0;font-family:Newsreader,Georgia,"Times New Roman",serif;font-weight:400;font-size:clamp(1.75rem,4.2vw,2.5rem);line-height:1.15}
 .message{margin:16px 0 0;max-width:36rem;font-size:1.0625rem;line-height:1.65;color:var(--ink-secondary)}
-.subject{display:inline-block;max-width:100%;margin:20px 0 0;padding:4px 10px;border:1px solid var(--rule);border-radius:4px;background:var(--paper-elevated);font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--ink-secondary);overflow-wrap:anywhere}
 .actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
 .btn{display:inline-flex;align-items:center;border-radius:4px;padding:.875rem 1.75rem;font-size:.95rem;font-weight:500;text-decoration:none}
 .btn-primary{background:linear-gradient(to right,var(--accent),var(--ink));color:#fff}
 .btn-outline{border:1px solid var(--rule);color:var(--ink)}
 .btn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .auto{margin:16px 0 0;font-size:13px;color:var(--ink-muted)}
-.works{margin-top:40px;border-top:1px solid var(--rule);padding-top:24px}
-.works h2{margin:0;font-family:ui-monospace,Menlo,monospace;font-size:11px;font-weight:400;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-muted)}
-.works p{margin:8px 0 0;font-size:.95rem;line-height:1.6;color:var(--ink-secondary)}
-.works ul{display:flex;flex-wrap:wrap;gap:8px 24px;margin:12px 0 0;padding:0;list-style:none}
-.works a{color:var(--ink)}
-.ref{margin:32px 0 0;font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--ink-muted);overflow-wrap:anywhere}
+.ref{margin:40px 0 0;font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--ink-muted);overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -78,20 +71,14 @@ h1{margin:16px 0 0;font-family:Newsreader,Georgia,"Times New Roman",serif;font-w
 <section aria-labelledby="unavailable-title">
 <div role="alert">
 <p class="eyebrow">Temporarily unavailable</p>
-<h1 id="unavailable-title">${esc(headline)}</h1>
-<p class="message">${esc(message)}</p>
+<h1 id="unavailable-title">${HEADLINE}</h1>
+<p class="message">${MESSAGE}</p>
 </div>
-${subject ? `<p class="subject">${esc(subject)}</p>` : ""}
 <div class="actions">
 <a class="btn btn-primary" href="${esc(href)}">Try again</a>
 <a class="btn btn-outline" href="/">Go to the home page</a>
 </div>
-<p class="auto">This page tries again on its own in about ${minutes} minute${minutes === 1 ? "" : "s"}.</p>
-<div class="works">
-<h2>Still working</h2>
-<p>Pages that do not read the rules database work as usual.</p>
-<ul><li><a href="/">Home page</a></li><li><a href="/about">About Axiom</a></li><li><a href="/blog">Blog</a></li></ul>
-</div>
+<p class="auto">Trying again in about ${minutes} minute${minutes === 1 ? "" : "s"}.</p>
 ${ref ? `<p class="ref">Reference for support: ${esc(ref)}</p>` : ""}
 </section>
 </main>

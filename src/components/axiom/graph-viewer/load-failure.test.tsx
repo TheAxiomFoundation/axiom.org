@@ -24,8 +24,8 @@ describe("LoadFailureNotice", () => {
     const screenPanel = screen.getByTestId("unavailable-screen");
     expect(screenPanel).toHaveAttribute("data-variant", "panel");
     expect(screen.getByRole("status")).toHaveTextContent("Temporarily unavailable");
-    expect(screen.getByRole("heading", { level: 2, name: "The rules graph can’t load right now" })).toBeInTheDocument();
-    expect(screenPanel).toHaveTextContent(UNAVAILABLE_MESSAGE);
+    expect(screen.getByRole("heading", { level: 2, name: "We’re doing some maintenance" })).toBeInTheDocument();
+    expect(screenPanel).toHaveTextContent("This page will be back shortly. Please try again in a few minutes.");
     expect(screenPanel).toHaveTextContent("Reference for support: HTTP 503 · mirror_unavailable · request req-123");
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));

@@ -3,8 +3,8 @@
  *
  * Every surface a visitor can reach during a database or API outage (law
  * pages, the app, /ops, API URLs opened in a browser) says it the same way:
- * a plain headline, one sentence that the problem is on our side, a retry,
- * and one small reference line for support. The reference carries an HTTP
+ * one headline ("We’re doing some maintenance"), one short sentence, a
+ * retry, and one small reference line for support. The reference carries an HTTP
  * status, an error code and a request id, each checked against a narrow
  * pattern, so a response body, a URL with a key in it or a stack trace can
  * never reach the screen through it.

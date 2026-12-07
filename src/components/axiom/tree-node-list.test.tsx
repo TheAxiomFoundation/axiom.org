@@ -39,7 +39,7 @@ describe("TreeNodeList", () => {
       />
     );
     const note = screen.getByRole("status");
-    expect(note).toHaveTextContent("The law index is not reachable right now. This is on our side.");
+    expect(note).toHaveTextContent("Temporarily unavailable. Please try again in a few minutes.");
     expect(note).toHaveTextContent("Reference for support: HTTP 522");
     expect(note).not.toHaveTextContent(/Supabase|current_navigation_nodes/);
   });

@@ -15,7 +15,7 @@ const TITLES: Record<LoadFailure["kind"], string> = {
 /**
  * A failed load, said calmly. An outage (the API or the database did not
  * answer) shows the site's unavailable screen as a panel where the graph
- * would be: a headline, the sentence, Try again with backoff, a quiet
+ * would be: the headline, one sentence, Try again with backoff, a quiet
  * automatic retry and one reference line for support. Other failures keep
  * the compact notice. A response body is never rendered.
  */
@@ -44,8 +44,6 @@ export function LoadFailureNotice({
       <div className="load-failure-panel">
         <UnavailableScreen
           variant="panel"
-          headline="The rules graph can’t load right now"
-          message={failure.message}
           reference={failure.reference}
           attempt={attempt}
           onRetry={onRetry}

@@ -251,7 +251,7 @@ describe("OpsDashboard", () => {
     // A calm line and the status for support; never the raw error text.
     const note = screen.getByTestId("outage-note");
     expect(note).toHaveTextContent(
-      "Encoding telemetry is not reachable right now. This is on our side. The board recovers on the next refresh.",
+      "Temporarily unavailable. Please try again in a few minutes.",
     );
     expect(note).toHaveTextContent("Reference for support: HTTP 522");
     expect(document.body.textContent).not.toMatch(/Supabase returned|encodings\.encoding_runs/);

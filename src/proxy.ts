@@ -223,8 +223,6 @@ export function proxy(request: NextRequest, event?: NextFetchEvent) {
     ) {
       return outageHtmlResponse({
         status: 503,
-        headline: "This law page can’t load right now",
-        subject: pathname.slice(1),
         retryHref: pathname,
       });
     }

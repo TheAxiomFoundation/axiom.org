@@ -28,8 +28,8 @@ describe("proxy during a corpus outage", () => {
     expect(response.headers.get("retry-after")).toBe("120");
     expect(response.headers.get("cache-control")).toBe("no-store");
     const html = await response.text();
-    expect(html).toContain("This law page can’t load right now");
-    expect(html).toContain("us-ca/statute/wic/14717.2/c");
+    expect(html).toContain("We’re doing some maintenance");
+    expect(html).toContain('href="/us-ca/statute/wic/14717.2/c">Try again');
   });
 
   it("still rewrites a visitor to the page, which shows the screen or what the cache has", () => {

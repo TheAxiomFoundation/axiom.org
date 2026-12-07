@@ -42,7 +42,7 @@ describe("/api/axiom/tree during a database outage", () => {
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("120");
     const html = await response.text();
-    expect(html).toContain("This data can’t load right now");
+    expect(html).toContain("We’re doing some maintenance");
     expect(html).not.toContain("NavigationIndexUnavailableError");
   });
 

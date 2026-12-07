@@ -141,7 +141,7 @@ function Snippet({ html }: { html: string }) {
 }
 
 const SEARCH_UNAVAILABLE =
-  "Search is not reachable right now. This is on our side. Please try again in a few minutes.";
+  "Temporarily unavailable. Please try again in a few minutes.";
 
 export function AxiomSearch({ jurisdiction, initialQuery }: AxiomSearchProps) {
   const [query, setQuery] = useState(initialQuery ?? "");

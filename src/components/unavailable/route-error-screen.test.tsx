@@ -8,7 +8,7 @@ vi.mock("next/navigation", async (original) => ({
 }));
 
 import RouteError from "@/app/error";
-import { _resetRouteErrorRetries, routeErrorCopy } from "./route-error-screen";
+import { _resetRouteErrorRetries } from "./route-error-screen";
 
 beforeEach(() => {
   _resetRouteErrorRetries();
@@ -23,20 +23,6 @@ function serverError(message: string, digest?: string) {
   return Object.assign(new Error(message), digest ? { digest } : {});
 }
 
-describe("routeErrorCopy", () => {
-  it("names the surface the visitor was on", () => {
-    expect(routeErrorCopy("/us-ca/statute/wic/14717.2/c")).toEqual({
-      headline: "This law page can’t load right now",
-      subject: "us-ca/statute/wic/14717.2/c",
-    });
-    expect(routeErrorCopy("/app").headline).toBe("The rules app can’t load right now");
-    expect(routeErrorCopy("/axiom/graph").headline).toBe("The rules app can’t load right now");
-    expect(routeErrorCopy("/ops/flow").headline).toBe("The operations dashboard can’t load right now");
-    expect(routeErrorCopy("/about").headline).toBe("This page can’t load right now");
-    expect(routeErrorCopy(null).headline).toBe("This page can’t load right now");
-  });
-});
-
 describe("app/error.tsx", () => {
   it("shows the unavailable screen with the digest, never the error text", () => {
     pathname = "/us/statute/26/21";
@@ -45,10 +31,11 @@ describe("app/error.tsx", () => {
       "3141592653",
     );
     render(<RouteError error={error} reset={vi.fn()} />);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("This law page can’t load right now");
-    expect(screen.getByText("us/statute/26/21")).toBeInTheDocument();
+    // One wording on every surface, also on a law path.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("We’re doing some maintenance");
+    expect(screen.getByText("This page will be back shortly. Please try again in a few minutes.")).toBeInTheDocument();
     expect(screen.getByText("Reference for support: ref 3141592653")).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/Supabase|upstream|srv\/x\.js|corpus\.provisions/);
+    expect(document.body.textContent).not.toMatch(/Supabase|upstream|srv\/x\.js|corpus\.provisions|database|our side/);
     // The error itself goes to the console for support.
     expect(console.error).toHaveBeenCalledWith(error);
   });

@@ -36,9 +36,7 @@ export function TreeNodeList({
     return (
       <OutageNote
         className="p-4 bg-[var(--color-paper-elevated)] border border-[var(--color-rule)] rounded-md text-sm text-[var(--color-ink-secondary)]"
-        what="The law index"
         error={error}
-        after="Please try again in a few minutes."
       />
     );
   }

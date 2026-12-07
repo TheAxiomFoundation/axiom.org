@@ -17,17 +17,19 @@ afterEach(() => {
 });
 
 describe("UnavailableScreen (page)", () => {
-  it("says it plainly: an alert with the headline, the sentence, Try again and the pages that still work", () => {
-    render(<UnavailableScreen headline="This law page can’t load right now" subject="us-ca/statute/wic/14717.2/c" onRetry={vi.fn()} />);
+  it("says it plainly: an alert with the headline, one sentence, Try again and the home page", () => {
+    render(<UnavailableScreen subject="us-ca/statute/wic/14717.2/c" onRetry={vi.fn()} />);
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("Temporarily unavailable");
-    expect(alert).toHaveTextContent("This law page can’t load right now");
-    expect(alert).toHaveTextContent("The problem is on our side, not with your connection.");
-    expect(screen.getByText("us-ca/statute/wic/14717.2/c")).toBeInTheDocument();
+    expect(alert).toHaveTextContent("We’re doing some maintenance");
+    expect(alert).toHaveTextContent("This page will be back shortly. Please try again in a few minutes.");
+    // The path is not shown; it stays in the accessible text only.
+    expect(screen.getByText("Page: us-ca/statute/wic/14717.2/c")).toHaveClass("sr-only");
     expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
     expect(screen.getByRole("link", { name: "Go to the home page" })).toHaveAttribute("href", "/");
-    expect(screen.getByRole("heading", { level: 2, name: "Still working" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /About Axiom/ })).toHaveAttribute("href", "/about");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/database|our side|connection|Still working/);
   });
 
   it("moves focus to the headline so keyboard and screen reader users land on it", () => {
@@ -47,7 +49,7 @@ describe("UnavailableScreen (page)", () => {
     vi.useFakeTimers();
     const onRetry = vi.fn();
     render(<UnavailableScreen onRetry={onRetry} />);
-    expect(screen.getByText("We will try again on our own in 15 s.")).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByText("Trying again in 15 s.")).toHaveAttribute("aria-live", "polite");
     act(() => { vi.advanceTimersByTime(14_000); });
     expect(onRetry).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(1_000); });
@@ -88,13 +90,12 @@ describe("UnavailableScreen (page)", () => {
 });
 
 describe("UnavailableScreen (panel)", () => {
-  it("is a status inside an app: an h2, no focus move, no home button", () => {
-    render(<UnavailableScreen variant="panel" headline="The rules graph can’t load right now" onRetry={vi.fn()} />);
+  it("is a status inside an app: an h2 and no focus move", () => {
+    render(<UnavailableScreen variant="panel" onRetry={vi.fn()} />);
     expect(screen.getByRole("status")).toHaveTextContent("Temporarily unavailable");
     expect(screen.queryByRole("alert")).toBeNull();
-    const heading = screen.getByRole("heading", { level: 2, name: "The rules graph can’t load right now" });
+    const heading = screen.getByRole("heading", { level: 2, name: "We’re doing some maintenance" });
     expect(heading).not.toHaveFocus();
-    expect(screen.queryByRole("link", { name: "Go to the home page" })).toBeNull();
   });
 });
 
@@ -104,7 +105,7 @@ describe("RefreshingUnavailable", () => {
     const original = window.location;
     Object.defineProperty(window, "location", { configurable: true, value: { ...original, reload } });
     try {
-      render(<RefreshingUnavailable headline="This list of laws can’t load right now" />);
+      render(<RefreshingUnavailable />);
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(refresh).toHaveBeenCalledOnce();
       expect(reload).not.toHaveBeenCalled();

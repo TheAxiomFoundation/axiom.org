@@ -1,10 +1,6 @@
 import { outageHtmlResponse } from "@/lib/outage-html";
 import { acceptsHtml, referenceFromErrorBody } from "@/lib/outage";
 
-const HEADLINE = "This data can’t load right now";
-const MESSAGE =
-  "The rules service behind this address is not answering. The problem is on our side, not with your connection.";
-
 /**
  * Wraps an API route's GET so a person who opens the address in a browser
  * sees the unavailable screen instead of a JSON error. Only a failure
@@ -25,7 +21,7 @@ export function withBrowserOutagePage<R extends Request, A extends unknown[]>(
     } catch (error) {
       if (!wantsPage) throw error;
       console.error("API route failed:", error);
-      return outageHtmlResponse({ status: 500, headline: HEADLINE, message: MESSAGE });
+      return outageHtmlResponse({ status: 500 });
     }
     if (!wantsPage || response.status < 500) return response;
     let body: unknown = null;
@@ -38,8 +34,6 @@ export function withBrowserOutagePage<R extends Request, A extends unknown[]>(
     return outageHtmlResponse(
       {
         status: response.status,
-        headline: HEADLINE,
-        message: MESSAGE,
         reference: referenceFromErrorBody(response.status, body, response.headers.get("x-request-id")),
       },
       retryAfter && /^\d{1,5}$/.test(retryAfter) ? { "retry-after": retryAfter } : undefined,

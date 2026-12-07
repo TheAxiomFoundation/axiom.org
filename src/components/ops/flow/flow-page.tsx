@@ -98,7 +98,7 @@ export function FlowLine({
         </div>
       </header>
 
-      {error ? <OutageNote className={styles.note} what="The event log" error={error} /> : null}
+      {error ? <OutageNote className={styles.note} error={error} /> : null}
 
       {!model.stations.length ? (
         <p className={styles.note}>No events in this window and scope. Choose a longer window or another jurisdiction.</p>
@@ -170,7 +170,7 @@ export function JourneyView({
           </nav>
         ) : null}
 
-        {error ? <OutageNote className={styles.note} what="The event log" error={error} /> : null}
+        {error ? <OutageNote className={styles.note} error={error} /> : null}
 
         {detail ? (
           <div className={styles.floor} data-panel="true">
