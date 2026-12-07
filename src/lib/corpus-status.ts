@@ -469,6 +469,10 @@ export async function readSupabaseRows<T>(
     throw new Error(`${DB_UNREACHABLE}: ${schema}.${table} not read`);
   }
   const timeoutMs = options.timeoutMs ?? OPS_DB_TIMEOUT_MS;
+  // Only a no-store read proves the database answered: a cached read may be
+  // a Data Cache hit (patch-fetch gives no reliable mark), and a hit between
+  // two timeouts must not reset their count.
+  const answered = !!options.fresh;
   let value: unknown;
   try {
     const response = await fetch(supabaseRestUrl(config, table, query), {
@@ -483,10 +487,10 @@ export async function readSupabaseRows<T>(
         markDbUnreachable();
         throw new SupabaseUnreachable(`${DB_UNREACHABLE}: ${text}`);
       }
-      noteDbAnswered();
+      if (answered) noteDbAnswered();
       throw new SupabaseAnswered(text);
     }
-    noteDbAnswered();
+    if (answered) noteDbAnswered();
     value = await response.json().catch((error: unknown) => {
       // An answer that is not JSON is an answer, not an outage.
       if (error instanceof SyntaxError) throw new SupabaseAnswered(errorMessage(error));

@@ -50,9 +50,9 @@ describe("readSupabaseRows timeout", () => {
     // One slow read: the next read still asks the database.
     expect(dbSkipped()).toBe(false);
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([{ id: 1 }])));
-    await expect(readSupabaseRows(config, "encodings", "program_bundles", {})).resolves.toEqual([{ id: 1 }]);
+    await expect(readSupabaseRows(config, "encodings", "program_bundles", {}, { fresh: true })).resolves.toEqual([{ id: 1 }]);
 
-    // An answer between two timeouts: they are not in a row.
+    // A fresh answer between two timeouts: they are not in a row.
     vi.stubGlobal("fetch", hangingFetch());
     const again = readSupabaseRows(config, "encodings", "pipeline_attempts", {}).catch((e: Error) => e);
     await vi.advanceTimersByTimeAsync(OPS_DB_TIMEOUT_MS);
@@ -80,6 +80,37 @@ describe("readSupabaseRows timeout", () => {
     expect(dbSkipped()).toBe(false);
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([{ id: 1 }])));
     await expect(readSupabaseRows(config, "encodings", "program_bundles", {})).resolves.toEqual([{ id: 1 }]);
+  });
+
+  it("does not let a cached read reset the count: timeout, cache hit, timeout starts the window", async () => {
+    vi.useFakeTimers();
+    const timeout = async () => {
+      vi.stubGlobal("fetch", hangingFetch());
+      const read = readSupabaseRows(config, "encodings", "pipeline_attempts", {}).catch((e: Error) => e);
+      await vi.advanceTimersByTimeAsync(OPS_DB_TIMEOUT_MS);
+      await read;
+    };
+    await timeout();
+    // A read that may come from the Data Cache (not fresh) answers.
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([{ id: 1 }])));
+    await expect(readSupabaseRows(config, "encodings", "program_bundles", {})).resolves.toEqual([{ id: 1 }]);
+    await timeout();
+    expect(dbSkipped()).toBe(true);
+  });
+
+  it("lets a fresh answer reset the count", async () => {
+    vi.useFakeTimers();
+    const timeout = async () => {
+      vi.stubGlobal("fetch", hangingFetch());
+      const read = readSupabaseRows(config, "encodings", "pipeline_attempts", {}).catch((e: Error) => e);
+      await vi.advanceTimersByTimeAsync(OPS_DB_TIMEOUT_MS);
+      await read;
+    };
+    await timeout();
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([])));
+    await readSupabaseRows(config, "encodings", "program_bundles", {}, { fresh: true });
+    await timeout();
+    expect(dbSkipped()).toBe(false);
   });
 
   it("lets a caller wait longer than the default", async () => {
