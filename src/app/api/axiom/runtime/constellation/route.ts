@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { runtimeProxyGet } from "@/lib/axiom/runtime/api";
+import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 /**
  * The launcher's constellation data: every ready package with REAL
@@ -56,7 +57,7 @@ function familyOf(programId: string): string | null {
   return null;
 }
 
-export async function GET() {
+async function handleGet() {
   if (cache && Date.now() - cache.at < TTL_MS) {
     return NextResponse.json(cache.body, {
       headers: { "cache-control": "public, max-age=3600" },
@@ -156,3 +157,6 @@ export async function GET() {
     headers: { "cache-control": "public, max-age=3600" },
   });
 }
+
+/** A browser opening this address on a failure gets the unavailable screen. */
+export const GET = withBrowserOutagePage(handleGet);

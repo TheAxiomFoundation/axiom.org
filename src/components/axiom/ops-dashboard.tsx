@@ -44,6 +44,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { OutageNote } from "@/components/unavailable/outage-note";
 
 const POLL_INTERVAL_MS = 30_000;
 const RETURN_REFRESH_GAP_MS = 5_000;
@@ -521,10 +522,10 @@ function DocketBand({
         <span>Synced runs only; a local --no-sync batch shows after its folder is synced, never while it runs.</span>
       </div>
       {status == null ? (
-        <p className="font-mono text-sm text-[var(--color-code-comment)]">
-          Encoding telemetry is unavailable{error ? ` — ${error}` : ""}. The
-          board recovers on the next refresh.
-        </p>
+        <OutageNote
+          className="font-mono text-sm text-[var(--color-code-comment)]"
+          error={error}
+        />
       ) : running.length > 0 ? (
         <>
           <DocketHeader

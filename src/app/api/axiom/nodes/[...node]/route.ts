@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { runtimeProxyGet } from "@/lib/axiom/runtime/api";
+import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 // Node legal ids carry colons, dots, dashes and a #fragment, so the
 // per-segment check is deliberately loose — whitespace and runaway
@@ -15,7 +16,7 @@ function validSegment(segment: string): boolean {
 }
 
 /** Certified node-detail passthrough (node-native read). */
-export async function GET(
+async function handleGet(
   _request: Request,
   context: { params: Promise<{ node: string[] }> }
 ) {
@@ -36,3 +37,6 @@ export async function GET(
     headers: { "cache-control": "public, max-age=300" },
   });
 }
+
+/** A browser opening this address on a failure gets the unavailable screen. */
+export const GET = withBrowserOutagePage(handleGet);

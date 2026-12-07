@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { resolveCitationPath } from "@/lib/axiom/resolver";
+import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 interface RouteContext {
   params: Promise<{ path: string[] }>;
 }
 
-export async function GET(_request: Request, context: RouteContext) {
+async function handleGet(_request: Request, context: RouteContext) {
   const { path } = await context.params;
   const inputPath = path.map(decodeSegment).join("/");
   const resolved = await resolveCitationPath(inputPath);
@@ -38,3 +39,6 @@ function decodeSegment(segment: string): string {
     return segment;
   }
 }
+
+/** A browser opening this address on a failure gets the unavailable screen. */
+export const GET = withBrowserOutagePage(handleGet);

@@ -7,6 +7,7 @@ import {
   listAxiomDocuments,
   parseAxiomDocumentListOptions,
 } from "@/lib/axiom-api";
+import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export function OPTIONS() {
   return axiomApiOptions();
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const options = parseAxiomDocumentListOptions(request.nextUrl.searchParams);
     const result = await listAxiomDocuments(options);
@@ -24,3 +25,6 @@ export async function GET(request: NextRequest) {
   }
 }
 /* v8 ignore stop */
+
+/** A browser opening this address on a failure gets the unavailable screen. */
+export const GET = withBrowserOutagePage(handleGet);
