@@ -1,14 +1,19 @@
 /**
  * /ops reads the database at request time. When the database does not
- * answer, the page must not wait for it: every read stops after
- * OPS_DB_TIMEOUT_MS, and after one such failure the reads of the next
- * OPS_DB_RETRY_MS fail at once (so a page of serial reads, or the next tab,
- * does not wait again). The page then shows the last good copy this server
- * holds, with its time, or one line that says the database is not reachable.
+ * answer, the page must not wait for it: a read stops after OPS_DB_TIMEOUT_MS
+ * (callers with a longer budget, such as the ingest paging, set their own),
+ * and after a network error, a gateway status or two timeouts in a row the
+ * reads of the next OPS_DB_RETRY_MS fail at once (so a page of serial reads,
+ * or the next tab, does not wait again). One slow read alone does not start
+ * that window. The page then shows the last good copy this server holds, with
+ * its time, or one line that says the data is temporarily unavailable.
  */
 
-/** How long one database read may take before /ops stops waiting for it. */
+/** How long one /ops database read may take by default before it stops waiting. */
 export const OPS_DB_TIMEOUT_MS = 4_000;
+
+/** Timeouts in a row (with no answer between them) that start the skip window. */
+export const OPS_DB_TIMEOUTS_TO_SKIP = 2;
 
 /** After the database did not answer, how long reads skip it and fail at once. */
 export const OPS_DB_RETRY_MS = 30_000;
@@ -17,15 +22,28 @@ export const OPS_DB_RETRY_MS = 30_000;
 export const DB_UNREACHABLE = "live database not reachable";
 
 let unreachableUntil = 0;
+let timeoutsInARow = 0;
 
 /** True while reads skip the database after it did not answer. */
 export function dbSkipped(now = Date.now()): boolean {
   return now < unreachableUntil;
 }
 
-/** The database did not answer (timeout, network error, 5xx): skip it for a while. */
+/** The database did not answer (network error, gateway status): skip it for a while. */
 export function markDbUnreachable(now = Date.now()): void {
   unreachableUntil = now + OPS_DB_RETRY_MS;
+  timeoutsInARow = 0;
+}
+
+/** A read timed out: the second in a row (no answer between) skips the database for a while. */
+export function noteDbTimeout(now = Date.now()): void {
+  timeoutsInARow += 1;
+  if (timeoutsInARow >= OPS_DB_TIMEOUTS_TO_SKIP) markDbUnreachable(now);
+}
+
+/** The database answered (with rows or an error of its own): timeouts in a row start again. */
+export function noteDbAnswered(): void {
+  timeoutsInARow = 0;
 }
 
 /**
@@ -56,6 +74,7 @@ const MAX_SAVED = 24;
 export function resetOpsLive(): void {
   lastGood.clear();
   unreachableUntil = 0;
+  timeoutsInARow = 0;
 }
 
 export interface OpsRead<T> {
@@ -107,11 +126,12 @@ export async function opsRead<T>(
 export function savedNote(reads: Array<Pick<OpsRead<unknown>, "savedAt" | "down">>): string | null {
   const times = reads.filter((r) => r.down && r.savedAt != null).map((r) => r.savedAt as number);
   if (!times.length) return null;
-  return `Data from ${formatUtc(Math.min(...times))}; ${DB_UNREACHABLE}`;
+  return `Temporarily unavailable. Showing the last saved data, from ${formatUtc(Math.min(...times))}.`;
 }
 
-/** The one line for a tab whose read failed and has no saved copy. */
-export const NO_SAVED_COPY = "Live database not reachable, and this server has no saved copy yet. Reload in a minute.";
+/** The one line for a tab whose read failed and has no saved copy: the same
+ *  words as the site's OutageNote (OUTAGE_NOTE_TEXT in outage-note.tsx). */
+export const NO_SAVED_COPY = "Temporarily unavailable. Please try again in a few minutes.";
 
 function formatUtc(ms: number): string {
   const d = new Date(ms);
