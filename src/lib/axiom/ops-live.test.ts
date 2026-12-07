@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe("readSupabaseRows timeout", () => {
-  it("stops waiting after OPS_DB_TIMEOUT_MS and then skips the database at once", async () => {
+  it("stops waiting after OPS_DB_TIMEOUT_MS; one slow read does not skip the database", async () => {
     vi.useFakeTimers();
     const fetchMock = hangingFetch();
     vi.stubGlobal("fetch", fetchMock);
@@ -47,16 +47,60 @@ describe("readSupabaseRows timeout", () => {
     expect((error as Error).message).toBe(`${DB_UNREACHABLE}: no answer within 4 s for encodings.pipeline_attempts`);
     expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
 
-    // The next read does not wait again: it fails before any fetch.
+    // One slow read: the next read still asks the database.
+    expect(dbSkipped()).toBe(false);
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([{ id: 1 }])));
+    await expect(readSupabaseRows(config, "encodings", "program_bundles", {})).resolves.toEqual([{ id: 1 }]);
+
+    // An answer between two timeouts: they are not in a row.
+    vi.stubGlobal("fetch", hangingFetch());
+    const again = readSupabaseRows(config, "encodings", "pipeline_attempts", {}).catch((e: Error) => e);
+    await vi.advanceTimersByTimeAsync(OPS_DB_TIMEOUT_MS);
+    await again;
+    expect(dbSkipped()).toBe(false);
+  });
+
+  it("skips the database after two timeouts in a row, then asks again after the window", async () => {
+    vi.useFakeTimers();
+    const fetchMock = hangingFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    for (let i = 0; i < 2; i++) {
+      const read = readSupabaseRows(config, "encodings", "pipeline_attempts", {}).catch((e: Error) => e);
+      await vi.advanceTimersByTimeAsync(OPS_DB_TIMEOUT_MS);
+      await read;
+    }
     expect(dbSkipped()).toBe(true);
+    // The next read does not wait again: it fails before any fetch.
     await expect(readSupabaseRows(config, "encodings", "program_bundles", {})).rejects.toThrow(DB_UNREACHABLE);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
     // After the retry window it asks the database again.
     await vi.advanceTimersByTimeAsync(OPS_DB_RETRY_MS);
     expect(dbSkipped()).toBe(false);
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse([{ id: 1 }])));
     await expect(readSupabaseRows(config, "encodings", "program_bundles", {})).resolves.toEqual([{ id: 1 }]);
+  });
+
+  it("lets a caller wait longer than the default", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", hangingFetch());
+    const read = readSupabaseRows(config, "corpus", "releases", {}, { fresh: true, timeoutMs: 15_000 }).catch((e: Error) => e);
+    await vi.advanceTimersByTimeAsync(OPS_DB_TIMEOUT_MS);
+    let settled = false;
+    void read.then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(15_000 - OPS_DB_TIMEOUT_MS);
+    expect(((await read) as Error).message).toBe(`${DB_UNREACHABLE}: no answer within 15 s for corpus.releases`);
+  });
+
+  it("skips the database at once after a network error", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    }));
+    await expect(readSupabaseRows(config, "encodings", "program_bundles", {})).rejects.toThrow(DB_UNREACHABLE);
+    expect(dbSkipped()).toBe(true);
   });
 
   it("calls a gateway error (a Cloudflare 522) unreachable, but not a 404, 400 or 500", async () => {
@@ -96,14 +140,14 @@ describe("opsRead", () => {
 
     const saved = await opsRead("k", async () => down, (r) => r.error);
     expect(saved).toEqual({ value: ok, savedAt: Date.UTC(2026, 11, 7, 14, 5), down: true });
-    expect(savedNote([live, saved])).toBe(`Data from Dec 7, 14:05 UTC; ${DB_UNREACHABLE}`);
+    expect(savedNote([live, saved])).toBe("Temporarily unavailable. Showing the last saved data, from Dec 7, 14:05 UTC.");
   });
 
   it("says unreachable, not empty, when there is no saved copy", async () => {
     const read = await opsRead("none", async () => down, (r) => r.error);
     expect(read).toEqual({ value: down, savedAt: null, down: true });
     expect(savedNote([read])).toBeNull();
-    expect(NO_SAVED_COPY).toMatch(/^Live database not reachable/);
+    expect(NO_SAVED_COPY).toBe("Temporarily unavailable. Please try again in a few minutes.");
   });
 
   it("passes other errors through without the saved copy", async () => {

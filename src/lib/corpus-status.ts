@@ -7,6 +7,8 @@ import {
   dbSkipped,
   isUnreachableStatus,
   markDbUnreachable,
+  noteDbAnswered,
+  noteDbTimeout,
   OPS_DB_TIMEOUT_MS,
 } from "@/lib/axiom/ops-live";
 
@@ -444,6 +446,8 @@ export function documentRootFor(leaf: string, roots: Map<string, boolean>): stri
 
 export interface SupabaseFetchOptions {
   fresh?: boolean;
+  /** How long to wait for an answer; default OPS_DB_TIMEOUT_MS (the /ops page reads). */
+  timeoutMs?: number;
 }
 
 function supabaseCacheOptions(options: SupabaseFetchOptions): RequestInit {
@@ -464,12 +468,13 @@ export async function readSupabaseRows<T>(
   if (dbSkipped()) {
     throw new Error(`${DB_UNREACHABLE}: ${schema}.${table} not read`);
   }
+  const timeoutMs = options.timeoutMs ?? OPS_DB_TIMEOUT_MS;
   let value: unknown;
   try {
     const response = await fetch(supabaseRestUrl(config, table, query), {
       headers: supabaseRestHeaders(config, schema),
       ...supabaseCacheOptions(options),
-      signal: AbortSignal.timeout(OPS_DB_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     } as RequestInit);
 
     if (!response.ok) {
@@ -478,8 +483,10 @@ export async function readSupabaseRows<T>(
         markDbUnreachable();
         throw new SupabaseUnreachable(`${DB_UNREACHABLE}: ${text}`);
       }
+      noteDbAnswered();
       throw new SupabaseAnswered(text);
     }
+    noteDbAnswered();
     value = await response.json().catch((error: unknown) => {
       // An answer that is not JSON is an answer, not an outage.
       if (error instanceof SyntaxError) throw new SupabaseAnswered(errorMessage(error));
@@ -487,11 +494,14 @@ export async function readSupabaseRows<T>(
     });
   } catch (error) {
     if (error instanceof SupabaseAnswered || error instanceof SupabaseUnreachable) throw error;
-    // No answer: the timeout, a network error, or a body cut off.
-    markDbUnreachable();
+    // No answer: the timeout, a network error, or a body cut off. One slow
+    // read alone does not skip the database; two in a row, or a network
+    // error, do.
     const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    if (timedOut) noteDbTimeout();
+    else markDbUnreachable();
     throw new SupabaseUnreachable(
-      `${DB_UNREACHABLE}: ${timedOut ? `no answer within ${OPS_DB_TIMEOUT_MS / 1000} s` : errorMessage(error)} for ${schema}.${table}`
+      `${DB_UNREACHABLE}: ${timedOut ? `no answer within ${timeoutMs / 1000} s` : errorMessage(error)} for ${schema}.${table}`
     );
   }
 
