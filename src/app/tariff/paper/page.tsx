@@ -31,13 +31,13 @@ import { DEFAULT_SHARE_IMAGE, SITE_NAME } from "@/lib/share";
  * manuscript revision and be identical on the iframe and every
  * standalone link (a test locks the lockstep).
  */
-export const PAPER_VERSION = "r3c-20260825";
+export const PAPER_VERSION = "r4-20261202";
 
 /** SHA-256 of the shipped web/index.pdf, bound to PAPER_VERSION as
  *  one tuple — bump both in the same edit on every manuscript sync.
  *  The page test hashes the committed file against this. */
 export const PINNED_PDF_SHA256 =
-  "a4681062a6fe5a69dbffc59bdcbfdccb1dab85b193d8a207af0ece71071b984c";
+  "7dbda0df72153132177409fb9ab907f8a4291b726bb288787b4c1f0dc5c0fd3f";
 
 // Root-absolute: Next serves this route without a trailing slash, so
 // relative URLs would resolve against /tariff/ and miss the render.
@@ -84,7 +84,7 @@ export default function TariffPaperPage() {
             the manuscript snapshot below.
           </p>
           <p className="mt-4 inline-flex border border-[var(--color-rule)] px-3 py-1 font-mono text-xs text-[var(--color-ink-muted)]">
-            Revision 3 · 2026-08-25 · Max Ghenis, the Axiom Foundation
+            Revision 4 · 2026-12-02 · Max Ghenis, the Axiom Foundation
           </p>
         </header>
 
