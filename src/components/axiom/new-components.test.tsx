@@ -16,6 +16,18 @@ vi.mock('@/hooks/use-encoding', () => ({
   useEncoding: mockUseEncoding,
 }))
 
+// RuleDetailPanel looks up cross-references. Unstubbed, each render calls
+// the placeholder Supabase host, and the failure is logged after the last
+// test, sometimes while the worker shuts down, which fails the whole run.
+vi.mock('@/hooks/use-rule-references', () => ({
+  useRuleReferences: () => ({
+    outgoing: [],
+    incoming: [],
+    loading: false,
+    error: null,
+  }),
+}))
+
 // RuleDetailPanel now renders a SiblingStrip that uses useRouter and
 // a Supabase-backed getSiblings call; stub both so the panel renders
 // in isolation.
