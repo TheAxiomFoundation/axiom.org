@@ -109,6 +109,26 @@ export const VALIDATION_WAIVERS = {
 } as const;
 
 /**
+ * rulespec-us CI's "Require money proof atoms" step at 309e9d97, scheduled run
+ * of 2026-12-14 (Actions run 49228998944): "118 monetary value(s) lack a proof
+ * atom citing a provision across 2941 monetary obligation(s)", within the
+ * allowance in known-missing-money-atoms.yaml (`total_allowed`). It covers
+ * currency parameters, parameter tables and currency literals in formulas, not
+ * other values. The rule around a value can still name a source.
+ */
+export const UNCITED_MONEY_VALUES = {
+  date: "December 14, 2026",
+  count: 118,
+  checked: 2_941,
+  source: {
+    repo: "TheAxiomFoundation/rulespec-us",
+    path: "known-missing-money-atoms.yaml",
+    commit: "309e9d974d336c2b63253c17b2d85bb83a7b6f9d",
+    date: "2026-12-14",
+  } satisfies EvidenceSource,
+} as const;
+
+/**
  * rulespec-us oracle-coverage-pending.yaml: `entries` (15,624, equal to its
  * `ceiling`) at rulespec-us 309e9d97, the head of main on 2026-12-14; the file
  * itself last changed on 2026-12-09. The shared CI gate runs

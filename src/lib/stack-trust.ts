@@ -61,7 +61,7 @@ export const layerTrust: Record<string, LayerTrust> = {
     ],
     open: [
       "Coverage is per-program. There is no blanket coverage claim, and there should not be one.",
-      "CI skips validation, companion tests, and proof checks for modules on a public waiver list: 1,940 rulespec-us modules carried an active validation waiver on October 2, 2026, and they hold 23,735 of our 34,810 US rules. Each waiver names an owner, an issue, and an expiry date.",
+      "CI waives validation, companion tests, and proof checks for modules on a public waiver list: 1,940 rulespec-us modules carried an active validation waiver on October 2, 2026, and they hold 23,735 of our 34,810 US rules. Each waiver names an owner, an issue, and an expiry date.",
     ],
   },
 

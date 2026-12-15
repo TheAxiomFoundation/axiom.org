@@ -227,7 +227,7 @@ rules:
     summary:
       "The RuleSpec engine is what turns encodings into something executable: validators, test runners, interpreters, and code generation targets.",
     details: [
-      "The `axiom-rules-engine` compiler, runtime, and test harness are where an encoding first runs. In rulespec-us CI, modules on a public waiver list skip validation, companion tests, and proof checks.",
+      "The `axiom-rules-engine` compiler, runtime, and test harness are where an encoding first runs. In rulespec-us, CI waives validation, companion tests, and proof checks for modules on a public waiver list.",
       "The runtime and codegen layers are what make a `.yaml` file more than documentation: they let the same encoding drive evaluation and external integrations.",
       "This is where imports, periods, dtypes, formulas, and built-ins become machine behavior.",
     ],
@@ -1038,7 +1038,7 @@ export function StackSystemPage() {
               </h2>
               <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] max-w-[760px] leading-relaxed">
                 After a rule is encoded, it moves to CI checks, runtime
-                execution, and public inspection. CI skips validation,
+                execution, and public inspection. CI waives validation,
                 companion tests, and proof checks for modules on a public
                 waiver list: on October 2, 2026, 1,940 rulespec-us modules
                 carried an active validation waiver, and they hold 23,735 of

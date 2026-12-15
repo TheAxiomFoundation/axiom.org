@@ -13,6 +13,7 @@ import {
   formatCount,
   PENDING_OUTPUTS,
   RULE_COVERAGE,
+  UNCITED_MONEY_VALUES,
   US_CONFORMANCE,
   VALIDATION_WAIVERS,
 } from "./verification-evidence";
@@ -83,12 +84,12 @@ export const surfaces: Surface[] = [
     name: "US corpus and RuleSpec encodings",
     tier: "verified",
     claim:
-      "Every encoded US value cites the provision it came from, and releases are pinned and publicly mirrored.",
+      "Encoded US values cite the provision they came from, and releases are pinned and publicly mirrored.",
     check:
       "Fetch a US corpus release from the public mirror and recompute its canonical sha256.",
     expect: "Recomputed hash matches the published manifest.",
     limit:
-      "Coverage is per-program and partial. CI waives validation, companion tests, and proof checks for modules on a public waiver list, counted under What is broken right now.",
+      `Coverage is per-program and partial. On ${UNCITED_MONEY_VALUES.date}, ${UNCITED_MONEY_VALUES.count} of ${formatCount(UNCITED_MONEY_VALUES.checked)} US monetary values had no citation of their own (known-missing-money-atoms.yaml in rulespec-us). CI waives validation, companion tests, and proof checks for modules on a public waiver list, counted under What is broken right now.`,
   },
   {
     id: "oracles",

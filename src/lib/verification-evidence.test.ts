@@ -143,6 +143,14 @@ describe("verification evidence: copy in verify-data.ts", () => {
     );
   });
 
+  it("the corpus row counts monetary values with no citation instead of claiming every value has one", () => {
+    const corpus = surfaces.find((s) => s.id === "corpus")!;
+    expect(corpus.claim).not.toMatch(/\b(?:every|each|all)\b[^.]*\bcites?\b/i);
+    expect(corpus.limit).toContain(
+      "On December 14, 2026, 118 of 2,941 US monetary values had no citation of their own",
+    );
+  });
+
   it("the US conformance row", () => {
     const oracles = surfaces.find((s) => s.id === "oracles");
     expect(US_CONFORMANCE.unexplained).toBe(0);
