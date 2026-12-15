@@ -12,7 +12,10 @@ export interface EvidenceSource {
   repo: string;
   path: string;
   commit: string;
-  /** The date the cited file was generated or last changed. */
+  /**
+   * The day the figure is as of: the cited file was generated, last changed,
+   * or read at that commit on this date.
+   */
   date: string;
 }
 
@@ -81,12 +84,20 @@ export function ruleCoverageClause(coverage: {
  * skips a module with an active waiver in "Validate RuleSpec YAML", "Execute
  * RuleSpec companion tests" and "Validate RuleSpec proofs and claims"
  * (TheAxiomFoundation/.github validate-rulespec.yml@38ed4b01, the ref
- * rulespec-us pins).
+ * rulespec-us pins). "Enforce validation waiver ratchet" separately reruns
+ * validation and any companion test for every waived module and fails when one
+ * passes or its failure fingerprint changes. `companionFailures` is from that
+ * step's JSON in the 52 legs of the scheduled run of 2026-12-14 at 309e9d97
+ * (Actions run 49228998944): the audited paths equal the 1,930 active waivers,
+ * every one failed validation, 563 also failed their companion tests, 1,363
+ * passed them and 4 have none. 309e9d97 was the head of main that day; the file
+ * itself last changed on 2026-12-08.
  */
 export const VALIDATION_WAIVERS = {
   date: "December 14, 2026",
   active: 1_930,
   rules: 23_735,
+  companionFailures: 563,
   expires: "March 8, 2027",
   linkedToIssue782: 1_639,
   source: {
@@ -99,10 +110,12 @@ export const VALIDATION_WAIVERS = {
 
 /**
  * rulespec-us oracle-coverage-pending.yaml: `entries` (15,624, equal to its
- * `ceiling`) at rulespec-us 309e9d97 (2026-12-14). The shared CI gate runs `axiom-encode oracle-coverage
- * --fail-on-unmapped --fail-on-untested-comparable` without
- * `--fail-on-pending` (TheAxiomFoundation/.github validate-rulespec.yml), so
- * these outputs pass with no comparison.
+ * `ceiling`) at rulespec-us 309e9d97, the head of main on 2026-12-14; the file
+ * itself last changed on 2026-12-09. The shared CI gate runs
+ * `axiom-encode oracle-coverage --fail-on-unmapped
+ * --fail-on-untested-comparable` without `--fail-on-pending`
+ * (TheAxiomFoundation/.github validate-rulespec.yml), so these outputs pass
+ * with no comparison.
  */
 export const PENDING_OUTPUTS = {
   month: "December 2026",

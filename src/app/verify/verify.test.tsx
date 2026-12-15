@@ -89,7 +89,8 @@ describe("Verify page", () => {
     ).toBeInTheDocument();
     expect(within(apiArticle!).queryByText("Launched")).not.toBeInTheDocument();
     expect(screen.getByText(/api\.snap_net_income=226\.5/)).toBeInTheDocument();
-    expect(screen.getByText(/Its Colorado program now returns 226/)).toBeInTheDocument();
+    expect(screen.getByText(/Its Colorado program now returns 226: /)).toBeInTheDocument();
+    expect(screen.getByText(/"snap_net_income": 226$/)).toBeInTheDocument();
     expect(screen.getByText(/axiom-api#115/)).toBeInTheDocument();
     // Every program in the current manifest carries artifact_format_version,
     // so the compatibility-contract entry met its exit condition.

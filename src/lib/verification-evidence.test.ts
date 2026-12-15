@@ -137,6 +137,7 @@ describe("verification evidence: SOUTHMOD caveats and acknowledgement", () => {
 describe("verification evidence: copy in verify-data.ts", () => {
   it("the pending-file count", () => {
     const line = enforcement.find((e) => e.startsWith("Coverage is tracked separately."));
+    expect(PENDING_OUTPUTS.count).toBe(15_624);
     expect(line).toContain(
       `(${formatCount(PENDING_OUTPUTS.count)} US outputs in ${PENDING_OUTPUTS.month})`,
     );

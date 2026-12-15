@@ -88,7 +88,7 @@ export const surfaces: Surface[] = [
       "Fetch a US corpus release from the public mirror and recompute its canonical sha256.",
     expect: "Recomputed hash matches the published manifest.",
     limit:
-      "Coverage is per-program and partial. CI skips validation, companion tests, and proof checks for modules on a public waiver list, counted under What is broken right now.",
+      "Coverage is per-program and partial. CI waives validation, companion tests, and proof checks for modules on a public waiver list, counted under What is broken right now.",
   },
   {
     id: "oracles",
@@ -234,9 +234,9 @@ export const closureRoots: ClosureRoot[] = [
     root: "10 CCR 2506-1",
     status: "Closed",
     detail:
-      "Colorado's rule manual is closed. The exclusions are container headings, each with a stated reason.",
+      "Colorado's rule manual is closed. The ledger has one row for the manual itself and one for each of its 289 sections. The exclusions are the manual's row and eight headings with no text of their own, each with a stated reason.",
     metrics: [
-      { label: "Provisions", value: "290" },
+      { label: "Ledger rows", value: "290" },
       { label: "Encoded", value: "281" },
       { label: "Excluded", value: "9" },
       { label: "Pending", value: "0" },
@@ -248,7 +248,7 @@ export const closureRoots: ClosureRoot[] = [
     detail:
       "Content-level review counts a module as encoded only when it computes its section — seven modules declare deferred outputs and stay pending. Every pending provision is a named row.",
     metrics: [
-      { label: "Provisions", value: "39" },
+      { label: "Ledger rows", value: "39" },
       { label: "Encoded", value: "2" },
       { label: "Excluded", value: "14" },
       { label: "Pending", value: "23" },
@@ -260,7 +260,7 @@ export const closureRoots: ClosureRoot[] = [
     detail:
       "Most of chapter 51 is retailer, EBT, and state-plan administration, excluded with content-grounded reasons. Every pending provision is a named row.",
     metrics: [
-      { label: "Provisions", value: "827" },
+      { label: "Ledger rows", value: "827" },
       { label: "Encoded", value: "16" },
       { label: "Excluded", value: "544" },
       { label: "Pending", value: "267" },
@@ -285,7 +285,7 @@ export const enforcement = [
   "Citations cannot dangle. Non-URL sources are repo paths and must exist.",
   "Dispositions expire with their sources. When a mismatch moves or disappears, its disposition stops applying rather than silently relabelling a new residual.",
   "The ratchet only turns one way. Covered may rise; unexplained and Axiom-attributed may only fall. CI refuses regressions. Changing the rule for what counts as covered can reset the floor: the latest reset, on October 10, 2026, took the US floor from 36 to 15.",
-  `Coverage is tracked separately. CI fails an executable output unless it is mapped to an oracle concept, ruled not comparable, or listed in a public pending file (${formatCount(PENDING_OUTPUTS.count)} US outputs in ${PENDING_OUTPUTS.month}), and fails a mapped output its companion tests leave out. That check reads the test files without running them; the step that runs companion tests skips modules on the public waiver list below.`,
+  `Coverage is tracked separately. CI fails an executable output unless it is mapped to an oracle concept, ruled not comparable, or listed in a public pending file (${formatCount(PENDING_OUTPUTS.count)} US outputs in ${PENDING_OUTPUTS.month}), and fails an output it classes as comparable that companion tests leave out. That check reads the test files without running them; the step that runs companion tests skips modules on the public waiver list below.`,
 ];
 
 export interface OpenIssue {
@@ -309,10 +309,10 @@ export const openIssues: OpenIssue[] = [
     // known-validation-gaps.yaml at 2066cef61.
     id: "validation-waivers",
     title:
-      `CI skips validation, companion tests, and proof checks for ${formatCount(VALIDATION_WAIVERS.active)} US modules on a public waiver list`,
+      `CI waives validation, companion tests, and proof checks for ${formatCount(VALIDATION_WAIVERS.active)} US modules on a public waiver list`,
     status: `Open — counted ${VALIDATION_WAIVERS.source.date}`,
     detail:
-      `rulespec-us keeps a waiver list, known-validation-gaps.yaml. Modules with an active waiver skip three steps of the shared validation workflow: RuleSpec validation, companion tests, and proof and claim checks. On ${VALIDATION_WAIVERS.date}, ${formatCount(VALIDATION_WAIVERS.active)} modules carried an active waiver, and they hold ${formatCount(VALIDATION_WAIVERS.rules)} of our ${formatCount(RULE_COVERAGE.totalRules)} US rules (counted against axiom-oracles' per-rule file of the same day). Each waiver names an owner, an issue, and an expiry date: all ${formatCount(VALIDATION_WAIVERS.active)} expire on ${VALIDATION_WAIVERS.expires}, and ${formatCount(VALIDATION_WAIVERS.linkedToIssue782)} link to rulespec-us#782, which tracks the waiver list as a merge bypass. On October 2, 2026, the list had 1,940 active waivers due to expire on December 21, 2026, and we have since extended that date.`,
+      `rulespec-us keeps a waiver list, known-validation-gaps.yaml. Modules with an active waiver skip three steps of the shared validation workflow: RuleSpec validation, companion tests, and proof and claim checks. On ${VALIDATION_WAIVERS.date}, ${formatCount(VALIDATION_WAIVERS.active)} modules carried an active waiver, and they hold ${formatCount(VALIDATION_WAIVERS.rules)} of our ${formatCount(RULE_COVERAGE.totalRules)} US rules (counted against axiom-oracles' per-rule file of the same day). A separate step reruns validation and any companion tests for each of them, and fails if a module now passes or fails differently from what its waiver records. That day, all ${formatCount(VALIDATION_WAIVERS.active)} still failed validation and ${formatCount(VALIDATION_WAIVERS.companionFailures)} also failed their companion tests. Each waiver names an owner, an issue, and an expiry date: all ${formatCount(VALIDATION_WAIVERS.active)} expire on ${VALIDATION_WAIVERS.expires}, and ${formatCount(VALIDATION_WAIVERS.linkedToIssue782)} link to rulespec-us#782, which tracks the waiver list as a merge bypass. On October 2, 2026, the list had 1,940 active waivers due to expire on December 21, 2026, and we have since extended that date.`,
     evidence:
       `git clone https://github.com/TheAxiomFoundation/rulespec-us && cd rulespec-us\ngit show ${VALIDATION_WAIVERS.source.commit.slice(0, 9)}:known-validation-gaps.yaml | grep -c '^    active:'\n${VALIDATION_WAIVERS.active}`,
     fix: "Repair a waived module until it validates, then delete its waiver.",
@@ -324,13 +324,13 @@ export const openIssues: OpenIssue[] = [
     // program in program-artifacts-6a52ca15aa43 and later carries it, and the
     // contract-versus-reality gate passed on 2026-08-09.
     title:
-      "The hosted API left Colorado net income unrounded; the published artifact rounds it to whole dollars",
+      "The hosted API and the published artifact disagreed on Colorado net income",
     status: "Narrowed — checked 2026-12-14",
     detail:
       "The released golden household is stranger-path reproducible on engine v0.1.1 x program-artifacts-59a10dab866e: snap_eligible = holds, snap_allotment = 478, and snap_net_income = 226. On July 27, 2026, the hosted API returned 226.5 for the same household. Its Colorado program now returns 226: a daily check of the production API fails on any other figure, and it passed on December 14, 2026. The API is Developer preview, not Launched, and this entry stays until the parity gate's cross-surface leg passes.",
     evidence:
       "# parity gate, 2026-07-27\n[FAIL   ] cross-surface: api.snap_net_income=226.5 != local.snap_net_income=226\n# the Colorado response shown at https://api.axiom.org/docs\n\"snap_benefit_amount\": 478,\n\"snap_net_income\": 226",
-    fix: "Rerun the parity gate's cross-surface leg against the production API (axiom-api#115), and remove this entry when it passes.",
+    fix: "Point the parity gate at this household's current file in axiom-oracles, rerun its cross-surface leg against the production API (axiom-api#115), and remove this entry when it passes.",
   },
 ];
 
