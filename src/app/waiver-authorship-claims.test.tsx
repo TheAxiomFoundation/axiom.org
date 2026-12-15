@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
+import { htmlCopy } from '@/test/claim-copy'
 
 vi.mock('next/link', () => ({
   default: ({ children, href, ...props }: any) => <a href={href} {...props}>{children}</a>,
@@ -11,6 +12,7 @@ import AboutPage from '@/app/about/page'
 import ValidationPage from '@/app/validation/page'
 import VerifyPage from '@/app/verify/page'
 import ReceiptsPage from '@/app/receipts/page'
+import OverviewPage from '@/app/overview/page'
 import { EncodedLawSection } from '@/components/landing/encoded-law-section'
 import { EncoderSection } from '@/components/landing/encoder-section'
 import { PlanningModelPage } from '@/components/ops/planning-model-page'
@@ -37,6 +39,7 @@ const RENDERED = [
   ['/validation', () => render(<ValidationPage />)],
   ['/verify', () => render(<VerifyPage />)],
   ['/receipts', () => render(<ReceiptsPage />)],
+  ['/overview', () => render(<OverviewPage />)],
   ['/ (encoded law section)', () => render(<EncodedLawSection />)],
   ['/ (encoder section)', () => render(<EncoderSection />)],
   ['/ops/planning', () => render(<PlanningModelPage />)],
@@ -270,10 +273,26 @@ describe('waiver and encoder-authorship claims', () => {
   it('/verify lists the validation waivers as an open issue with their count', () => {
     const text = renderedText(() => render(<VerifyPage />))
 
-    expect(text).toMatch(/1,940 US modules on a public waiver list/)
-    expect(text).toMatch(/they hold 23,735 of our 34,810 US rules/)
+    expect(text).toMatch(/1,930 US modules on a public waiver list/)
+    expect(text).toMatch(/they hold 23,735 of our 36,004 US rules/)
     expect(text).toMatch(/Each waiver names an owner, an issue, and an expiry date/)
-    expect(text).toMatch(/all 1,940 expire on December 21, 2026/)
+    expect(text).toMatch(/all 1,930 expire on March 8, 2027/)
+    expect(text).toMatch(/we have since extended that date/)
+  })
+
+  // The downloadable PDF is rendered from this file (pdf/overview/README.md).
+  it('the overview PDF print source claims no universal testing or encoder authorship', () => {
+    const text = htmlCopy(readFileSync(join(process.cwd(), 'pdf/overview/axiom-overview.html'), 'utf8'))
+    expectNoUniversalClaims(text)
+    expectWaiverDisclosure(text)
+  })
+
+  it('keeps the size of the waiver list next to the merge claim on /overview and in its PDF', () => {
+    const count = /covered 23,735 of our 36,004 US rules/
+    expect(renderedText(() => render(<OverviewPage />))).toMatch(count)
+    expect(
+      htmlCopy(readFileSync(join(process.cwd(), 'pdf/overview/axiom-overview.html'), 'utf8')).replace(/\s+/g, ' '),
+    ).toMatch(count)
   })
 
   it('/receipts says how many US rules the encoder wrote', () => {

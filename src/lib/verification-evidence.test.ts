@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { enforcement, surfaces, usEvidenceRows } from "./verify-data";
+import { enforcement, openIssues, surfaces, usEvidenceRows } from "./verify-data";
 import {
   countWord,
   formatCount,
@@ -18,6 +18,7 @@ import {
   southmodAcknowledgement,
   southmodTotals,
   US_CONFORMANCE,
+  VALIDATION_WAIVERS,
   type SouthmodSuite,
   type SnapQcReplay,
 } from "./verification-evidence";
@@ -26,16 +27,33 @@ import {
 // each source names. These pins fail when a row changes without its total
 // (or the reverse), so a refresh has to touch both.
 describe("verification evidence: pinned totals", () => {
-  it("US rule coverage: 14,030 of 34,810 rules on a compared program surface", () => {
-    expect(RULE_COVERAGE.totalRules).toBe(34_810);
-    expect(RULE_COVERAGE.rulesOnComparedSurface).toBe(14_030);
+  it("US rule coverage: 14,308 of 36,004 rules on a compared program surface", () => {
+    expect(RULE_COVERAGE.totalRules).toBe(36_004);
+    expect(RULE_COVERAGE.rulesOnComparedSurface).toBe(14_308);
     expect(ruleCoverageClause()).toBe(
-      "In September 2026, our coverage map tied 14,030 of our 34,810 US rules to a program that a live comparison exercises, though a comparison of a program does not check each of its rules",
+      "In December 2026, our coverage map tied 14,308 of our 36,004 US rules to a program that a live comparison exercises, though a comparison of a program does not check each of its rules",
     );
     expect(RULE_COVERAGE.source.commit).toMatch(/^[0-9a-f]{40}$/);
     expect(RULE_COVERAGE.perRuleFileUrl).toBe(
       "https://github.com/TheAxiomFoundation/axiom-oracles/blob/oracle-data/dashboard/public/data/rule_verification.json",
     );
+  });
+
+  it("US validation waivers: 1,930 modules holding 23,735 rules, joined at one commit", () => {
+    expect(VALIDATION_WAIVERS).toMatchObject({
+      active: 1_930,
+      rules: 23_735,
+      linkedToIssue782: 1_639,
+      expires: "March 8, 2027",
+    });
+    expect(VALIDATION_WAIVERS.linkedToIssue782).toBeLessThanOrEqual(VALIDATION_WAIVERS.active);
+    expect(VALIDATION_WAIVERS.rules).toBeLessThanOrEqual(RULE_COVERAGE.totalRules);
+    expect(VALIDATION_WAIVERS.source.date).toBe(RULE_COVERAGE.source.date);
+    expect(VALIDATION_WAIVERS.source.commit).toBe(PENDING_OUTPUTS.source.commit);
+  });
+
+  it("US conformance: 16 of 127 policies covered", () => {
+    expect(US_CONFORMANCE).toMatchObject({ covered: 16, inScope: 127 });
   });
 
   it("SNAP QC: 5,175 households in six states, Colorado 856", () => {
@@ -114,9 +132,9 @@ describe("verification evidence: SOUTHMOD caveats and acknowledgement", () => {
   });
 });
 
-// /verify's copy lives in verify-data.ts, which axiom.org#304 also edits, so
-// it keeps literal strings. These pins hold them to the evidence rows.
-describe("verification evidence: literal copy in verify-data.ts", () => {
+// /verify's copy lives in verify-data.ts. Counts come from the evidence rows;
+// these pins hold the sentences around them.
+describe("verification evidence: copy in verify-data.ts", () => {
   it("the pending-file count", () => {
     const line = enforcement.find((e) => e.startsWith("Coverage is tracked separately."));
     expect(line).toContain(
@@ -131,6 +149,14 @@ describe("verification evidence: literal copy in verify-data.ts", () => {
     expect(oracles?.expect).toContain(
       `live suites cover ${US_CONFORMANCE.covered} of ${US_CONFORMANCE.inScope} in-scope PolicyEngine policies, so the US row is not yet conformant`,
     );
+  });
+
+  it("the validation waivers, with a command that prints the count it shows", () => {
+    const issue = openIssues.find((i) => i.id === "validation-waivers")!;
+    expect(issue.evidence).toMatch(
+      /git show 309e9d974:known-validation-gaps\.yaml \| grep -c '\^    active:'\n1930$/,
+    );
+    expect(issue.status).toBe("Open — counted 2026-12-14");
   });
 
   it("the manual oracle check loads published data when the materializer is available", () => {
