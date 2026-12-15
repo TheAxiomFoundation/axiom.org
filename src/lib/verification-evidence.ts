@@ -12,7 +12,10 @@ export interface EvidenceSource {
   repo: string;
   path: string;
   commit: string;
-  /** The date the cited file was generated or last changed. */
+  /**
+   * The day the figure is as of: the cited file was generated, last changed,
+   * or read at that commit on this date.
+   */
   date: string;
 }
 
@@ -30,37 +33,38 @@ export function formatCount(n: number): string {
 
 /**
  * rule_verification_summary.json, `rules.total` and
- * `rules.on_oracle_surface`, as generated on 2026-09-28 against rulespec-us
- * 54d90a72. scripts/rule_verification.py maps each rule's path to a program
+ * `rules.on_oracle_surface`, as generated on 2026-12-14 against rulespec-us
+ * 309e9d97. scripts/rule_verification.py maps each rule's path to a program
  * surface in coverage_overview.json (`classify()`), and a rule counts as on
  * an oracle surface when that surface's status says a live comparison
  * exercises it. The file measures the surface, not the rule: its comment
  * says a compared surface does not mean each of its rules was compared.
  * The difference from the total is not a count of uncompared rules either:
- * 16,716 rules map to no surface at all (`family: None`), so they are
+ * 17,072 rules map to no surface at all (`family: None`), so they are
  * never on an oracle surface, and some are compared directly (us_tariff_duty
  * in axiom-usitc-us-tariff.json, nj_pit_pilot_income_tax_liability in
  * axiom-policyengine-taxsim-nj-income-tax-liability.json). Copy states only
- * the on-surface count. The 2026-09-28 snapshot is the one axiom.org#304's
- * waiver and manifest counts use, so every page quotes the same total.
+ * the on-surface count. VALIDATION_WAIVERS below joins to this same
+ * snapshot. Pages that state encoder-authorship counts quote the 2026-09-28
+ * snapshot (34,810 rules) and say so, because nobody has redone that join.
  */
 export const RULE_COVERAGE = {
-  month: "September 2026",
-  totalRules: 34_810,
-  rulesOnComparedSurface: 14_030,
+  month: "December 2026",
+  totalRules: 36_004,
+  rulesOnComparedSurface: 14_308,
   // The detail link stays live; the dated evidence below remains at its cited commit.
   perRuleFileUrl:
     "https://github.com/TheAxiomFoundation/axiom-oracles/blob/oracle-data/dashboard/public/data/rule_verification.json",
   source: {
     repo: ORACLES_REPO,
     path: "dashboard/public/data/rule_verification_summary.json",
-    commit: "d1e9d5ad859d16179eef732acc3b8efc1747214b",
-    date: "2026-09-28",
+    commit: "820f9e07998008ad13d6b1e6a6dea4b1517892df",
+    date: "2026-12-14",
   } satisfies EvidenceSource,
 } as const;
 
 /**
- * "In September 2026, our coverage map tied 14,030 of our 34,810 US rules to
+ * "In December 2026, our coverage map tied 14,308 of our 36,004 US rules to
  * a program that a live comparison exercises, though a comparison of a
  * program does not check each of its rules"
  */
@@ -73,39 +77,76 @@ export function ruleCoverageClause(coverage: {
 }
 
 /**
- * rulespec-us oracle-coverage-pending.yaml: `entries` (14,952, equal to its
- * `ceiling`) at rulespec-us main f468c8da (2026-10-04; the file last changed
- * 2026-09-18). The shared CI gate runs `axiom-encode oracle-coverage
- * --fail-on-unmapped --fail-on-untested-comparable` without
- * `--fail-on-pending` (TheAxiomFoundation/.github validate-rulespec.yml), so
- * these outputs pass with no comparison.
+ * rulespec-us known-validation-gaps.yaml at 309e9d97: entries with an `active`
+ * record, all with the same `expires`, and the count whose `issue` is
+ * rulespec-us#782. `rules` joins those module paths to `module_path` in
+ * rule_verification.json, generated the same day against the same commit. CI
+ * skips a module with an active waiver in "Validate RuleSpec YAML", "Execute
+ * RuleSpec companion tests" and "Validate RuleSpec proofs and claims"
+ * (TheAxiomFoundation/.github validate-rulespec.yml@38ed4b01, the ref
+ * rulespec-us pins). "Enforce validation waiver ratchet" separately reruns
+ * validation and any companion test for every waived module and fails when one
+ * passes or its failure fingerprint changes. `companionFailures` is from that
+ * step's JSON in the 52 legs of the scheduled run of 2026-12-14 at 309e9d97
+ * (Actions run 49228998944): the audited paths equal the 1,930 active waivers,
+ * every one failed validation, 563 also failed their companion tests, 1,363
+ * passed them and 4 have none. 309e9d97 was the head of main that day; the file
+ * itself last changed on 2026-12-08.
  */
-export const PENDING_OUTPUTS = {
-  month: "October 2026",
-  count: 14_952,
+export const VALIDATION_WAIVERS = {
+  date: "December 14, 2026",
+  active: 1_930,
+  rules: 23_735,
+  companionFailures: 563,
+  expires: "March 8, 2027",
+  linkedToIssue782: 1_639,
   source: {
     repo: "TheAxiomFoundation/rulespec-us",
-    path: "oracle-coverage-pending.yaml",
-    commit: "f468c8daeb3c0e7184b85be7fb97585475d74a1b",
-    date: "2026-10-04",
+    path: "known-validation-gaps.yaml",
+    commit: "309e9d974d336c2b63253c17b2d85bb83a7b6f9d",
+    date: "2026-12-14",
   } satisfies EvidenceSource,
 } as const;
 
 /**
- * conformance/scoreboard.json, the `us-pe` row (policyengine-us 1.767.3):
- * covered 36 of 127 policies in scope, unexplained_total 0,
- * axiom_attributed_open 0, conformant false.
+ * rulespec-us oracle-coverage-pending.yaml: `entries` (15,624, equal to its
+ * `ceiling`) at rulespec-us 309e9d97, the head of main on 2026-12-14; the file
+ * itself last changed on 2026-12-09. The shared CI gate runs
+ * `axiom-encode oracle-coverage --fail-on-unmapped
+ * --fail-on-untested-comparable` without `--fail-on-pending`
+ * (TheAxiomFoundation/.github validate-rulespec.yml), so these outputs pass
+ * with no comparison.
+ */
+export const PENDING_OUTPUTS = {
+  month: "December 2026",
+  count: 15_624,
+  source: {
+    repo: "TheAxiomFoundation/rulespec-us",
+    path: "oracle-coverage-pending.yaml",
+    commit: "309e9d974d336c2b63253c17b2d85bb83a7b6f9d",
+    date: "2026-12-14",
+  } satisfies EvidenceSource,
+} as const;
+
+/**
+ * conformance/scoreboard.json, the `us-pe` row: covered 16 of 127 policies in
+ * scope, unexplained_total 0, axiom_attributed_open 0, conformant false.
+ * It read 36 until axiom-oracles#368 (2026-10-10) stopped counting a policy
+ * as covered unless its report attests that the run happened and compared the
+ * policy's registered outputs. That change took the row to 15 and lowered the
+ * ratchet floor (conformance/ratchet.yaml `covered_min`) to match; #430 made
+ * it 16.
  */
 export const US_CONFORMANCE = {
-  covered: 36,
+  covered: 16,
   inScope: 127,
   unexplained: 0,
   axiomAttributed: 0,
   source: {
     repo: ORACLES_REPO,
     path: "conformance/scoreboard.json",
-    commit: "f78333fe7c4806f71a173690274f4ba96e9d6529",
-    date: "2026-08-14",
+    commit: "11059fcfab602fb0e6c19a3f34a63f072563b86f",
+    date: "2026-12-03",
   } satisfies EvidenceSource,
 } as const;
 

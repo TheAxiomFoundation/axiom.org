@@ -89,7 +89,12 @@ describe("Verify page", () => {
     ).toBeInTheDocument();
     expect(within(apiArticle!).queryByText("Launched")).not.toBeInTheDocument();
     expect(screen.getByText(/api\.snap_net_income=226\.5/)).toBeInTheDocument();
+    expect(screen.getByText(/Its Colorado program now returns 226: /)).toBeInTheDocument();
+    expect(screen.getByText(/"snap_net_income": 226$/)).toBeInTheDocument();
     expect(screen.getByText(/axiom-api#115/)).toBeInTheDocument();
+    // Every program in the current manifest carries artifact_format_version,
+    // so the compatibility-contract entry met its exit condition.
+    expect(screen.queryByText(/compatibility contract/i)).not.toBeInTheDocument();
   });
 
   it("scopes the SNAP QC row to the six compared values and untested eligibility", () => {
@@ -126,9 +131,9 @@ describe("Verify page", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "10 CCR 2506-1" })).toBeInTheDocument();
-    expect(screen.getByText("289")).toBeInTheDocument();
+    expect(screen.getByText("290")).toBeInTheDocument();
     expect(screen.getByText("281")).toBeInTheDocument();
-    expect(screen.getByText("8")).toBeInTheDocument();
+    expect(screen.getByText("9")).toBeInTheDocument();
     expect(screen.getByText("0")).toBeInTheDocument();
 
     expect(screen.getByRole("heading", { name: "7 CFR 273" })).toBeInTheDocument();

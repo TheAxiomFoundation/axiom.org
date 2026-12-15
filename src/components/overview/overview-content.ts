@@ -8,6 +8,11 @@
  * scoped coverage language, no funder or government partner names, no
  * API or compiler date promises, no stat without its scope and date.
  */
+import {
+  formatCount,
+  RULE_COVERAGE,
+  VALIDATION_WAIVERS,
+} from "@/lib/verification-evidence";
 
 export const OVERVIEW_PDF_PATH = "/Axiom-Foundation-Overview.pdf";
 export const CONTACT_EMAIL = "hello@axiom.org";
@@ -54,8 +59,10 @@ export const WHAT_WE_DO: readonly DoCard[] = [
     n: "2",
     label: "Verify",
     title: "A deterministic gauntlet decides what ships",
+    // The waiver list holds most US rules, so the count stays with the claim.
+    // The tie to PolicyEngine is worded as on /about.
     body:
-      "Each draft encoding must compile and pass its test suite before it merges. Oracles cross-check results against external engines and datasets — PolicyEngine, TAXSIM, and program quality-control data — so the model that wrote the rules never grades its own work.",
+      `A draft encoding must compile and pass its test suite before it merges, unless its module sits on a public waiver list. On ${VALIDATION_WAIVERS.date}, that list covered ${formatCount(VALIDATION_WAIVERS.rules)} of our ${formatCount(RULE_COVERAGE.totalRules)} US rules. We compare encodings with other calculators and datasets, including PolicyEngine, TAXSIM, and program quality-control data, and publish the results. Max Ghenis is CEO of both Axiom and PolicyEngine, which he co-founded, and our TAXSIM runs use the TAXSIM executable that PolicyEngine packages.`,
   },
   {
     n: "3",
