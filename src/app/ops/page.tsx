@@ -4,6 +4,7 @@ import { permanentRedirect } from "next/navigation";
 import { OpsDashboard, type OpsTab } from "@/components/axiom/ops-dashboard";
 import { BundleOverview } from "@/components/axiom/bundle-overview";
 import { ProgramBundle } from "@/components/axiom/program-bundle";
+import { TierProjections } from "@/components/axiom/tier-projections";
 import { PipelineLedger } from "@/components/axiom/pipeline-ledger";
 import { CorpusEvidence } from "@/components/ops/flow/corpus-evidence";
 import { FlowLine } from "@/components/ops/flow/flow-page";
@@ -15,6 +16,7 @@ import { attemptJurisdiction, parseScope } from "@/lib/axiom/encoding-pipeline-i
 import { loadFlow, parsePopulation, parseWindow } from "@/lib/axiom/pipeline-flow-data";
 import { bundleCount } from "@/lib/axiom/program-bundles";
 import { getProgramBundle, readBundleSummaries } from "@/lib/axiom/program-bundles-data";
+import { getTierProjections } from "@/lib/axiom/tier-projections-data";
 import { getCorpusView } from "@/lib/axiom/corpus-releases";
 import { getEncodingStatus } from "@/lib/corpus-status";
 import { DB_UNREACHABLE, NO_SAVED_COPY, opsRead, savedNote, type OpsRead } from "@/lib/axiom/ops-live";
@@ -105,6 +107,12 @@ export default async function OpsPage({ searchParams }: { searchParams?: Promise
     const read = summaries ?? bundleRead;
     const unreachable = !!read?.down && read.savedAt == null;
     const bundles = summaries?.value.bundles ?? [];
+    // The overview only: each tier's landed pace and finish, from the same bundles.
+    const projections =
+      bundles.length && !validBundle
+        ? await opsRead("programs:projections", () => getTierProjections(bundles, referenceMs), (r) => r.error)
+        : null;
+    if (projections) reads.push(projections);
     const bundle = unreachable ? null : (bundleRead?.value ?? null);
     panel = (
       <>
@@ -119,7 +127,10 @@ export default async function OpsPage({ searchParams }: { searchParams?: Promise
             initialCount={count}
           />
         ) : bundles.length ? (
-          <BundleOverview bundles={bundles} initialProgram={one(params.program) ?? undefined} initialCount={count} referenceMs={referenceMs} />
+          <>
+            {projections && <TierProjections tiers={projections.value.tiers} referenceMs={referenceMs} />}
+            <BundleOverview bundles={bundles} initialProgram={one(params.program) ?? undefined} initialCount={count} referenceMs={referenceMs} />
+          </>
         ) : unreachable ? (
           <p className={flowStyles.note}>{NO_SAVED_COPY}</p>
         ) : summaries?.value.error ? (

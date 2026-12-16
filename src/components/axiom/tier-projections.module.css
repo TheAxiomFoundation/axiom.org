@@ -1,0 +1,91 @@
+/* The /ops table of tier projections: a row per tier, then its programs.
+   Same card, heading and table as the program bundles overview under it. */
+
+.card {
+  margin-top: 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-rule);
+  border-radius: 12px;
+  background: var(--color-paper-elevated);
+}
+
+.heading {
+  font-family: var(--font-mono), monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+
+.scroll {
+  margin-top: 10px;
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.table thead th {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+  vertical-align: bottom;
+}
+
+.table tbody th {
+  font-weight: 400;
+  white-space: nowrap;
+  padding-left: 22px;
+}
+
+.table tbody th a {
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.table tbody th a:hover {
+  color: var(--color-accent);
+}
+
+/* A tier's own row: every program added up. */
+.tierRow {
+  background: color-mix(in srgb, var(--color-ink) 3%, transparent);
+}
+
+.table tbody .tierRow th {
+  padding-left: 10px;
+  font-weight: 600;
+}
+
+.tierRow th span,
+.sub {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--color-ink-muted);
+}
+
+.active {
+  font-weight: 600;
+  color: #166534;
+}
+
+.idle,
+.none {
+  color: var(--color-ink-muted);
+}

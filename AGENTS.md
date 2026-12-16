@@ -131,6 +131,19 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   data, from <time>." line, or one "We’re doing some maintenance. Please
   try again in a few minutes." line. A 404 (no table) or a plain 500 is an answer, not an
   outage.
+- **Tier projections** (`src/lib/axiom/tier-projections.ts`, the "When each
+  tier finishes" table on the `/ops` Program coverage overview): per tier and
+  program, provisions landed per week over the last 4 weeks, whether the line
+  works on it (a targeted run in the last 7 days, `latest_run_at`, or a
+  landing in the last week), what is left (runnable, or blocked: the corpus
+  does not hold it) and the finish of the runnable ones at the 2-week and
+  4-week pace. It reads only the bundle tables: current counts
+  (`program_bundles`), five weekly days of `program_bundle_snapshots` and the
+  documents' `latest_run_at`. Landed is the rise in done provisions (encoded
+  or unvalidated). Snapshots hold state bundles only, so a program's federal
+  history is its smallest state bundle's, used only while the current counts
+  show a state with nothing landed of its own; otherwise the row has no pace.
+  A row with no pace, or with nothing runnable, shows no date.
 - **Program bundles** (`encodings.program_bundle_documents`): the documents of
   each delivery tier of the 13 core programs (axiom-corpus
   `manifests/program-bundles/<program>.yaml`: screener-level parity and the
