@@ -28,6 +28,15 @@ const MAX_ERROR_RULE_LENGTH = 160;
 /** Hard ceiling on concurrently 'running' self-reported rows — keeps a
  *  spammer from flooding the board even under rotating client keys. */
 const MAX_PUBLIC_RUNNING_ROWS = 200;
+/** A running row holds a slot only while it heartbeats. Encoders beat
+ *  every 30 seconds and the board calls a run stale after two minutes;
+ *  ten leaves room for a slow network. Without this, rows that were
+ *  started and never finished held their slots for good. */
+const CAPACITY_HEARTBEAT_WINDOW_MS = 10 * 60 * 1000;
+/** A heartbeat renews only a row that still holds its slot for at least
+ *  this long, so a renewal can't land after the slot lapsed and went to a
+ *  new start, however slowly the update reaches the table. */
+const HEARTBEAT_GRACE_MS = 2 * 60 * 1000;
 
 interface IngestConfig {
   url: string;
@@ -118,9 +127,12 @@ function sanitizeRunner(value: unknown): Record<string, unknown> {
   return clean;
 }
 
-async function countPublicRunningRows(config: IngestConfig): Promise<number> {
+/** Self-reported rows holding a slot at `nowMs`: running, and heard from
+ *  within the capacity window. */
+async function countPublicRunningRows(config: IngestConfig, nowMs: number): Promise<number> {
+  const since = new Date(nowMs - CAPACITY_HEARTBEAT_WINDOW_MS).toISOString();
   const response = await fetch(
-    `${config.url}/rest/v1/live_encoding_runs?select=id&status=eq.running&runner->>reported_via=eq.public_ingest`,
+    `${config.url}/rest/v1/live_encoding_runs?select=id&status=eq.running&runner->>reported_via=eq.public_ingest&last_heartbeat_at=gte.${encodeURIComponent(since)}`,
     {
       method: "HEAD",
       headers: {
@@ -160,16 +172,19 @@ async function errorCode(response: Response): Promise<string | null> {
   }
 }
 
-/** Update an ingest-stamped row; any status predicate is atomic with the write. */
+/** Update an ingest-stamped row; a status or freshness predicate is atomic
+ *  with the write. `heardSince` matches only a row that heartbeat then or later. */
 async function updateIngestRow(
   config: IngestConfig,
   id: string,
   data: Record<string, unknown>,
-  requiredStatus?: "running"
+  requiredStatus?: "running",
+  heardSince?: string
 ): Promise<boolean> {
   const statusFilter = requiredStatus ? `&status=eq.${requiredStatus}` : "";
+  const freshFilter = heardSince ? `&last_heartbeat_at=gte.${encodeURIComponent(heardSince)}` : "";
   const response = await fetch(
-    `${config.url}/rest/v1/live_encoding_runs?id=eq.${encodeURIComponent(id)}&runner->>reported_via=eq.public_ingest${statusFilter}`,
+    `${config.url}/rest/v1/live_encoding_runs?id=eq.${encodeURIComponent(id)}&runner->>reported_via=eq.public_ingest${statusFilter}${freshFilter}`,
     {
       method: "PATCH",
       headers: { ...restHeaders(config), Prefer: "return=representation" },
@@ -205,7 +220,8 @@ export async function POST(request: Request) {
   if (!LIVE_ID_RE.test(id)) {
     return NextResponse.json({ error: "invalid_id" }, { status: 400 });
   }
-  const now = new Date().toISOString();
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
 
   try {
     if (op === "start") {
@@ -213,7 +229,7 @@ export async function POST(request: Request) {
       if (!citation) {
         return NextResponse.json({ error: "invalid_citation" }, { status: 400 });
       }
-      if ((await countPublicRunningRows(config)) >= MAX_PUBLIC_RUNNING_ROWS) {
+      if ((await countPublicRunningRows(config, nowMs)) >= MAX_PUBLIC_RUNNING_ROWS) {
         return NextResponse.json({ error: "board_full" }, { status: 429 });
       }
       const row: Record<string, unknown> = {
@@ -249,7 +265,14 @@ export async function POST(request: Request) {
     if (op === "heartbeat") {
       const data = { last_heartbeat_at: now, ...cleanRunState(body) };
       // A heartbeat can arrive after finish even if the client sent it first.
-      const matched = await updateIngestRow(config, id, data, "running");
+      // It renews only a run that holds its slot for a while yet: a run
+      // whose slot lapsed stays stale, or a client could let runs lapse,
+      // fill their slots with new starts, then beat the old ones back to
+      // life past the ceiling. Encoders treat telemetry as best-effort.
+      const renewable = new Date(
+        nowMs - (CAPACITY_HEARTBEAT_WINDOW_MS - HEARTBEAT_GRACE_MS)
+      ).toISOString();
+      const matched = await updateIngestRow(config, id, data, "running", renewable);
       if (!matched) {
         return NextResponse.json({ error: "unknown_run" }, { status: 404 });
       }

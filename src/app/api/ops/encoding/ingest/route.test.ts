@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import fc from "fast-check";
 import { POST } from "./route";
 import { _resetIngestRouteState } from "./limiter";
 
@@ -494,5 +495,203 @@ describe("POST /api/ops/encoding/ingest", () => {
     stubSupabase({ writeStatus: 500 });
     const response = await POST(post(startBody()));
     expect(response.status).toBe(502);
+  });
+
+  describe("capacity window", () => {
+    const NOW = new Date("2026-12-16T12:00:00.000Z");
+    const minutesAgo = (minutes: number) =>
+      new Date(Date.now() - minutes * 60_000).toISOString();
+    const advance = (minutes: number) =>
+      vi.setSystemTime(new Date(Date.now() + minutes * 60_000));
+
+    type Row = {
+      id: string;
+      status: string;
+      last_heartbeat_at: string;
+      runner: Record<string, unknown>;
+    };
+
+    const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+    /** The filters the route may send, each with the value grammar
+     *  PostgREST would accept for it. */
+    const FILTERS: Record<string, (value: string) => (row: Row) => boolean> = {
+      id: eqOf(/^live-[a-z0-9]{8,32}$/, (row) => row.id),
+      status: eqOf(/^(running|completed|failed)$/, (row) => row.status),
+      "runner->>reported_via": eqOf(/^public_ingest$/, (row) => row.runner.reported_via),
+      last_heartbeat_at: (value) => {
+        const match = /^gte\.(.*)$/.exec(value);
+        if (!match || !ISO.test(match[1])) throw new Error(`invalid gte ${value}`);
+        return (row) => row.last_heartbeat_at >= match[1];
+      },
+    };
+    function eqOf(grammar: RegExp, field: (row: Row) => unknown) {
+      return (value: string) => {
+        const match = /^eq\.(.*)$/.exec(value);
+        if (!match || !grammar.test(match[1])) throw new Error(`invalid eq ${value}`);
+        return (row: Row) => field(row) === match[1];
+      };
+    }
+
+    /**
+     * live_encoding_runs behind PostgREST, as far as the ingest uses it.
+     * Every filter is parsed against its grammar before any row is read,
+     * so a malformed query throws even on an empty table. POST inserts;
+     * PATCH updates the rows the filters select and returns them.
+     */
+    function stubTable(rows: Row[]) {
+      const select = (query: URLSearchParams) => {
+        const tests = [...query.entries()]
+          .filter(([name]) => name !== "select")
+          .map(([name, value]) => {
+            const parse = FILTERS[name];
+            if (!parse) throw new Error(`unexpected filter ${name}`);
+            return parse(value);
+          });
+        return rows.filter((row) => tests.every((test) => test(row)));
+      };
+      const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
+        const query = new URL(String(url)).searchParams;
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        if (init?.method === "HEAD") {
+          if (headers.Prefer !== "count=exact" || headers["Accept-Profile"] !== "encodings") {
+            throw new Error("count without exact-count or schema headers");
+          }
+          return new Response(null, {
+            status: 200,
+            headers: { "content-range": `*/${select(query).length}` },
+          });
+        }
+        if (init?.method === "POST") {
+          rows.push(JSON.parse(String(init.body)) as Row);
+          return new Response(null, { status: 201 });
+        }
+        if (init?.method === "PATCH") {
+          const hit = select(query);
+          for (const row of hit) Object.assign(row, JSON.parse(String(init.body)));
+          return new Response(JSON.stringify(hit), { status: 200 });
+        }
+        throw new Error(`unexpected ${init?.method} ${url}`);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      return { rows, fetchMock };
+    }
+
+    const seeded = (n: number, overrides: Partial<Row> = {}): Row[] =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `live-seeded${String(i).padStart(4, "0")}`,
+        status: "running",
+        last_heartbeat_at: minutesAgo(1),
+        runner: { reported_via: "public_ingest" },
+        ...overrides,
+      }));
+    // Spread starts over clients so the per-client rate limit never applies.
+    const ipFor = (n: number) => `198.51.100.${n % 250}`;
+    const runId = (n: number) => `live-fresh${String(n).padStart(6, "0")}`;
+    const start = (n: number) => POST(post(startBody({ id: runId(n) }), ipFor(n)));
+    const beat = (id: string, n: number) => POST(post({ op: "heartbeat", id }, ipFor(n)));
+
+    beforeEach(() => {
+      vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("the table stub rejects malformed queries, even on an empty table", async () => {
+      const { fetchMock } = stubTable([]);
+      const head = (query: string) =>
+        fetchMock(`${SUPABASE_URL}/rest/v1/live_encoding_runs?select=id&${query}`, {
+          method: "HEAD",
+          headers: { Prefer: "count=exact", "Accept-Profile": "encodings" },
+        });
+      const ok = "status=eq.running&runner->>reported_via=eq.public_ingest";
+      await expect(head(`${ok}&last_heartbeat_at=gte.2026-12-16T11:50:00.000Z`)).resolves.toBeInstanceOf(Response);
+      await expect(head(`${ok}&last_heartbeat_at=2026-12-16T11:50:00.000Z`)).rejects.toThrow();
+      await expect(head(`${ok}&last_heartbeat_at=gte.2026-12-16T11:50:00.000Zjunk`)).rejects.toThrow();
+      await expect(head(`${ok}&started_at=gte.2026-12-16T11:50:00.000Z`)).rejects.toThrow();
+    });
+
+    it("frees the slots of runs that stopped heartbeating (the board_full lockout)", async () => {
+      // 200 registrations nobody finished, last heard from eight days ago.
+      stubTable(seeded(200, { last_heartbeat_at: minutesAgo(8 * 24 * 60) }));
+      expect((await start(1)).status).toBe(204);
+    });
+
+    it("counts a run heard from exactly ten minutes ago, and frees it a millisecond later", async () => {
+      stubTable(seeded(200, { last_heartbeat_at: minutesAgo(10) }));
+      const response = await start(1);
+      expect(response.status).toBe(429);
+      expect(await response.json()).toEqual({ error: "board_full" });
+      vi.setSystemTime(new Date(Date.now() + 1));
+      expect((await start(2)).status).toBe(204);
+    });
+
+    it("admits a start exactly when fewer than 200 running public rows were heard from in ten minutes", async () => {
+      // Counts straddle the ceiling, so the window decides most cases.
+      const age = (min: number, max: number) =>
+        fc.oneof(fc.integer({ min, max }), fc.constantFrom(min, max));
+      const spec = fc.record({
+        fresh: fc.array(age(0, 600), { minLength: 190, maxLength: 210 }),
+        stale: fc.array(age(601, 20 * 60), { maxLength: 40 }),
+        finished: fc.array(fc.tuple(fc.constantFrom("completed", "failed"), age(0, 600)), { maxLength: 20 }),
+        trusted: fc.array(age(0, 600), { maxLength: 20 }),
+      });
+      await fc.assert(
+        fc.asyncProperty(spec, async ({ fresh, stale, finished, trusted }) => {
+          _resetIngestRouteState();
+          vi.setSystemTime(NOW);
+          const at = (seconds: number) => new Date(NOW.getTime() - seconds * 1000).toISOString();
+          const rows: Row[] = [
+            ...[...fresh, ...stale].map((seconds) => ({ status: "running", seconds, via: "public_ingest" })),
+            ...finished.map(([status, seconds]) => ({ status, seconds, via: "public_ingest" })),
+            ...trusted.map((seconds) => ({ status: "running", seconds, via: "trusted" })),
+          ].map((row, i) => ({
+            id: `live-gen${String(i).padStart(6, "0")}`,
+            status: row.status,
+            last_heartbeat_at: at(row.seconds),
+            runner: { reported_via: row.via },
+          }));
+          stubTable(rows);
+          const response = await start(0);
+          expect(response.status).toBe(fresh.length < 200 ? 204 : 429);
+        }),
+        { numRuns: 200 }
+      );
+    });
+
+    it("renews a slot only with time to spare", async () => {
+      const { rows } = stubTable([]);
+      await start(0);
+      advance(7.9);
+      expect((await beat(runId(0), 0)).status).toBe(204);
+      expect(rows[0].last_heartbeat_at).toBe(new Date(Date.now()).toISOString());
+      // Still counted for capacity until ten minutes, but a renewal after
+      // eight could land once the slot had gone to a new start.
+      advance(8.1);
+      expect((await beat(runId(0), 0)).status).toBe(404);
+    });
+
+    it("won't heartbeat lapsed runs back past the ceiling", async () => {
+      const { rows } = stubTable(seeded(200, { last_heartbeat_at: minutesAgo(11) }));
+      // The old rows have lapsed, so 200 new starts are admitted…
+      for (let n = 0; n < 200; n += 1) {
+        expect((await start(n)).status).toBe(204);
+      }
+      // …and the old ones can't be beaten back to life on top of them.
+      for (let n = 0; n < 200; n += 1) {
+        expect((await beat(`live-seeded${String(n).padStart(4, "0")}`, n)).status).toBe(404);
+      }
+      expect(rows.filter((row) => row.last_heartbeat_at >= minutesAgo(10))).toHaveLength(200);
+      expect((await start(200)).status).toBe(429);
+    });
+
+    it("still records the finish of a run whose slot lapsed", async () => {
+      const { rows } = stubTable(seeded(1, { last_heartbeat_at: minutesAgo(30) }));
+      const response = await POST(
+        post({ op: "finish", id: "live-seeded0000", status: "completed" })
+      );
+      expect(response.status).toBe(204);
+      expect(rows[0].status).toBe("completed");
+    });
   });
 });
