@@ -136,6 +136,12 @@ export default async function OpsPage({ searchParams }: { searchParams?: Promise
                 projection={projections.value.states}
                 title={bundles.find((b) => b.id === `us/${STATES_PROGRAM}`)?.title.replace(/: federal law$/, "") ?? "SNAP"}
                 target={parseTarget(one(params.target))}
+                keep={Object.fromEntries(
+                  (["program", "count"] as const).flatMap((key) => {
+                    const value = one(params[key]);
+                    return value ? [[key, value]] : [];
+                  })
+                )}
                 referenceMs={referenceMs}
               />
             )}

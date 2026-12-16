@@ -64,16 +64,29 @@ describe("ProgramStates", () => {
     render(<ProgramStates projection={projection} title="SNAP" target={null} referenceMs={NOW} />);
     const section = screen.getByRole("region", { name: "SNAP by state" });
     expect(section.textContent).toContain("1 of 4 states finished.");
-    expect(section.textContent).toContain("1 state open with 795 provisions left; 2 states with no document in the corpus.");
+    expect(section.textContent).toContain("1 state open with 795 provisions left; 2 states with a document the corpus does not hold.");
     expect(section.textContent).toContain("21 state provisions landed per week over the last 4 weeks, about <0.1 states a week.");
     expect(section.querySelector("output")).toBeNull();
   });
 
   it("says what a target date needs", () => {
     const target = NOW + 10 * 7 * 86_400_000;
-    render(<ProgramStates projection={projection} title="SNAP" target={target} referenceMs={NOW} />);
+    const { container } = render(
+      <ProgramStates projection={projection} title="SNAP" target={target} keep={{ program: "tanf" }} referenceMs={NOW} />
+    );
+    // Setting a date keeps the grid's program.
+    expect((container.querySelector('input[name="program"]') as HTMLInputElement).value).toBe("tanf");
     expect(screen.getByRole("status").textContent).toBe("Needs 80 provisions a week (0.1 states a week) for 10 weeks");
     expect((screen.getByLabelText("Target date") as HTMLInputElement).value).toBe("2027-02-24");
+  });
+
+  it("links only an https report, and survives a comparison with no counts or date", () => {
+    const odd = { generated_at: "not a date", households: 0, households_matching: Number.NaN, report_url: "javascript:alert(1)" };
+    render(<ProgramStates projection={{ ...projection, rows: [row({ comparison: odd })] }} title="SNAP" target={null} referenceMs={NOW} />);
+    const vermont = screen.getByRole("row", { name: /^Vermont/ });
+    expect(vermont.textContent).toContain("Report");
+    expect(vermont.textContent).not.toMatch(/NaN|Invalid/);
+    expect(within(vermont).queryByRole("link", { name: "Report" })).toBeNull();
   });
 
   it("renders nothing without rows", () => {

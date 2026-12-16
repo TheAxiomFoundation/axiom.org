@@ -55,10 +55,10 @@ export interface StatesProjection {
   program: string;
   rows: StateRow[];
   finished: number;
-  /** States with documents the corpus holds and not finished, and their provisions not landed. */
+  /** States not finished whose documents the corpus all holds, and their provisions not landed. */
   open: number;
   left: number;
-  /** States with no document the corpus holds. */
+  /** States with a document the corpus does not hold: they cannot finish at any pace. */
   noText: number;
   /** State-layer provisions landed per week, every state together; null without history. */
   pace: number | null;
@@ -100,7 +100,10 @@ export function programStates(
     return {
       id: bundle.id,
       jurisdiction: bundle.jurisdiction,
-      label: programTitle ? bundle.title.replace(new RegExp(` ${programTitle}$`), "") : bundle.title,
+      label:
+        programTitle && bundle.title.endsWith(` ${programTitle}`)
+          ? bundle.title.slice(0, -programTitle.length - 1)
+          : bundle.title,
       documents,
       held,
       whole,
@@ -118,7 +121,8 @@ export function programStates(
   const share = (r: StateRow) => (r.provisions ? r.landed / r.provisions : 0);
   rows.sort((a, b) => Number(b.finished) - Number(a.finished) || share(b) - share(a) || a.label.localeCompare(b.label));
 
-  const open = rows.filter((r) => !r.finished && r.held > 0);
+  // Only a state whose documents the corpus all holds can finish: the projection is over those.
+  const open = rows.filter((r) => !r.finished && r.documents > 0 && r.held === r.documents);
   const left = open.reduce((sum, r) => sum + (r.provisions - r.landed), 0);
   const own = weeks ? [...weeks.own.values()] : [];
   const pace = weeks
@@ -134,7 +138,7 @@ export function programStates(
     finished: rows.filter((r) => r.finished).length,
     open: open.length,
     left,
-    noText: rows.filter((r) => r.held === 0).length,
+    noText: rows.filter((r) => r.held < r.documents).length,
     pace,
     statesPerWeek: pace != null && left > 0 ? pace / (left / open.length) : null,
   };
@@ -151,5 +155,6 @@ export function neededPace(projection: Pick<StatesProjection, "open" | "left">, 
 export function parseTarget(value: string | null | undefined): number | null {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const at = Date.parse(`${value}T23:59:59Z`);
-  return Number.isFinite(at) ? at : null;
+  // A day the month does not have (02-30) parses as a later day: not the date asked for.
+  return Number.isFinite(at) && new Date(at).toISOString().startsWith(value) ? at : null;
 }

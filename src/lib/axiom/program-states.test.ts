@@ -43,6 +43,8 @@ const bundles = [
   bundle("us-vt", "Vermont SNAP", counts(14, 2, 0, 300, 60, 10, 5)),
   // Texas: 3 documents, none in the corpus.
   bundle("us-tx", "Texas SNAP", counts(13, 1, 3, 103, 20)),
+  // Arizona: 5 documents, 4 not in the corpus; the one held has 10 provisions, 2 encoded.
+  bundle("us-az", "Arizona SNAP", counts(15, 1, 4, 114, 22)),
   // Wyoming: nothing of its own.
   bundle("us-wy", "Wyoming SNAP", counts(10, 1, 0, 100, 20)),
 ];
@@ -52,6 +54,7 @@ const snapshots = [
   ...history("us-co/snap", [70, 70, 70, 70, 70]),
   ...history("us-vt/snap", [20, 30, 40, 50, 60]),
   ...history("us-tx/snap", [20, 20, 20, 20, 20]),
+  ...history("us-az/snap", [22, 22, 22, 22, 22]),
   ...history("us-wy/snap", [20, 20, 20, 20, 20]),
 ];
 const report: StateComparison = { generated_at: "2026-07-01T00:00:00Z", households: 200, households_matching: 150, report_url: "https://example.org/co" };
@@ -91,12 +94,14 @@ describe("programStates", () => {
     expect(row("us-tx/snap")).toMatchObject({ documents: 3, held: 0, provisions: 0 });
   });
 
-  it("puts finished states first, then the states furthest along", () => {
-    expect(projection.rows.map((r) => r.jurisdiction)).toEqual(["us-co", "us-vt", "us-tx", "us-wy"]);
+  it("puts finished states first, then the states furthest along, then by name", () => {
+    expect(projection.rows.map((r) => r.jurisdiction)).toEqual(["us-co", "us-az", "us-vt", "us-tx", "us-wy"]);
   });
 
   it("projects states per week from the landed pace and an open state's mean provisions left", () => {
-    // Open with text: Vermont only, 160 provisions left; 10 a week.
+    // Vermont only: 160 provisions left, 10 a week. Arizona and Texas lack documents, so no pace finishes them;
+    // Wyoming lists none.
+    expect(row("us-az/snap")).toMatchObject({ documents: 5, held: 1, provisions: 10, landed: 2 });
     expect(projection).toMatchObject({ finished: 1, open: 1, left: 160, noText: 2, pace: 10 });
     expect(projection.statesPerWeek).toBeCloseTo(10 / 160);
   });
@@ -123,6 +128,7 @@ describe("parseTarget", () => {
     expect(parseTarget("2027-06-30")).toBe(Date.parse("2027-06-30T23:59:59Z"));
     expect(parseTarget("June 30")).toBeNull();
     expect(parseTarget("2027-13-45")).toBeNull();
+    expect(parseTarget("2027-02-30")).toBeNull();
     expect(parseTarget(null)).toBeNull();
   });
 });

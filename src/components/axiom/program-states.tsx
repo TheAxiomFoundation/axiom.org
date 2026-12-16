@@ -20,9 +20,12 @@ export function paceLine(projection: StatesProjection): string {
 }
 
 function Row({ row }: { row: StateRow }) {
-  const matched = row.comparison?.households
-    ? `${Math.floor((row.comparison.households_matching / row.comparison.households) * 100)}% of households match`
-    : null;
+  const comparison = row.comparison;
+  const matched =
+    comparison && comparison.households > 0 && Number.isFinite(comparison.households_matching)
+      ? `${Math.floor((comparison.households_matching / comparison.households) * 100)}% of households match`
+      : "Report";
+  const dated = comparison?.generated_at && Number.isFinite(Date.parse(comparison.generated_at)) ? day(comparison.generated_at) : null;
   return (
     <tr>
       <th scope="row">
@@ -57,10 +60,16 @@ function Row({ row }: { row: StateRow }) {
       </td>
       <td>{row.pace == null ? <span className={styles.none}>—</span> : paceLabel(row.pace)}</td>
       <td>
-        {row.comparison ? (
+        {comparison ? (
           <>
-            <a href={row.comparison.report_url}>{matched ?? "Report"}</a>
-            {row.comparison.generated_at && <span className={styles.sub}>{day(row.comparison.generated_at)}</span>}
+            {comparison.report_url?.startsWith("https://") ? (
+              <a href={comparison.report_url} target="_blank" rel="noreferrer">
+                {matched}
+              </a>
+            ) : (
+              matched
+            )}
+            {dated && <span className={styles.sub}>{dated}</span>}
           </>
         ) : (
           <span className={styles.none}>None</span>
@@ -79,6 +88,7 @@ export function ProgramStates({
   projection,
   title,
   target,
+  keep = {},
   referenceMs,
 }: {
   projection: StatesProjection | null;
@@ -86,6 +96,8 @@ export function ProgramStates({
   title: string;
   /** The owner's target date (from the address), or null. */
   target: number | null;
+  /** The address's other choices (the grid's program and count), which setting a date keeps. */
+  keep?: Record<string, string>;
   referenceMs: number;
 }) {
   if (!projection?.rows.length) return null;
@@ -101,10 +113,13 @@ export function ProgramStates({
             {number(projection.finished)} of {plural(projection.rows.length, "state")} finished.
           </strong>{" "}
           {plural(projection.open, "state")} open with {number(projection.left)} provisions left;{" "}
-          {plural(projection.noText, "state")} with no document in the corpus. {paceLine(projection)}.
+          {plural(projection.noText, "state")} with a document the corpus does not hold. {paceLine(projection)}.
         </p>
         <form method="get" action="/ops" className={styles.target}>
           <input type="hidden" name="tab" value="programs" />
+          {Object.entries(keep).map(([name, value]) => (
+            <input key={name} type="hidden" name={name} value={value} />
+          ))}
           <label>
             Target date
             <input

@@ -98,6 +98,7 @@ export async function getTierProjections(bundles: ProjectionBundle[], now = Date
         },
         true
       ),
+      // The comparisons are one column of the by-state table: without them the rest still shows.
       readSupabaseRows<StateComparison & { id: string }>(
         config,
         "encodings",
@@ -110,7 +111,7 @@ export async function getTierProjections(bundles: ProjectionBundle[], now = Date
           limit: "100",
         },
         { fresh: true }
-      ),
+      ).catch(() => []),
     ]);
     const snapshotDays = [newest, ...earlier];
     const snapshots: SnapshotPoint[] = snapshotDays.flat().map((r) => ({
