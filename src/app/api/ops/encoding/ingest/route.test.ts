@@ -387,87 +387,6 @@ describe("POST /api/ops/encoding/ingest", () => {
     }
   );
 
-  it.each(["completed", "failed"])(
-    "preserves %s state when a delayed heartbeat writes after finish",
-    async (status) => {
-      const row: Record<string, unknown> = {
-        id: "live-abc123def456",
-        status: "running",
-        phase: "generate",
-        attempt: 1,
-        model: "initial-model",
-        runner: { reported_via: "public_ingest" },
-      };
-      let announceHeartbeat!: () => void;
-      let releaseHeartbeat!: () => void;
-      const heartbeatArrived = new Promise<void>((resolve) => {
-        announceHeartbeat = resolve;
-      });
-      const heartbeatReleased = new Promise<void>((resolve) => {
-        releaseHeartbeat = resolve;
-      });
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (url: string | URL, init?: RequestInit) => {
-          expect(init?.method).toBe("PATCH");
-          const data = JSON.parse(String(init?.body));
-          if (!Object.hasOwn(data, "status")) {
-            announceHeartbeat();
-            await heartbeatReleased;
-          }
-          // Evaluate the REST predicates when the write reaches the row,
-          // after any delay, just as an atomic conditional PATCH does.
-          const matches = [...new URL(String(url)).searchParams].every(
-            ([field, expected]) => {
-              const actual =
-                field === "runner->>reported_via"
-                  ? (row.runner as Record<string, unknown>).reported_via
-                  : row[field];
-              return expected === `eq.${actual}`;
-            }
-          );
-          if (matches) Object.assign(row, data);
-          return new Response(JSON.stringify(matches ? [row] : []), {
-            status: 200,
-          });
-        })
-      );
-
-      const heartbeat = POST(
-        post({
-          op: "heartbeat",
-          id: row.id,
-          phase: "validate",
-          attempt: 2,
-          model: "older-model",
-        })
-      );
-      await heartbeatArrived;
-      const finish = await POST(
-        post({
-          op: "finish",
-          id: row.id,
-          status,
-          phase: "apply",
-          attempt: 3,
-          model: "final-model",
-        })
-      );
-      expect(finish.status).toBe(204);
-      const finishedRow = structuredClone(row);
-      expect(row).toMatchObject({
-        status,
-        phase: "apply",
-        attempt: 3,
-        model: "final-model",
-      });
-      expect(row.finished_at).toBeTruthy();
-      releaseHeartbeat();
-      expect((await heartbeat).status).toBe(404);
-      expect(row).toEqual(finishedRow);
-    }
-  );
-
   it("rejects finish with an unknown status", async () => {
     stubSupabase();
     const response = await POST(
@@ -512,16 +431,21 @@ describe("POST /api/ops/encoding/ingest", () => {
     };
 
     const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-    /** The filters the route may send, each with the value grammar
-     *  PostgREST would accept for it. */
+    /** The subset of PostgREST filters and timestamp formats the route sends. */
     const FILTERS: Record<string, (value: string) => (row: Row) => boolean> = {
       id: eqOf(/^live-[a-z0-9]{8,32}$/, (row) => row.id),
       status: eqOf(/^(running|completed|failed)$/, (row) => row.status),
       "runner->>reported_via": eqOf(/^public_ingest$/, (row) => row.runner.reported_via),
       last_heartbeat_at: (value) => {
-        const match = /^gte\.(.*)$/.exec(value);
-        if (!match || !ISO.test(match[1])) throw new Error(`invalid gte ${value}`);
-        return (row) => row.last_heartbeat_at >= match[1];
+        const match = /^(gte|lte)\.(.*)$/.exec(value);
+        if (!match || !ISO.test(match[2])) throw new Error(`invalid timestamp filter ${value}`);
+        const instant = Date.parse(match[2]);
+        if (!Number.isFinite(instant) || new Date(instant).toISOString() !== match[2]) {
+          throw new Error(`invalid instant ${value}`);
+        }
+        return match[1] === "gte"
+          ? (row) => row.last_heartbeat_at >= match[2]
+          : (row) => row.last_heartbeat_at <= match[2];
       },
     };
     function eqOf(grammar: RegExp, field: (row: Row) => unknown) {
@@ -549,7 +473,7 @@ describe("POST /api/ops/encoding/ingest", () => {
           });
         return rows.filter((row) => tests.every((test) => test(row)));
       };
-      const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      async function apply(url: string | URL, init?: RequestInit) {
         const query = new URL(String(url)).searchParams;
         const headers = (init?.headers ?? {}) as Record<string, string>;
         if (init?.method === "HEAD") {
@@ -571,9 +495,19 @@ describe("POST /api/ops/encoding/ingest", () => {
           return new Response(JSON.stringify(hit), { status: 200 });
         }
         throw new Error(`unexpected ${init?.method} ${url}`);
-      });
+      }
+      const fetchMock = vi.fn(apply);
+      // Resolve with a release function once the request reaches fetch.
+      // Evaluate its predicates only after the intervening write.
+      const holdNextPatch = () =>
+        new Promise<() => void>((arrived) => {
+          fetchMock.mockImplementationOnce(async (url, init) => {
+            await new Promise<void>((release) => arrived(release));
+            return apply(url, init);
+          });
+        });
       vi.stubGlobal("fetch", fetchMock);
-      return { rows, fetchMock };
+      return { rows, fetchMock, holdNextPatch };
     }
 
     const seeded = (n: number, overrides: Partial<Row> = {}): Row[] =>
@@ -608,7 +542,22 @@ describe("POST /api/ops/encoding/ingest", () => {
       await expect(head(`${ok}&last_heartbeat_at=gte.2026-12-16T11:50:00.000Z`)).resolves.toBeInstanceOf(Response);
       await expect(head(`${ok}&last_heartbeat_at=2026-12-16T11:50:00.000Z`)).rejects.toThrow();
       await expect(head(`${ok}&last_heartbeat_at=gte.2026-12-16T11:50:00.000Zjunk`)).rejects.toThrow();
+      await expect(head(`${ok}&last_heartbeat_at=gte.2026-13-45T11:50:00.000Z`)).rejects.toThrow();
       await expect(head(`${ok}&started_at=gte.2026-12-16T11:50:00.000Z`)).rejects.toThrow();
+    });
+
+    it("rejects dates that Date.parse would roll into March", () => {
+      fc.assert(
+        fc.property(
+          fc.constantFrom("gte", "lte"),
+          fc.integer({ min: 2000, max: 2099 }),
+          fc.constantFrom(30, 31),
+          (operator, year, day) => {
+            const value = `${operator}.${year}-02-${day}T11:50:00.000Z`;
+            expect(() => FILTERS.last_heartbeat_at(value)).toThrow();
+          }
+        )
+      );
     });
 
     it("frees the slots of runs that stopped heartbeating (the board_full lockout)", async () => {
@@ -632,12 +581,15 @@ describe("POST /api/ops/encoding/ingest", () => {
         fc.oneof(fc.integer({ min, max }), fc.constantFrom(min, max));
       const spec = fc.record({
         fresh: fc.array(age(0, 600), { minLength: 190, maxLength: 210 }),
-        stale: fc.array(age(601, 20 * 60), { maxLength: 40 }),
-        finished: fc.array(fc.tuple(fc.constantFrom("completed", "failed"), age(0, 600)), { maxLength: 20 }),
-        trusted: fc.array(age(0, 600), { maxLength: 20 }),
+        stale: fc.array(age(601, 20 * 60), { minLength: 1, maxLength: 40 }),
+        finished: fc.array(fc.tuple(fc.constantFrom("completed", "failed"), age(0, 600)), {
+          minLength: 1, maxLength: 20,
+        }),
+        trusted: fc.array(age(0, 600), { minLength: 1, maxLength: 20 }),
       });
       await fc.assert(
         fc.asyncProperty(spec, async ({ fresh, stale, finished, trusted }) => {
+          expect(Math.min(fresh.length, stale.length, finished.length, trusted.length)).toBeGreaterThan(0);
           _resetIngestRouteState();
           vi.setSystemTime(NOW);
           const at = (seconds: number) => new Date(NOW.getTime() - seconds * 1000).toISOString();
@@ -656,6 +608,127 @@ describe("POST /api/ops/encoding/ingest", () => {
           expect(response.status).toBe(fresh.length < 200 ? 204 : 429);
         }),
         { numRuns: 200 }
+      );
+    });
+
+    it("bounds the heartbeat PATCH wait below the grace and reports a timeout as a failed write", async () => {
+      const expired = AbortSignal.abort(new DOMException("Timed out", "TimeoutError"));
+      const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(expired);
+      try {
+        await fc.assert(
+          fc.asyncProperty(fc.integer({ min: 0, max: 86_400_000 }), async (offset) => {
+            _resetIngestRouteState();
+            vi.setSystemTime(NOW.getTime() + offset);
+            const { fetchMock } = stubTable(seeded(1));
+            fetchMock.mockImplementationOnce(async (_url, init) => {
+              init?.signal?.throwIfAborted();
+              return new Response("[{}]");
+            });
+            const response = await beat("live-seeded0000", 0);
+            const [url, init] = fetchMock.mock.calls[0];
+            expect(init?.method).toBe("PATCH");
+            expect(init?.signal).toBe(expired);
+            const bounds = new URL(url).searchParams.getAll("last_heartbeat_at");
+            const since = bounds.find((filter) => filter.startsWith("gte."))!.slice(4);
+            const grace = Date.parse(since) + 10 * 60_000 - Date.now();
+            const [wait] = timeout.mock.calls.at(-1)!;
+            expect(wait).toBe(20_000);
+            expect(wait).toBeLessThan(grace);
+            expect(response.status).toBe(502);
+            expect(await response.json()).toEqual({ error: "ingest_failed" });
+          })
+        );
+      } finally {
+        timeout.mockRestore();
+      }
+    });
+
+    it("keeps the newest heartbeat after reordering and accepts equal timestamps", async () => {
+      await fc.assert(
+        fc.asyncProperty(fc.integer({ min: 1, max: 7 * 60_000 }), async (gap) => {
+          _resetIngestRouteState();
+          vi.setSystemTime(NOW);
+          const [row] = seeded(1, { last_heartbeat_at: NOW.toISOString() });
+          const { holdNextPatch } = stubTable([row]);
+          const held = holdNextPatch();
+          const older = beat(row.id, 0);
+          const release = await held;
+          const newer = new Date(NOW.getTime() + gap);
+          vi.setSystemTime(newer);
+          expect((await beat(row.id, 0)).status).toBe(204);
+          expect((await beat(row.id, 0)).status).toBe(204);
+          release();
+          const late = await older;
+          const stored = row.last_heartbeat_at;
+          // For the 40s example this is 12:08:10, too late if 12:00:00 won.
+          advance(7.5);
+          const renewal = await beat(row.id, 0);
+          expect([late.status, stored, renewal.status]).toEqual([404, newer.toISOString(), 204]);
+        }),
+        { examples: [[40_000]], endOnFailure: true }
+      );
+    });
+
+    it.each(["completed", "failed"])(
+      "preserves %s state when a delayed heartbeat writes after finish",
+      async (status) => {
+        const row = {
+          ...seeded(1)[0],
+          phase: "generate",
+          attempt: 1,
+          model: "initial-model",
+        };
+        const { holdNextPatch, fetchMock } = stubTable([row]);
+        // With the clock fixed, only the status changes eligibility.
+        expect((await beat(row.id, 0)).status).toBe(204);
+        const held = holdNextPatch();
+        const heartbeat = POST(
+          post({
+            op: "heartbeat",
+            id: row.id,
+            phase: "validate",
+            attempt: 2,
+            model: "older-model",
+          })
+        );
+        const releaseHeartbeat = await held;
+        const finish = await POST(
+          post({
+            op: "finish",
+            id: row.id,
+            status,
+            phase: "apply",
+            attempt: 3,
+            model: "final-model",
+          })
+        );
+        expect(finish.status).toBe(204);
+        const finishedRow = structuredClone(row);
+        expect(row).toMatchObject({
+          status,
+          phase: "apply",
+          attempt: 3,
+          model: "final-model",
+        });
+        expect(row).toHaveProperty("finished_at", NOW.toISOString());
+        releaseHeartbeat();
+        expect((await heartbeat).status).toBe(404);
+        expect(row).toEqual(finishedRow);
+        expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual(["PATCH", "PATCH", "PATCH"]);
+      }
+    );
+
+    it("renews through exactly eight minutes and rejects one millisecond later", async () => {
+      await fc.assert(
+        fc.asyncProperty(fc.integer({ min: 0, max: 600_000 }), async (age) => {
+          _resetIngestRouteState();
+          const [row] = seeded(1, {
+            last_heartbeat_at: new Date(NOW.getTime() - age).toISOString(),
+          });
+          stubTable([row]);
+          expect((await beat(row.id, 0)).status).toBe(age <= 480_000 ? 204 : 404);
+        }),
+        { examples: [[480_000], [480_001]] }
       );
     });
 
