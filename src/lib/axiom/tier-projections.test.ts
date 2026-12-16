@@ -86,7 +86,6 @@ describe("tierProjections", () => {
     expect(tier1.programs[0].weeks).toEqual([4, 12, 14, 10]);
     expect(tier1.programs[0].pace).toBe(10);
     expect(tier1.programs[0].recentPace).toBe(12);
-    expect(tier1.programs[0].lastLandedBy).toBe("2026-12-16");
   });
 
   it("projects the runnable provisions at both paces, never the blocked ones", () => {
@@ -108,7 +107,7 @@ describe("tierProjections", () => {
   it("gives no date when nothing landed in the window", () => {
     const flat = [...history("us-az/snap", [80, 80, 80, 80, 80]), ...history("us-wy/snap", [60, 60, 60, 60, 60])];
     const [tier1] = tierProjections(snap, flat, [], NOW);
-    expect(tier1.programs[0]).toMatchObject({ pace: 0, status: "no_pace", finish: null, active: false, lastLandedBy: null });
+    expect(tier1.programs[0]).toMatchObject({ pace: 0, status: "no_pace", finish: null, active: false });
   });
 
   it("leaves the finish open when only the longer window has landings", () => {
@@ -138,6 +137,24 @@ describe("tierProjections", () => {
     expect(tier1.programs[0]).toMatchObject({ weeks: null, pace: null, status: "no_pace", finish: null });
     // A tier's pace over some programs only would understate it.
     expect(tier1.all.pace).toBeNull();
+  });
+
+  it("has no pace when the state that proves the federal history lacks a day", () => {
+    const gap = snapHistory.filter((s) => !(s.bundle_id === "us-wy/snap" && s.day === "2026-12-02"));
+    const [tier1] = tierProjections(snap, gap, [], NOW);
+    expect(tier1.programs[0]).toMatchObject({ weeks: null, pace: null, status: "no_pace" });
+  });
+
+  it("has no pace, and is not active, when the newest snapshot is stale", () => {
+    const [tier1] = tierProjections(snap, snapHistory, [], NOW + 10 * 86_400_000);
+    expect(tier1.programs[0]).toMatchObject({ weeks: null, pace: null, status: "no_pace", finish: null, active: false });
+  });
+
+  it("dates the runnable provisions of a partly blocked row, and keeps the blocked count beside it", () => {
+    const partly = [bundle("us", "snap", counts(60, 200, 100)), bundle("us-az", "snap", counts(80, 300, 100)), bundle("us-wy", "snap", counts(60, 250, 100))];
+    const [tier1] = tierProjections(partly, snapHistory, [], NOW);
+    expect(tier1.programs[0]).toMatchObject({ blocked: 100, runnable: 170, status: "projected" });
+    expect(tier1.programs[0].finish?.to).toBeCloseTo(NOW + (170 / 10) * WEEK_MS, -3);
   });
 
   it("has no pace with one snapshot day only", () => {

@@ -17,7 +17,6 @@ const row = (over: Partial<ProjectionRow>): ProjectionRow => ({
   pace: 23.75,
   recentPace: 31.5,
   lastRunAt: "2026-12-15T22:17:01Z",
-  lastLandedBy: "2026-12-16",
   active: true,
   status: "projected",
   finish: { from: NOW + (1618 / 31.5) * WEEK_MS, to: NOW + (1618 / 23.75) * WEEK_MS, open: false },
@@ -43,7 +42,7 @@ describe("TierProjections", () => {
     expect(snap.textContent).toContain("last run 16h ago");
     expect(snap.textContent).toContain("1,618 runnable");
     expect(snap.textContent).toContain("2 blocked: not in the corpus");
-    expect(snap.textContent).toContain("Dec 2027 – Apr 2028");
+    expect(snap.textContent).toContain("Dec 2027 – Apr 2028runnable only");
     expect(within(table).getByRole("row", { name: /^Tier 1/ }).textContent).toContain("all programs");
     expect(within(snap).getByRole("link", { name: "SNAP" }).getAttribute("href")).toBe("/ops?tab=programs&program=snap");
   });
@@ -67,7 +66,7 @@ describe("finishLabel", () => {
   it("says why there is no projection", () => {
     expect(finishLabel(row({ status: "done", finish: null }), NOW)).toBe("Done");
     expect(finishLabel(row({ status: "no_pace", pace: 0, finish: null }), NOW)).toBe("No projection: nothing landed in 4 weeks");
-    expect(finishLabel(row({ status: "no_pace", pace: null, weeks: null, finish: null }), NOW)).toBe("No projection: no history yet");
+    expect(finishLabel(row({ status: "no_pace", pace: null, weeks: null, finish: null }), NOW)).toBe("No projection: pace not known");
   });
 
   it("gives one month when both paces end in it, an open end when the recent pace is zero or the range passes ten years", () => {

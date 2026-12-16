@@ -24,11 +24,11 @@ export function finishLabel(row: ProjectionRow, now: number): string {
   if (row.status === "done") return "Done";
   if (row.status === "blocked") return "No projection: blocked";
   if (row.status === "no_pace" || !row.finish) {
-    return row.pace == null ? "No projection: no history yet" : `No projection: nothing landed in ${PACE_WEEKS} weeks`;
+    return row.pace == null ? "No projection: pace not known" : `No projection: nothing landed in ${PACE_WEEKS} weeks`;
   }
   const horizon = now + HORIZON_YEARS * YEAR_MS;
   const { from, to, open } = row.finish;
-  if (from > horizon) return `After ${new Date(horizon).getUTCFullYear()}`;
+  if (from > horizon) return `After ${new Date(horizon).toLocaleDateString("en-US", { year: "numeric", timeZone: "America/New_York" })}`;
   if (open || to > horizon) return `${month(open ? to : from)} or later`;
   return month(from) === month(to) ? month(from) : `${month(from)} – ${month(to)}`;
 }
@@ -48,7 +48,7 @@ function Row({ row, tier, now, head }: { row: ProjectionRow; tier: TierProjectio
           <a href={bundlesTabHref(row.key)}>{row.label}</a>
         )}
       </th>
-      <td data-label="Landed per week">
+      <td>
         {row.pace == null ? (
           <span className={styles.none}>—</span>
         ) : (
@@ -58,16 +58,17 @@ function Row({ row, tier, now, head }: { row: ProjectionRow; tier: TierProjectio
           </>
         )}
       </td>
-      <td data-label="Working on it">
+      <td>
         <span className={row.active ? styles.active : styles.idle}>{row.active ? "Active" : "Idle"}</span>
         <span className={styles.sub}>{ran ? `last run ${ran} ago` : "no run yet"}</span>
       </td>
-      <td data-label="Left to land">
+      <td>
         <strong>{number(row.runnable)}</strong> runnable
         {row.blocked > 0 && <span className={styles.sub}>{number(row.blocked)} blocked: not in the corpus</span>}
       </td>
-      <td data-label="Expected finish" className={row.status === "projected" ? undefined : styles.none}>
+      <td className={row.status === "projected" ? undefined : styles.none}>
         {finishLabel(row, now)}
+        {row.status === "projected" && row.blocked > 0 && <span className={styles.sub}>runnable only</span>}
       </td>
     </tr>
   );
@@ -85,7 +86,7 @@ export function TierProjections({ tiers, referenceMs }: { tiers: TierProjection[
         When each tier finishes
       </h2>
       <div className={styles.scroll}>
-        <table className={styles.table}>
+        <table className={styles.table} aria-labelledby="ops-tier-projections">
           <thead>
             <tr>
               <th scope="col">Tier and program</th>

@@ -4,6 +4,7 @@ import { permanentRedirect } from "next/navigation";
 import { OpsDashboard, type OpsTab } from "@/components/axiom/ops-dashboard";
 import { BundleOverview } from "@/components/axiom/bundle-overview";
 import { ProgramBundle } from "@/components/axiom/program-bundle";
+import { ProgramStates } from "@/components/axiom/program-states";
 import { TierProjections } from "@/components/axiom/tier-projections";
 import { PipelineLedger } from "@/components/axiom/pipeline-ledger";
 import { CorpusEvidence } from "@/components/ops/flow/corpus-evidence";
@@ -16,7 +17,8 @@ import { attemptJurisdiction, parseScope } from "@/lib/axiom/encoding-pipeline-i
 import { loadFlow, parsePopulation, parseWindow } from "@/lib/axiom/pipeline-flow-data";
 import { bundleCount } from "@/lib/axiom/program-bundles";
 import { getProgramBundle, readBundleSummaries } from "@/lib/axiom/program-bundles-data";
-import { getTierProjections } from "@/lib/axiom/tier-projections-data";
+import { parseTarget } from "@/lib/axiom/program-states";
+import { getTierProjections, STATES_PROGRAM } from "@/lib/axiom/tier-projections-data";
 import { getCorpusView } from "@/lib/axiom/corpus-releases";
 import { getEncodingStatus } from "@/lib/corpus-status";
 import { DB_UNREACHABLE, NO_SAVED_COPY, opsRead, savedNote, type OpsRead } from "@/lib/axiom/ops-live";
@@ -129,6 +131,14 @@ export default async function OpsPage({ searchParams }: { searchParams?: Promise
         ) : bundles.length ? (
           <>
             {projections && <TierProjections tiers={projections.value.tiers} referenceMs={referenceMs} />}
+            {projections && (
+              <ProgramStates
+                projection={projections.value.states}
+                title={bundles.find((b) => b.id === `us/${STATES_PROGRAM}`)?.title.replace(/: federal law$/, "") ?? "SNAP"}
+                target={parseTarget(one(params.target))}
+                referenceMs={referenceMs}
+              />
+            )}
             <BundleOverview bundles={bundles} initialProgram={one(params.program) ?? undefined} initialCount={count} referenceMs={referenceMs} />
           </>
         ) : unreachable ? (

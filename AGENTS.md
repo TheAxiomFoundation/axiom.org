@@ -143,7 +143,14 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   or unvalidated). Snapshots hold state bundles only, so a program's federal
   history is its smallest state bundle's, used only while the current counts
   show a state with nothing landed of its own; otherwise the row has no pace.
-  A row with no pace, or with nothing runnable, shows no date.
+  A row with no pace, or with nothing runnable, shows no date; snapshots
+  older than 3 days give no pace. Under it, "SNAP by state"
+  (`program-states.ts`): each state's own layer of the full bundle (its
+  bundle's counts less the federal bundle's): documents and those the corpus
+  holds, documents whole (complete or unvalidated), provisions landed, refused
+  (`failed`) and not tried, landed per week, and the bundle's `parity`. A
+  state is finished when every document is whole and it has a comparison.
+  `?target=YYYY-MM-DD` adds the pace that date needs.
 - **Program bundles** (`encodings.program_bundle_documents`): the documents of
   each delivery tier of the 13 core programs (axiom-corpus
   `manifests/program-bundles/<program>.yaml`: screener-level parity and the

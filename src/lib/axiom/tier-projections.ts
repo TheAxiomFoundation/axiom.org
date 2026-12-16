@@ -31,6 +31,8 @@ const WEEK_MS = 7 * DAY_MS;
 /** How many trailing weeks the pace looks at, and the shorter window beside it. */
 export const PACE_WEEKS = 4;
 export const RECENT_WEEKS = 2;
+/** Snapshots older than this say nothing about the pace now: the collector stopped. */
+export const STALE_DAYS = 3;
 /** A run or a landing this recent means the line works on the row now. */
 export const ACTIVE_DAYS = 7;
 
@@ -77,8 +79,6 @@ export interface ProjectionRow {
   recentPace: number | null;
   /** The newest targeted run of a document in the row. */
   lastRunAt: string | null;
-  /** The end of the newest week in which something landed (a snapshot day). */
-  lastLandedBy: string | null;
   active: boolean;
   status: ProjectionStatus;
   /** When the runnable provisions finish: the sooner and the later of the two paces. `open` when one pace is zero. */
@@ -119,6 +119,60 @@ export function boundaryDays(available: string[], weeks = PACE_WEEKS): string[] 
   return out;
 }
 
+/** A program's landings in each trailing week (oldest first), in one tier: all layers, and each state's own layer. */
+export interface LayerWeeks {
+  all: number[];
+  own: Map<string, number[]>;
+}
+
+/**
+ * Each week's landings by layer. The federal layer's history is the smallest
+ * state bundle's, once the current counts prove a state with nothing landed
+ * of its own; null without that proof, or with fewer than two snapshot days.
+ * A state with a day missing is left out. `days` run newest first.
+ */
+export function layerWeeks(
+  states: ProjectionBundle[],
+  federal: TierCounts | undefined,
+  tier: BundleTierId,
+  days: string[],
+  point: Map<string, number>
+): LayerWeeks | null {
+  const federalKnown = states.length > 0 && Math.min(...states.map((s) => done(s.counts[tier]))) === done(federal);
+  if (!federalKnown || days.length < 2) return null;
+  const series = states
+    .map((s) => ({ id: s.id, values: days.map((day) => point.get(`${s.id}|${tier}|${day}`)) }))
+    .filter((s): s is { id: string; values: number[] } => s.values.every((v) => v != null));
+  // The proof must hold for a state in the series: without it the minimum is not the federal layer.
+  const proven = new Set(states.filter((s) => done(s.counts[tier]) === done(federal)).map((s) => s.id));
+  if (!series.some((s) => proven.has(s.id))) return null;
+  const fed = days.map((_, d) => Math.min(...series.map((s) => s.values[d])));
+  // Week k is from days[k + 1] to days[k]; stored oldest first.
+  const weekly = (rise: (k: number) => number) =>
+    days
+      .slice(1)
+      .map((_, k) => Math.max(0, rise(k)))
+      .reverse();
+  const own = new Map(series.map((s) => [s.id, weekly((k) => s.values[k] - fed[k] - (s.values[k + 1] - fed[k + 1]))]));
+  const all = weekly((k) => fed[k] - fed[k + 1]);
+  for (const weeks of own.values()) weeks.forEach((n, w) => (all[w] += n));
+  return { all, own };
+}
+
+/** Landed per week over the newest `count` weeks, by the days the snapshots span; null without history. */
+export function pacePerWeek(weeks: number[] | null, days: string[], count: number): number | null {
+  if (!weeks || !weeks.length) return null;
+  const used = weeks.slice(-count);
+  const span = (Date.parse(`${days[0]}T00:00:00Z`) - Date.parse(`${days[used.length]}T00:00:00Z`)) / WEEK_MS;
+  return span > 0 ? used.reduce((sum, n) => sum + n, 0) / span : null;
+}
+
+/** The boundary days of a set of snapshots; none when the newest is stale, so no row gets a pace from old data. */
+export function freshDays(snapshots: SnapshotPoint[], now: number): string[] {
+  const days = boundaryDays(snapshots.map((s) => s.day));
+  return days.length && now - Date.parse(`${days[0]}T00:00:00Z`) <= STALE_DAYS * DAY_MS ? days : [];
+}
+
 interface Tally {
   total: number;
   done: number;
@@ -133,25 +187,8 @@ function finishOf(tally: Tally, label: string, key: string, days: string[], now:
   const runnable = left - blocked;
   const weeks = tally.weeks;
   // The pace is per 7 days of the days the snapshots span, not per snapshot pair.
-  const perWeek = (count: number): number | null => {
-    if (!weeks || !weeks.length) return null;
-    const used = weeks.slice(-count);
-    const from = days[used.length];
-    const span = (Date.parse(`${days[0]}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / WEEK_MS;
-    return span > 0 ? used.reduce((sum, n) => sum + n, 0) / span : null;
-  };
-  const pace = perWeek(PACE_WEEKS);
-  const recentPace = perWeek(RECENT_WEEKS);
-  // The newest week with a landing ends at a snapshot day: weeks run oldest first, days newest first.
-  let lastLandedBy: string | null = null;
-  if (weeks) {
-    for (let i = weeks.length - 1; i >= 0; i--) {
-      if (weeks[i] > 0) {
-        lastLandedBy = days[weeks.length - 1 - i];
-        break;
-      }
-    }
-  }
+  const pace = pacePerWeek(weeks, days, PACE_WEEKS);
+  const recentPace = pacePerWeek(weeks, days, RECENT_WEEKS);
   const recent = (iso: string | null) => !!iso && now - Date.parse(iso) <= ACTIVE_DAYS * DAY_MS;
   const active = recent(tally.lastRunAt) || (!!weeks && weeks.length > 0 && weeks[weeks.length - 1] > 0);
   let status: ProjectionStatus;
@@ -176,7 +213,6 @@ function finishOf(tally: Tally, label: string, key: string, days: string[], now:
     pace,
     recentPace,
     lastRunAt: tally.lastRunAt,
-    lastLandedBy,
     active,
     status,
     finish,
@@ -195,7 +231,7 @@ export function tierProjections(
   const byId = new Map(bundles.map((b) => [b.id, b]));
   const programs = [...new Set(bundles.map((b) => b.program))];
   const title = (p: string) => byId.get(`us/${p}`)?.title.replace(/: federal law$/, "") ?? p.toUpperCase();
-  const days = boundaryDays(snapshots.map((s) => s.day));
+  const days = freshDays(snapshots, now);
   const point = new Map(snapshots.map((s) => [`${s.bundle_id}|${s.tier}|${s.day}`, s.done]));
   const lastRun = new Map<string, string>();
   for (const run of runs) {
@@ -222,25 +258,7 @@ export function tierProjections(
         tally.done += own(done(counts), done(federal));
         tally.blocked += own(notInCorpus(counts), notInCorpus(federal));
       }
-      // The federal layer's history is the smallest state bundle's, once the current counts prove a state with nothing of its own.
-      const federalKnown = states.length > 0 && Math.min(...states.map((s) => done(s.counts[tier]))) === done(federal);
-      if (federalKnown && days.length > 1) {
-        const series = states
-          .map((s) => days.map((day) => point.get(`${s.id}|${tier}|${day}`)))
-          .filter((values): values is number[] => values.every((v) => v != null));
-        if (series.length) {
-          const fed = days.map((_, d) => Math.min(...series.map((values) => values[d])));
-          // days run newest first: week k is from days[k + 1] to days[k]; stored oldest first.
-          tally.weeks = days
-            .slice(1)
-            .map((_, k) => {
-              let landed = Math.max(0, fed[k] - fed[k + 1]);
-              for (const values of series) landed += Math.max(0, values[k] - fed[k] - (values[k + 1] - fed[k + 1]));
-              return landed;
-            })
-            .reverse();
-        }
-      }
+      tally.weeks = layerWeeks(states, federal, tier, days, point)?.all ?? null;
       return finishOf(tally, title(program), program, days, now);
     });
     const known = rows.filter((r) => r.weeks);
