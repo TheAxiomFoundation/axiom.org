@@ -133,6 +133,7 @@ export function ProgramStates({
             <output>
               Needs {paceLabel(needed.provisions)} provisions a week ({paceLabel(needed.states)} states a week) for{" "}
               {number(Math.ceil(needed.weeks))} weeks
+              {projection.pace ? `: ${paceLabel(needed.provisions / projection.pace)} times the pace now` : ""}
             </output>
           )}
         </form>

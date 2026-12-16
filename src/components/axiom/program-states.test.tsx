@@ -76,7 +76,7 @@ describe("ProgramStates", () => {
     );
     // Setting a date keeps the grid's program.
     expect((container.querySelector('input[name="program"]') as HTMLInputElement).value).toBe("tanf");
-    expect(screen.getByRole("status").textContent).toBe("Needs 80 provisions a week (0.1 states a week) for 10 weeks");
+    expect(screen.getByRole("status").textContent).toBe("Needs 80 provisions a week (0.1 states a week) for 10 weeks: 3.8 times the pace now");
     expect((screen.getByLabelText("Target date") as HTMLInputElement).value).toBe("2027-02-24");
   });
 
