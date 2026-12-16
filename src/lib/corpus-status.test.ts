@@ -99,6 +99,7 @@ describe("getEncodingStatus", () => {
       "current_provisions",
       "encoding_runs",
       "live_encoding_runs",
+      "live_encoding_runs",
     ]);
     expect(status.value?.latest_runs.map((run) => run.id)).toEqual([
       "enc-1",
@@ -107,6 +108,7 @@ describe("getEncodingStatus", () => {
     // Live runs surface, and their citations resolve labels via the
     // provisions-heading fallback (the navigation node's label is blank).
     expect(status.value?.live_runs).toHaveLength(1);
+    expect(status.value?.live_runs[0]?.status).toBe("failed");
     expect(status.value?.live_runs[0]?.runner?.reported_via).toBe(
       "public_ingest"
     );
@@ -332,6 +334,15 @@ function mockSupabaseFetch(input: RequestInfo | URL) {
     }
 
     if (url.pathname.endsWith("/live_encoding_runs")) {
+      // The two reads straddle a finish. Preserve the terminal state.
+      if (url.searchParams.has("status")) {
+        return Promise.resolve(jsonResponse([{
+          id: "live-1",
+          status: "running",
+          started_at: "2026-05-03T12:30:00.000Z",
+          last_heartbeat_at: "2026-05-03T12:30:59.000Z",
+        }]));
+      }
       return Promise.resolve(
         jsonResponse([
           {
