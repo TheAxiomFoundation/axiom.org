@@ -1,0 +1,168 @@
+/* SNAP by state on /ops: the projection, then one row per state. The card,
+   heading and table follow the program bundles overview. */
+
+.card {
+  margin-top: 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-rule);
+  border-radius: 12px;
+  background: var(--color-paper-elevated);
+  --encoded: #166534;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.heading {
+  font-family: var(--font-mono), monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+
+.back {
+  font-size: 12.5px;
+  color: var(--color-ink-secondary);
+}
+
+.back:hover {
+  color: var(--color-accent);
+}
+
+.projection {
+  margin-top: 14px;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.projection th,
+.projection td {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--color-rule);
+  text-align: left;
+  vertical-align: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.projection th {
+  padding-right: 24px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--color-ink-muted);
+}
+
+.target {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 12px;
+}
+
+.target input,
+.target button {
+  padding: 3px 8px;
+  border: 1px solid var(--color-rule);
+  border-radius: 6px;
+  background: var(--color-paper);
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--color-ink);
+}
+
+.target button {
+  cursor: pointer;
+}
+
+.target button:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.scroll {
+  margin-top: 18px;
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.table th,
+.table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-rule);
+  text-align: left;
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+
+.table thead th {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: bottom;
+  color: var(--color-ink-muted);
+}
+
+.table tbody th {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.table a {
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.table a:hover {
+  color: var(--color-accent);
+}
+
+.table td a {
+  text-decoration: underline;
+  text-decoration-color: var(--color-rule-strong);
+  text-underline-offset: 2px;
+}
+
+.table .num {
+  text-align: right;
+}
+
+/* A second line in a cell: smaller, quieter. */
+.line {
+  display: block;
+  white-space: nowrap;
+}
+
+.line + .line,
+td > .line:not(:first-child) {
+  font-size: 11.5px;
+  color: var(--color-ink-muted);
+}
+
+.none,
+.no {
+  color: var(--color-ink-muted);
+}
+
+.yes {
+  font-weight: 600;
+  color: var(--encoded);
+}
+
+.finished {
+  background: color-mix(in srgb, var(--encoded) 7%, transparent);
+}

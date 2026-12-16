@@ -15,6 +15,9 @@ import { attemptJurisdiction, parseScope } from "@/lib/axiom/encoding-pipeline-i
 import { loadFlow, parsePopulation, parseWindow } from "@/lib/axiom/pipeline-flow-data";
 import { bundleCount } from "@/lib/axiom/program-bundles";
 import { getProgramBundle, readBundleSummaries } from "@/lib/axiom/program-bundles-data";
+import { SnapStates } from "@/components/axiom/snap-states";
+import { parseTarget, snapStatesHref } from "@/lib/axiom/snap-states";
+import { getSnapStates } from "@/lib/axiom/snap-states-data";
 import { getCorpusView } from "@/lib/axiom/corpus-releases";
 import { getEncodingStatus } from "@/lib/corpus-status";
 import { DB_UNREACHABLE, NO_SAVED_COPY, opsRead, savedNote, type OpsRead } from "@/lib/axiom/ops-live";
@@ -89,6 +92,22 @@ export default async function OpsPage({ searchParams }: { searchParams?: Promise
         subdivisions={subdivisionsOf(dispatched, jurisdictions)}
       />
     );
+  } else if (tab === "programs" && one(params.view) === "snap-states") {
+    // SNAP by state: each state's whole documents, and what the pace of landings projects.
+    const target = parseTarget(one(params.target));
+    const snap = await opsRead(`programs:snap-states:${target ?? ""}`, () => getSnapStates(referenceMs, target), (r) => r.error);
+    reads.push(snap);
+    const data = snap.value;
+    panel =
+      snap.down && snap.savedAt == null ? (
+        <p className={flowStyles.note}>{NO_SAVED_COPY}</p>
+      ) : data.rows.length ? (
+        <SnapStates rows={data.rows} projection={data.projection} target={target} collectedAt={data.collectedAt} referenceMs={referenceMs} />
+      ) : (
+        <p className={flowStyles.note}>
+          {data.error ? `SNAP by state could not be read: ${data.error}` : "No SNAP bundles yet: encodings.program_bundles holds none."}
+        </p>
+      );
   } else if (tab === "programs") {
     const bundleId = one(params.bundle);
     const validBundle = bundleId && BUNDLE_ID_RE.test(bundleId) ? bundleId : null;
@@ -119,7 +138,12 @@ export default async function OpsPage({ searchParams }: { searchParams?: Promise
             initialCount={count}
           />
         ) : bundles.length ? (
-          <BundleOverview bundles={bundles} initialProgram={one(params.program) ?? undefined} initialCount={count} referenceMs={referenceMs} />
+          <>
+            <p className={flowStyles.note}>
+              <a href={snapStatesHref()}>SNAP by state: documents, landings and projection</a>
+            </p>
+            <BundleOverview bundles={bundles} initialProgram={one(params.program) ?? undefined} initialCount={count} referenceMs={referenceMs} />
+          </>
         ) : unreachable ? (
           <p className={flowStyles.note}>{NO_SAVED_COPY}</p>
         ) : summaries?.value.error ? (
