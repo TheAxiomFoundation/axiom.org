@@ -97,7 +97,7 @@ let mintBlockedUntil = 0;
 let cachedInstallationId: string | null = null;
 let mintCount = 0;
 let lastMintAt = 0;
-/** After a 401, the next mint waits until this long after the previous one. */
+/** A 401 this soon after a mint does not drop the token. */
 const INVALIDATE_GAP_MS = 10 * 1000;
 
 /** Clears the in-memory App token (tests). */
@@ -112,14 +112,18 @@ export function resetGitHubAuth(): void {
 
 /**
  * Drops the App token after GitHub refused it (401: revoked, App
- * reinstalled), so the next request mints a new one. No-op in token mode.
+ * reinstalled), so the next request mints a new one. `sentToken` is the
+ * token the refused request carried: a late 401 for an older token does
+ * not drop a newer one. A 401 within INVALIDATE_GAP_MS of the last mint is
+ * ignored (a just-issued token can briefly read as unknown), so a token
+ * GitHub keeps refusing is re-minted at most that often. No-op in token mode.
  */
-export function invalidateAppToken(): void {
+export function invalidateAppToken(sentToken?: string): void {
   if (!installationToken) return;
+  if (sentToken !== undefined && sentToken !== installationToken.token) return;
+  if (Date.now() < lastMintAt + INVALIDATE_GAP_MS) return;
   installationToken = null;
-  // A short gap, so tokens GitHub keeps refusing are not re-minted per request.
-  if (lastMintAt + INVALIDATE_GAP_MS > Date.now()) mintBlockedUntil = lastMintAt + INVALIDATE_GAP_MS;
-  else mintBlockedUntil = 0;
+  mintBlockedUntil = 0;
   if (!appInstallationId()) cachedInstallationId = null;
 }
 

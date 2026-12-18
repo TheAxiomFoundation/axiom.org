@@ -256,8 +256,7 @@ export async function githubJson<T>(url: string, options: GitHubReadOptions = {}
     if (response.status === 304 && stored) {
       stats.notModified += 1;
       stored.storedAt = Date.now();
-      entries.delete(key);
-      entries.set(key, stored);
+      remember(key, stored, 0);
       return stored.value as T;
     }
     if (response.ok) {
@@ -273,13 +272,17 @@ export async function githubJson<T>(url: string, options: GitHubReadOptions = {}
       remember(key, { etag: null, value, storedAt: Date.now() }, 0);
       return value;
     }
-    if (response.status === 401) invalidateAppToken();
+    const sent = headers.Authorization?.replace(/^Bearer /, "");
+    if (response.status === 401) invalidateAppToken(sent);
     let limited = false;
     if (response.status === 403 || response.status === 429) {
       const until = rateLimitUntil(response, Date.now(), await bodyText(response));
       // A search-API limit (30 a minute) stops search only, not core reads.
       const resource = header(response, "x-ratelimit-resource");
-      if (until !== null && isRest && (resource === null || resource === "core")) {
+      // An anonymous answer (App mode with no token yet) says nothing about
+      // the credential's budget: it must not stop the authenticated reads.
+      const credentialed = sent !== undefined || githubAuthMode() === "none";
+      if (until !== null && isRest && credentialed && (resource === null || resource === "core")) {
         limited = true;
         restBlockedUntil = Math.max(restBlockedUntil, until);
         console.warn(
@@ -327,7 +330,7 @@ export async function githubGraphql<T>(
       cache: "no-store",
       signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     } as RequestInit);
-    if (response.status === 401) invalidateAppToken();
+    if (response.status === 401) invalidateAppToken(auth.Authorization.replace(/^Bearer /, ""));
     if (response.status === 403 || response.status === 429) {
       const until = rateLimitUntil(response, Date.now(), await bodyText(response));
       if (until !== null) graphqlBlockedUntil = until;
@@ -356,6 +359,8 @@ export async function githubGraphqlCached<T>(
   const stored = entries.get(cacheKey);
   if (stored && Date.now() - stored.storedAt < maxAgeMs) {
     stats.memoryHits += 1;
+    entries.delete(cacheKey);
+    entries.set(cacheKey, stored);
     return stored.value as T;
   }
   const pending = inflight.get(cacheKey);

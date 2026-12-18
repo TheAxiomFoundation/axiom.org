@@ -11,7 +11,7 @@ import {
   githubAuthMode,
   resetGitHubAuth,
 } from "./auth";
-import { githubGraphql, githubJson, githubRequestHeaders, resetGitHubClient } from "./client";
+import { githubClientStats, githubGraphql, githubJson, githubRequestHeaders, resetGitHubClient } from "./client";
 import { gitHubApiHeaders } from "@/lib/axiom/repo-map";
 import { readWorkflow } from "@/lib/axiom/workflow-health";
 
@@ -166,17 +166,35 @@ describe("switch on (App variables set)", () => {
     stubGitHub({ mintStatus: 500 });
     expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
     expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
-    // GitHub refuses it (revoked): dropped, and the next read mints a new one.
+    // GitHub refuses it right after the mint: ignored (a new token can briefly read as unknown).
     const fetchMock = stubGitHub();
     fetchMock.mockImplementationOnce(async () => new Response("{}", { status: 401 }));
     await expect(githubJson("https://api.github.com/repos/o/r")).rejects.toThrow(/401/);
-    // Within 10 s of the last mint: no new mint yet (a refused token is not re-minted per request).
-    expect(await githubAuthHeader()).toEqual({});
+    expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
+    // Refused again after the gap (revoked): dropped, and the next read mints a new one.
     vi.setSystemTime(new Date("2026-12-18T12:00:11Z"));
+    fetchMock.mockImplementationOnce(async () => new Response("{}", { status: 401 }));
+    await expect(githubJson("https://api.github.com/repos/o/r2")).rejects.toThrow(/401/);
+    // The new double numbers its tokens from 1 again: this is the second mint.
     expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
     expect(appTokenMintCount()).toBe(2);
     // The installation was looked up again (the App may have been reinstalled).
     expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/installation"))).toHaveLength(1);
+  });
+
+  it("does not stop authenticated reads for an anonymous rate-limit answer", async () => {
+    appModeOn();
+    const fetchMock = vi.fn(async (input: string | URL | Request) =>
+      String(input).includes("/access_tokens") || String(input).endsWith("/installation")
+        ? new Response("{}", { status: 500 })
+        : new Response(JSON.stringify({ message: "API rate limit exceeded" }), {
+            status: 403,
+            headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 3000) },
+          })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(githubJson("https://api.github.com/repos/o/r")).rejects.toThrow(/403/);
+    expect(githubClientStats().blockedUntil).toBe(0);
   });
 
   it("stops using a token 30 seconds before it expires when refreshes fail", async () => {
