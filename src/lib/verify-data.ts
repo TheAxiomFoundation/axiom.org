@@ -177,7 +177,8 @@ export const usEvidenceRows: UsEvidenceRow[] = [
     check: "Colorado SNAP conformance",
     reference: "PolicyEngine",
     scale: "2,144 comparisons",
-    result: "100% of mismatches explained under the conformance predicate.",
+    result:
+      "100% of mismatches explained under the conformance predicate. Run of July 26, 2026, on PolicyEngine-US 1.705.1, rulespec-us ca2d424 and the Enhanced CPS.",
     href: "https://github.com/TheAxiomFoundation/axiom-oracles",
     linkLabel: "Open conformance evidence",
   },

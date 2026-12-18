@@ -38,7 +38,7 @@ describe("Verify page", () => {
     expect(screen.getByText("2,144 comparisons")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "100% of mismatches explained under the conformance predicate.",
+        "100% of mismatches explained under the conformance predicate. Run of July 26, 2026, on PolicyEngine-US 1.705.1, rulespec-us ca2d424 and the Enhanced CPS.",
       ),
     ).toBeInTheDocument();
     expect(
