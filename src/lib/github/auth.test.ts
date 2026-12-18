@@ -73,6 +73,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 function appModeOn(pem = PKCS1_PEM) {
@@ -157,6 +158,7 @@ describe("switch on (App variables set)", () => {
   });
 
   it("keeps a still-valid token when a refresh fails, and mints again after a 401", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-18T12:00:00Z"), toFake: ["Date"] });
     appModeOn();
     stubGitHub({ expiresInMs: 4 * 60 * 1000 });
     expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
@@ -168,8 +170,25 @@ describe("switch on (App variables set)", () => {
     const fetchMock = stubGitHub();
     fetchMock.mockImplementationOnce(async () => new Response("{}", { status: 401 }));
     await expect(githubJson("https://api.github.com/repos/o/r")).rejects.toThrow(/401/);
+    // Within 10 s of the last mint: no new mint yet (a refused token is not re-minted per request).
+    expect(await githubAuthHeader()).toEqual({});
+    vi.setSystemTime(new Date("2026-12-18T12:00:11Z"));
     expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
     expect(appTokenMintCount()).toBe(2);
+    // The installation was looked up again (the App may have been reinstalled).
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/installation"))).toHaveLength(1);
+  });
+
+  it("stops using a token 30 seconds before it expires when refreshes fail", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-18T12:00:00Z"), toFake: ["Date"] });
+    appModeOn();
+    stubGitHub({ expiresInMs: 60 * 1000 });
+    expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
+    stubGitHub({ mintStatus: 500 });
+    vi.setSystemTime(new Date("2026-12-18T12:00:20Z"));
+    expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
+    vi.setSystemTime(new Date("2026-12-18T12:00:31Z"));
+    expect(await githubAuthHeader()).toEqual({});
   });
 
   it("is on when only one App variable is set (a half-configured App never falls back)", async () => {

@@ -52,6 +52,9 @@ describe("listRuleSpecReposByGraphql", () => {
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe("https://api.github.com/graphql");
+    // Kept 30 minutes: a second discovery makes no query.
+    await listRuleSpecReposByGraphql();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("is null without a credential or when GraphQL fails, so REST discovery runs", async () => {

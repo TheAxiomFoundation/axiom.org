@@ -78,6 +78,7 @@ const inflight = new Map<string, Promise<unknown>>();
 let restBlockedUntil = 0;
 let graphqlBlockedUntil = 0;
 let active = 0;
+let generation = 0;
 const waiting: Array<() => void> = [];
 const stats = { upstream: 0, notModified: 0, memoryHits: 0, staleServed: 0 };
 
@@ -88,7 +89,8 @@ export function resetGitHubClient(): void {
   restBlockedUntil = 0;
   graphqlBlockedUntil = 0;
   active = 0;
-  waiting.length = 0;
+  generation += 1;
+  for (const wake of waiting.splice(0)) wake();
   stats.upstream = 0;
   stats.notModified = 0;
   stats.memoryHits = 0;
@@ -101,6 +103,7 @@ export function githubClientStats(): Readonly<typeof stats> & { blockedUntil: nu
 }
 
 async function withSlot<T>(run: () => Promise<T>): Promise<T> {
+  const mine = generation;
   if (active >= MAX_CONCURRENT) {
     // The releasing request hands its slot over: `active` stays counted.
     await new Promise<void>((resolve) => waiting.push(resolve));
@@ -110,9 +113,12 @@ async function withSlot<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else active -= 1;
+    // A slot taken before resetGitHubClient() is not released into the new count.
+    if (mine === generation) {
+      const next = waiting.shift();
+      if (next) next();
+      else active -= 1;
+    }
   }
 }
 
@@ -215,6 +221,15 @@ export async function githubJson<T>(url: string, options: GitHubReadOptions = {}
   }
 
   const request = withSlot(async () => {
+    // Check the stop again: another request may have hit the limit while
+    // this one waited for a slot.
+    if (isRest && Date.now() < restBlockedUntil) {
+      if (usable(stored, Date.now())) {
+        stats.staleServed += 1;
+        return stored.value as T;
+      }
+      throw new GitHubRateLimited(restBlockedUntil, url);
+    }
     const headers: Record<string, string> = {
       Accept: options.accept ?? "application/vnd.github+json",
       // Server only: the browser path (a client component's listing) keeps
@@ -241,6 +256,8 @@ export async function githubJson<T>(url: string, options: GitHubReadOptions = {}
     if (response.status === 304 && stored) {
       stats.notModified += 1;
       stored.storedAt = Date.now();
+      entries.delete(key);
+      entries.set(key, stored);
       return stored.value as T;
     }
     if (response.ok) {
@@ -260,7 +277,9 @@ export async function githubJson<T>(url: string, options: GitHubReadOptions = {}
     let limited = false;
     if (response.status === 403 || response.status === 429) {
       const until = rateLimitUntil(response, Date.now(), await bodyText(response));
-      if (until !== null && isRest) {
+      // A search-API limit (30 a minute) stops search only, not core reads.
+      const resource = header(response, "x-ratelimit-resource");
+      if (until !== null && isRest && (resource === null || resource === "core")) {
         limited = true;
         restBlockedUntil = Math.max(restBlockedUntil, until);
         console.warn(
@@ -299,6 +318,7 @@ export async function githubGraphql<T>(
     throw new GitHubRateLimited(graphqlBlockedUntil, GRAPHQL_URL);
   }
   return withSlot(async () => {
+    if (Date.now() < graphqlBlockedUntil) throw new GitHubRateLimited(graphqlBlockedUntil, GRAPHQL_URL);
     stats.upstream += 1;
     const response = await fetch(GRAPHQL_URL, {
       method: "POST",

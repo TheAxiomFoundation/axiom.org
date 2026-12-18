@@ -74,6 +74,62 @@ describe("githubJson", () => {
     expect(peak).toBeGreaterThan(0);
   });
 
+  it("lets no queued request out after a rate-limit answer", async () => {
+    const reset = Math.floor(Date.now() / 1000) + 600;
+    const fetchMock = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      return reply({ message: "API rate limit exceeded" }, 403, {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": String(reset),
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const reads = Array.from({ length: 40 }, (_, i) =>
+      githubJson(`https://api.github.com/repos/o/r/git/trees/t${i}`).catch((error: unknown) => error)
+    );
+    const results = await Promise.all(reads);
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(MAX_CONCURRENT);
+    expect(results.filter((r) => r instanceof GitHubRateLimited).length).toBeGreaterThanOrEqual(40 - MAX_CONCURRENT);
+  });
+
+  it("keeps the concurrency limit when a finished request wakes a waiter", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      inFlight -= 1;
+      return reply({ url: String(input) });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    // Each finished read starts a follow-up read at once (a paginated caller).
+    await Promise.all(
+      Array.from({ length: 12 }, async (_, i) => {
+        await githubJson(`https://api.github.com/repos/o/r/pulls?page=${i}`);
+        await githubJson(`https://api.github.com/repos/o/r/pulls?page=${i}&next=1`);
+      })
+    );
+    expect(peak).toBeLessThanOrEqual(MAX_CONCURRENT);
+  });
+
+  it("does not stop core reads for a search-API limit", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        reply({ message: "API rate limit exceeded" }, 403, {
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-resource": "search",
+        })
+      )
+      .mockResolvedValueOnce(reply({ ok: 1 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(githubJson("https://api.github.com/search/issues?q=x")).rejects.toBeInstanceOf(GitHubHttpError);
+    expect(githubClientStats().blockedUntil).toBe(0);
+    expect(await githubJson("https://api.github.com/repos/o/r")).toEqual({ ok: 1 });
+  });
+
   it("revalidates with the ETag and serves the stored answer on 304", async () => {
     const fetchMock = vi
       .fn()

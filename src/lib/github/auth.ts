@@ -96,6 +96,9 @@ let mintInFlight: Promise<InstallationToken | null> | null = null;
 let mintBlockedUntil = 0;
 let cachedInstallationId: string | null = null;
 let mintCount = 0;
+let lastMintAt = 0;
+/** After a 401, the next mint waits until this long after the previous one. */
+const INVALIDATE_GAP_MS = 10 * 1000;
 
 /** Clears the in-memory App token (tests). */
 export function resetGitHubAuth(): void {
@@ -104,6 +107,7 @@ export function resetGitHubAuth(): void {
   mintBlockedUntil = 0;
   cachedInstallationId = null;
   mintCount = 0;
+  lastMintAt = 0;
 }
 
 /**
@@ -113,7 +117,9 @@ export function resetGitHubAuth(): void {
 export function invalidateAppToken(): void {
   if (!installationToken) return;
   installationToken = null;
-  mintBlockedUntil = 0;
+  // A short gap, so tokens GitHub keeps refusing are not re-minted per request.
+  if (lastMintAt + INVALIDATE_GAP_MS > Date.now()) mintBlockedUntil = lastMintAt + INVALIDATE_GAP_MS;
+  else mintBlockedUntil = 0;
   if (!appInstallationId()) cachedInstallationId = null;
 }
 
@@ -237,6 +243,7 @@ async function mintInstallationToken(): Promise<InstallationToken | null> {
   const expiresAt = Date.parse(minted.expires_at ?? "");
   if (!minted.token || !Number.isFinite(expiresAt)) throw new Error("GitHub App returned no token");
   mintCount += 1;
+  lastMintAt = Date.now();
   console.info(`[github-auth] minted an App installation token, expires ${minted.expires_at}`);
   return { token: minted.token, expiresAt };
 }

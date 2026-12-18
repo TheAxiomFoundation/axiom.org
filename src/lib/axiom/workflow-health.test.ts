@@ -163,6 +163,15 @@ describe("readWorkflow", () => {
     expect(runsUrl.searchParams.get("per_page")).toBe("100");
   });
 
+  it("starts the 7-day window on the hour, so the runs URL is stable within the hour", async () => {
+    const fetchMock = stubGitHub((url) =>
+      url.pathname.endsWith("/runs") ? { total_count: 0, workflow_runs: [] } : { state: "active" }
+    );
+    await readWorkflow({ repo: "axiom-corpus", file: "publish.yml", label: "x", does: "y" }, Date.parse("2026-10-14T12:37:41Z"));
+    const runsUrl = new URL(String(fetchMock.mock.calls.find(([u]) => String(u).includes("/runs?"))?.[0]));
+    expect(runsUrl.searchParams.get("created")).toBe(">=2026-10-07T12:00:00Z");
+  });
+
   it("skips cancelled runs for the last run when cancellations are routine", async () => {
     const runs = [run(3, "completed", "cancelled", 1), run(2, "completed", "skipped", 2), run(1, "completed", "success", 3)];
     stubGitHub((url) =>
