@@ -79,6 +79,23 @@ describe("POST /api/ops/encoding/ingest", () => {
     expect(response.status).toBe(503);
   });
 
+  it.each(["HEAD", "POST", "PATCH"])("sends project key headers on %s", async (method) => {
+    for (const key of ["header.payload.sig", "sb_secret_test"]) {
+      vi.stubEnv("AXIOM_OPS_SUPABASE_SERVICE_KEY", key);
+      const { calls } = stubSupabase();
+      await POST(post(startBody({ op: method === "PATCH" ? "heartbeat" : "start" })));
+      const call = calls.find(({ init }) => init.method === method);
+      expect(call?.init.headers).toEqual({
+        apikey: key,
+        ...(key === "header.payload.sig" && { Authorization: `Bearer ${key}` }),
+        ...(method === "HEAD"
+          ? { "Accept-Profile": "encodings", Prefer: "count=exact" }
+          : { "Content-Type": "application/json", "Content-Profile": "encodings" }),
+        ...(method === "PATCH" && { Prefer: "return=representation" }),
+      });
+    }
+  });
+
   it("inserts a start row with server timestamps and provenance stamp", async () => {
     const { calls } = stubSupabase();
     const response = await POST(post(startBody()));

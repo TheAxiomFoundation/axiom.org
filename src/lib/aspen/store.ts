@@ -1,3 +1,4 @@
+import { supabaseHeaders } from "@/lib/supabase-headers";
 import type {
   Control,
   EventRow,
@@ -137,8 +138,7 @@ export function createSupabaseStore(
     init: { method?: string; body?: unknown; prefer?: string } = {},
   ): Promise<T> {
     const headers: Record<string, string> = {
-      apikey: config.key,
-      Authorization: `Bearer ${config.key}`,
+      ...supabaseHeaders(config.key),
       "Content-Type": "application/json",
     };
     if (init.prefer) headers.Prefer = init.prefer;
@@ -149,7 +149,7 @@ export function createSupabaseStore(
       cache: "no-store",
     });
     if (!response.ok) {
-      const detail = await response.text().catch(() => "");
+      const detail = (await response.text().catch(() => "")).replaceAll(config.key, "[redacted]");
       throw new Error(`aspen store ${init.method ?? "GET"} ${path.split("?")[0]}: ${response.status} ${detail.slice(0, 200)}`);
     }
     if (response.status === 204) return undefined as T;

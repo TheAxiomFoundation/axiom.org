@@ -7,6 +7,18 @@ const env = { url: "https://db.example", key: "anon" };
 const answering = (status: number) => vi.fn(async () => new Response(null, { status }));
 
 describe("probeCorpusDown", () => {
+  it("sends project key headers on the navigation probe", async () => {
+    for (const key of ["header.payload.sig", "sb_publishable_test"]) {
+      const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null));
+      await probeCorpusDown(fetchImpl, { ...env, key });
+      expect(fetchImpl.mock.calls[0][1]?.headers).toEqual({
+        apikey: key,
+        ...(key === "header.payload.sig" && { authorization: `Bearer ${key}` }),
+        "accept-profile": "corpus",
+      });
+    }
+  });
+
   it("counts only 5xx, timeouts and network failures as down", async () => {
     expect(await probeCorpusDown(answering(200) as never, env)).toBe(false);
     expect(await probeCorpusDown(answering(401) as never, env)).toBe(false);

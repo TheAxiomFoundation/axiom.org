@@ -19,7 +19,7 @@
  * the rulespec-* repos.
  */
 
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from "../src/lib/supabase-client.ts";
 // Bun resolves the TypeScript imports (and the repo's tsconfig paths)
 // directly, so the script reuses the app's canonical RuleSpec parser
 // and tree-listing logic instead of mirroring them — a mirror is how
