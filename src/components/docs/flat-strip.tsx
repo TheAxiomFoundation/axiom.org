@@ -26,6 +26,8 @@
 // snap_allotment — runs the whole way.
 
 import { useCallback, useRef } from "react";
+import { AsOf } from "@/components/as-of";
+import { OCTOBER_WAIVERS } from "@/lib/verification-evidence";
 
 const INK = "var(--color-ink)";
 const WAX = "var(--color-accent)";
@@ -114,6 +116,7 @@ export function FlatStrip() {
         One provision, encoded — an illustration. On October 2, 2026 the
         published § 2017(a) module was one of 1,940 rulespec-us modules on the
         validation waiver list, whose checks CI waived.
+        {" "}<AsOf>{OCTOBER_WAIVERS}</AsOf>
       </p>
     </div>
   );

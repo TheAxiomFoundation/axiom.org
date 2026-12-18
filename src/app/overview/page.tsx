@@ -1,3 +1,4 @@
+import { AsOf } from "@/components/as-of";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { axiomAppHref } from "@/lib/urls";
@@ -86,6 +87,7 @@ export default function OverviewPage() {
                 </h3>
                 <p className="font-body text-sm text-[var(--color-ink-secondary)] leading-relaxed">
                   {card.body}
+                  <AsOf>{card.asOf}</AsOf>
                 </p>
               </div>
             ))}

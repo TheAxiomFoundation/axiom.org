@@ -504,7 +504,7 @@ describe("/docs page claims", () => {
       const strip = container.querySelector("svg[role='img']");
       const line = [...container.querySelectorAll("details p")].find((p) => p.textContent?.includes("2017(a)"));
       const text = (line?.textContent ?? "").replace(/\s+/g, " ");
-      expect(text).toBe(`One provision, encoded — an illustration. ${WAIVER_LINE}`);
+      expect(text).toBe(`One provision, encoded — an illustration. ${WAIVER_LINE} As of October 2, 2026: rulespec-us 2066cef.`);
       expect(line?.getAttribute("aria-hidden")).toBeNull();
       expect(
         line?.closest(

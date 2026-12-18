@@ -54,6 +54,7 @@ describe("verification evidence: pinned totals", () => {
 
   it("US conformance: 16 of 127 policies covered", () => {
     expect(US_CONFORMANCE).toMatchObject({ covered: 16, inScope: 127 });
+    expect(US_CONFORMANCE.asOf).toBe("As of October 11, 2026: axiom-oracles 21e60e3, PolicyEngine-US 1.767.3.");
   });
 
   it("SNAP QC: 5,175 households in six states, Colorado 856", () => {
@@ -136,9 +137,9 @@ describe("verification evidence: SOUTHMOD caveats and acknowledgement", () => {
 // these pins hold the sentences around them.
 describe("verification evidence: copy in verify-data.ts", () => {
   it("the pending-file count", () => {
-    const line = enforcement.find((e) => e.startsWith("Coverage is tracked separately."));
+    const line = enforcement.find((e) => typeof e !== "string" && e.detail.startsWith("Coverage is tracked separately."));
     expect(PENDING_OUTPUTS.count).toBe(15_624);
-    expect(line).toContain(
+    expect(typeof line !== "string" && line?.detail).toContain(
       `(${formatCount(PENDING_OUTPUTS.count)} US outputs in ${PENDING_OUTPUTS.month})`,
     );
   });

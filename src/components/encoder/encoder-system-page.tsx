@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import CodeBlock from "@/components/code-block";
 import { axiomAppHref } from "@/lib/urls";
+import { AsOf } from "@/components/as-of";
+import { WAIVER_JOIN_AS_OF } from "@/lib/verification-evidence";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -25,6 +27,7 @@ type SnippetLanguage = "xml" | "python" | "yaml" | "catala" | "plain";
 
 type PipelineStage = {
   id: string;
+  asOf?: string;
   step: string;
   title: string;
   summary: string;
@@ -60,6 +63,8 @@ type ProofPoint = {
   summary: string;
 };
 
+const ukPromotion = "As of April 8, 2026: rulespec-uk d227217.";
+const encoderSnapshot = "As of April 8, 2026: axiom.org 6d4e63d.";
 const pipelineStages: PipelineStage[] = [
   {
     id: "ingest",
@@ -154,6 +159,7 @@ assessed_income_period_satisfied:
   },
   {
     id: "ci",
+    asOf: WAIVER_JOIN_AS_OF,
     step: "04",
     title: "Run deterministic CI, not just compilation",
     summary:
@@ -272,13 +278,14 @@ assessed_income_period_satisfied:
   },
   {
     id: "promote",
+    asOf: ukPromotion,
     step: "08",
     title: "Promote with provenance, then sync Axiom",
     summary:
       "A successful suite is still not the end. Promotion records wave manifests, repo versions, and source lineage so the resulting corpus is auditable.",
     details: [
       "UK and Colorado now use wave manifests to record file sets, dates, commits, source eval runs, and provenance tier.",
-      "The latest UK promotion added 55 regulation 15 leaves and brought the checked-in corpus to 146 RuleSpec files.",
+      "The UK promotion added 55 regulation 15 leaves and brought the checked-in corpus to 146 RuleSpec files.",
       "Axiom sync is downstream of validated corpus state, not the source of truth, and the UK replace-mode delete path now works without append-only fallback.",
     ],
     checks: [
@@ -316,9 +323,9 @@ const recentProofPoints: ProofPoint[] = [
   },
   {
     id: "corpus",
-    label: "Current UK corpus state",
+    label: "UK corpus after promotion",
     summary:
-      "The promoted UK repo now has 146 RuleSpec files, companion tests complete, zero embedded scalar violations, and zero numeric-occurrence backlog.",
+      "The promoted UK repo had 146 RuleSpec files, companion tests complete, zero embedded scalar violations, and zero numeric-occurrence backlog.",
   },
   {
     id: "sync",
@@ -594,6 +601,7 @@ export function EncoderSystemPage() {
               </div>
             ))}
           </div>
+          <AsOf>{encoderSnapshot}</AsOf>
         </header>
 
         <section className="mb-24">
@@ -603,14 +611,13 @@ export function EncoderSystemPage() {
                 Recent proof points
               </h2>
               <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] max-w-[760px] leading-relaxed">
-                The page is still curated, but these are current system facts
-                rather than generic claims. They are the shortest path to what
-                actually changed this week.
+                The training scores and UK promotion figures come from the April snapshot.
+                <AsOf>{encoderSnapshot}</AsOf>
               </p>
             </div>
             <div className="inline-flex items-center gap-2 rounded-full border border-[var(--color-rule)] bg-[var(--color-paper-elevated)] px-4 py-2 font-mono text-xs text-[var(--color-ink-muted)]">
               <CheckIcon size={14} />
-              current as of wave 20 promotion
+              {ukPromotion}
             </div>
           </div>
 
@@ -712,6 +719,7 @@ export function EncoderSystemPage() {
                         <span>{detail}</span>
                       </div>
                     ))}
+                    <AsOf>{selectedStage.asOf}</AsOf>
                   </div>
                 </div>
 
@@ -898,6 +906,7 @@ export function EncoderSystemPage() {
                 run and the latest UK bulk promotion rather than abstract file
                 shapes. The actual per-encoding logs and RuleSpec records still
                 belong in Axiom.
+                <AsOf>{ukPromotion}</AsOf>
               </p>
             </div>
             <a href={axiomAppHref()} className="btn-outline">

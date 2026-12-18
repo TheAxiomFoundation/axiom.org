@@ -1,10 +1,13 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { DemoThumb } from "@/components/landing/demo-thumb";
+import { AsOf } from "@/components/as-of";
 import { Reveal, RevealGroup, RevealItem } from "@/components/landing/reveal";
 import {
   countWord,
+  RULE_COVERAGE,
   ruleCoverageClause,
+  snapQcAsOf,
   snapQcTotals,
   SOUTHMOD_FACTS,
 } from "@/lib/verification-evidence";
@@ -17,8 +20,6 @@ export const metadata: Metadata = {
 
 // Each clause is backed by a generated file; see src/lib/verification-evidence.ts.
 const HOW_WE_VERIFY = [
-  "We compare encodings with other calculators and datasets and publish the results.",
-  `${ruleCoverageClause()}.`,
   "The calculators include PolicyEngine, TAXSIM, UKMOD, EUROMOD, UNU-WIDER's SOUTHMOD, and Statistics Canada's SPSD/M.",
   "Max Ghenis is CEO of both Axiom and PolicyEngine, which he co-founded, and our TAXSIM runs use the TAXSIM executable that PolicyEngine packages.",
   `SOUTHMOD's licence bars giving its models to anyone else, so we run them ${SOUTHMOD_FACTS.caveats.manualRuns.marker}, on synthetic households (the bundle has ${SOUTHMOD_FACTS.caveats.syntheticHouseholds.marker} at all), and none of the rules they check went through our ${SOUTHMOD_FACTS.caveats.notEncoderOutput.marker}.`,
@@ -190,7 +191,10 @@ export default function AboutPage() {
 
         <ProseBand label="How we verify">
           <p className="m-0 font-body text-[1.05rem] text-[var(--color-ink-secondary)] leading-relaxed text-pretty">
+            We compare encodings with other calculators and datasets and publish the results. {ruleCoverageClause()}.
+            <AsOf>{RULE_COVERAGE.asOf}</AsOf>
             {HOW_WE_VERIFY}{" "}
+            <AsOf>{snapQcAsOf("all")}</AsOf>{" "}
             Open isn&apos;t enough &mdash; the point is that{" "}
             <span className="serif-italic text-[var(--color-ink)]">
               you can check our work

@@ -22,6 +22,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
+import { AsOf } from "@/components/as-of";
 import { CODE, EXPLORE, GRAPH_EDGES, GRAPH_NODES, MARKS, STATUTE, CASE, type GraphNodeId } from "../journey-digital/data";
 import { CAPTIONS } from "../journey-lamplight/captions";
 import {
@@ -994,6 +995,7 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
                 <div key={c.kicker} data-cap className="jl-cap jv-cap">
                   <span className="jl-title">{c.title}</span>
                   <span className="jv-cap__about">{e.about}</span>
+                  {!clock && j === 5 && <AsOf>{CASE.asOf}</AsOf>}
                   <a className="jv-cap__go" href={href(e.href)} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : away)}>
                     {e.go} →
                   </a>
@@ -1026,6 +1028,7 @@ export function StaticStory({ base = "" }: { base?: string }) {
         <span className="js-n">{i + 1} / 8</span>
         <span className="js-title">{CAPTIONS[i].title}</span>
         <span className="js-about">{EXPLORE[i].about}</span>
+        {i === 5 && <AsOf>{CASE.asOf}</AsOf>}
         <a className="js-go" href={href(EXPLORE[i].href)} {...(EXPLORE[i].href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : away)}>
           {EXPLORE[i].go} →
         </a>

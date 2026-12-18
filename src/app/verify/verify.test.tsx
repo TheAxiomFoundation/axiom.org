@@ -10,8 +10,32 @@ vi.mock("next/link", () => ({
 }));
 
 import Page, { metadata } from "@/app/verify/page";
+import ValidationPage from "@/app/validation/page";
+import { closureMeaning, goldenHousehold, openIssues, surfaces, usEvidenceRows } from "@/lib/verify-data";
+import { PENDING_OUTPUTS, RULE_COVERAGE, snapQcAsOf, SOUTHMOD_FACTS, UNCONNECTED_AS_OF } from "@/lib/verification-evidence";
 
 describe("Verify page", () => {
+  it("shows a non-empty as-of stamp for every verify and validation evidence row", () => {
+    const verify = render(<Page />).container;
+    const validation = render(<ValidationPage />).container;
+    const check = (page: HTMLElement, stamps: (string | undefined)[]) => {
+      for (const stamp of stamps) {
+        expect(stamp).toMatch(/^(As of|Runs? of) [A-Z][a-z]+ \d{1,2}, \d{4}[:,] .+\.$/);
+      }
+      expect(Array.from(page.querySelectorAll("[data-as-of]"), el => el.textContent)).toEqual(stamps);
+    };
+    check(verify, [
+      ...["corpus", "oracles"].map(id => surfaces.find(s => s.id === id)?.asOf),
+      ...usEvidenceRows.map(row => row.asOf),
+      goldenHousehold.asOf, goldenHousehold.ledgerAsOf, PENDING_OUTPUTS.asOf,
+      closureMeaning.asOf, ...openIssues.map(issue => issue.asOf),
+    ]);
+    check(validation, [RULE_COVERAGE.asOf, SOUTHMOD_FACTS.asOf, snapQcAsOf("all"), UNCONNECTED_AS_OF]);
+    for (const row of usEvidenceRows) {
+      expect(within(verify).getByText(row.scale).closest("tr")).toHaveTextContent(row.asOf);
+    }
+  });
+
   it("is indexable for the US launch", () => {
     expect(metadata.robots).toBeUndefined();
     expect(metadata.description).toMatch(/^US launch verification evidence/);
@@ -36,17 +60,18 @@ describe("Verify page", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("2,144 comparisons")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "100% of mismatches explained under the conformance predicate. Run of July 26, 2026, on PolicyEngine-US 1.705.1, rulespec-us ca2d424 and the Enhanced CPS.",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText("100% of mismatches explained under the conformance predicate.")).toHaveTextContent(
+      "Run of July 26, 2026, on PolicyEngine-US 1.705.1, rulespec-us ca2d424 and the Enhanced CPS.",
+    );
     expect(
       screen.getByText("856 real FY 2024 administrative cases"),
     ).toBeInTheDocument();
     expect(
       screen.getByText("3,881,635 distinct comparisons"),
     ).toBeInTheDocument();
+    expect(screen.getByText("3,881,635 distinct comparisons").closest("tr")).toHaveTextContent(
+      "Run of October 14, 2026, on PolicyEngine-US 1.729.0, rulespec-us 172bf04, rules engine 0.1.2 and the pinned populace-us 2024 dataset (f0af251).",
+    );
 
     expect(screen.queryByText(/Belgium/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/United Kingdom/i)).not.toBeInTheDocument();
@@ -62,10 +87,12 @@ describe("Verify page", () => {
 
     expect(
       screen.getByRole("heading", {
-        name: "engine v0.1.1 x program-artifacts-59a10dab866e",
+        name: "Released golden household",
       }),
     ).toBeInTheDocument();
     expect(screen.getByText("Stranger-path reproducible")).toBeInTheDocument();
+    expect(screen.getByText("As of July 26, 2026: rules engine 0.1.1 and program-artifacts-59a10dab866e.")).toBeInTheDocument();
+    expect(screen.getByText("As of July 27, 2026: axiom-api 5994dd3.")).toBeInTheDocument();
     expect(screen.getByText("snap_eligible")).toBeInTheDocument();
     expect(screen.getByText("holds")).toBeInTheDocument();
     expect(screen.getByText("snap_allotment")).toBeInTheDocument();
@@ -89,7 +116,7 @@ describe("Verify page", () => {
     ).toBeInTheDocument();
     expect(within(apiArticle!).queryByText("Launched")).not.toBeInTheDocument();
     expect(screen.getByText(/api\.snap_net_income=226\.5/)).toBeInTheDocument();
-    expect(screen.getByText(/Its Colorado program now returns 226: /)).toBeInTheDocument();
+    expect(screen.getByText(/As of December 14, 2026: the hosted API returned 226 for snap_net_income/)).toBeInTheDocument();
     expect(screen.getByText(/"snap_net_income": 226$/)).toBeInTheDocument();
     expect(screen.getByText(/axiom-api#115/)).toBeInTheDocument();
     // Every program in the current manifest carries artifact_format_version,
@@ -113,6 +140,7 @@ describe("Verify page", () => {
       /The maximum allotment matches USDA.s FY 2024 table in all 856/,
     );
     expect(row).toHaveTextContent(/eligibility is untested/);
+    expect(row).toHaveTextContent("Run of September 23, 2026, on rulespec-us f43dec5 and USDA's FY 2024 QC file.");
     expect(screen.queryByText(/federal computation/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/stage by stage/i)).not.toBeInTheDocument();
   });
@@ -132,6 +160,9 @@ describe("Verify page", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "10 CCR 2506-1" })).toBeInTheDocument();
     expect(screen.getByText("290")).toBeInTheDocument();
+    expect(screen.getByText("290").closest("section")).toHaveTextContent(
+      "As of August 7, 2026: axiom-oracles 1093621, axiom-corpus bf97b17 and rulespec-us 1158ba5.",
+    );
     expect(screen.getByText("281")).toBeInTheDocument();
     expect(screen.getByText("9")).toBeInTheDocument();
     expect(screen.getByText("0")).toBeInTheDocument();

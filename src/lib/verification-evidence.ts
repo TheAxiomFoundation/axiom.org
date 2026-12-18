@@ -23,6 +23,22 @@ const ORACLES_REPO = "TheAxiomFoundation/axiom-oracles";
 // axiom-oracles main, read 2026-10-05.
 const ORACLES_MAIN = "8826215dc9055f141737e2cdb0231df825952b62";
 
+export function evidenceDate(date: string) {
+  return new Date(date).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" });
+}
+
+// The October waiver count joins to September's rule inventory.
+const septemberRules = "axiom-oracles d1e9d5a (rulespec-us 54d90a7)";
+export const MANIFESTS_AS_OF = `As of September 28, 2026: ${septemberRules}.`;
+export const OCTOBER_WAIVERS = "As of October 2, 2026: rulespec-us 2066cef.";
+export const WAIVER_JOIN_AS_OF = `${OCTOBER_WAIVERS} September 28 rule counts from ${septemberRules}.`;
+
+const decemberRules = {
+  commit: "309e9d974d336c2b63253c17b2d85bb83a7b6f9d",
+  date: "2026-12-14",
+};
+const decemberStamp = `As of ${evidenceDate(decemberRules.date)}: rulespec-us ${decemberRules.commit.slice(0, 7)}`;
+
 export function formatCount(n: number): string {
   return n.toLocaleString("en-US");
 }
@@ -49,6 +65,7 @@ export function formatCount(n: number): string {
  * snapshot (34,810 rules) and say so, because nobody has redone that join.
  */
 export const RULE_COVERAGE = {
+  get asOf() { return `${decemberStamp}, axiom-oracles ${this.source.commit.slice(0, 7)} (oracle-data).`; },
   month: "December 2026",
   totalRules: 36_004,
   rulesOnComparedSurface: 14_308,
@@ -59,7 +76,7 @@ export const RULE_COVERAGE = {
     repo: ORACLES_REPO,
     path: "dashboard/public/data/rule_verification_summary.json",
     commit: "820f9e07998008ad13d6b1e6a6dea4b1517892df",
-    date: "2026-12-14",
+    date: decemberRules.date,
   } satisfies EvidenceSource,
 } as const;
 
@@ -94,7 +111,8 @@ export function ruleCoverageClause(coverage: {
  * itself last changed on 2026-12-08.
  */
 export const VALIDATION_WAIVERS = {
-  date: "December 14, 2026",
+  asOf: RULE_COVERAGE.asOf,
+  date: evidenceDate(decemberRules.date),
   active: 1_930,
   rules: 23_735,
   companionFailures: 563,
@@ -102,9 +120,8 @@ export const VALIDATION_WAIVERS = {
   linkedToIssue782: 1_639,
   source: {
     repo: "TheAxiomFoundation/rulespec-us",
+    ...decemberRules,
     path: "known-validation-gaps.yaml",
-    commit: "309e9d974d336c2b63253c17b2d85bb83a7b6f9d",
-    date: "2026-12-14",
   } satisfies EvidenceSource,
 } as const;
 
@@ -117,14 +134,14 @@ export const VALIDATION_WAIVERS = {
  * other values. The rule around a value can still name a source.
  */
 export const UNCITED_MONEY_VALUES = {
-  date: "December 14, 2026",
+  asOf: `${decemberStamp}.`,
+  date: evidenceDate(decemberRules.date),
   count: 118,
   checked: 2_941,
   source: {
     repo: "TheAxiomFoundation/rulespec-us",
+    ...decemberRules,
     path: "known-missing-money-atoms.yaml",
-    commit: "309e9d974d336c2b63253c17b2d85bb83a7b6f9d",
-    date: "2026-12-14",
   } satisfies EvidenceSource,
 } as const;
 
@@ -138,13 +155,13 @@ export const UNCITED_MONEY_VALUES = {
  * with no comparison.
  */
 export const PENDING_OUTPUTS = {
+  asOf: `${decemberStamp}.`,
   month: "December 2026",
   count: 15_624,
   source: {
     repo: "TheAxiomFoundation/rulespec-us",
+    ...decemberRules,
     path: "oracle-coverage-pending.yaml",
-    commit: "309e9d974d336c2b63253c17b2d85bb83a7b6f9d",
-    date: "2026-12-14",
   } satisfies EvidenceSource,
 } as const;
 
@@ -158,6 +175,7 @@ export const PENDING_OUTPUTS = {
  * it 16.
  */
 export const US_CONFORMANCE = {
+  get asOf() { return `As of ${evidenceDate(this.source.date)}: axiom-oracles ${this.source.commit.slice(0, 7)}, PolicyEngine-US 1.767.3.`; },
   covered: 16,
   inScope: 127,
   unexplained: 0,
@@ -165,8 +183,8 @@ export const US_CONFORMANCE = {
   source: {
     repo: ORACLES_REPO,
     path: "conformance/scoreboard.json",
-    commit: "11059fcfab602fb0e6c19a3f34a63f072563b86f",
-    date: "2026-12-03",
+    commit: "21e60e39a105753a2358cdd7b7842cf982d49d03",
+    date: "2026-10-11",
   } satisfies EvidenceSource,
 } as const;
 
@@ -207,6 +225,16 @@ export const SNAP_QC_SOURCE: EvidenceSource = {
   commit: ORACLES_MAIN,
   date: "2026-09-23",
 };
+
+export function snapQcAsOf(scope: "Colorado" | "all") {
+  return `${scope === "Colorado" ? "Run" : "Runs"} of ${evidenceDate(SNAP_QC_SOURCE.date)}, on rulespec-us f43dec5 and USDA's FY 2024 QC file.`;
+}
+
+export const UNCONNECTED_AS_OF = "As of December 18, 2026: axiom-oracles 4ea61cc.";
+export const LEDGER_AS_OF = "As of July 27, 2026: axiom-api 5994dd3.";
+const releasedPair = "rules engine 0.1.1 and program-artifacts-59a10dab866e";
+export const HOUSEHOLD_AS_OF = `As of July 26, 2026: ${releasedPair}.`;
+export const API_CHECK = `As of December 14, 2026: the hosted API returned 226 for snap_net_income, matching ${releasedPair}.`;
 
 export function snapQcTotals(replays: readonly SnapQcReplay[] = SNAP_QC_REPLAYS) {
   return {
@@ -437,6 +465,7 @@ export const SOUTHMOD_FACTS = (() => {
   const countries = SOUTHMOD_MODELS.map((m) => m.country);
   return {
     ...totals,
+    asOf: `Runs of ${evidenceDate(SOUTHMOD_SOURCE.date)}, on SOUTHMOD_A4.0 (EUROMOD EM_Executable 1.0.0), rules engine 0.2.2, rulespec-gh 4d84b15, rulespec-ug c0b6597, rulespec-zm 664fbba, rulespec-et 98dfbac and rulespec-rw 001fa4b.`,
     countryNames: countries,
     countryList: listJoin(countries),
     summary: `${totals.suites} suites compare our rules for ${listJoin(countries)}: ${formatCount(totals.matches)} of ${formatCount(totals.comparisons)} comparisons match, and we attribute the other ${countWord(totals.modelGaps)} to gaps in the models, with the arithmetic published.`,

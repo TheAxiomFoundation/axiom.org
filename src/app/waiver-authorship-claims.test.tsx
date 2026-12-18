@@ -302,6 +302,9 @@ describe('waiver and encoder-authorship claims', () => {
     const count = /must compile and pass[^\n]{0,120}\bpublic waiver list\b[^\n]{0,60}\bcovered 23,735 of our 36,004 US rules/
     expect(renderedText(() => render(<OverviewPage />))).toMatch(count)
     expect(htmlCopy(readFileSync(join(process.cwd(), 'pdf/overview/axiom-overview.html'), 'utf8'))).toMatch(count)
+    const stamp = 'As of December 14, 2026: rulespec-us 309e9d9, axiom-oracles 820f9e0 (oracle-data).'
+    expect(renderedText(() => render(<OverviewPage />))).toContain(stamp)
+    expect(htmlCopy(readFileSync(join(process.cwd(), 'pdf/overview/axiom-overview.html'), 'utf8'))).toContain(stamp)
   })
 
   it('/receipts says how many US rules the encoder wrote', () => {

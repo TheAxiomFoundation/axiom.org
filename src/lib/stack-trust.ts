@@ -18,7 +18,11 @@
  * ships. Layers 04–07 were verified against published releases on 2026-07-25.
  */
 
+import { API_CHECK, HOUSEHOLD_AS_OF, MANIFESTS_AS_OF, WAIVER_JOIN_AS_OF } from "./verification-evidence";
+
 export interface LayerTrust {
+  checkableAsOf?: string;
+  openAsOf?: string;
   /** What a third party can confirm about this layer's output. */
   checkable: string[];
   /** What is not yet independently confirmable here. */
@@ -55,6 +59,7 @@ export const layerTrust: Record<string, LayerTrust> = {
   },
 
   rulespec: {
+    openAsOf: WAIVER_JOIN_AS_OF,
     checkable: [
       "Corpus releases are pinned and publicly mirrored; the canonical sha256 recomputes from the downloaded bytes.",
       "Each program in the manifest declares its spec path and spec sha256.",
@@ -66,6 +71,7 @@ export const layerTrust: Record<string, LayerTrust> = {
   },
 
   encoder: {
+    openAsOf: MANIFESTS_AS_OF,
     checkable: [
       "Generation runs on operator-controlled compute and is recorded as an event; the record of what was generated is separate from the decision to accept it.",
     ],
@@ -76,16 +82,18 @@ export const layerTrust: Record<string, LayerTrust> = {
   },
 
   engine: {
+    checkableAsOf: HOUSEHOLD_AS_OF,
+    openAsOf: API_CHECK,
     checkable: [
       "Engine releases publish a sha256 per platform target and a build attestation resolving to the release workflow and commit.",
       "Program artifacts are content-addressed; the manifest declares each artifact's sha256 before you download it.",
       "Encodings are compared with other calculators, and every disagreement on a covered policy is classified with evidence that CI recomputes.",
-      "The released golden household is stranger-path reproducible on engine v0.1.1 x program-artifacts-59a10dab866e: snap_eligible = holds, snap_allotment = 478, and snap_net_income = 226.",
+      "The released golden household is stranger-path reproducible: snap_eligible = holds, snap_allotment = 478, and snap_net_income = 226.",
     ],
     open: [
-      "The hosted API still returns snap_net_income = 226.5 for the golden household while the released engine returns 226; axiom-api#115 tracks the divergence.",
       "Coverage is evidence-set specific; the verify page carries the current US comparison and administrative evidence.",
       "Agreement shows two implementations agree; where both misread a provision the same way, it shows nothing.",
+      "On July 27, 2026, the hosted API returned 226.5 for the golden household. The cross-surface parity check is still open (axiom-api#115).",
     ],
   },
 
