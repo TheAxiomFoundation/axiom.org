@@ -71,3 +71,21 @@ it("keeps graph details on failure and allows a retry", async () => {
  fireEvent.click(await screen.findByRole("button",{name:"Retry"}));
  expect(await screen.findByText(/Whether this person qualifies/, {selector:"p"})).toBeInTheDocument();
 });
+it("says an input is a fact the user supplies and names the rules that read it", () => {
+ // The module defines the reader, not the input: no definition is not an error.
+ render(<NodeMetadata id="us:statutes/26/21#qualifying_individual_tin_included_on_return" content={`rules:\n  - name: cdcc_claim_requirements_satisfied\n    entity: TaxUnit`} entry={{entity:"TaxUnit"}} readers={[{name:"cdcc_claim_requirements_satisfied", source:"26 USC 21(e)(6), 21(e)(9)-(10), 21(h)(3)"}]} />);
+ expect(screen.getByTestId("input-note")).toHaveTextContent("Input. A fact that you supply for the tax unit. No rule calculates it; the rules below read it.");
+ expect(screen.getByText("Entity").nextElementSibling).toHaveTextContent("TaxUnit");
+ expect(screen.getByText("Read by").nextElementSibling).toHaveTextContent("CDCC Claim Requirements Satisfied · 26 USC 21(e)(6), 21(e)(9)-(10), 21(h)(3)");
+ expect(screen.queryByText(/No exact standalone definition/)).not.toBeInTheDocument();
+});
+it("keeps the missing-definition note for a node that is not an input", () => {
+ render(<NodeMetadata id="us:statutes/26/21#absent" content={`rules:\n  - name: other`} />);
+ expect(screen.getByText(/No exact standalone definition was found/)).toBeInTheDocument();
+ expect(screen.queryByTestId("input-note")).not.toBeInTheDocument();
+});
+it("an input that no rule reads makes no claim about readers", () => {
+ render(<NodeMetadata id="root#orphan" content={`rules: []`} readers={[]} />);
+ expect(screen.getByTestId("input-note")).toHaveTextContent("Input. A fact that you supply. No rule calculates it.");
+ expect(screen.queryByText("Read by")).not.toBeInTheDocument();
+});

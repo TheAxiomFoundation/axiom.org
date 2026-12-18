@@ -50,6 +50,11 @@ describe("DISPLAY_ACRONYMS", () => {
     }
   });
 
+  it("covers the taxpayer identification number", () => {
+    // 26 USC 21(e)(10): "qualifying_individual_tin_included_on_return".
+    expect(DISPLAY_ACRONYMS.has("tin")).toBe(true);
+  });
+
   it("excludes tokens that are ordinary words in some displayable use", () => {
     // concept-naming.md §Acronyms: "co" means co-resident in fragments and
     // Colorado in program ids; "eu"/"un" are jurisdiction vocabulary only

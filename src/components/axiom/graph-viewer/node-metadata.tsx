@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { LoaderCircle } from "lucide-react";
 import { peekReader, readReader } from "./reader-cache";
-import { humanizeRuleName } from "./citations";
+import { humanizeRuleName, humanizeSource } from "./citations";
 import { ruleSpecBlobUrl } from "@/lib/axiom/repo-map";
 
 type Fields = Record<string, unknown>;
@@ -36,7 +36,24 @@ export function encodingGitHubUrl(root: string, id: string, content?: string): s
   return lines.length === 1 ? `${url}#L${lines[0]}` : url;
 }
 
-export function NodeMetadata({ id, entry = {}, content }: { id: string; entry?: object; content?: string }) {
+/** A rule that reads an input: the input has no source of its own, so
+ *  its readers' provisions are where the law asks for it. */
+export type InputReader = { name: string; source: string | null };
+
+/** One line per reader: the rule's label, then the provision it encodes. */
+export function inputReaderLines(readers: InputReader[]): string[] {
+  return readers.map(reader => `${humanizeRuleName(reader.name)}${reader.source ? ` · ${humanizeSource(reader.source)}` : ""}`);
+}
+
+/** The distinct provisions of the rules that read an input, in reader order. */
+export function inputReaderSources(readers: InputReader[]): string[] {
+  return [...new Set(readers.flatMap(reader => reader.source ? [humanizeSource(reader.source)] : []))];
+}
+
+/** `readers` marks the node as an input (a name that formulas read and no
+ *  rule defines) and lists the rules that read it; leave it out for a rule
+ *  or a relation. */
+export function NodeMetadata({ id, entry = {}, content, readers }: { id: string; entry?: object; content?: string; readers?: InputReader[] }) {
   const fallback = entry as Fields;
   const root = typeof fallback.fileLegalId === "string" ? fallback.fileLegalId : id.split("#")[0];
   const url = `/api/axiom/rulespec?root=${encodeURIComponent(root)}`;
@@ -66,6 +83,7 @@ export function NodeMetadata({ id, entry = {}, content }: { id: string; entry?: 
   ];
   const versions = Array.isArray(node?.versions) ? node.versions.map(record).filter((item): item is Fields => !!item) : [];
   const dates = versions.filter(version => present(version.effective_from) || present(version.effective_to));
+  if (readers?.length) rows.push(["Read by", inputReaderLines(readers).join("\n")]);
   const relation = record(node?.data_relation);
   if (relation) rows.push(["Relationship", relation.predicate], ["Arity", relation.arity]);
   if (dates.length > 0) rows.push(["Encoded effective dates", dates.map(version => `${present(version.effective_from) ? text(version.effective_from) : "Start unspecified"}${present(version.effective_to) ? ` to ${text(version.effective_to)}` : " · no end specified"}`).join("\n")]);
@@ -77,11 +95,12 @@ export function NodeMetadata({ id, entry = {}, content }: { id: string; entry?: 
   const gitHubUrl = encodingGitHubUrl(root, id, node ? definition : undefined);
   return <section className="node-metadata" aria-label="Details">
     <h3>Details</h3>
+    {readers && <p className="node-metadata-input" data-testid="input-note"><strong>Input.</strong> A fact that you supply{typeof value("entity") === "string" ? <> for the {humanizeRuleName(String(value("entity")).replace(/([a-z])([A-Z])/g, "$1 $2")).toLowerCase()}</> : null}. No rule calculates it{readers.length ? "; the rules below read it" : ""}.</p>}
     {typeof description === "string" && <p className="node-metadata-description">{String(description)}<small>Description from encoding</small></p>}
     {ordered.length > 0 && <dl>{ordered.map(({label,value,wide}) => <div key={label} className={wide ? "node-metadata-wide" : undefined}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
     {definition === undefined && !failed && <span className="node-metadata-loading" role="status"><LoaderCircle size={14} />Loading metadata…</span>}
     {failed && <p className="node-metadata-note">Encoding metadata could not be loaded. <button onClick={() => { setLoaded(null); setAttempt(value => value + 1); }}>Retry</button></p>}
-    {definition !== undefined && !node && <p className="node-metadata-note">No exact standalone definition was found for this node. Showing available graph metadata.</p>}
+    {definition !== undefined && !node && !readers && <p className="node-metadata-note">No exact standalone definition was found for this node. Showing available graph metadata.</p>}
     {gitHubUrl && <a className="node-metadata-github" href={gitHubUrl} target="_blank" rel="noreferrer">View encoding on GitHub ↗</a>}
   </section>;
 }
