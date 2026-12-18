@@ -43,7 +43,7 @@
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from "../src/lib/supabase-client.ts";
 import yaml from "js-yaml";
 import { distinctByDocument, measureDocument, tierCounts } from "../src/lib/axiom/program-bundles.ts";
 import { moduleFacts, sectionWideFromCorpus, waivedModules } from "../src/lib/axiom/program-bundles-modules.ts";

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { CAPACITY_HEARTBEAT_WINDOW_MS } from "@/lib/ingest-capacity";
+import { supabaseHeaders } from "@/lib/supabase-headers";
 import { clientKey, isRateLimited } from "./limiter";
 
 export const dynamic = "force-dynamic";
@@ -50,8 +51,7 @@ function getIngestConfig(): IngestConfig | null {
 
 function restHeaders(config: IngestConfig): Record<string, string> {
   return {
-    apikey: config.key,
-    Authorization: `Bearer ${config.key}`,
+    ...supabaseHeaders(config.key),
     "Content-Type": "application/json",
     "Content-Profile": "encodings",
   };
@@ -134,8 +134,7 @@ async function countPublicRunningRows(config: IngestConfig, nowMs: number): Prom
     {
       method: "HEAD",
       headers: {
-        apikey: config.key,
-        Authorization: `Bearer ${config.key}`,
+        ...supabaseHeaders(config.key),
         "Accept-Profile": "encodings",
         Prefer: "count=exact",
       },

@@ -5,6 +5,7 @@ import {
   getRecentCorpusScopes,
   groupRecentScopes,
   ingestPlace,
+  readSupabaseRows,
   versionDate,
   supabaseRestUrl,
   type SupabaseRestConfig,
@@ -22,6 +23,25 @@ function stubSupabaseEnv() {
 }
 
 describe("corpus status helpers", () => {
+  it("sends project key headers on status reads", async () => {
+    for (const anonKey of ["header.payload.sig", "sb_publishable_test"]) {
+      const fetchMock = vi.fn<typeof fetch>(async () => new Response("[]"));
+      vi.stubGlobal("fetch", fetchMock);
+      await readSupabaseRows({ url: "https://db.example", anonKey }, "encodings", "encoding_runs", {});
+      expect(fetchMock.mock.calls[0][1]?.headers).toEqual({
+        apikey: anonKey,
+        ...(anonKey === "header.payload.sig" && { Authorization: `Bearer ${anonKey}` }),
+        "Accept-Profile": "encodings",
+      });
+    }
+  });
+
+  it("redacts publishable keys without a bearer prefix", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("apikey: sb_publishable_test")));
+    const config = { url: "https://db.example", anonKey: "sb_publishable_test" };
+    await expect(readSupabaseRows(config, "encodings", "encoding_runs", {})).rejects.toThrow("apikey: [redacted]");
+  });
+
   it("builds schema REST URLs for Supabase status reads", () => {
     const config: SupabaseRestConfig = {
       url: "https://example.supabase.co",

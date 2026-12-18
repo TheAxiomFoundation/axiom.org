@@ -3,6 +3,7 @@ import { corpusLookupPathsForCitation } from "@/lib/axiom/ops-citations";
 import { ownLevelName } from "@/lib/axiom/jurisdiction-names";
 import { NAVIGATION_NODES_VIEW } from "@/lib/axiom/navigation-index/table";
 import { CAPACITY_HEARTBEAT_WINDOW_MS } from "@/lib/ingest-capacity";
+import { supabaseHeaders } from "@/lib/supabase-headers";
 import {
   DB_UNREACHABLE,
   dbSkipped,
@@ -558,8 +559,7 @@ function supabaseRestHeaders(
   schema: string
 ): Record<string, string> {
   return {
-    apikey: config.anonKey,
-    Authorization: `Bearer ${config.anonKey}`,
+    ...supabaseHeaders(config.anonKey),
     "Accept-Profile": schema,
   };
 }
@@ -595,5 +595,6 @@ function redactSensitiveError(message: string): string {
       "AWS4-HMAC-SHA256 Credential=[redacted]"
     )
     .replace(/Signature=[0-9a-f]+/gi, "Signature=[redacted]")
-    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/g, "Bearer [redacted]");
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/g, "Bearer [redacted]")
+    .replace(/\bsb_[A-Za-z0-9._~+/=-]+/g, "[redacted]");
 }
