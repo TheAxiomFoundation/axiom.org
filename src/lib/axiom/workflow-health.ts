@@ -16,6 +16,7 @@
  */
 
 import { unstable_cache } from "next/cache";
+import { githubJson } from "@/lib/github/client";
 
 const ORG = "TheAxiomFoundation";
 const REVALIDATE_SECONDS = 300;
@@ -204,18 +205,9 @@ interface ApiRuns {
   workflow_runs: ApiRun[];
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const token = (process.env.AXIOM_GITHUB_TOKEN ?? process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN)?.trim();
-  const response = await fetch(url, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      ...(token && url.startsWith("https://api.github.com/") ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    cache: "no-store",
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  } as RequestInit);
-  if (!response.ok) throw new Error(`${response.status} for ${url}`);
-  return response.json() as Promise<T>;
+/** Through the shared GitHub client: ETag revalidation, concurrency limit, 403/429 backoff. */
+function fetchJson<T>(url: string): Promise<T> {
+  return githubJson<T>(url, { timeoutMs: TIMEOUT_MS });
 }
 
 /** The newest finished run that counts, from runs newest first. */

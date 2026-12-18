@@ -29,6 +29,11 @@ import {
 } from "@/lib/axiom/search-lexicon";
 import { fetchIndexedRuleSpecCandidates } from "@/lib/axiom/rulespec-index";
 import {
+  githubGraphql,
+  githubJson as githubClientJson,
+  hasGitHubCredential,
+} from "@/lib/github/client";
+import {
   isGatedJurisdiction,
   readableJurisdictionHints,
   withoutGatedRows,
@@ -83,6 +88,8 @@ interface GitHubRepo {
   name: string;
   default_branch: string;
   archived?: boolean;
+  /** The root tree, when the listing already carried it (GraphQL). */
+  rootEntries?: GitHubTreeEntry[];
 }
 
 interface GitHubTreeEntry {
@@ -790,7 +797,7 @@ async function fetchRuleSpecYaml(file: EncodedFileCandidate): Promise<string | n
     : file.filePath;
   const url = `https://raw.githubusercontent.com/${GITHUB_ORG}/${file.root.repo}/${file.root.branch}/${prefixedPath}`;
   const response = await fetch(url, {
-    headers: gitHubApiHeaders(),
+    headers: await gitHubApiHeaders(),
     next: { revalidate: REVALIDATE_SECONDS },
   } as RequestInit);
   if (!response.ok) return null;
@@ -807,10 +814,55 @@ function dedupeEncodedFileCandidates(
   return [...byPath.values()];
 }
 
+/** The org's 100 most recently pushed repos with their root trees: one
+ *  GraphQL query in place of one REST listing plus one tree read per repo. */
+const DISCOVER_QUERY = `query($org: String!) {
+  organization(login: $org) {
+    repositories(first: 100, orderBy: { field: PUSHED_AT, direction: DESC }) {
+      nodes {
+        name
+        isArchived
+        defaultBranchRef { name }
+        object(expression: "HEAD:") { ... on Tree { entries { name type } } }
+      }
+    }
+  }
+}`;
+
+interface DiscoverNode {
+  name: string;
+  isArchived: boolean;
+  defaultBranchRef: { name: string } | null;
+  object: { entries?: Array<{ name: string; type: string }> } | null;
+}
+
+/** Exported for tests. Null when GraphQL is unavailable (no credential, error). */
+export async function listRuleSpecReposByGraphql(): Promise<GitHubRepo[] | null> {
+  if (!hasGitHubCredential()) return null;
+  try {
+    const data = await githubGraphql<{
+      organization: { repositories: { nodes: Array<DiscoverNode | null> } } | null;
+    }>(DISCOVER_QUERY, { org: GITHUB_ORG });
+    const nodes = data.organization?.repositories.nodes ?? [];
+    return nodes
+      .filter((node): node is DiscoverNode => !!node && !!node.defaultBranchRef)
+      .map((node) => ({
+        name: node.name,
+        default_branch: node.defaultBranchRef!.name,
+        archived: node.isArchived,
+        rootEntries: (node.object?.entries ?? []).map((entry) => ({ path: entry.name, type: entry.type })),
+      }));
+  } catch {
+    return null;
+  }
+}
+
 async function discoverRuleSpecSearchRoots(): Promise<RuleSpecSearchRoot[]> {
-  const repos = await githubJson<GitHubRepo[]>(
-    `https://api.github.com/orgs/${GITHUB_ORG}/repos?per_page=100&type=all&sort=pushed`
-  ).catch(() => []);
+  const repos =
+    (await listRuleSpecReposByGraphql()) ??
+    (await githubJson<GitHubRepo[]>(
+      `https://api.github.com/orgs/${GITHUB_ORG}/repos?per_page=100&type=all&sort=pushed`
+    ).catch(() => []));
   const roots = (
     await Promise.all(
       repos
@@ -839,9 +891,11 @@ async function rootsFromRepo(repo: GitHubRepo): Promise<RuleSpecSearchRoot[]> {
   // country needs no repo-map entry to become searchable.
   if (ruleSpecRepoAppVisibility(repo.name) === "experimental") return [];
   if ((await fetchAppVisibility(repo)) === "experimental") return [];
-  const tree = await githubJson<GitHubTreeResponse>(
-    `https://api.github.com/repos/${GITHUB_ORG}/${repo.name}/git/trees/${repo.default_branch}`
-  ).catch(() => null);
+  const tree: GitHubTreeResponse | null = repo.rootEntries
+    ? { tree: repo.rootEntries }
+    : await githubJson<GitHubTreeResponse>(
+        `https://api.github.com/repos/${GITHUB_ORG}/${repo.name}/git/trees/${repo.default_branch}`
+      ).catch(() => null);
   if (!tree) return [];
   const entries = tree.tree ?? [];
   const jurisdictionDirs = entries
@@ -890,25 +944,23 @@ async function listEncodedFileCandidatesFromRoot(
 async function fetchAppVisibility(repo: GitHubRepo): Promise<AppVisibility> {
   const url = `https://raw.githubusercontent.com/${GITHUB_ORG}/${repo.name}/${repo.default_branch}/.axiom/registry.toml`;
   const res = await fetch(url, {
-    headers: gitHubApiHeaders(),
+    headers: await gitHubApiHeaders(),
     next: { revalidate: REVALIDATE_SECONDS },
   } as RequestInit).catch(() => null);
   if (!res || !res.ok) return "public";
   return parseAppVisibility(await res.text().catch(() => null));
 }
 
-async function githubJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, {
-    headers: {
-      ...gitHubApiHeaders(),
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
-    next: { revalidate: REVALIDATE_SECONDS },
-  });
-  if (!response.ok) {
-    throw new Error(`GitHub returned ${response.status} for ${url}`);
-  }
-  return response.json() as Promise<T>;
+/**
+ * The GitHub fallback (used only when the Supabase index cannot answer)
+ * reads through the shared client: listings are served from memory for
+ * GITHUB_LISTING_MAX_AGE_MS and revalidated by ETag afterwards, so a
+ * database outage no longer turns every search into ~30 GitHub calls.
+ */
+const GITHUB_LISTING_MAX_AGE_MS = 30 * 60 * 1000;
+
+function githubJson<T>(url: string): Promise<T> {
+  return githubClientJson<T>(url, { maxAgeMs: GITHUB_LISTING_MAX_AGE_MS });
 }
 
 function inferJurisdictions(tokens: string[]): Set<string> {
