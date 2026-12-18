@@ -273,7 +273,7 @@ export async function githubJson<T>(url: string, options: GitHubReadOptions = {}
       return value;
     }
     const sent = headers.Authorization?.replace(/^Bearer /, "");
-    if (response.status === 401) invalidateAppToken(sent);
+    if (response.status === 401 && sent !== undefined) invalidateAppToken(sent);
     let limited = false;
     if (response.status === 403 || response.status === 429) {
       const until = rateLimitUntil(response, Date.now(), await bodyText(response));

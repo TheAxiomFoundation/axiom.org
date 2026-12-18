@@ -118,9 +118,9 @@ export function resetGitHubAuth(): void {
  * ignored (a just-issued token can briefly read as unknown), so a token
  * GitHub keeps refusing is re-minted at most that often. No-op in token mode.
  */
-export function invalidateAppToken(sentToken?: string): void {
+export function invalidateAppToken(sentToken: string): void {
   if (!installationToken) return;
-  if (sentToken !== undefined && sentToken !== installationToken.token) return;
+  if (sentToken !== installationToken.token) return;
   if (Date.now() < lastMintAt + INVALIDATE_GAP_MS) return;
   installationToken = null;
   mintBlockedUntil = 0;

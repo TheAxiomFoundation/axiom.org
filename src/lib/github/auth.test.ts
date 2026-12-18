@@ -9,6 +9,7 @@ import {
   appTokenMintCount,
   githubAuthHeader,
   githubAuthMode,
+  invalidateAppToken,
   resetGitHubAuth,
 } from "./auth";
 import { githubClientStats, githubGraphql, githubJson, githubRequestHeaders, resetGitHubClient } from "./client";
@@ -180,6 +181,18 @@ describe("switch on (App variables set)", () => {
     expect(appTokenMintCount()).toBe(2);
     // The installation was looked up again (the App may have been reinstalled).
     expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/installation"))).toHaveLength(1);
+  });
+
+  it("does not drop the current token for a 401 to an older token", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-18T12:00:00Z"), toFake: ["Date"] });
+    appModeOn();
+    stubGitHub();
+    expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
+    vi.setSystemTime(new Date("2026-12-18T12:10:00Z"));
+    invalidateAppToken("an-older-token");
+    expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
+    invalidateAppToken("app-token-1");
+    expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-2" });
   });
 
   it("does not stop authenticated reads for an anonymous rate-limit answer", async () => {
