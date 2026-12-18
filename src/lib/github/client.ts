@@ -28,7 +28,7 @@
  * when no App variable is set).
  */
 
-import { githubAuthHeader, githubAuthMode } from "./auth";
+import { githubAuthHeader, githubAuthMode, invalidateAppToken } from "./auth";
 
 const API_PREFIX = "https://api.github.com/";
 const RAW_PREFIX = "https://raw.githubusercontent.com/";
@@ -44,6 +44,8 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_BACKOFF_MS = 60_000;
 /** Never stop for longer than this, whatever the headers say. */
 const MAX_BACKOFF_MS = 60 * 60 * 1000;
+/** A stored answer older than this is not served in place of a failed read. */
+const MAX_STALE_MS = 24 * 60 * 60 * 1000;
 
 export class GitHubHttpError extends Error {
   constructor(
@@ -100,14 +102,17 @@ export function githubClientStats(): Readonly<typeof stats> & { blockedUntil: nu
 
 async function withSlot<T>(run: () => Promise<T>): Promise<T> {
   if (active >= MAX_CONCURRENT) {
+    // The releasing request hands its slot over: `active` stays counted.
     await new Promise<void>((resolve) => waiting.push(resolve));
+  } else {
+    active += 1;
   }
-  active += 1;
   try {
     return await run();
   } finally {
-    active -= 1;
-    waiting.shift()?.();
+    const next = waiting.shift();
+    if (next) next();
+    else active -= 1;
   }
 }
 
@@ -116,15 +121,35 @@ function header(response: Response, name: string): string | null {
   return typeof response.headers?.get === "function" ? response.headers.get(name) : null;
 }
 
-/** When a 403/429 lets REST calls start again, or null when it is no rate limit. */
-function rateLimitUntil(response: Response, now: number): number {
+/**
+ * When a 403/429 lets calls start again, or null when it is no rate limit
+ * (a 403 for a missing permission, SAML, or "not accessible by
+ * integration" stops nothing). `body` is the response text, when read.
+ */
+function rateLimitUntil(response: Response, now: number, body = ""): number | null {
   const retryAfter = Number(header(response, "retry-after"));
   if (Number.isFinite(retryAfter) && retryAfter > 0) return now + Math.min(retryAfter * 1000, MAX_BACKOFF_MS);
   const reset = Number(header(response, "x-ratelimit-reset"));
-  if (header(response, "x-ratelimit-remaining") === "0" && Number.isFinite(reset) && reset > 0) {
-    return Math.min(Math.max(reset * 1000, now + 1000), now + MAX_BACKOFF_MS);
+  if (header(response, "x-ratelimit-remaining") === "0") {
+    return Number.isFinite(reset) && reset > 0
+      ? Math.min(Math.max(reset * 1000, now + 1000), now + MAX_BACKOFF_MS)
+      : now + DEFAULT_BACKOFF_MS;
   }
-  return now + DEFAULT_BACKOFF_MS;
+  if (response.status === 429 || /rate limit/i.test(body)) return now + DEFAULT_BACKOFF_MS;
+  return null;
+}
+
+async function bodyText(response: Response): Promise<string> {
+  try {
+    return typeof response.text === "function" ? await response.text() : "";
+  } catch {
+    return "";
+  }
+}
+
+/** A stored answer young enough to stand in for a failed read. */
+function usable(entry: Entry | undefined, now: number): entry is Entry {
+  return !!entry && now - entry.storedAt < MAX_STALE_MS;
 }
 
 function remember(key: string, entry: Entry, bytes: number): void {
@@ -174,12 +199,15 @@ export async function githubJson<T>(url: string, options: GitHubReadOptions = {}
   const stored = entries.get(key);
   if (stored && options.maxAgeMs && now - stored.storedAt < options.maxAgeMs) {
     stats.memoryHits += 1;
+    // Re-insert: eviction drops the least recently used answer.
+    entries.delete(key);
+    entries.set(key, stored);
     return stored.value as T;
   }
   const pending = inflight.get(key);
   if (pending) return pending as Promise<T>;
   if (isRest && now < restBlockedUntil) {
-    if (stored) {
+    if (usable(stored, now)) {
       stats.staleServed += 1;
       return stored.value as T;
     }
@@ -204,7 +232,7 @@ export async function githubJson<T>(url: string, options: GitHubReadOptions = {}
         signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
       } as RequestInit);
     } catch (error) {
-      if (stored) {
+      if (usable(stored, Date.now())) {
         stats.staleServed += 1;
         return stored.value as T;
       }
@@ -216,18 +244,33 @@ export async function githubJson<T>(url: string, options: GitHubReadOptions = {}
       return stored.value as T;
     }
     if (response.ok) {
+      // A real Response: measure the body for the storage cap. Test doubles
+      // without Headers only offer json().
+      if (typeof response.headers?.get === "function") {
+        const text = await response.text();
+        const value = JSON.parse(text) as T;
+        remember(key, { etag: header(response, "etag"), value, storedAt: Date.now() }, text.length);
+        return value;
+      }
       const value = (await response.json()) as T;
-      const bytes = Number(header(response, "content-length")) || 0;
-      remember(key, { etag: header(response, "etag"), value, storedAt: Date.now() }, bytes);
+      remember(key, { etag: null, value, storedAt: Date.now() }, 0);
       return value;
     }
-    if (isRest && (response.status === 403 || response.status === 429)) {
-      restBlockedUntil = Math.max(restBlockedUntil, rateLimitUntil(response, Date.now()));
-      console.warn(
-        `[github] ${response.status} from GitHub; REST calls stop until ${new Date(restBlockedUntil).toISOString()}`
-      );
+    if (response.status === 401) invalidateAppToken();
+    let limited = false;
+    if (response.status === 403 || response.status === 429) {
+      const until = rateLimitUntil(response, Date.now(), await bodyText(response));
+      if (until !== null && isRest) {
+        limited = true;
+        restBlockedUntil = Math.max(restBlockedUntil, until);
+        console.warn(
+          `[github] ${response.status} from GitHub; REST calls stop until ${new Date(restBlockedUntil).toISOString()}`
+        );
+      } else if (until !== null) {
+        limited = true;
+      }
     }
-    if (stored && (response.status === 403 || response.status === 429 || response.status >= 500)) {
+    if ((limited || response.status >= 500) && usable(stored, Date.now())) {
       stats.staleServed += 1;
       return stored.value as T;
     }
@@ -264,8 +307,10 @@ export async function githubGraphql<T>(
       cache: "no-store",
       signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     } as RequestInit);
+    if (response.status === 401) invalidateAppToken();
     if (response.status === 403 || response.status === 429) {
-      graphqlBlockedUntil = rateLimitUntil(response, Date.now());
+      const until = rateLimitUntil(response, Date.now(), await bodyText(response));
+      if (until !== null) graphqlBlockedUntil = until;
     }
     if (!response.ok) throw new Error(`GitHub GraphQL returned ${response.status}`);
     const body = (await response.json()) as { data?: T; errors?: Array<{ message: string; type?: string }> };
@@ -275,6 +320,36 @@ export async function githubGraphql<T>(
     if (!body.data) throw new Error(`GitHub GraphQL: ${body.errors?.[0]?.message ?? "no data"}`);
     return body.data;
   });
+}
+
+/**
+ * A GraphQL answer kept in memory for `maxAgeMs` under `key`, one query
+ * at a time per key. For a read many requests repeat (repo discovery).
+ */
+export async function githubGraphqlCached<T>(
+  key: string,
+  query: string,
+  variables: Record<string, unknown>,
+  maxAgeMs: number
+): Promise<T> {
+  const cacheKey = `${githubAuthMode()} graphql ${key}`;
+  const stored = entries.get(cacheKey);
+  if (stored && Date.now() - stored.storedAt < maxAgeMs) {
+    stats.memoryHits += 1;
+    return stored.value as T;
+  }
+  const pending = inflight.get(cacheKey);
+  if (pending) return pending as Promise<T>;
+  const request = githubGraphql<T>(query, variables)
+    .then((value) => {
+      remember(cacheKey, { etag: null, value, storedAt: Date.now() }, 0);
+      return value;
+    })
+    .finally(() => {
+      inflight.delete(cacheKey);
+    });
+  inflight.set(cacheKey, request);
+  return request;
 }
 
 /** Whether any credential is configured (App or personal token). */

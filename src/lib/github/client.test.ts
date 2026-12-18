@@ -42,6 +42,9 @@ describe("githubJson", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const storm = Array.from({ length: 200 }, () => githubJson(TREE_URL, { maxAgeMs: 60_000 }));
+    // Let the first read reach fetch before it answers.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     release();
     await Promise.all(storm);
     // And a second storm inside the freshness window: no call at all.
@@ -111,6 +114,39 @@ describe("githubJson", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(githubClientStats().blockedUntil).toBe(reset * 1000);
     expect(warn).toHaveBeenCalled();
+  });
+
+  it("treats a 403 without rate-limit signs as a plain error: no stop, no stale answer", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(reply({ n: 1 }))
+      .mockResolvedValueOnce(reply({ message: "Resource not accessible by integration" }, 403))
+      .mockResolvedValueOnce(reply({ n: 2 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const url = "https://api.github.com/repos/o/r/actions/workflows/a.yml";
+    expect(await githubJson(url)).toEqual({ n: 1 });
+    await expect(githubJson(url)).rejects.toBeInstanceOf(GitHubHttpError);
+    expect(githubClientStats().blockedUntil).toBe(0);
+    expect(await githubJson("https://api.github.com/repos/o/r")).toEqual({ n: 2 });
+  });
+
+  it("stops on a secondary-rate-limit 403 named only in the body", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply({ message: "You have exceeded a secondary rate limit" }, 403)));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(githubJson("https://api.github.com/repos/o/r")).rejects.toBeInstanceOf(GitHubHttpError);
+    expect(githubClientStats().blockedUntil).toBeGreaterThan(Date.now());
+  });
+
+  it("does not serve an answer older than a day in place of a failed read", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-18T00:00:00Z") });
+    const fetchMock = vi.fn().mockResolvedValueOnce(reply({ n: 1 })).mockResolvedValue(reply({}, 502));
+    vi.stubGlobal("fetch", fetchMock);
+    const url = "https://api.github.com/repos/o/r";
+    expect(await githubJson(url)).toEqual({ n: 1 });
+    vi.setSystemTime(new Date("2026-12-18T23:00:00Z"));
+    expect(await githubJson(url)).toEqual({ n: 1 });
+    vi.setSystemTime(new Date("2026-12-19T01:00:00Z"));
+    await expect(githubJson(url)).rejects.toBeInstanceOf(GitHubHttpError);
   });
 
   it("serves the last good answer on a 5xx and a network error, and throws with nothing stored", async () => {

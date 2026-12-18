@@ -156,6 +156,22 @@ describe("switch on (App variables set)", () => {
     }
   });
 
+  it("keeps a still-valid token when a refresh fails, and mints again after a 401", async () => {
+    appModeOn();
+    stubGitHub({ expiresInMs: 4 * 60 * 1000 });
+    expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
+    // Inside the refresh margin the mint now fails: the old token is still good for minutes.
+    stubGitHub({ mintStatus: 500 });
+    expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
+    expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
+    // GitHub refuses it (revoked): dropped, and the next read mints a new one.
+    const fetchMock = stubGitHub();
+    fetchMock.mockImplementationOnce(async () => new Response("{}", { status: 401 }));
+    await expect(githubJson("https://api.github.com/repos/o/r")).rejects.toThrow(/401/);
+    expect(await githubAuthHeader()).toEqual({ Authorization: "Bearer app-token-1" });
+    expect(appTokenMintCount()).toBe(2);
+  });
+
   it("is on when only one App variable is set (a half-configured App never falls back)", async () => {
     vi.stubEnv("AXIOM_GITHUB_APP_ID", "123456");
     const fetchMock = stubGitHub();
@@ -176,7 +192,10 @@ describe("one reader of the personal token variables", () => {
           walk(full);
         } else if (/\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name)) {
           const text = readFileSync(full, "utf8");
-          if (/process\.env\.(AXIOM_GITHUB_TOKEN|GITHUB_TOKEN|GH_TOKEN)\b/.test(text)) {
+          const names = "(AXIOM_GITHUB_TOKEN|GITHUB_TOKEN|GH_TOKEN)";
+          const direct = new RegExp(`process\\.env(\\.|\\[\\s*["'\`])${names}\\b`);
+          const destructured = new RegExp(`\\{[^}]*\\b${names}\\b[^}]*\\}\\s*=\\s*process\\.env`);
+          if (direct.test(text) || destructured.test(text)) {
             offenders.push(path.relative(root, full));
           }
         }

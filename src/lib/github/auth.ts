@@ -106,6 +106,17 @@ export function resetGitHubAuth(): void {
   mintCount = 0;
 }
 
+/**
+ * Drops the App token after GitHub refused it (401: revoked, App
+ * reinstalled), so the next request mints a new one. No-op in token mode.
+ */
+export function invalidateAppToken(): void {
+  if (!installationToken) return;
+  installationToken = null;
+  mintBlockedUntil = 0;
+  if (!appInstallationId()) cachedInstallationId = null;
+}
+
 /** How many installation tokens this process has minted (tests, logs). */
 export function appTokenMintCount(): number {
   return mintCount;
@@ -230,26 +241,38 @@ async function mintInstallationToken(): Promise<InstallationToken | null> {
   return { token: minted.token, expiresAt };
 }
 
+/** A token still valid for this long is used when a refresh fails. */
+const STILL_VALID_MS = 30 * 1000;
+
+function stillValid(nowMs: number): string | null {
+  return installationToken && installationToken.expiresAt - STILL_VALID_MS > nowMs ? installationToken.token : null;
+}
+
 async function appToken(nowMs = Date.now()): Promise<string | null> {
   if (installationToken && installationToken.expiresAt - REFRESH_MARGIN_MS > nowMs) {
     return installationToken.token;
   }
-  if (nowMs < mintBlockedUntil) return null;
+  if (nowMs < mintBlockedUntil) return stillValid(nowMs);
   mintInFlight ??= mintInstallationToken()
     .catch((error: unknown) => {
       console.warn(`[github-auth] App token mint failed: ${error instanceof Error ? error.message : String(error)}`);
       return null;
     })
     .then((minted) => {
-      if (minted) installationToken = minted;
-      else mintBlockedUntil = Date.now() + MINT_RETRY_MS;
+      if (minted) {
+        installationToken = minted;
+      } else {
+        mintBlockedUntil = Date.now() + MINT_RETRY_MS;
+        // A reinstalled App has a new installation id: look it up again.
+        if (!appInstallationId()) cachedInstallationId = null;
+      }
       return minted;
     })
     .finally(() => {
       mintInFlight = null;
     });
   const minted = await mintInFlight;
-  return minted?.token ?? null;
+  return minted?.token ?? stillValid(Date.now());
 }
 
 /**

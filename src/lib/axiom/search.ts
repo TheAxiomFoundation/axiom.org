@@ -29,7 +29,7 @@ import {
 } from "@/lib/axiom/search-lexicon";
 import { fetchIndexedRuleSpecCandidates } from "@/lib/axiom/rulespec-index";
 import {
-  githubGraphql,
+  githubGraphqlCached,
   githubJson as githubClientJson,
   hasGitHubCredential,
 } from "@/lib/github/client";
@@ -840,9 +840,9 @@ interface DiscoverNode {
 export async function listRuleSpecReposByGraphql(): Promise<GitHubRepo[] | null> {
   if (!hasGitHubCredential()) return null;
   try {
-    const data = await githubGraphql<{
+    const data = await githubGraphqlCached<{
       organization: { repositories: { nodes: Array<DiscoverNode | null> } } | null;
-    }>(DISCOVER_QUERY, { org: GITHUB_ORG });
+    }>("search-discover-repos", DISCOVER_QUERY, { org: GITHUB_ORG }, GITHUB_LISTING_MAX_AGE_MS);
     const nodes = data.organization?.repositories.nodes ?? [];
     return nodes
       .filter((node): node is DiscoverNode => !!node && !!node.defaultBranchRef)
