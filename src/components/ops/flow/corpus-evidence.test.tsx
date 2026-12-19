@@ -53,4 +53,11 @@ describe("CorpusEvidence", () => {
     expect(within(region).queryByRole("rowheader", { name: "France" })).toBeNull();
     expect(within(region).getByRole("rowheader", { name: "Germany" }).closest("tr")!.textContent).toContain("none");
   });
+
+  it("stamps the time of an old GitHub snapshot", () => {
+    const { rerender } = render(<CorpusEvidence view={{ ...view, snapshotNote: "GitHub data as of Oct 30, 3:00 AM EDT" }} referenceMs={NOW} />);
+    expect(screen.getByRole("region", { name: "Corpus releases" }).textContent).toContain("· GitHub data as of Oct 30, 3:00 AM EDT");
+    rerender(<CorpusEvidence view={{ ...view, snapshotNote: null }} referenceMs={NOW} />);
+    expect(screen.getByRole("region", { name: "Corpus releases" }).textContent).not.toContain("GitHub data as of");
+  });
 });

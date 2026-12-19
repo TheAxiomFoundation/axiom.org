@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PipelineEvent } from "./pipeline-events";
-import { getIngestEvents, readIngest, readRepoPins, withIngest } from "./pipeline-ingest-data";
+import { getIngestEvents, readIngest, readRepoPins, resetIngestRead, withIngest } from "./pipeline-ingest-data";
 
 vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn }));
 vi.mock("./corpus-releases", async (importOriginal) => ({
@@ -92,6 +92,7 @@ function stubFetch(overrides: Record<string, Response | Error> = {}) {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  resetIngestRead();
 });
 
 function supabase() {
@@ -175,6 +176,42 @@ describe("getIngestEvents", () => {
     const result = await getIngestEvents(5);
     expect(result).toMatchObject({ events: [], error: "corpus releases: no answer in 0s" });
     expect(result.unmeasured.release_pin).toBe("release data not readable");
+  });
+
+  it("lets later views share a slow read instead of starting another", async () => {
+    supabase();
+    vi.stubEnv("AXIOM_GITHUB_TOKEN", "token");
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const inner = stubFetch();
+    const slow = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      await gate;
+      return inner(input, init);
+    });
+    vi.stubGlobal("fetch", slow);
+    expect((await getIngestEvents(5)).error).toBe("corpus releases: no answer in 0s");
+    const sent = slow.mock.calls.length;
+    expect((await getIngestEvents(5)).error).toBe("corpus releases: no answer in 0s");
+    expect(slow.mock.calls.length).toBe(sent);
+    release();
+    await vi.waitFor(async () => expect((await getIngestEvents(1_000)).events.length).toBeGreaterThan(0));
+  });
+
+  it("holds a failed read for five minutes", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+    vi.useFakeTimers({ now: Date.parse("2026-12-19T06:00:00Z"), toFake: ["Date"] });
+    try {
+      expect((await getIngestEvents()).error).toMatch(/not configured/);
+      supabase();
+      vi.stubEnv("AXIOM_GITHUB_TOKEN", "token");
+      const fetchMock = stubFetch();
+      expect((await getIngestEvents()).error).toBe("corpus releases: Supabase is not configured");
+      expect(fetchMock).not.toHaveBeenCalled();
+      vi.setSystemTime(Date.parse("2026-12-19T06:05:01Z"));
+      expect((await getIngestEvents()).events.length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("returns the derived events", async () => {

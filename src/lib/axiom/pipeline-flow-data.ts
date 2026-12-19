@@ -13,24 +13,11 @@ import { getPipelineEvents, getStationTargets, type EventsOrigin } from "./pipel
 import { PRE_ENCODE_GATE_SINCE, type PipelineEvent } from "./pipeline-events";
 import { getIngestEvents, withIngest } from "./pipeline-ingest-data";
 import { mineFlow, type FlowModel, type Population, type WorkflowSignal } from "./pipeline-flow";
-import { getWorkflowHealth, gradeWorkflow, WORKFLOWS, type WorkflowSpec } from "./workflow-health";
+import { FLOW_WORKFLOWS, gradeWorkflow } from "./workflow-health";
+import { getWorkflowHealth } from "./workflow-health-data";
 
 /** The workflows /ops watches, and the axiom-api ones the flow depends on. */
-export const FLOW_WORKFLOWS: WorkflowSpec[] = [
-  ...WORKFLOWS,
-  {
-    repo: "axiom-api",
-    file: "bump-artifact-pins.yml",
-    label: "axiom-api pin bump",
-    does: "Moves axiom-api onto the newest corpus and RuleSpec artifacts",
-  },
-  {
-    repo: "axiom-api",
-    file: "compile-sweep.yml",
-    label: "Compile sweep",
-    does: "Compiles every indexed module nightly (the Compile station)",
-  },
-];
+export { FLOW_WORKFLOWS };
 
 export const WINDOW_OPTIONS = [7, 30, 90] as const;
 export const DEFAULT_WINDOW = 30;
@@ -54,6 +41,8 @@ export interface FlowData {
   origin: EventsOrigin;
   targetsSeeded: boolean;
   error: string | null;
+  /** The workflows came from an old or missing GitHub snapshot: its "as of" stamp, once. */
+  snapshotNote: string | null;
 }
 
 /** Dated items the events carry: waiver expiry, failure-bundle retention. */
@@ -133,7 +122,14 @@ export async function loadFlow(options: {
     unmeasured: unmeasuredStations(ingest.unmeasured),
     sourceErrors: ingest.error ? [ingest.error] : [],
   });
-  return { model, events: events.events, origin: events.origin, targetsSeeded: targets.seeded, error: events.error };
+  return {
+    model,
+    events: events.events,
+    origin: events.origin,
+    targetsSeeded: targets.seeded,
+    error: events.error,
+    snapshotNote: workflows.find((w) => w.snapshotNote)?.snapshotNote ?? null,
+  };
 }
 
 /**

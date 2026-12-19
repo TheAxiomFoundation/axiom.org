@@ -91,6 +91,79 @@ export function commitPrNumber(message: string | null | undefined): number | nul
   return match ? Number(match[1]) : null;
 }
 
+/** The release a rulespec repo's `.axiom/toolchain.toml` pins, if any. */
+export function parsePin(toml: string): string | null {
+  return /^axiom_corpus_release\s*=\s*"([^"]+)"/m.exec(toml)?.[1] ?? null;
+}
+
+/** A publish run as GitHub's Actions API lists it (the fields read). */
+export interface PublishRunApi {
+  id: number;
+  html_url: string;
+  head_sha: string;
+  created_at: string;
+  updated_at: string;
+  conclusion: string | null;
+  status?: string;
+  head_commit?: { timestamp?: string; message?: string } | null;
+}
+
+export function publishRunFromApi(r: PublishRunApi): PublishRun {
+  return {
+    id: r.id,
+    url: r.html_url,
+    headSha: r.head_sha,
+    commitAt: r.head_commit?.timestamp ?? null,
+    commitMessage: r.head_commit?.message?.split("\n")[0] ?? null,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    conclusion: r.conclusion,
+  };
+}
+
+/** A commit of a repo's toolchain history, with the file's text at that commit. */
+export interface PinHistoryNode {
+  oid: string;
+  committedDate: string;
+  file: { object: { text?: string | null } | null } | null;
+}
+
+/** Each pinned release's earliest commit among `nodes`. */
+export function firstPinCommits(nodes: PinHistoryNode[]): Map<string, PinHistoryNode> {
+  const first = new Map<string, PinHistoryNode>();
+  for (const node of nodes) {
+    const release = parsePin(node.file?.object?.text ?? "");
+    if (!release) continue;
+    const seen = first.get(release);
+    if (!seen || Date.parse(node.committedDate) < Date.parse(seen.committedDate)) first.set(release, node);
+  }
+  return first;
+}
+
+/** A PR GitHub associates with a commit. */
+export interface CommitPr {
+  number: number;
+  url: string;
+  mergedAt: string | null;
+  baseRefName: string;
+}
+
+/**
+ * When a pin landed: its commit's first PR merged into the default branch,
+ * else (pushed directly) the commit's own time.
+ */
+export function pinRecord(repo: string, branch: string, release: string, node: Pick<PinHistoryNode, "oid" | "committedDate">, prs: CommitPr[]): PinRecord {
+  const merged = prs
+    .filter((pr) => pr.baseRefName === branch && pr.mergedAt)
+    .sort((a, b) => Date.parse(a.mergedAt!) - Date.parse(b.mergedAt!))[0];
+  return {
+    repo,
+    release,
+    at: merged?.mergedAt ?? node.committedDate,
+    ref_url: merged?.url ?? `${ORG_URL}/${repo}/commit/${node.oid}`,
+  };
+}
+
 /** An instant to the second, so a database time and a git time compare. */
 const second = (iso: string) => {
   const ms = Date.parse(iso);
