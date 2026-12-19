@@ -41,6 +41,7 @@ export const WHAT_WE_DO_INTRO =
 
 export interface DoCard {
   n: string;
+  asOf?: string;
   /** Step name — mirrors the amber numbered steps in the PDF. */
   label: string;
   title: string;
@@ -58,6 +59,7 @@ export const WHAT_WE_DO: readonly DoCard[] = [
   {
     n: "2",
     label: "Verify",
+    asOf: VALIDATION_WAIVERS.asOf,
     title: "A deterministic gauntlet decides what ships",
     // The waiver list holds most US rules, so the count stays with the claim.
     // The tie to PolicyEngine is worded as on /about.

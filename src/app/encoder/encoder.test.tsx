@@ -20,6 +20,7 @@ describe('EncoderPage', () => {
     expect(screen.getByRole('link', { name: /view broader technical stack/i })).toHaveAttribute('href', '/stack')
     expect(screen.getByText(/accepted autoresearch mutation/i)).toBeInTheDocument()
     expect(screen.getByText(/55-case uk bulk wave promoted/i)).toBeInTheDocument()
+    expect(screen.getByText(/55-case uk bulk wave promoted/i).closest('section')).toHaveTextContent('As of April 8, 2026: rulespec-uk d227217.')
   })
 
   it('switches pipeline detail and guardrail detail panels', () => {
@@ -29,6 +30,7 @@ describe('EncoderPage', () => {
     fireEvent.click(ciStageButton)
     expect(ciStageButton).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByText(/embedded scalar detector/i)).toBeInTheDocument()
+    expect(screen.getByText(/As of October 2, 2026: rulespec-us 2066cef/)).toHaveTextContent('axiom-oracles d1e9d5a (rulespec-us 54d90a7)')
     expect(screen.getAllByText(/numeric occurrence coverage/i).length).toBeGreaterThan(0)
 
     const leadInButton = screen.getByRole('button', { name: /preserve binding lead-in conjuncts in branch slices/i })

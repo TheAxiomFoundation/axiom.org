@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AsOf } from "@/components/as-of";
 import {
   closureMeaning,
   closurePredicate,
@@ -132,6 +133,7 @@ export function VerifyPage() {
                     </p>
                   </div>
                 </div>
+                <AsOf>{s.asOf}</AsOf>
               </article>
             ))}
           </div>
@@ -208,6 +210,7 @@ export function VerifyPage() {
                     </td>
                     <td className="px-5 py-4 font-body text-[0.88rem] text-[var(--color-ink-secondary)] leading-relaxed align-top">
                       {row.result}
+                      <AsOf>{row.asOf}</AsOf>
                     </td>
                     <td className="px-5 py-4 font-body text-[0.82rem] align-top">
                       {row.href.startsWith("http") ? (
@@ -229,12 +232,10 @@ export function VerifyPage() {
           </div>
 
           <div className="rounded-md border border-[var(--color-rule)] bg-[var(--color-paper-elevated)] p-8 my-8">
-            <p className="font-mono text-[0.68rem] uppercase tracking-[0.14em] text-[var(--color-accent)] mb-3">
-              Released golden household
-            </p>
             <h3 className="font-body text-2xl text-[var(--color-ink)] mb-3">
-              {goldenHousehold.releasedPair}
+              Released golden household
             </h3>
+            <AsOf>{goldenHousehold.asOf}</AsOf>
             <p className="font-body text-[0.95rem] text-[var(--color-ink-secondary)] leading-relaxed mb-6">
               {goldenHousehold.reproducibility}
             </p>
@@ -257,6 +258,7 @@ export function VerifyPage() {
 
             <p className="font-mono text-[0.8rem] text-[var(--color-ink-secondary)] leading-relaxed mt-8 pt-6 border-t border-[var(--color-rule)]">
               Certificate — {goldenHousehold.certificate}
+              <AsOf>{goldenHousehold.ledgerAsOf}</AsOf>
             </p>
           </div>
 
@@ -266,10 +268,10 @@ export function VerifyPage() {
           <ul className="flex flex-col gap-3 max-w-[860px]">
             {enforcement.map((rule) => (
               <li
-                key={rule}
+                key={typeof rule === "string" ? rule : rule.detail}
                 className="font-body text-[0.9rem] text-[var(--color-ink-secondary)] leading-relaxed pl-5 border-l-2 border-[var(--color-rule)]"
               >
-                {rule}
+                {typeof rule === "string" ? rule : <>{rule.detail}<AsOf>{rule.asOf}</AsOf></>}
               </li>
             ))}
           </ul>
@@ -286,6 +288,7 @@ export function VerifyPage() {
             Colorado SNAP declares three legal roots. Each root keeps its own
             ledger so encoded law, justified exclusions, and published debt
             remain distinguishable.
+            <AsOf>{closureMeaning.asOf}</AsOf>
           </p>
 
           <pre className="font-mono text-[0.8rem] leading-6 text-[var(--color-code-text)] bg-[var(--color-code-bg)] border border-[var(--color-rule)] rounded-md p-4 overflow-x-auto mb-10">
@@ -383,6 +386,7 @@ export function VerifyPage() {
 
                 <p className="font-body text-[0.95rem] text-[var(--color-ink-secondary)] leading-relaxed mb-5">
                   {issue.detail}
+                  <AsOf>{issue.asOf}</AsOf>
                 </p>
 
                 {issue.evidence ? <Command>{issue.evidence}</Command> : null}

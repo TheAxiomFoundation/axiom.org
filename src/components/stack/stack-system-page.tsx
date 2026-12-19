@@ -5,6 +5,8 @@ import { useState } from "react";
 import CodeBlock from "@/components/code-block";
 import { axiomAppHref } from "@/lib/urls";
 import { layerTrust } from "@/lib/stack-trust";
+import { AsOf } from "@/components/as-of";
+import { MANIFESTS_AS_OF, WAIVER_JOIN_AS_OF } from "@/lib/verification-evidence";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -512,6 +514,7 @@ export function StackSystemPage() {
                   encoder&apos;s apply step, and about 15,300 more (mostly the
                   generated US tariff schedule) were signed in by manual
                   attestation.
+                  <AsOf>{MANIFESTS_AS_OF}</AsOf>
                 </p>
                 <div className="flex flex-wrap gap-3">
                   <Link href="/encoder" className="btn-outline">
@@ -551,6 +554,7 @@ export function StackSystemPage() {
                     </div>
                   </div>
                 ))}
+                <div className="col-span-full"><AsOf>As of April 7, 2026: axiom.org 4fb24bd.</AsOf></div>
               </div>
             </div>
           </div>
@@ -877,6 +881,7 @@ export function StackSystemPage() {
                                 </div>
                               ),
                             )}
+                            <AsOf>{layerTrust[selectedLayer.id].checkableAsOf}</AsOf>
                           </div>
 
                           <div className="flex flex-col gap-3">
@@ -889,6 +894,7 @@ export function StackSystemPage() {
                                 <span>{item}</span>
                               </div>
                             ))}
+                            <AsOf>{layerTrust[selectedLayer.id].openAsOf}</AsOf>
                           </div>
                         </div>
                       </div>
@@ -1044,6 +1050,7 @@ export function StackSystemPage() {
                 carried an active validation waiver, and they hold 23,735 of
                 our 34,810 US rules. This section covers the steps after encoding;
                 the layer detail above maps the architecture.
+                <AsOf>{WAIVER_JOIN_AS_OF}</AsOf>
               </p>
             </div>
             <Link href="/encoder" className="btn-outline">

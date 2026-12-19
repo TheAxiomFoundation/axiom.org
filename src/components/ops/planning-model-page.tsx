@@ -1,5 +1,7 @@
 import { Fragment } from "react";
 import Link from "next/link";
+import { AsOf } from "@/components/as-of";
+import { evidenceDate, MANIFESTS_AS_OF, snapQcAsOf, SOUTHMOD_FACTS } from "@/lib/verification-evidence";
 
 /**
  * The published planning model. Every displayed cell is the published
@@ -24,6 +26,7 @@ export const PLANNING_MODEL = {
     {
       id: "A",
       name: "A — oracle universe",
+      asOf: "As of July 11, 2026: axiom-oracles b83f776. As of October 3, 2026: axiom-oracles 522afa1.",
       scope:
         "Policies checkable against an oracle: the 137 PolicyEngine-US policies in axiom-oracles' conformance scope as of 2026-07-11 (127 as of 2026-10-03), state income taxes among them, plus state benefit manuals",
       modules: 20_000,
@@ -224,9 +227,8 @@ export function PlanningModelPage() {
             with the provenance discipline we use everywhere: every figure is
             labeled <Provenance kind="M" /> measured, <Provenance kind="D" />{" "}
             derived, or <Provenance kind="A" /> assumed, and the arithmetic is
-            shown so anything here can be recomputed. Encoder figures as of{" "}
-            <span className="font-mono">{m.asOf}</span>; usage figures as of{" "}
-            <span className="font-mono">{m.devAsOf}</span>.
+            shown so anything here can be recomputed.
+            <AsOf>{`Encoder figures as of ${evidenceDate(m.asOf)}. Usage figures as of ${evidenceDate(m.devAsOf)}.`}</AsOf>
           </p>
         </header>
 
@@ -236,7 +238,8 @@ export function PlanningModelPage() {
             In September 2026, about 16,300 of our 34,810 US rules matched a
             signed manifest that names the encoder&apos;s apply step, and about
             15,300 more (mostly the generated US tariff schedule) were signed
-            in by manual attestation. As of 2026-10-03, when the encoder writes
+            in by manual attestation. <AsOf>{MANIFESTS_AS_OF}</AsOf>
+            As of 2026-10-03, when the encoder writes
             a module it runs an agentic loop: the agent reads the provision
             from a signed, hash-pinned corpus release and writes the module and
             its companion tests, then the harness runs deterministic checks,
@@ -288,7 +291,8 @@ export function PlanningModelPage() {
             cases match the benefit Mathematica computes for USDA from each
             case record{" "}
             <Provenance kind="M" />; the file keeps only eligible households,
-            so eligibility is untested). Max Ghenis is CEO of both Axiom and
+            so eligibility is untested). <AsOf>{snapQcAsOf("Colorado")}</AsOf>
+            Max Ghenis is CEO of both Axiom and
             PolicyEngine, and our TAXSIM runs use the TAXSIM executable that
             PolicyEngine packages. Against{" "}
             <a
@@ -309,6 +313,7 @@ export function PlanningModelPage() {
             the other four countries most carry manual attestations and a few
             carry none); and every compared household is synthetic, with no
             microdata at all for Rwanda.
+            <AsOf>{SOUTHMOD_FACTS.asOf}</AsOf>
           </p>
           <ul className="font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed space-y-2 list-disc pl-5">
             <li>
@@ -372,6 +377,7 @@ export function PlanningModelPage() {
                     </td>
                     <td className="px-4 py-3 text-[var(--color-ink-secondary)]">
                       {tier.scope}
+                      <AsOf>{tier.asOf}</AsOf>
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-[var(--color-ink)]">
                       {tier.modulesLabel}

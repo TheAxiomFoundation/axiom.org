@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AsOf } from "@/components/as-of";
 import { ArrowRightIcon } from "@/components/icons";
 import { Reveal, RevealGroup, RevealItem } from "@/components/landing/reveal";
 import {
@@ -8,8 +9,10 @@ import {
   RULE_COVERAGE,
   ruleCoverageClause,
   SNAP_QC_REPLAYS,
+  snapQcAsOf,
   snapQcTotals,
   SOUTHMOD_FACTS,
+  UNCONNECTED_AS_OF,
 } from "@/lib/verification-evidence";
 
 export const metadata: Metadata = {
@@ -20,6 +23,7 @@ export const metadata: Metadata = {
 
 interface Oracle {
   name: string;
+  asOf?: string;
   scope: string;
   body: string;
   href: string;
@@ -54,6 +58,7 @@ const ORACLES: Oracle[] = [
   },
   {
     name: "SOUTHMOD",
+    asOf: SOUTHMOD_FACTS.asOf,
     scope: "Ghana, Uganda, Zambia, Ethiopia & Rwanda",
     body: [
       "UNU-WIDER's tax-benefit microsimulation models for countries in the Global South, run on the EUROMOD software.",
@@ -66,6 +71,7 @@ const ORACLES: Oracle[] = [
   },
   {
     name: "SNAP quality-control data",
+    asOf: snapQcAsOf("all"),
     scope: "US food assistance",
     body: `USDA's case-level QC microdata. For ${formatCount(snapQc.households)} reviewed FY 2024 households in ${countWord(snapQc.states)} states, the research firm Mathematica computes a benefit for USDA from the edited case record; we compute it from the same record, taking income and several deductions as given, and compare. The file keeps only eligible households, so the replay checks benefit arithmetic and leaves eligibility untested.`,
     href: "https://www.fns.usda.gov/snap/quality-control",
@@ -100,6 +106,7 @@ export default function ValidationPage() {
               public file
             </a>{" "}
             gives each rule&apos;s status.
+            <AsOf>{RULE_COVERAGE.asOf}</AsOf>
           </p>
 
         </Reveal>
@@ -158,6 +165,7 @@ export default function ValidationPage() {
                 </h3>
                 <p className="font-body text-[0.88rem] text-[var(--color-ink-secondary)] leading-relaxed mb-5">
                   {oracle.body}
+                  <AsOf>{oracle.asOf}</AsOf>
                 </p>
                 <a
                   href={oracle.href}
@@ -174,6 +182,7 @@ export default function ValidationPage() {
           <p className="mt-8 mb-0 max-w-[720px] font-body text-[0.95rem] leading-relaxed text-[var(--color-ink-secondary)]">
             Two more are not connected yet: PSL Tax-Calculator and ACCESS NYC
             have no published comparison with our encodings.
+            <AsOf>{UNCONNECTED_AS_OF}</AsOf>
           </p>
           <p
             data-testid="southmod-acknowledgement"

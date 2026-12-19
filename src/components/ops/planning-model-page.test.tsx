@@ -77,6 +77,13 @@ describe("PlanningModelPage", () => {
     ).toBeInTheDocument();
     // One row per coverage tier and per priced model
     expect(screen.getByText("A — oracle universe")).toBeInTheDocument();
+    expect(screen.getByText("Encoder figures as of July 11, 2026. Usage figures as of July 16, 2026.")).toBeInTheDocument();
+    expect(screen.getByText("A — oracle universe").closest("tr")).toHaveTextContent(
+      "As of July 11, 2026: axiom-oracles b83f776. As of October 3, 2026: axiom-oracles 522afa1.",
+    );
+    expect(screen.getByText("As of September 28, 2026: axiom-oracles d1e9d5a (rulespec-us 54d90a7).")).toBeInTheDocument();
+    expect(screen.getByText(/Run of September 23, 2026, on rulespec-us f43dec5/)).toBeInTheDocument();
+    expect(screen.getByText(/Runs of October 4, 2026, on SOUTHMOD_A4.0/)).toBeInTheDocument();
     expect(screen.getByText("C — full statutory breadth")).toBeInTheDocument();
     expect(screen.getByText("Opus 4.8")).toBeInTheDocument();
     // Both vendors are first-class rows with production status
