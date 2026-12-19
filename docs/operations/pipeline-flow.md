@@ -87,9 +87,10 @@ The ingest stations have their own cases, one per signed corpus release
 after it (outcome `superseded`), so the time there is how long the encoder
 read an older corpus. Release cases count at every path of the Pipeline tab,
 and not in the totals, sinks or data-trust run counts. The axiom-corpus PRs
-and the pin history come from GitHub's GraphQL API and need
-`AXIOM_GITHUB_TOKEN`: without it Corpus ingest has no times and Release pin
-shows as not measured.
+and the pin history come from GitHub's GraphQL API and need a GitHub
+credential (the site's GitHub App, or `AXIOM_GITHUB_TOKEN` when no App is
+configured; see `github-access.md`): without one Corpus ingest has no times
+and Release pin shows as not measured.
 
 `target_gate` is the pre-encode gate of axiom-encode #1997. A blocked run
 (`encoder_status=pre_encode_blocked`) fails there. A pass is derived only for

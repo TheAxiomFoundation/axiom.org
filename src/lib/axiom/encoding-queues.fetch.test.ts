@@ -1,3 +1,4 @@
+import { resetGitHubClient } from "@/lib/github/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getEncodingQueues, readEncodingQueues } from "./encoding-queues";
 
@@ -175,6 +176,8 @@ describe("readEncodingQueues", () => {
     });
 
     // The cached reader returns the same, and a workflow it cannot read is left unknown.
+    // (A fresh instance: a warm one serves the GitHub client's last good answer.)
+    resetGitHubClient();
     fetchMock.mockImplementation(async (url: string | URL | Request) => {
       const href = String(url);
       if (href.includes("/actions/workflows/")) return jsonResponse({}, false);

@@ -6,11 +6,13 @@
  *
  * The GitHub reads are cached with the result (INGEST_REVALIDATE_SECONDS),
  * like the Program coverage tab's corpus panel. The PRs and pin history come
- * from GitHub's GraphQL API, which needs a token (AXIOM_GITHUB_TOKEN); without
+ * from GitHub's GraphQL API, which needs a credential (the site's GitHub App,
+ * or AXIOM_GITHUB_TOKEN when no App is configured; see src/lib/github); without
  * one, Corpus ingest has no times and Release pin is not measured.
  */
 
 import { unstable_cache } from "next/cache";
+import { githubGraphql, githubJson, hasGitHubCredential } from "@/lib/github/client";
 import { getSupabaseRestConfig, readSupabaseRows, type SupabaseRestConfig } from "@/lib/corpus-status";
 import { getCorpusView, parsePin, readRulespecRepos } from "./corpus-releases";
 import type { PipelineEvent } from "./pipeline-events";
@@ -39,32 +41,12 @@ export interface IngestResult {
   error: string | null;
 }
 
-function githubToken(): string | null {
-  return (process.env.AXIOM_GITHUB_TOKEN ?? process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN)?.trim() || null;
+async function githubJsonRead<T>(url: string): Promise<T> {
+  return githubJson<T>(url, { timeoutMs: REQUEST_TIMEOUT_MS });
 }
 
-async function githubJson<T>(url: string, token: string | null): Promise<T> {
-  const response = await fetch(url, {
-    headers: { Accept: "application/vnd.github+json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    cache: "no-store",
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  } as RequestInit);
-  if (!response.ok) throw new Error(`GitHub returned ${response.status} for ${url.replace(/\?.*/, "")}`);
-  return response.json() as Promise<T>;
-}
-
-async function graphql<T>(query: string, variables: Record<string, unknown>, token: string): Promise<T> {
-  const response = await fetch("https://api.github.com/graphql", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ query, variables }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  } as RequestInit);
-  if (!response.ok) throw new Error(`GitHub GraphQL returned ${response.status}`);
-  const body = (await response.json()) as { data?: T; errors?: Array<{ message: string }> };
-  if (!body.data) throw new Error(`GitHub GraphQL: ${body.errors?.[0]?.message ?? "no data"}`);
-  return body.data;
+function graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+  return githubGraphql<T>(query, variables, { timeoutMs: REQUEST_TIMEOUT_MS });
 }
 
 async function readAll<T>(config: SupabaseRestConfig, table: string, query: Record<string, string>): Promise<T[]> {
@@ -89,11 +71,10 @@ interface RunRow {
 }
 
 /** axiom-corpus's finished publish runs since `since` (YYYY-MM-DD): the first page, then the rest at once. */
-export async function readPublishRuns(since: string, token: string | null): Promise<PublishRun[]> {
+export async function readPublishRuns(since: string): Promise<PublishRun[]> {
   const page = (n: number) =>
-    githubJson<{ total_count: number; workflow_runs: RunRow[] }>(
-      `https://api.github.com/repos/${ORG}/axiom-corpus/actions/workflows/publish.yml/runs?status=completed&exclude_pull_requests=true&per_page=100&page=${n}&created=${encodeURIComponent(`>=${since}`)}`,
-      token
+    githubJsonRead<{ total_count: number; workflow_runs: RunRow[] }>(
+      `https://api.github.com/repos/${ORG}/axiom-corpus/actions/workflows/publish.yml/runs?status=completed&exclude_pull_requests=true&per_page=100&page=${n}&created=${encodeURIComponent(`>=${since}`)}`
     );
   const first = await page(1);
   const pages = Math.min(MAX_RUN_PAGES, Math.ceil(first.total_count / 100));
@@ -113,7 +94,7 @@ export async function readPublishRuns(since: string, token: string | null): Prom
 }
 
 /** axiom-corpus PRs by number. */
-export async function readCorpusPrs(numbers: number[], token: string): Promise<Record<number, CorpusPr>> {
+export async function readCorpusPrs(numbers: number[]): Promise<Record<number, CorpusPr>> {
   const out: Record<number, CorpusPr> = {};
   const unique = [...new Set(numbers)].filter((n) => Number.isInteger(n) && n > 0);
   for (let i = 0; i < unique.length; i += LOOKUP_BATCH) {
@@ -121,8 +102,7 @@ export async function readCorpusPrs(numbers: number[], token: string): Promise<R
     const fields = batch.map((n) => `p${n}: pullRequest(number: ${n}) { number url createdAt mergedAt }`).join("\n");
     const data = await graphql<{ repository: Record<string, CorpusPr | null> }>(
       `query { repository(owner: "${ORG}", name: "axiom-corpus") { ${fields} } }`,
-      {},
-      token
+      {}
     );
     for (const pr of Object.values(data.repository)) if (pr) out[pr.number] = pr;
   }
@@ -158,7 +138,7 @@ const HISTORY_QUERY = `query($name: String!, $after: String) {
  * commit there whose toolchain file names it, landed by its PR's merge (or,
  * pushed directly, at its own time).
  */
-export async function readRepoPins(repo: string, token: string): Promise<PinRecord[]> {
+export async function readRepoPins(repo: string): Promise<PinRecord[]> {
   const nodes: HistoryNode[] = [];
   let branch = "main";
   let after: string | null = null;
@@ -167,7 +147,7 @@ export async function readRepoPins(repo: string, token: string): Promise<PinReco
       repository: {
         defaultBranchRef: { name: string; target: { history?: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: HistoryNode[] } } } | null;
       } | null;
-    } = await graphql(HISTORY_QUERY, { name: repo, after }, token);
+    } = await graphql(HISTORY_QUERY, { name: repo, after });
     const ref = data.repository?.defaultBranchRef;
     const history = ref?.target.history;
     if (!ref || !history) break;
@@ -193,8 +173,7 @@ export async function readRepoPins(repo: string, token: string): Promise<PinReco
       .join("\n");
     const data = await graphql<{ repository: Record<string, { oid: string; associatedPullRequests: { nodes: PrNode[] } } | null> }>(
       `query { repository(owner: "${ORG}", name: "${repo}") { ${fields} } }`,
-      {},
-      token
+      {}
     );
     for (const commit of Object.values(data.repository)) if (commit) prs.set(commit.oid, commit.associatedPullRequests.nodes);
   }
@@ -236,7 +215,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export async function readIngest(now = Date.now()): Promise<IngestResult> {
   const config = getSupabaseRestConfig();
   if (!config) throw new Error("Supabase is not configured");
-  const token = githubToken();
+  const credential = hasGitHubCredential();
   const since = new Date(now - RUN_HISTORY_DAYS * 86_400_000).toISOString().slice(0, 10);
   const unmeasured: Record<string, string> = {};
   const errors: string[] = [];
@@ -244,25 +223,25 @@ export async function readIngest(now = Date.now()): Promise<IngestResult> {
   const [releases, activations, runs, view, repos] = await Promise.all([
     readAll<{ release_name: string; created_at: string }>(config, "release_objects", { select: "release_name,created_at", order: "created_at.asc" }),
     readAll<{ release_name: string; activated_at: string }>(config, "scope_activation_history", { select: "release_name,activated_at", order: "id.asc" }),
-    readPublishRuns(since, token).catch((error) => {
+    readPublishRuns(since).catch((error) => {
       errors.push(`publish runs: ${message(error)}`);
       return [] as PublishRun[];
     }),
     getCorpusView(),
-    token ? readRulespecRepos() : Promise.resolve([] as string[]),
+    credential ? readRulespecRepos() : Promise.resolve([] as string[]),
   ]);
 
   let prs: Record<number, CorpusPr> = {};
   let pins: PinRecord[] = [];
-  if (token) {
+  if (credential) {
     const numbers = runs.map((r) => commitPrNumber(r.commitMessage)).filter((n): n is number => n != null);
     const [prResult, pinResult] = await Promise.all([
-      readCorpusPrs(numbers, token).catch((error) => {
+      readCorpusPrs(numbers).catch((error) => {
         errors.push(`axiom-corpus PRs: ${message(error)}`);
         return {} as Record<number, CorpusPr>;
       }),
       pool(repos, 8, (j) =>
-        readRepoPins(`rulespec-${j}`, token).catch((error) => {
+        readRepoPins(`rulespec-${j}`).catch((error) => {
           errors.push(`rulespec-${j} pins: ${message(error)}`);
           return [] as PinRecord[];
         })
