@@ -92,6 +92,28 @@ function fakeFetch(handler: (url: string, init: RequestInit) => { status?: numbe
 describe('supabase store', () => {
   const config = { url: 'https://db.example', key: 'service' }
 
+  it('sends project key headers on reads and writes', async () => {
+    for (const key of ['header.payload.sig', 'sb_secret_test']) {
+      const { fn, calls } = fakeFetch(() => ({ body: [] }))
+      const store = createSupabaseStore({ ...config, key }, fn)
+      await store.getControl()
+      await store.setControl({ stage: 'welcome' })
+      const headers = {
+        apikey: key,
+        ...(key === 'header.payload.sig' && { Authorization: `Bearer ${key}` }),
+        'Content-Type': 'application/json',
+      }
+      expect(calls.map(({ init }) => init.headers)).toEqual([headers, { ...headers, Prefer: 'return=representation' }])
+    }
+  })
+
+  it('redacts an echoed project key before shortening an error', async () => {
+    for (const key of ['header.payload.sig', 'sb_secret_test']) {
+      const { fn } = fakeFetch(() => ({ status: 403, body: 'x'.repeat(190) + key }))
+      await expect(createSupabaseStore({ ...config, key }, fn).getControl()).rejects.toThrow(/\[redacted\]$/)
+    }
+  })
+
   it('reads and writes the control row', async () => {
     const { fn, calls } = fakeFetch((url, init) =>
       init.method === 'PATCH'

@@ -1,5 +1,5 @@
+import { githubJson } from "@/lib/github/client";
 import {
-  gitHubApiHeaders,
   isAppReadableJurisdiction,
   ruleSpecRawFileUrlForLocation,
   ruleSpecRepoRootJurisdiction,
@@ -146,14 +146,19 @@ export async function listRuleSpecJurisdictions(): Promise<string[]> {
   return [...slugs];
 }
 
+/**
+ * A git tree changes only when its branch moves, and every listing caller
+ * tolerates a listing up to TREE_MAX_AGE_MS old. The shared GitHub client
+ * serves it from memory within that window and revalidates it with its
+ * ETag afterwards (a 304 is free), so a crawl of the law pages costs at
+ * most one tree read per instance per window — also inside
+ * ``unstable_cache``, where Next's fetch cache is off.
+ */
+const TREE_MAX_AGE_MS = 30 * 60 * 1000;
+
 async function fetchTree(url: string): Promise<GitHubTreeResponse | null> {
   try {
-    const res = await fetch(url, {
-      headers: gitHubApiHeaders(),
-      next: { revalidate: REVALIDATE_SECONDS },
-    } as RequestInit);
-    if (!res.ok) return null;
-    return (await res.json()) as GitHubTreeResponse;
+    return await githubJson<GitHubTreeResponse>(url, { maxAgeMs: TREE_MAX_AGE_MS });
   } catch {
     return null;
   }

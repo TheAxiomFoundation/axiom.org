@@ -1,3 +1,4 @@
+import { resetGitHubClient } from "@/lib/github/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   corpusView,
@@ -350,6 +351,8 @@ describe("readCorpusView", () => {
     expect(view.jurisdictions.find((j) => j.jurisdiction === "uk")?.encoder).toBeNull();
     expect(view.jurisdictions.find((j) => j.jurisdiction === "pe")).toMatchObject({ flags: ["no_release"] });
 
+    // The 403s above stop REST calls until GitHub's reset; a fresh instance reads again.
+    resetGitHubClient();
     stubCorpusFetch({ "draft%3Atrue": jsonResponse({}, 500) });
     expect((await readCorpusView()).openPrs).toMatchObject({ count: 47, draft: null });
 

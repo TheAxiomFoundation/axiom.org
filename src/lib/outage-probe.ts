@@ -1,4 +1,5 @@
 import { NAVIGATION_NODES_VIEW } from "@/lib/axiom/navigation-index/table";
+import { supabaseHeaders } from "@/lib/supabase-headers";
 
 /**
  * Is the corpus database answering? Used only by the proxy, to give a
@@ -48,8 +49,7 @@ export async function probeCorpusDown(
       {
         method: "HEAD",
         headers: {
-          apikey: env.key,
-          authorization: `Bearer ${env.key}`,
+          ...supabaseHeaders(env.key, "authorization"),
           "accept-profile": "corpus",
         },
         cache: "no-store",

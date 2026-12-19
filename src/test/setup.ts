@@ -92,3 +92,13 @@ if (typeof window !== "undefined" && typeof window.matchMedia === "undefined") {
 import { resetOpsLive } from '@/lib/axiom/ops-live'
 import { beforeEach } from 'vitest'
 beforeEach(() => resetOpsLive())
+
+// The shared GitHub client and App auth keep answers and tokens in module
+// memory; each test starts from an empty cache.
+import { beforeEach as resetGitHubBeforeEach } from 'vitest'
+import { resetGitHubClient } from '@/lib/github/client'
+import { resetGitHubAuth } from '@/lib/github/auth'
+resetGitHubBeforeEach(() => {
+  resetGitHubClient()
+  resetGitHubAuth()
+})

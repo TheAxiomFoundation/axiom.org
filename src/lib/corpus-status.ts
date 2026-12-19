@@ -2,6 +2,8 @@ import { availableGraphCitations } from "@/lib/axiom/ops-graph-availability";
 import { corpusLookupPathsForCitation } from "@/lib/axiom/ops-citations";
 import { ownLevelName } from "@/lib/axiom/jurisdiction-names";
 import { NAVIGATION_NODES_VIEW } from "@/lib/axiom/navigation-index/table";
+import { CAPACITY_HEARTBEAT_WINDOW_MS } from "@/lib/ingest-capacity";
+import { supabaseHeaders } from "@/lib/supabase-headers";
 import {
   DB_UNREACHABLE,
   dbSkipped,
@@ -129,11 +131,25 @@ async function readEncodingStatusFromSupabase(
   }
 
   const fetchOptions: SupabaseFetchOptions = { fresh: options.fresh };
-  const liveWindowStart = new Date(
-    Date.now() - LIVE_RUN_WINDOW_HOURS * 60 * 60 * 1000
-  ).toISOString();
+  const now = Date.now();
+  const liveWindowStart = new Date(now - LIVE_RUN_WINDOW_HOURS * 60 * 60 * 1000).toISOString();
+  const capacityStart = new Date(now - CAPACITY_HEARTBEAT_WINDOW_MS).toISOString();
+  // Older installations may have no live table. Keep either read usable
+  // when the other fails.
+  const readLive = (query: Record<string, string>) =>
+    readSupabaseRows<LiveEncodingRun>(
+      config,
+      "encodings",
+      "live_encoding_runs",
+      {
+        select:
+          "id,citation,status,started_at,last_heartbeat_at,finished_at,phase,attempt,backend,model,encoder_version,run_id,runner",
+        ...query,
+      },
+      fetchOptions
+    ).catch(() => []);
 
-  const [latestRuns, liveRuns] = await Promise.all([
+  const [latestRuns, history, active] = await Promise.all([
     readSupabaseRows<EncodingStatusRun>(
       config,
       "encodings",
@@ -146,22 +162,33 @@ async function readEncodingStatusFromSupabase(
       },
       fetchOptions
     ),
-    // Live-run presence is written by newer encoders only; a missing table or
-    // read failure must not take down the rest of the encoding status.
-    readSupabaseRows<LiveEncodingRun>(
-      config,
-      "encodings",
-      "live_encoding_runs",
-      {
-        select:
-          "id,citation,status,started_at,last_heartbeat_at,finished_at,phase,attempt,backend,model,encoder_version,run_id,runner",
-        last_heartbeat_at: `gte.${liveWindowStart}`,
-        order: "started_at.desc",
-        limit: "200",
-      },
-      fetchOptions
-    ).catch(() => [] as LiveEncodingRun[]),
+    readLive({
+      last_heartbeat_at: `gte.${liveWindowStart}`,
+      order: "started_at.desc",
+      limit: "200",
+    }),
+    // Newer starts can push a still-running encoder out of recent history.
+    readLive({
+      status: "eq.running",
+      last_heartbeat_at: `gte.${capacityStart}`,
+      order: "last_heartbeat_at.desc",
+      limit: "500",
+    }),
   ]);
+  const byId = new Map(history.map((run) => [run.id, run]));
+  for (const run of active) {
+    const prior = byId.get(run.id);
+    // A finish in history wins if the two reads straddle that write.
+    if (
+      !prior ||
+      (prior.status === "running" && Date.parse(run.last_heartbeat_at) > Date.parse(prior.last_heartbeat_at))
+    ) {
+      byId.set(run.id, run);
+    }
+  }
+  const liveRuns = [...byId.values()].sort(
+    (a, b) => Date.parse(b.started_at) - Date.parse(a.started_at)
+  );
 
   const [citationMetadata, graphCitations] = await Promise.all([
     readCitationMetadata(
@@ -532,8 +559,7 @@ function supabaseRestHeaders(
   schema: string
 ): Record<string, string> {
   return {
-    apikey: config.anonKey,
-    Authorization: `Bearer ${config.anonKey}`,
+    ...supabaseHeaders(config.anonKey),
     "Accept-Profile": schema,
   };
 }
@@ -569,5 +595,6 @@ function redactSensitiveError(message: string): string {
       "AWS4-HMAC-SHA256 Credential=[redacted]"
     )
     .replace(/Signature=[0-9a-f]+/gi, "Signature=[redacted]")
-    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/g, "Bearer [redacted]");
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/g, "Bearer [redacted]")
+    .replace(/\bsb_[A-Za-z0-9._~+/=-]+/g, "[redacted]");
 }

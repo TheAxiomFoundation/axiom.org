@@ -10,9 +10,14 @@
  * the archived launch repo (Launch-Scope.md), which is a record, not a source.
  */
 import {
+  API_CHECK,
   formatCount,
+  HOUSEHOLD_AS_OF,
+  LEDGER_AS_OF,
+  OCTOBER_WAIVERS,
   PENDING_OUTPUTS,
   RULE_COVERAGE,
+  snapQcAsOf,
   UNCITED_MONEY_VALUES,
   US_CONFORMANCE,
   VALIDATION_WAIVERS,
@@ -42,6 +47,7 @@ export const launchScopeNote =
 
 export interface Surface {
   id: string;
+  asOf?: string;
   name: string;
   tier: Tier;
   claim: string;
@@ -81,6 +87,7 @@ export const surfaces: Surface[] = [
   },
   {
     id: "corpus",
+    asOf: UNCITED_MONEY_VALUES.asOf,
     name: "US corpus and RuleSpec encodings",
     tier: "verified",
     claim:
@@ -93,6 +100,7 @@ export const surfaces: Surface[] = [
   },
   {
     id: "oracles",
+    asOf: US_CONFORMANCE.asOf,
     name: "US validation against other calculators and USDA data",
     tier: "verified",
     claim:
@@ -163,6 +171,7 @@ export const conformancePredicate = `conformant = covered == in_scope
 
 export interface UsEvidenceRow {
   id: string;
+  asOf: string;
   check: string;
   reference: string;
   scale: string;
@@ -178,11 +187,13 @@ export const usEvidenceRows: UsEvidenceRow[] = [
     reference: "PolicyEngine",
     scale: "2,144 comparisons",
     result: "100% of mismatches explained under the conformance predicate.",
+    asOf: "Run of July 26, 2026, on PolicyEngine-US 1.705.1, rulespec-us ca2d424 and the Enhanced CPS.",
     href: "https://github.com/TheAxiomFoundation/axiom-oracles",
     linkLabel: "Open conformance evidence",
   },
   {
     id: "co-snap-qc",
+    asOf: snapQcAsOf("Colorado"),
     check: "Colorado SNAP QC benefit replay",
     reference: "USDA SNAP QC",
     scale: "856 real FY 2024 administrative cases",
@@ -193,6 +204,7 @@ export const usEvidenceRows: UsEvidenceRow[] = [
   },
   {
     id: "fiit",
+    asOf: "Run of October 14, 2026, on PolicyEngine-US 1.729.0, rulespec-us 172bf04, rules engine 0.1.2 and the pinned populace-us 2024 dataset (f0af251).",
     check: "Federal income tax (fiit)",
     reference: "PolicyEngine",
     scale: "3,881,635 distinct comparisons",
@@ -203,7 +215,8 @@ export const usEvidenceRows: UsEvidenceRow[] = [
 ];
 
 export const goldenHousehold = {
-  releasedPair: "engine v0.1.1 x program-artifacts-59a10dab866e",
+  asOf: HOUSEHOLD_AS_OF,
+  ledgerAsOf: LEDGER_AS_OF,
   reproducibility: "Stranger-path reproducible",
   tuple: [
     ["snap_eligible", "holds"],
@@ -270,6 +283,7 @@ export const closureRoots: ClosureRoot[] = [
 ];
 
 export const closureMeaning = {
+  asOf: "As of August 7, 2026: axiom-oracles 1093621, axiom-corpus bf97b17 and rulespec-us 1158ba5.",
   repo:
     "Repo closure is the completeness predicate for the law in a declared root. It is not program closure, and it does not claim that a composed program is complete.",
   program:
@@ -286,11 +300,15 @@ export const enforcement = [
   "Citations cannot dangle. Non-URL sources are repo paths and must exist.",
   "Dispositions expire with their sources. When a mismatch moves or disappears, its disposition stops applying rather than silently relabelling a new residual.",
   "The ratchet only turns one way. Covered may rise; unexplained and Axiom-attributed may only fall. CI refuses regressions. Changing the rule for what counts as covered can reset the floor: the latest reset, on October 10, 2026, took the US floor from 36 to 15.",
-  `Coverage is tracked separately. CI fails an executable output unless it is mapped to an oracle concept, ruled not comparable, or listed in a public pending file (${formatCount(PENDING_OUTPUTS.count)} US outputs in ${PENDING_OUTPUTS.month}), and fails an output it classes as comparable that companion tests leave out. That check reads the test files without running them; the step that runs companion tests skips modules on the public waiver list below.`,
+  {
+    detail: `Coverage is tracked separately. CI fails an executable output unless it is mapped to an oracle concept, ruled not comparable, or listed in a public pending file (${formatCount(PENDING_OUTPUTS.count)} US outputs in ${PENDING_OUTPUTS.month}), and fails an output it classes as comparable that companion tests leave out. That check reads the test files without running them; the step that runs companion tests skips modules on the public waiver list below.`,
+    asOf: PENDING_OUTPUTS.asOf,
+  },
 ];
 
 export interface OpenIssue {
   id: string;
+  asOf: string;
   title: string;
   status: string;
   detail: string;
@@ -309,6 +327,7 @@ export const openIssues: OpenIssue[] = [
     // verification-evidence.ts. The October count and expiry are from
     // known-validation-gaps.yaml at 2066cef61.
     id: "validation-waivers",
+    asOf: `${VALIDATION_WAIVERS.asOf} ${OCTOBER_WAIVERS}`,
     title:
       `CI waives validation, companion tests, and proof checks for ${formatCount(VALIDATION_WAIVERS.active)} US modules on a public waiver list`,
     status: `Open — counted ${VALIDATION_WAIVERS.source.date}`,
@@ -320,6 +339,7 @@ export const openIssues: OpenIssue[] = [
   },
   {
     id: "api-rounding",
+    asOf: API_CHECK,
     // The compatibility-contract entry that sat below this one met its own
     // exit condition: rulespec-us#1233 emits artifact_format_version, every
     // program in program-artifacts-6a52ca15aa43 and later carries it, and the
@@ -328,7 +348,7 @@ export const openIssues: OpenIssue[] = [
       "The hosted API and the published artifact disagreed on Colorado net income",
     status: "Narrowed — checked 2026-12-14",
     detail:
-      "The released golden household is stranger-path reproducible on engine v0.1.1 x program-artifacts-59a10dab866e: snap_eligible = holds, snap_allotment = 478, and snap_net_income = 226. On July 27, 2026, the hosted API returned 226.5 for the same household. Its Colorado program now returns 226: a daily check of the production API fails on any other figure, and it passed on December 14, 2026. The API is Developer preview, not Launched, and this entry stays until the parity gate's cross-surface leg passes.",
+      "For the released golden household, snap_eligible = holds, snap_allotment = 478, and snap_net_income = 226. On July 27, 2026, the hosted API returned 226.5 for the same household. The daily production check now fails on any value other than 226. The API is Developer preview, not Launched, and this entry stays until the parity gate's cross-surface leg passes.",
     evidence:
       "# parity gate, 2026-07-27\n[FAIL   ] cross-surface: api.snap_net_income=226.5 != local.snap_net_income=226\n# the Colorado response shown at https://api.axiom.org/docs\n\"snap_benefit_amount\": 478,\n\"snap_net_income\": 226",
     fix: "Point the parity gate at this household's current file in axiom-oracles, rerun its cross-surface leg against the production API (axiom-api#115), and remove this entry when it passes.",

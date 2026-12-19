@@ -300,8 +300,11 @@ describe('waiver and encoder-authorship claims', () => {
   it('keeps the size of the waiver list next to the merge claim on /overview and in its PDF', () => {
     // One card or list step: [^\n] keeps the match inside a single block.
     const count = /must compile and pass[^\n]{0,120}\bpublic waiver list\b[^\n]{0,60}\bcovered 23,735 of our 36,004 US rules/
+    const pdfCountAndStamp = /must compile and pass[^\n]{0,120}\bpublic waiver list\b[^\n]{0,60}\bcovered 23,735 of our 36,004 US rules on December 14, 2026 \(rulespec-us 309e9d9\)/
     expect(renderedText(() => render(<OverviewPage />))).toMatch(count)
-    expect(htmlCopy(readFileSync(join(process.cwd(), 'pdf/overview/axiom-overview.html'), 'utf8'))).toMatch(count)
+    expect(htmlCopy(readFileSync(join(process.cwd(), 'pdf/overview/axiom-overview.html'), 'utf8'))).toMatch(pdfCountAndStamp)
+    const stamp = 'As of December 14, 2026: rulespec-us 309e9d9, axiom-oracles 820f9e0 (oracle-data).'
+    expect(renderedText(() => render(<OverviewPage />))).toContain(stamp)
   })
 
   it('/receipts says how many US rules the encoder wrote', () => {

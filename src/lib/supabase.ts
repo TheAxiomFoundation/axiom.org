@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient } from './supabase-client'
 import { getLandingJurisdictions } from '@/lib/axiom/landing-jurisdictions'
 import { NAVIGATION_NODES_VIEW } from '@/lib/axiom/navigation-index/table'
 import {

@@ -236,8 +236,28 @@ describe("getSectionEncoding", () => {
     fetchEncodedFileMock.mockReset();
     mirrorFromMock.mockReset();
     mirrorQueryCalls.length = 0;
-    // Default: mirror is empty → the legacy path drives the test.
+    // Default: the mirror query fails → the legacy path (with its GitHub
+    // descendant listing) drives the test.
+    configureMirror({ path: { data: null, error: { message: "mirror down" } } });
+  });
+
+  it("does not list GitHub when the mirror answered with no rows", async () => {
+    // Known-bad case: an unencoded provision made a GitHub tree read on
+    // every crawled law page. An answered-but-empty mirror is the
+    // authoritative "nothing encoded here".
     configureMirror();
+    const primary = encodingRow(
+      "statutes/26/32.yaml",
+      ruleYaml("eitc_amount", "26 USC 32(a)"),
+    );
+    getRuleEncodingMock.mockResolvedValue(primary);
+    findEncodedDescendantsMock.mockResolvedValue([
+      { citationPath: `${SECTION}/a`, filePath: "statutes/26/32/a.yaml", bucket: "statutes" },
+    ]);
+    const result = await getSectionEncoding("rule-1", SECTION);
+    expect(findEncodedDescendantsMock).not.toHaveBeenCalled();
+    expect(fetchEncodedFileMock).not.toHaveBeenCalled();
+    expect(result.encoding).toBe(primary);
   });
 
   it("passes the primary encoding through when there are no descendant files", async () => {

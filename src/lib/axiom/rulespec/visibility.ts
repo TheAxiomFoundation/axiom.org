@@ -50,7 +50,7 @@ function registryTomlUrl(repo: string): string {
  */
 export async function fetchRuleSpecRepoVisibility(repo: string) {
   const res = await cachedRawFetch(registryTomlUrl(repo), {
-    headers: gitHubApiHeaders(),
+    headers: await gitHubApiHeaders(),
     next: { revalidate: REVALIDATE_SECONDS },
   } as RequestInit);
   if (!res.ok) return "public" as const;

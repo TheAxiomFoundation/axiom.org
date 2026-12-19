@@ -111,6 +111,7 @@ export const CODE: CodeRow[] = [
 // Test case 1 — inline values shown on the code, in evaluation order.
 // `line` is where the value appears; `fmt` how it prints.
 export const CASE = {
+  asOf: "As of September 14, 2026: rulespec-us 647a064, test case 1 in us/statutes/7/2017/a.test.yaml.",
   name: "one_person_eligible_household_receives_thrifty_food_plan_less_thirty_percent_income",
   label: "Test case 1 of 4 · one person · $1,000 a month in earnings",
   values: [
