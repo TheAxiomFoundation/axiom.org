@@ -60,6 +60,7 @@ async function siteWithSnapshot(rows: boolean) {
       counts: emptyCounts(),
       previous: {},
       registered: new Set(),
+      releaseJurisdictions: ["us-al"],
       now: FIXTURE_NOW,
     });
   }

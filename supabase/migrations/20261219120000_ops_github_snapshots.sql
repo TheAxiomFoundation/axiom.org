@@ -23,8 +23,9 @@ create table if not exists encodings.ops_github_snapshots (
   calls           jsonb                  -- GitHub requests of the pass: rest, restNotModified, graphql, graphqlCost
 );
 
--- Public GitHub data only: readable like the other /ops tables, written by
--- the collector's service role.
+-- Readable like the other /ops tables, written by the collector's service
+-- role. The public roles get the columns the site reads, not the
+-- collector's `state`.
 alter table encodings.ops_github_snapshots enable row level security;
 
 drop policy if exists "ops_github_snapshots are publicly readable"
@@ -32,5 +33,6 @@ drop policy if exists "ops_github_snapshots are publicly readable"
 create policy "ops_github_snapshots are publicly readable"
   on encodings.ops_github_snapshots for select using (true);
 
-grant select on encodings.ops_github_snapshots to anon, authenticated;
+grant select (dataset, schema_version, generated_at, payload, calls)
+  on encodings.ops_github_snapshots to anon, authenticated;
 grant select, insert, update, delete on encodings.ops_github_snapshots to service_role;

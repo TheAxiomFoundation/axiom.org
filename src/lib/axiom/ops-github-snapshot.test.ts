@@ -18,6 +18,7 @@ import {
 } from "./ops-github-snapshot";
 import { opsGithubSnapshotOn, readOpsGithubSnapshot, resetOpsGithubSnapshot } from "./ops-github-snapshot-data";
 import { getIngestEvents, readIngest, readIngestFromSnapshot, resetIngestRead } from "./pipeline-ingest-data";
+import { releaseRoot } from "./pipeline-ingest";
 import { loadFlow } from "./pipeline-flow-data";
 import { FLOW_WORKFLOWS, readWorkflow } from "./workflow-health";
 import { getWorkflowHealth, workflowHealthFromSnapshot } from "./workflow-health-data";
@@ -41,6 +42,7 @@ async function collect(world: FakeWorld, previous: Record<string, OpsGithubSnaps
     counts,
     previous,
     registered: new Set((world.tables.release_objects as Array<{ release_name: string }>).map((r) => r.release_name)),
+    releaseJurisdictions: (world.tables.release_objects as Array<{ release_name: string }>).map((r) => releaseRoot(r.release_name)),
     now,
   });
   return { rows, counts, log, byDataset: Object.fromEntries(rows.map((row) => [row.dataset, row])) as Record<string, OpsGithubSnapshotRow> };
@@ -133,6 +135,8 @@ describe("the loaders on the snapshot show what the loaders on GitHub show", () 
     site(world);
     const live = await readCorpusView();
     expect(live.jurisdictions.length).toBeGreaterThan(3);
+    // An archived repo with a release keeps its encoder row.
+    expect(live.jurisdictions.find((j) => j.jurisdiction === "us-al")?.encoder?.release).toBe("us-al-rulespec-1");
     const snapshot = await readCorpusViewFromSnapshot();
     expect(withoutTimes(snapshot)).toEqual(withoutTimes(live));
     expect(snapshot.snapshotNote).toBeNull();
@@ -197,6 +201,10 @@ describe("with the switch on", () => {
       expect(ingest.error).toBe("GitHub data as of Nov 1, 7:00 PM EST");
       const health = await workflowHealthFromSnapshot(FLOW_WORKFLOWS);
       expect(health[0].snapshotNote).toBe("GitHub data as of Nov 1, 7:00 PM EST");
+      // /api/ops/flow carries the stamp once, not in every workflow's detail.
+      const flow = await loadFlow({ days: 30, jurisdiction: null, now: later });
+      expect(flow.snapshotNote).toBe("GitHub data as of Nov 1, 7:00 PM EST");
+      expect(flow.model.alerts.some((a) => a.detail.includes("as of"))).toBe(false);
 
       // The table answers with no row.
       world.tables.ops_github_snapshots = [];

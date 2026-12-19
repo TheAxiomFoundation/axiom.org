@@ -5,7 +5,9 @@
  * A row that cannot be read (the table is not there yet, the database does
  * not answer) gives the last good copy this server instance holds, with its
  * time; with none, the loader shows the GitHub parts as not read. There is
- * no fallback to GitHub.
+ * no fallback to GitHub. That empty answer is cached like a full one by the
+ * loaders' Data Cache entries (5 or 15 minutes), so after a short database
+ * outage on a fresh instance the GitHub parts can stay empty that long.
  */
 
 import { getSupabaseRestConfig, readSupabaseRows } from "@/lib/corpus-status";

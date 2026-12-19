@@ -88,11 +88,18 @@ export interface EtagEntry {
 }
 export type EtagStore = Record<string, EtagEntry>;
 
+export interface GraphqlError {
+  message: string;
+  path?: Array<string | number>;
+}
+
 export interface GitHubReader {
   /** GET a REST URL; `project` keeps the fields read (stored with the ETag). */
   rest<T>(url: string, project?: (body: unknown) => unknown): Promise<T>;
   /** One GraphQL query; throws when the answer has no data. */
   graphql<T>(query: string): Promise<T>;
+  /** The same, with the errors of a partial answer (an alias that failed comes back null). */
+  graphqlFull<T>(query: string): Promise<{ data: T; errors: GraphqlError[] }>;
   /** The ETags of the URLs read in this pass. */
   usedEtags(): EtagStore;
 }
@@ -162,6 +169,20 @@ export function createGitHubReader(options: ReaderOptions): GitHubReader {
     }
   }
 
+  async function graphqlFull<T>(query: string): Promise<{ data: T; errors: GraphqlError[] }> {
+    counts.graphql += 1;
+    const response = await send(GRAPHQL_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query }),
+    });
+    if (!response.ok) throw new Error(`GitHub GraphQL returned ${response.status}`);
+    const body = (await response.json()) as { data?: T & { rateLimit?: { cost?: number } }; errors?: GraphqlError[] };
+    counts.graphqlCost += body.data?.rateLimit?.cost ?? 0;
+    if (!body.data) throw new Error(`GitHub GraphQL: ${body.errors?.[0]?.message ?? "no data"}`);
+    return { data: body.data, errors: body.errors ?? [] };
+  }
+
   return {
     async rest<T>(url: string, project: (body: unknown) => unknown = (body) => body): Promise<T> {
       const stored = previous[url] ?? used[url];
@@ -186,18 +207,10 @@ export function createGitHubReader(options: ReaderOptions): GitHubReader {
     },
 
     async graphql<T>(query: string): Promise<T> {
-      counts.graphql += 1;
-      const response = await send(GRAPHQL_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query }),
-      });
-      if (!response.ok) throw new Error(`GitHub GraphQL returned ${response.status}`);
-      const body = (await response.json()) as { data?: T & { rateLimit?: { cost?: number } }; errors?: Array<{ message: string }> };
-      counts.graphqlCost += body.data?.rateLimit?.cost ?? 0;
-      if (!body.data) throw new Error(`GitHub GraphQL: ${body.errors?.[0]?.message ?? "no data"}`);
-      return body.data;
+      return (await graphqlFull<T>(query)).data;
     },
+
+    graphqlFull,
 
     usedEtags: () => ({ ...used }),
   };
@@ -441,10 +454,15 @@ export async function collectPins(
   for (let i = 0; i < repos.length; i += REPOS_PER_QUERY) {
     const chunk = repos.slice(i, i + REPOS_PER_QUERY);
     try {
-      const data = await reader.graphql<Record<string, RepoPinData | null>>(
+      const { data, errors: failed } = await reader.graphqlFull<Record<string, RepoPinData | null>>(
         pinsQuery(chunk.map(({ repo }) => ({ repo, first: isFull(repo) ? FULL_PAGE : INCREMENTAL_PAGE })))
       );
-      chunk.forEach(({ repo }, j) => pages.set(repo, data[`r${j}`] ?? null));
+      chunk.forEach(({ repo }, j) => {
+        // An alias that failed (a timeout, no access) is a failed read, not a missing repo: its state is kept.
+        const failure = failed.find((e) => e.path?.[0] === `r${j}`);
+        if (failure) errors.push(`${repo} pins: GitHub GraphQL: ${failure.message}`);
+        else pages.set(repo, data[`r${j}`] ?? null);
+      });
     } catch (error) {
       for (const { repo } of chunk) errors.push(`${repo} pins: ${message(error)}`);
     }
@@ -481,7 +499,8 @@ export async function collectPins(
       const firsts: Record<string, FirstPin> = full ? {} : { ...prev!.firsts };
       for (const [release, node] of firstPinCommits(nodes)) {
         const known = (full ? prev?.firsts[release] : firsts[release]) ?? null;
-        if (known && known.oid === node.oid) firsts[release] = known;
+        // A first pin read before GitHub linked its PR is looked up again on the next full read.
+        if (known && known.oid === node.oid && !(full && known.ref_url?.includes("/commit/"))) firsts[release] = known;
         else if (full || !known || Date.parse(node.committedDate) < Date.parse(known.committedDate)) {
           pending.push({ repo, branch: ref.name, release, node });
         }
@@ -569,6 +588,8 @@ export interface CollectOptions {
   previous: Partial<{ [D in OpsGithubDataset]: OpsGithubSnapshotRow<D> }>;
   /** Release names registered in corpus.release_objects; a pin naming another is checked against the manifests. */
   registered: Set<string>;
+  /** The jurisdictions the registered releases are for: their pins are read even without a live repo. */
+  releaseJurisdictions?: string[];
   now?: number;
   workflows?: WorkflowSpec[];
 }
@@ -606,7 +627,12 @@ export async function collectOpsGithub(options: CollectOptions): Promise<OpsGith
   });
   const { repos, openPrs } = await discover(github, corpusErrors);
   const pinErrors: string[] = [];
-  const [runs, pinsResult] = await Promise.all([runsRead, collectPins(github, repos, ingestState.repos ?? {}, now, pinErrors)]);
+  // The corpus panel pins every jurisdiction with a repo or a release (an archived repo's too);
+  // the ingest stations read the pin history of live repos only, as the site does.
+  const pinned = [...new Set([...(options.releaseJurisdictions ?? []), ...repos])];
+  const [runs, pinsAll] = await Promise.all([runsRead, collectPins(github, pinned, ingestState.repos ?? {}, now, pinErrors)]);
+  const liveRepos = new Set(repos.map((j) => `rulespec-${j}`));
+  const pinsResult = { ...pinsAll, records: pinsAll.records.filter((record) => liveRepos.has(record.repo)) };
   ingestErrors.push(...pinErrors);
   corpusErrors.push(...pinErrors);
 

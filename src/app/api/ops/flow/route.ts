@@ -46,21 +46,23 @@ async function handleGet(request: NextRequest) {
   // The full answer (JSON or brief) is the costly one: the CDN keeps it five
   // minutes, as long as its GitHub parts are cached, and serves the old copy
   // while it fetches a new one.
-  const shared = { "Cache-Control": FULL_ANSWER_CACHE };
   const days = parseWindow(params.get("window") ?? undefined);
   const jurisdiction = params.get("j") || null;
-  const [{ model, origin, error }, accepted] = await Promise.all([
+  const [{ model, origin, error, snapshotNote }, accepted] = await Promise.all([
     loadFlow({ days, jurisdiction, only: params.get("only") === "1", population: parsePopulation(params.get("pop")) }),
     // The cached headline: totals and weeks, without the program lookup
     // (?accepted has the programs).
     getAcceptedHeadline(),
   ]);
+  // A degraded answer (a source not read) is not kept: the next request tries again.
+  const degraded = !!error || model.trust.source_errors.length > 0;
+  const shared = { "Cache-Control": degraded ? "no-store" : FULL_ANSWER_CACHE };
   if (params.get("format") === "md") {
     return new NextResponse(`${agentBrief(model, SITE_URL)}\n${acceptedBrief(accepted, { programs: false })}`, {
       headers: { ...shared, "Content-Type": "text/markdown; charset=utf-8" },
     });
   }
-  return NextResponse.json({ ...model, accepted, origin, error }, { headers: shared });
+  return NextResponse.json({ ...model, accepted, origin, error, github_snapshot_note: snapshotNote }, { headers: shared });
 }
 /* v8 ignore stop */
 

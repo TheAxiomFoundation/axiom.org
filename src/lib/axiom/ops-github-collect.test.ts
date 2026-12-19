@@ -35,7 +35,8 @@ async function pass(
     readers: { github, workflows: (repo) => (repo === "axiom-api" && options.apiReader === false ? null : workflows) },
     counts,
     previous,
-    registered: new Set(["us-rulespec-a", "us-rulespec-b", "uk-rulespec-1"]),
+    registered: new Set(["us-rulespec-a", "us-rulespec-b", "uk-rulespec-1", "us-al-rulespec-1"]),
+    releaseJurisdictions: ["us", "uk", "us-al"],
     now: options.now ?? FIXTURE_NOW,
   });
   const byDataset = Object.fromEntries(rows.map((row) => [row.dataset, row])) as Rows;
@@ -47,7 +48,7 @@ const pinOf = (ingest: IngestGithubPayload, repo: string, release: string) => in
 describe("collectOpsGithub", () => {
   it("reads every data set in a few batched queries on the first pass", async () => {
     const { byDataset, counts, ingest, log } = await pass(fakeWorld());
-    // Discovery, one history query for the four repos, one commit lookup, one axiom-corpus lookup.
+    // Discovery, one history query for the five repos, one commit lookup, one axiom-corpus lookup.
     expect(counts).toEqual({ rest: 1 + 2 * FLOW_WORKFLOWS.length, restNotModified: 0, graphql: 4, graphqlCost: 4 });
     expect(log.graphqlQueries[1]).toContain("history(first: 100");
     expect(byDataset.corpus_view.payload).toEqual({
@@ -57,6 +58,7 @@ describe("collectOpsGithub", () => {
         uk: { release: "uk-rulespec-1" },
         bo: { release: "bo-rulespec-x", manifest: true },
         ch: { release: null },
+        "us-al": { release: "us-al-rulespec-1" },
       },
       openPrs: { count: 47, draft: 20, oldestAt: "2026-07-16T19:13:12Z", url: "https://github.com/TheAxiomFoundation/axiom-corpus/pulls" },
       lastPublish: { conclusion: "success", at: "2026-10-25T16:19:51Z", url: "https://github.com/run/7" },
@@ -66,6 +68,7 @@ describe("collectOpsGithub", () => {
     expect(pinOf(ingest, "rulespec-us", "us-rulespec-b")).toEqual({ repo: "rulespec-us", release: "us-rulespec-b", at: "2026-10-26T19:26:56Z", ref_url: "https://github.com/pr/1914" });
     // Its only PR went into a side branch: the commit's own time.
     expect(pinOf(ingest, "rulespec-us", "us-rulespec-a")?.at).toBe("2026-10-14T10:00:00Z");
+    // The ingest stations read live repos' pin history only.
     expect(ingest.pins).toHaveLength(4);
     expect(byDataset.workflow_health.payload).toMatchObject({ workflows: expect.arrayContaining([expect.objectContaining({ repo: "axiom-encode", file: "signing-supervisor.yml", branch: "main" })]) });
     // The fields read are kept beside each ETag, not whole answers.
@@ -118,8 +121,10 @@ describe("collectOpsGithub", () => {
 
     const dayLater = await pass(world, rewritten.byDataset, { now: FIXTURE_NOW + FULL_READ_MS + 60_000 });
     expect(dayLater.log.graphqlQueries[1]).toContain("history(first: 100");
-    // Known first pins keep their PR answer: no commit lookup.
-    expect(dayLater.log.graphqlQueries.some((q) => q.includes("object(oid:"))).toBe(false);
+    // A known first pin with its PR keeps it; one landed at its commit is looked up again (GitHub may link a PR late).
+    const lookups = dayLater.log.graphqlQueries.filter((q) => q.includes("object(oid:")).join("\n");
+    expect(lookups).toContain("f1".padEnd(40, "0"));
+    expect(lookups).not.toContain("c3".padEnd(40, "0"));
     expect(dayLater.ingest.pins).toEqual(rewritten.ingest.pins);
   });
 
@@ -153,6 +158,19 @@ describe("collectOpsGithub", () => {
     // The pin records of the last pass are kept.
     expect(pinOf(broken.ingest, "rulespec-us", "us-rulespec-b")).toEqual(pinOf(first.ingest, "rulespec-us", "us-rulespec-b"));
     expect(broken.ingest.runs).toEqual([]);
+  });
+
+  it("keeps a repo's last state when its alias fails in a partial GraphQL answer", async () => {
+    const world = fakeWorld();
+    const first = await pass(world);
+    world.failingAliases = ["rulespec-uk"];
+    const partial = await pass(world, first.byDataset, { now: FIXTURE_NOW + 3_600_000 });
+    expect(partial.ingest.errors).toEqual(["rulespec-uk pins: GitHub GraphQL: Timeout on validation of query"]);
+    expect(pinOf(partial.ingest, "rulespec-uk", "uk-rulespec-1")).toEqual(pinOf(first.ingest, "rulespec-uk", "uk-rulespec-1"));
+    expect((partial.byDataset.ingest_events.state as { repos: Record<string, unknown> }).repos["rulespec-uk"]).toEqual(
+      (first.byDataset.ingest_events.state as { repos: Record<string, unknown> }).repos["rulespec-uk"]
+    );
+    expect(pinOf(partial.ingest, "rulespec-us", "us-rulespec-b")).toBeDefined();
   });
 
   it("keeps a repo's last state when the PR lookup fails, so the next pass reads it again", async () => {

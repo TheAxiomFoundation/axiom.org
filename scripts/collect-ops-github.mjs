@@ -37,6 +37,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createClient } from "../src/lib/supabase-client.ts";
 import { collectOpsGithub, createGitHubReader, emptyCounts, newSlots } from "../src/lib/axiom/ops-github-collect.ts";
 import { OPS_GITHUB_SNAPSHOT_SCHEMA, OPS_GITHUB_SNAPSHOT_TABLE } from "../src/lib/axiom/ops-github-snapshot.ts";
+import { releaseRoot } from "../src/lib/axiom/pipeline-ingest.ts";
 
 const args = process.argv.slice(2);
 const argValue = (name) => {
@@ -113,6 +114,8 @@ const rows = await collectOpsGithub({
   counts,
   previous,
   registered,
+  // The jurisdiction each release is cut for, by name (its scopes are too large to read here).
+  releaseJurisdictions: [...new Set([...registered].map(releaseRoot))],
 });
 
 for (const row of rows) {

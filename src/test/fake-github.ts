@@ -20,6 +20,7 @@ interface FakeCommit {
 }
 
 export interface FakeRepo {
+  archived?: boolean;
   /** The toolchain file on main now; undefined: no file. */
   pin?: string | null;
   branch: string;
@@ -29,7 +30,8 @@ export interface FakeRepo {
 
 export interface FakeWorld {
   repos: Record<string, FakeRepo>;
-  archived: string[];
+  /** Repos whose GraphQL alias fails (null with an error), as a timeout or missing access would. */
+  failingAliases: string[];
   manifests: string[];
   openPrs: { count: number; drafts: number; oldestAt: string };
   publishRuns: Array<Record<string, unknown>>;
@@ -62,8 +64,15 @@ export function fakeWorld(): FakeWorld {
       },
       "rulespec-ch": { pin: null, branch: "main", history: [{ oid: oid("d1"), committedDate: "2026-09-01T00:00:00Z", release: null, prs: [] }] },
       "rulespec-graph-viewer": { branch: "main", history: [] },
+      // Archived, but a release is still cut for it: the corpus panel shows its pin.
+      "rulespec-us-al": {
+        archived: true,
+        pin: "us-al-rulespec-1",
+        branch: "main",
+        history: [{ oid: oid("ab"), committedDate: "2026-08-01T00:00:00Z", release: "us-al-rulespec-1", prs: [] }],
+      },
     },
-    archived: ["rulespec-us-al"],
+    failingAliases: [],
     manifests: ["bo-rulespec-x"],
     openPrs: { count: 47, drafts: 20, oldestAt: "2026-07-16T19:13:12Z" },
     publishRuns: [
@@ -84,6 +93,7 @@ export function fakeWorld(): FakeWorld {
         { release_name: "us-rulespec-a", created_at: "2026-10-13T17:32:23+00:00", scopes: [{ jurisdiction: "us", document_class: "statute", version: "v1", provision_rows: 4 }] },
         { release_name: "us-rulespec-b", created_at: "2026-10-25T15:37:34+00:00", scopes: [{ jurisdiction: "us", document_class: "statute", version: "v1" }, { jurisdiction: "us", document_class: "statute", version: "v2" }] },
         { release_name: "uk-rulespec-1", created_at: "2026-09-07T00:00:00+00:00", scopes: [{ jurisdiction: "uk", document_class: "statute", version: "v0", provision_rows: 7 }] },
+        { release_name: "us-al-rulespec-1", created_at: "2026-07-30T00:00:00+00:00", scopes: [{ jurisdiction: "us-al", document_class: "regulation", version: "v1" }] },
       ],
       active_scope_pointer: [
         { jurisdiction: "us", document_class: "statute", release_name: "us-rulespec-a", activated_at: "2026-10-13T20:00:00+00:00" },
@@ -167,14 +177,12 @@ function repositoryAnswer(world: FakeWorld, name: string, text: string, variable
 
 function graphqlAnswer(world: FakeWorld, query: string, variables: Record<string, unknown>) {
   const data: Record<string, unknown> = {};
+  const errors: Array<{ message: string; path: string[] }> = [];
   if (/rateLimit \{ cost \}/.test(query)) data.rateLimit = { cost: 1 };
   const repoSearch = /(\w+): search\(query: "org:TheAxiomFoundation rulespec- in:name archived:false"/.exec(query);
   if (repoSearch) {
     data[repoSearch[1]] = {
-      nodes: [
-        ...Object.keys(world.repos).map((name) => ({ name, isArchived: false })),
-        ...world.archived.map((name) => ({ name, isArchived: true })),
-      ],
+      nodes: Object.entries(world.repos).map(([name, repo]) => ({ name, isArchived: !!repo.archived })),
     };
   }
   const drafts = /(\w+): search\(query: "repo:TheAxiomFoundation\/axiom-corpus is:pr is:open draft:true"/.exec(query);
@@ -183,9 +191,15 @@ function graphqlAnswer(world: FakeWorld, query: string, variables: Record<string
   starts.forEach((match, i) => {
     const text = query.slice(match.index!, starts[i + 1]?.index ?? query.length);
     const name = match[2] ?? String(variables.name);
-    data[match[1] ?? "repository"] = repositoryAnswer(world, name, text, variables);
+    const alias = match[1] ?? "repository";
+    if (world.failingAliases.includes(name)) {
+      data[alias] = null;
+      errors.push({ message: "Timeout on validation of query", path: [alias] });
+    } else {
+      data[alias] = repositoryAnswer(world, name, text, variables);
+    }
   });
-  return { data };
+  return errors.length ? { data, errors } : { data };
 }
 
 function restAnswer(world: FakeWorld, url: URL): { body: unknown; status?: number } | string | null {
@@ -203,10 +217,7 @@ function restAnswer(world: FakeWorld, url: URL): { body: unknown; status?: numbe
   if (path === "/search/repositories") {
     return {
       body: {
-        items: [
-          ...Object.keys(world.repos).map((name) => ({ name })),
-          ...world.archived.map((name) => ({ name, archived: true })),
-        ],
+        items: Object.entries(world.repos).map(([name, repo]) => (repo.archived ? { name, archived: true } : { name })),
       },
     };
   }

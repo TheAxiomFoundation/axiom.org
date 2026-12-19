@@ -41,6 +41,8 @@ export interface FlowData {
   origin: EventsOrigin;
   targetsSeeded: boolean;
   error: string | null;
+  /** The workflows came from an old or missing GitHub snapshot: its "as of" stamp, once. */
+  snapshotNote: string | null;
 }
 
 /** Dated items the events carry: waiver expiry, failure-bundle retention. */
@@ -106,8 +108,7 @@ export async function loadFlow(options: {
   const events = { ...log, events: withIngest(log.events, ingest.events) };
   const signals: WorkflowSignal[] = workflows.map((w) => {
     const { grade, reason } = gradeWorkflow(w, w.read, now);
-    // A workflow read from an old or missing snapshot says so in its detail.
-    return { label: w.label, grade, url: w.url, detail: w.snapshotNote ? `${reason} (${w.snapshotNote})` : reason };
+    return { label: w.label, grade, url: w.url, detail: reason };
   });
   const model = mineFlow(events.events, {
     now,
@@ -121,7 +122,14 @@ export async function loadFlow(options: {
     unmeasured: unmeasuredStations(ingest.unmeasured),
     sourceErrors: ingest.error ? [ingest.error] : [],
   });
-  return { model, events: events.events, origin: events.origin, targetsSeeded: targets.seeded, error: events.error };
+  return {
+    model,
+    events: events.events,
+    origin: events.origin,
+    targetsSeeded: targets.seeded,
+    error: events.error,
+    snapshotNote: workflows.find((w) => w.snapshotNote)?.snapshotNote ?? null,
+  };
 }
 
 /**
