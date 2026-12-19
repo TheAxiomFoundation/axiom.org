@@ -12,7 +12,7 @@ import { arrive, EMPTY_TRAIL, loadTrail, locationHref, pushStep, replaceStep, sa
 import { rememberRule } from "./library-state";
 import { CitationNavigationContext, RuleBody } from "@/components/axiom/rule-body";
 import { peekReader, readReader } from "./reader-cache";
-import { NodeMetadata } from "./node-metadata";
+import { NodeMetadata, inputReaderSources } from "./node-metadata";
 import { RuleSpecPreview } from "./rulespec-preview";
 import type { WorkspaceSource } from "@/lib/axiom/workspace-source";
 
@@ -27,7 +27,15 @@ export function neighborhood(graph: ProgramGraph, id: string) {
   return { rule, dependencies, consumers };
 }
 
-function SourceReader({ rule, id, consumers }: { rule?: RuleNode; id: string; consumers: RuleNode[] }) {
+/** An input has no source of its own: its header names the provisions of
+ *  the rules that read it, so it never reads as a missing citation. */
+export function inputSubtitle(sources: string[]): string {
+  if (!sources.length) return "Input · a fact that you supply";
+  const shown = sources.slice(0, 2).join("; ");
+  return `Input · read under ${shown}${sources.length > 2 ? ` and ${sources.length - 2} more` : ""}`;
+}
+
+function SourceReader({ rule, id, consumers, input = false }: { rule?: RuleNode; id: string; consumers: RuleNode[]; input?: boolean }) {
   const target = readableLawTarget({ legalId: id, ruleSource: rule?.source ?? null, citation: rule?.source ?? null, curatedCitation: rule?.source ?? null, isQuestion: !rule, consumers });
   const [reference, setReference] = useState<string | null>(() => new URLSearchParams(window.location.search).get("source"));
   useEffect(() => {
@@ -95,7 +103,7 @@ function SourceReader({ rule, id, consumers }: { rule?: RuleNode; id: string; co
         {source.truncated && <p role="status">This provision is partially loaded. Open the source to explore further subsections.</p>}
       </>}
     </> : <p>No source provision is available for this item in the loaded graph.</p>}
-    {!reference && (definitionError ? <p role="alert">Could not load this node’s definition. <button onClick={() => setAttempt(value => value + 1)}>Try again</button></p> : definition !== null && <RuleSpecPreview content={definition} nodeId={id} />)}
+    {!reference && (definitionError ? <p role="alert">Could not load this node’s definition. <button onClick={() => setAttempt(value => value + 1)}>Try again</button></p> : definition !== null && <RuleSpecPreview content={definition} nodeId={id} input={input} />)}
   </section>;
 }
 
@@ -233,6 +241,8 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
     onViewChange(mode);
   };
   const { rule, dependencies, consumers } = useMemo(() => neighborhood(graph, selectedId), [graph, selectedId]);
+  // An input: a name that formulas read and no rule defines.
+  const isInput = !rule && graph.inputs.some((item) => item.legalId === selectedId);
   useEffect(() => {
     const entry = entries.get(selectedId);
     if (rootTarget && entry) rememberRule({ target: rootTarget, selection: selectedId, title: humanizeRuleName(entry.name), view: view === "run" ? "structure" : view });
@@ -287,13 +297,13 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
       <button className="workspace-button" disabled={!trail.past.length && !onOverview} aria-label={trail.past.at(-1)?.view !== undefined && trail.past.at(-1)?.view !== view ? "Back to previous view" : trail.past.length ? "Back to previous rule" : onOverview ? "Back to library" : "Back to previous rule"} onClick={back}><ArrowLeft size={16} /> Back</button>
       </div>
       <div><h1>{label(selectedId)}</h1>
-        <p className="workspace-citation">{rule?.source ? humanizeSource(rule.source) : "Source not specified"}</p>
+        <p className="workspace-citation">{rule?.source ? humanizeSource(rule.source) : isInput ? inputSubtitle(inputReaderSources(consumers)) : "Source not specified"}</p>
         {view === "run" && showRunResult && runCatalogStatus}
       </div>
       {graphControls}
     </div>
     {view !== "run" && view !== "structure" && hasRun && stale && <p className="workspace-stale" role="status">Inputs have changed since the last run. Run again to update the results.</p>}
-    {view === "read" && <SourceReader key={selectedId} rule={rule} id={selectedId} consumers={consumers} />}
+    {view === "read" && <SourceReader key={selectedId} rule={rule} id={selectedId} consumers={consumers} input={isInput} />}
     {view === "structure" && <section className="workspace-structure" aria-label="Immediate dependencies">
       <div className="workspace-section-heading"><h2>Direct relationships</h2>{onRun && runReady && <div className="workspace-run-actions">{hasRun && stale && <span className="workspace-stale-inline" role="status">Inputs changed · run again to update</span>}<button className={`workspace-button${hasRun && stale && !running ? " workspace-run-needed" : ""}`} disabled={running} onClick={onRun}>{running ? "Running…" : hasRun ? "Run again" : "Run scenario"}</button></div>}</div>
       {/* Shown even once a refusal folds Run scenario away (a rollback 404
@@ -310,7 +320,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
           <button onClick={() => changeView("read")}>Read this rule <ArrowRight size={14} /></button></div>
         <NeighborColumn title="Used by" ids={consumers.map((item) => item.legalId)} entries={entries} label={label} onSelect={navigate} hasRun={hasRun} value={value} activeId={activeDependency} onHighlight={setActiveDependency} empty="No consumers recorded in this scope." />
       </div></RelationshipDiagram>
-      <NodeMetadata key={selectedId} id={selectedId} entry={rule ?? graph.inputs.find(item => item.legalId === selectedId) ?? graph.relations.find(item => item.legalId === selectedId) ?? {}} />
+      <NodeMetadata key={selectedId} id={selectedId} entry={rule ?? graph.inputs.find(item => item.legalId === selectedId) ?? graph.relations.find(item => item.legalId === selectedId) ?? {}} readers={isInput ? consumers : undefined} />
       <MemberCountBreakdown graph={graph} selectedId={selectedId} members={members} run={run} stale={stale} renderInput={renderInput} valueOf={valueOf} onSelect={navigate} roles={roles} />
       {truncated && <p className="workspace-footnote">This graph is partial; additional relationships may exist.</p>}
     </section>}

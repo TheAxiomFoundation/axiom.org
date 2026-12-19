@@ -155,6 +155,11 @@ describe("humanizeRuleName", () => {
       "SSN Verification Required",
     );
     expect(humanizeRuleName("itin_user")).toBe("ITIN User");
+    // Taxpayer identification number: "Tin" read as the metal.
+    expect(humanizeRuleName("qualifying_individual_tin_included_on_return")).toBe(
+      "Qualifying Individual TIN Included On Return",
+    );
+    expect(humanizeRuleName("meeting_minutes")).toBe("Meeting Minutes");
     expect(humanizeRuleName("amt_exemption_base_amount")).toBe(
       "AMT Exemption Base Amount",
     );

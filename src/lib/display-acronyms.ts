@@ -71,6 +71,7 @@ export const DISPLAY_ACRONYMS: ReadonlySet<string> = new Set([
   "ssn",
   "ssp",
   "tanf",
+  "tin",
   "uc",
   "uk",
   "ukpga",

@@ -3604,7 +3604,7 @@ export function GraphViewerApp({
                 stale={resultsStale}
               />
             )}
-            {legalId && <NodeMetadata key={legalId} id={legalId} entry={rule ?? input ?? graph?.relations.find(item => item.legalId === legalId) ?? {}} />}
+            {legalId && <NodeMetadata key={legalId} id={legalId} entry={rule ?? input ?? graph?.relations.find(item => item.legalId === legalId) ?? {}} readers={input && !rule ? consumers : undefined} />}
             {/* The formula reads best beside the rules it combines, which
                 is what Relationships lays out — link there, don't repeat it. */}
             {formula && rule?.kind !== "parameter" ? (
