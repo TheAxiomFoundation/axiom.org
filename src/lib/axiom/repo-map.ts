@@ -48,6 +48,8 @@
  * a pilot repo readable.
  */
 
+import { githubRequestHeaders } from "@/lib/github/client";
+
 import type { AppVisibility } from "./registry-visibility";
 
 const GITHUB_ORG = "TheAxiomFoundation";
@@ -277,31 +279,11 @@ export const RULESPEC_COUNTRY_SLUGS: readonly string[] = RULESPEC_FAMILIES.map(
 );
 
 /**
- * Headers for GitHub git-trees API requests. Unauthenticated requests
- * are capped at 60/hour per IP — tight for the encoded index, which
- * reads several jurisdiction subtrees. When ``GITHUB_TOKEN`` is set
- * (recommended in production) the calls authenticate and the limit
- * rises to 5,000/hour; without it the behaviour is unchanged.
+ * Headers for GitHub requests: the JSON Accept header plus the
+ * Authorization header from the shared GitHub auth (the site's GitHub App
+ * installation token when the App variables are set, else the personal
+ * token variables, else none). See src/lib/github/auth.ts.
  */
-export function gitHubApiHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github+json",
-  };
-  const token =
-    cleanTokenValue(process.env.AXIOM_GITHUB_TOKEN) ??
-    cleanTokenValue(process.env.GITHUB_TOKEN) ??
-    cleanTokenValue(process.env.GH_TOKEN);
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return headers;
-}
-
-/**
- * Vercel-managed secrets sometimes carry a trailing newline (stored
- * verbatim, escaped to a literal ``\n`` by ``vercel env pull``). Either
- * form corrupts the Authorization header into a guaranteed 401, which
- * is worse than sending no token at all — so strip both before use.
- */
-function cleanTokenValue(value: string | undefined): string | undefined {
-  const cleaned = value?.replaceAll("\\n", "").trim();
-  return cleaned || undefined;
+export function gitHubApiHeaders(): Promise<Record<string, string>> {
+  return githubRequestHeaders();
 }

@@ -16,6 +16,7 @@
  */
 
 import { unstable_cache } from "next/cache";
+import { githubJson } from "@/lib/github/client";
 
 const ORG = "TheAxiomFoundation";
 const REVALIDATE_SECONDS = 300;
@@ -204,18 +205,9 @@ interface ApiRuns {
   workflow_runs: ApiRun[];
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const token = (process.env.AXIOM_GITHUB_TOKEN ?? process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN)?.trim();
-  const response = await fetch(url, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      ...(token && url.startsWith("https://api.github.com/") ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    cache: "no-store",
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  } as RequestInit);
-  if (!response.ok) throw new Error(`${response.status} for ${url}`);
-  return response.json() as Promise<T>;
+/** Through the shared GitHub client: ETag revalidation, concurrency limit, 403/429 backoff. */
+function fetchJson<T>(url: string): Promise<T> {
+  return githubJson<T>(url, { timeoutMs: TIMEOUT_MS });
 }
 
 /** The newest finished run that counts, from runs newest first. */
@@ -250,7 +242,12 @@ function runningRun(runs: ApiRun[]): WorkflowRead["running"] {
  */
 export async function readWorkflow(spec: WorkflowSpec, nowMs = Date.now()): Promise<WorkflowRead> {
   const api = `https://api.github.com/repos/${ORG}/${spec.repo}/actions/workflows/${spec.file}`;
-  const since = new Date(nowMs - WINDOW_MS).toISOString().replace(/\.\d{3}Z$/, "Z");
+  // Rounded down to the hour, so the runs URL stays the same for an hour:
+  // the GitHub client can revalidate it (a 304 is free) instead of storing
+  // a new URL every read. The window is 7 days plus under an hour.
+  const since = new Date(Math.floor((nowMs - WINDOW_MS) / 3_600_000) * 3_600_000)
+    .toISOString()
+    .replace(/\.\d{3}Z$/, "Z");
   const filter = (extra: Record<string, string>) =>
     new URLSearchParams({
       ...(spec.branch ? { branch: spec.branch } : {}),

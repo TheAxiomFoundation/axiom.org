@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PipelineEvent } from "./pipeline-events";
 import { getIngestEvents, readIngest, readRepoPins, withIngest } from "./pipeline-ingest-data";
 
@@ -103,9 +103,13 @@ const leave = (events: PipelineEvent[], release: string, station: string) =>
   events.find((e) => e.case_id === `release:${release}` && e.station === station && (e.kind === "leave" || e.kind === "wait"));
 
 describe("readRepoPins", () => {
+  beforeEach(() => {
+    vi.stubEnv("AXIOM_GITHUB_TOKEN", "token");
+  });
+
   it("takes each release's first commit, landed at its PR's merge into the default branch, else at the commit", async () => {
     stubFetch();
-    expect(await readRepoPins("rulespec-us", "token")).toEqual([
+    expect(await readRepoPins("rulespec-us")).toEqual([
       { repo: "rulespec-us", release: "us-rulespec-b", at: "2026-10-26T19:26:56Z", ref_url: "https://github.com/pr/1914" },
       // Its only PR went into a side branch: the commit's own time.
       { repo: "rulespec-us", release: "us-rulespec-a", at: "2026-10-14T10:00:00Z", ref_url: "https://github.com/TheAxiomFoundation/rulespec-us/commit/c2" },

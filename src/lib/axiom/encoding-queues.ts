@@ -16,6 +16,7 @@
  */
 
 import { unstable_cache } from "next/cache";
+import { githubJson } from "@/lib/github/client";
 
 const QUEUE_REVALIDATE_SECONDS = 300;
 const FACTS_REVALIDATE_SECONDS = 1800;
@@ -259,22 +260,16 @@ export function summarizeQueue(file: QueueFile): EncodingQueueSummary | null {
   };
 }
 
-/** Uncached fetch: the all-state queue file is ~5 MB — over Next's 2 MB
- *  data-cache item cap — so the raw payloads are never cached. Only the
- *  small summaries are (see the unstable_cache wrappers below). */
+/** The raw queue payloads are fetched directly and never stored: the
+ *  all-state queue file is ~5 MB, over Next's 2 MB data-cache item cap,
+ *  and raw.githubusercontent.com reads do not count against the REST
+ *  budget. Only the small summaries are cached (see the unstable_cache
+ *  wrappers below). API reads go through the shared GitHub client
+ *  (ETag revalidation, concurrency limit, 403/429 backoff). */
 async function fetchJson<T>(url: string): Promise<T> {
-  const token = (
-    process.env.AXIOM_GITHUB_TOKEN ??
-    process.env.GITHUB_TOKEN ??
-    process.env.GH_TOKEN
-  )?.trim();
+  if (url.startsWith("https://api.github.com/")) return githubJson<T>(url);
   const response = await fetch(url, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      ...(token && url.startsWith("https://api.github.com/")
-        ? { Authorization: `Bearer ${token}` }
-        : {}),
-    },
+    headers: { Accept: "application/vnd.github+json" },
     cache: "no-store",
   } as RequestInit);
   if (!response.ok) {
