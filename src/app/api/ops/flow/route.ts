@@ -9,6 +9,9 @@ import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 export const dynamic = "force-dynamic";
 
+/** Cache-Control of the full flow answer (no `citation`, no `accepted`). */
+const FULL_ANSWER_CACHE = "public, s-maxage=300, stale-while-revalidate=600";
+
 /**
  * The encoding pipeline, mined from its event log, for agents and scripts.
  *
@@ -40,6 +43,10 @@ async function handleGet(request: NextRequest) {
     return NextResponse.json({ accepted: await loadAccepted(events), origin }, { headers });
   }
 
+  // The full answer (JSON or brief) is the costly one: the CDN keeps it five
+  // minutes, as long as its GitHub parts are cached, and serves the old copy
+  // while it fetches a new one.
+  const shared = { "Cache-Control": FULL_ANSWER_CACHE };
   const days = parseWindow(params.get("window") ?? undefined);
   const jurisdiction = params.get("j") || null;
   const [{ model, origin, error }, accepted] = await Promise.all([
@@ -50,10 +57,10 @@ async function handleGet(request: NextRequest) {
   ]);
   if (params.get("format") === "md") {
     return new NextResponse(`${agentBrief(model, SITE_URL)}\n${acceptedBrief(accepted, { programs: false })}`, {
-      headers: { ...headers, "Content-Type": "text/markdown; charset=utf-8" },
+      headers: { ...shared, "Content-Type": "text/markdown; charset=utf-8" },
     });
   }
-  return NextResponse.json({ ...model, accepted, origin, error }, { headers });
+  return NextResponse.json({ ...model, accepted, origin, error }, { headers: shared });
 }
 /* v8 ignore stop */
 

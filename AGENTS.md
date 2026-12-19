@@ -120,7 +120,17 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   coverage tab's overview (`corpus-releases.ts`, 5 minutes). The ingest read
   includes the corpus panel's, and the full `/api/ops/flow` answer (no nonempty
   `citation` and no `accepted` parameter) adds workflow health
-  (`workflow-health.ts`, 5 minutes).
+  (`workflow-health-data.ts`, 5 minutes; the CDN keeps that answer 5 minutes).
+  With `AXIOM_OPS_GITHUB_SNAPSHOT=1` these three read the GitHub part from
+  `encodings.ops_github_snapshots` instead (`ops-github-snapshot.ts`), and a
+  page view or `/api/ops/flow` makes no GitHub call:
+  `scripts/collect-ops-github.mjs`, the last step of the collector workflow,
+  writes one row per data set every pass on the repository's Actions token
+  (batched GraphQL, incremental pin history, ETag requests; its log line
+  counts the requests). A row older than two hours shows one "GitHub data as
+  of <time>" stamp; with no row the GitHub parts are left out. There is no
+  fallback to GitHub. A failed corpus or ingest read is held 5 minutes, and
+  later views share a slow ingest read.
   Every `readSupabaseRows` call stops after `OPS_DB_TIMEOUT_MS` (4 s,
   `src/lib/axiom/ops-live.ts`) unless the caller sets `timeoutMs` (the
   ingest paging waits 15 s). A network error, a gateway status (502-504,
@@ -204,6 +214,9 @@ Dev needs `.env.local` (gitignored) with:
   repo's pin history through GitHub's GraphQL API with it (cached 15
   minutes). Without it, Corpus ingest has no times and Release pin shows as
   not measured (`GH_TOKEN=$(gh auth token) bun run dev` works locally).
+- `AXIOM_OPS_GITHUB_SNAPSHOT` — `1` in Production once the snapshot table
+  has rows: the `/ops` corpus panel, ingest stations and workflow alerts read
+  the collector's snapshot instead of GitHub. Unset: they read GitHub as before.
 - `NEXT_PUBLIC_GRAPH_VIEWER_URL` / `NEXT_PUBLIC_BUILDER_URL` — optional
   overrides for the graph-viewer / dashboard-builder deep-link targets.
 

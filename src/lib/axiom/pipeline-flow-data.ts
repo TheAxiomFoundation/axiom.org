@@ -13,24 +13,11 @@ import { getPipelineEvents, getStationTargets, type EventsOrigin } from "./pipel
 import { PRE_ENCODE_GATE_SINCE, type PipelineEvent } from "./pipeline-events";
 import { getIngestEvents, withIngest } from "./pipeline-ingest-data";
 import { mineFlow, type FlowModel, type Population, type WorkflowSignal } from "./pipeline-flow";
-import { getWorkflowHealth, gradeWorkflow, WORKFLOWS, type WorkflowSpec } from "./workflow-health";
+import { FLOW_WORKFLOWS, gradeWorkflow } from "./workflow-health";
+import { getWorkflowHealth } from "./workflow-health-data";
 
 /** The workflows /ops watches, and the axiom-api ones the flow depends on. */
-export const FLOW_WORKFLOWS: WorkflowSpec[] = [
-  ...WORKFLOWS,
-  {
-    repo: "axiom-api",
-    file: "bump-artifact-pins.yml",
-    label: "axiom-api pin bump",
-    does: "Moves axiom-api onto the newest corpus and RuleSpec artifacts",
-  },
-  {
-    repo: "axiom-api",
-    file: "compile-sweep.yml",
-    label: "Compile sweep",
-    does: "Compiles every indexed module nightly (the Compile station)",
-  },
-];
+export { FLOW_WORKFLOWS };
 
 export const WINDOW_OPTIONS = [7, 30, 90] as const;
 export const DEFAULT_WINDOW = 30;
@@ -119,7 +106,8 @@ export async function loadFlow(options: {
   const events = { ...log, events: withIngest(log.events, ingest.events) };
   const signals: WorkflowSignal[] = workflows.map((w) => {
     const { grade, reason } = gradeWorkflow(w, w.read, now);
-    return { label: w.label, grade, url: w.url, detail: reason };
+    // A workflow read from an old or missing snapshot says so in its detail.
+    return { label: w.label, grade, url: w.url, detail: w.snapshotNote ? `${reason} (${w.snapshotNote})` : reason };
   });
   const model = mineFlow(events.events, {
     now,

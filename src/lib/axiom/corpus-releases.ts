@@ -18,7 +18,9 @@
  * versions that serve), each rulespec repo's toolchain pin, axiom-corpus's
  * release manifests, and axiom-corpus's open PRs and publish runs on GitHub.
  * The GitHub parts are best-effort: a source that cannot be read leaves its
- * part of the view empty.
+ * part of the view empty. With AXIOM_OPS_GITHUB_SNAPSHOT=1 they come from the
+ * collector's snapshot row (ops-github-snapshot.ts) instead, and a view makes
+ * no GitHub call.
  */
 
 import { unstable_cache } from "next/cache";
@@ -29,8 +31,16 @@ import {
   type SupabaseRestConfig,
 } from "@/lib/corpus-status";
 import { jurisdictionName } from "./jurisdiction-names";
+import type { CorpusGithubPayload } from "./ops-github-snapshot";
+import { opsGithubSnapshotOn, readOpsGithubSnapshot, type SnapshotReader } from "./ops-github-snapshot-data";
+import { parsePin } from "./pipeline-ingest";
+import { KNOWN_RULESPEC_JURISDICTIONS, rulespecJurisdictions } from "./rulespec-repos";
+
+export { parsePin };
 
 const REVALIDATE_SECONDS = 300;
+/** After a failed read, the panel is left out this long without reading again. */
+export const CORPUS_FAILURE_HOLD_MS = 5 * 60 * 1000;
 const ORG = "TheAxiomFoundation";
 const CORPUS_REPO = `${ORG}/axiom-corpus`;
 const PIN_URL = (jurisdiction: string) =>
@@ -40,16 +50,6 @@ const MANIFEST_URL = (release: string) =>
 const REPO_SEARCH_URL = `https://api.github.com/search/repositories?q=${encodeURIComponent(
   `org:${ORG} rulespec- in:name archived:false`
 )}&per_page=100`;
-/** A jurisdiction's rulespec repo: `rulespec-us`, `rulespec-tz-znz`; not `rulespec-graph-viewer`. */
-const RULESPEC_REPO_RE = /^rulespec-([a-z]{2}(?:-[a-z0-9]+)*)$/;
-/**
- * Fallback when the repository search is unavailable: the jurisdictions with
- * a live (not archived) rulespec repo as of 2026-10-14.
- */
-const KNOWN_RULESPEC_JURISDICTIONS = [
-  "am", "be", "bo", "ca", "ch", "co", "de", "dk", "ec", "eg", "es", "et", "fr", "gh",
-  "il", "mz", "ng", "no", "nz", "pe", "rw", "tz", "ug", "uk", "us", "vn", "zm",
-];
 /**
  * Release objects per read. A US union's scope list is ~600 KB, and a read
  * of every release at once runs past the database's statement timeout.
@@ -176,6 +176,8 @@ export interface CorpusView {
   lastPublish: { conclusion: string; at: string; url: string } | null;
   /** When the tables and pins were read; a cached view shows its age. */
   readAt?: string;
+  /** Read from an old or missing GitHub snapshot: its "as of" stamp, or why there is none. */
+  snapshotNote?: string | null;
 }
 
 export interface CorpusInputs {
@@ -196,11 +198,6 @@ export interface CorpusInputs {
 export function releaseJurisdiction(release: Pick<SignedRelease, "name" | "jurisdictions">): string | null {
   const byLength = [...release.jurisdictions].sort((a, b) => a.length - b.length);
   return byLength.find((j) => release.name.startsWith(`${j}-`)) ?? byLength[0] ?? null;
-}
-
-/** The release a rulespec repo's `.axiom/toolchain.toml` pins, if any. */
-export function parsePin(toml: string): string | null {
-  return /^axiom_corpus_release\s*=\s*"([^"]+)"/m.exec(toml)?.[1] ?? null;
 }
 
 const scopeKey = (scope: Omit<ReleaseScope, "provisions">) =>
@@ -453,11 +450,7 @@ async function hasManifest(release: string): Promise<boolean> {
 export async function readRulespecRepos(): Promise<string[]> {
   try {
     const result = await fetchJson<{ items?: Array<{ name?: string; archived?: boolean }> }>(REPO_SEARCH_URL);
-    const found = (result.items ?? [])
-      .filter((repo) => !repo.archived)
-      .map((repo) => RULESPEC_REPO_RE.exec(repo.name ?? "")?.[1])
-      .filter((jurisdiction): jurisdiction is string => !!jurisdiction);
-    if (found.length > 0) return found;
+    return rulespecJurisdictions(result.items ?? []);
   } catch {
     // Fall through to the known list.
   }
@@ -496,14 +489,15 @@ async function readLastPublish(): Promise<CorpusView["lastPublish"]> {
   }
 }
 
-/**
- * Exported for tests; production callers use getCorpusView. Throws when the
- * release tables cannot be read, so a failure is never cached.
- */
-export async function readCorpusView(): Promise<CorpusView> {
-  const config = getSupabaseRestConfig();
-  if (!config) throw new Error("Supabase is not configured");
-  const [objects, pointers, served, openPrs, lastPublish, repos] = await Promise.all([
+interface CorpusTables {
+  releases: SignedRelease[];
+  pointers: ServingPointer[];
+  served: ServedScope[];
+}
+
+/** The release tables; throws when they cannot be read. */
+async function readCorpusTables(config: SupabaseRestConfig): Promise<CorpusTables> {
+  const [objects, pointers, served] = await Promise.all([
     readAllRows<ReleaseObjectRow>(
       config,
       "release_objects",
@@ -525,9 +519,6 @@ export async function readCorpusView(): Promise<CorpusView> {
       },
       ROW_PAGE
     ),
-    readOpenPrs(),
-    readLastPublish(),
-    readRulespecRepos(),
   ]);
   const releases: SignedRelease[] = objects.map((row) => {
     const scopes = (row.scopes ?? []).flatMap((s): ReleaseScope[] =>
@@ -549,9 +540,34 @@ export async function readCorpusView(): Promise<CorpusView> {
       scopes,
     };
   });
-  const registered = new Set(releases.map((release) => release.name));
+  return { releases, pointers, served };
+}
+
+type CorpusGithub = Omit<CorpusGithubPayload, "errors">;
+
+function composeCorpusView(tables: CorpusTables, github: CorpusGithub): CorpusView {
+  const { releases, pointers, served } = tables;
+  const { repos, pins, openPrs, lastPublish } = github;
+  return { ...corpusView({ releases, pointers, served, pins, repos }, { openPrs, lastPublish }), readAt: new Date().toISOString() };
+}
+
+/**
+ * Exported for tests; production callers use getCorpusView. Reads the
+ * GitHub parts from GitHub. Throws when the release tables cannot be read,
+ * so a failure is never cached.
+ */
+export async function readCorpusView(): Promise<CorpusView> {
+  const config = getSupabaseRestConfig();
+  if (!config) throw new Error("Supabase is not configured");
+  const [tables, openPrs, lastPublish, repos] = await Promise.all([
+    readCorpusTables(config),
+    readOpenPrs(),
+    readLastPublish(),
+    readRulespecRepos(),
+  ]);
+  const registered = new Set(tables.releases.map((release) => release.name));
   const jurisdictions = [
-    ...new Set([...releases.map(releaseJurisdiction).filter((j): j is string => !!j), ...repos]),
+    ...new Set([...tables.releases.map(releaseJurisdiction).filter((j): j is string => !!j), ...repos]),
   ];
   const pins: Record<string, EncoderPin> = {};
   await Promise.all(
@@ -562,18 +578,50 @@ export async function readCorpusView(): Promise<CorpusView> {
         pin.release && !registered.has(pin.release) ? { ...pin, manifest: await hasManifest(pin.release) } : pin;
     })
   );
-  return { ...corpusView({ releases, pointers, served, pins, repos }, { openPrs, lastPublish }), readAt: new Date().toISOString() };
+  return composeCorpusView(tables, { repos, pins, openPrs, lastPublish });
+}
+
+/** No GitHub part: what a view shows with no snapshot to read. */
+const NO_GITHUB: CorpusGithub = { repos: [], pins: {}, openPrs: null, lastPublish: null };
+
+/**
+ * The view with its GitHub parts from the collector's snapshot: no GitHub
+ * call. Throws when the release tables cannot be read.
+ */
+export async function readCorpusViewFromSnapshot(snapshot: SnapshotReader = readOpsGithubSnapshot): Promise<CorpusView> {
+  const config = getSupabaseRestConfig();
+  if (!config) throw new Error("Supabase is not configured");
+  const [tables, read] = await Promise.all([readCorpusTables(config), snapshot("corpus_view")]);
+  return { ...composeCorpusView(tables, read.payload ?? NO_GITHUB), snapshotNote: read.note };
 }
 
 const cachedCorpusView = unstable_cache(readCorpusView, ["ops-corpus-releases-v3"], {
   revalidate: REVALIDATE_SECONDS,
 });
 
-/** The corpus view, recomputed at most every REVALIDATE_SECONDS; null when unreadable. */
+const cachedSnapshotCorpusView = unstable_cache(() => readCorpusViewFromSnapshot(), ["ops-corpus-releases-snapshot-v1"], {
+  revalidate: REVALIDATE_SECONDS,
+});
+
+let failedUntil = 0;
+
+/** Tests: forget a failed read. */
+export function resetCorpusViewFailure(): void {
+  failedUntil = 0;
+}
+
+/**
+ * The corpus view, recomputed at most every REVALIDATE_SECONDS; null when
+ * unreadable. A failed read (the release tables did not answer) is held for
+ * CORPUS_FAILURE_HOLD_MS: views in that time get null at once instead of
+ * reading the tables and GitHub again.
+ */
 export async function getCorpusView(): Promise<CorpusView | null> {
+  if (Date.now() < failedUntil) return null;
   try {
-    return await cachedCorpusView();
+    return await (opsGithubSnapshotOn() ? cachedSnapshotCorpusView : cachedCorpusView)();
   } catch {
+    failedUntil = Date.now() + CORPUS_FAILURE_HOLD_MS;
     return null;
   }
 }

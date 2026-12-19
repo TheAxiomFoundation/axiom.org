@@ -6,6 +6,7 @@ import {
   parsePin,
   readCorpusView,
   releaseJurisdiction,
+  resetCorpusViewFailure,
   scopeCorpus,
   type ReleaseScope,
   type ServedScope,
@@ -18,6 +19,7 @@ vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn }));
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  resetCorpusViewFailure();
 });
 
 /** A scope written "jurisdiction/document_class/version", with its provisions when given. */
@@ -368,6 +370,24 @@ describe("readCorpusView", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
     await expect(readCorpusView()).rejects.toThrow(/not configured/);
     expect(await getCorpusView()).toBeNull();
+  });
+
+  it("holds a failed read for five minutes: no table or GitHub read in that time", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+    const fetchMock = stubCorpusFetch({ "/release_objects": jsonResponse({}, 500) });
+    vi.useFakeTimers({ now: Date.parse("2026-12-19T06:00:00Z"), toFake: ["Date"] });
+    try {
+      expect(await getCorpusView()).toBeNull();
+      const sent = fetchMock.mock.calls.length;
+      expect(await getCorpusView()).toBeNull();
+      expect(fetchMock.mock.calls.length).toBe(sent);
+      vi.setSystemTime(Date.parse("2026-12-19T06:05:01Z"));
+      stubCorpusFetch();
+      expect((await getCorpusView())?.outOfSync).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("serves the cached view", async () => {
