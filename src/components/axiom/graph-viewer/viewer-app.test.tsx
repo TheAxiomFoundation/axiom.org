@@ -788,7 +788,7 @@ it.each(["plain", "recent"] as const)("uses the current %s entry's selection whe
 
     try {
       await screen.findByRole("button", { name: "Run" });
-      fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+      fireEvent.click(screen.getByRole("button", { name: "Library" }));
       fireEvent.click(screen.getByRole("button", { name: "Open provision" }));
       fireEvent.click(await screen.findByRole("button", { name: "Run" }));
       await screen.findByRole("button", { name: "Run scenario" });
@@ -833,7 +833,7 @@ it("restores the Run entry's explicit selection on browser Back after reopening 
       const runHref = window.location.href;
       fireEvent.click(relationships());
       expect(new URL(window.location.href).searchParams.get("view")).toBe("structure");
-      fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+      fireEvent.click(screen.getByRole("button", { name: "Library" }));
       fireEvent.click(screen.getByRole("button", { name: "Open provision" }));
       await screen.findByRole("button", { name: "Run" });
       expect(graphTab()).toHaveAttribute("aria-current", "page");
@@ -1209,7 +1209,7 @@ it.each(["fails", "outlives the active scope"] as const)("uses an earlier succes
   // the earlier visit even though the focus string matches again.
   overviewFile = fixture.root;
   overviewRecent = { target: fixture.root, selection: fixture.input, title: "Payment amount", view: "map", visitedAt: 0 };
-  fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+  fireEvent.click(screen.getByRole("button", { name: "Library" }));
   const current = [amountSlot(9)];
   vi.mocked(fetchRootInputs).mockResolvedValueOnce(current);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(current));
