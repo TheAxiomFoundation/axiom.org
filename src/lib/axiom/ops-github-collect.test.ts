@@ -18,7 +18,7 @@ type Rows = Record<string, OpsGithubSnapshotRow>;
 async function pass(
   world: FakeWorld,
   previous: Rows = {},
-  options: { now?: number; fail?: (url: string, body: string) => number | null; apiReader?: boolean } = {}
+  options: { now?: number; fail?: (url: string, body: string) => number | null; apiReader?: boolean; releaseJurisdictions?: string[] } = {}
 ) {
   const fake = fakeFetch(world);
   const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -36,7 +36,7 @@ async function pass(
     counts,
     previous,
     registered: new Set(["us-rulespec-a", "us-rulespec-b", "uk-rulespec-1", "us-al-rulespec-1"]),
-    releaseJurisdictions: ["us", "uk", "us-al"],
+    releaseJurisdictions: options.releaseJurisdictions ?? ["us", "uk", "us-al"],
     now: options.now ?? FIXTURE_NOW,
   });
   const byDataset = Object.fromEntries(rows.map((row) => [row.dataset, row])) as Rows;
@@ -171,6 +171,21 @@ describe("collectOpsGithub", () => {
       (first.byDataset.ingest_events.state as { repos: Record<string, unknown> }).repos["rulespec-uk"]
     );
     expect(pinOf(partial.ingest, "rulespec-us", "us-rulespec-b")).toBeDefined();
+  });
+
+  it("treats a release jurisdiction with no repo as unpinned, and keeps an archived repo's failure out of the ingest errors", async () => {
+    const world = fakeWorld();
+    // "zz" has a release but no repo: GitHub answers NOT_FOUND for it.
+    const first = await pass(world, {}, { releaseJurisdictions: ["us", "uk", "us-al", "zz"] });
+    expect(first.ingest.errors).toEqual([]);
+    expect((first.byDataset.corpus_view.payload as { errors: string[]; pins: Record<string, unknown> })).toMatchObject({ errors: [] });
+    expect((first.byDataset.corpus_view.payload as { pins: Record<string, unknown> }).pins.zz).toBeUndefined();
+    world.failingAliases = ["rulespec-us-al"];
+    const next = await pass(world, first.byDataset, { now: FIXTURE_NOW + 3_600_000 });
+    expect(next.ingest.errors).toEqual([]);
+    expect((next.byDataset.corpus_view.payload as { errors: string[] }).errors).toEqual([
+      "rulespec-us-al pins: GitHub GraphQL: Timeout on validation of query",
+    ]);
   });
 
   it("keeps a repo's last state when the PR lookup fails, so the next pass reads it again", async () => {

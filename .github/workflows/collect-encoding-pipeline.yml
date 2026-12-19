@@ -54,6 +54,7 @@ jobs:
       # the other collectors (an old snapshot shows its time on /ops).
       - run: bun scripts/collect-ops-github.mjs
         continue-on-error: true
+        timeout-minutes: 8
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

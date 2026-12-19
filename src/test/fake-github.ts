@@ -177,7 +177,7 @@ function repositoryAnswer(world: FakeWorld, name: string, text: string, variable
 
 function graphqlAnswer(world: FakeWorld, query: string, variables: Record<string, unknown>) {
   const data: Record<string, unknown> = {};
-  const errors: Array<{ message: string; path: string[] }> = [];
+  const errors: Array<{ message: string; path: string[]; type?: string }> = [];
   if (/rateLimit \{ cost \}/.test(query)) data.rateLimit = { cost: 1 };
   const repoSearch = /(\w+): search\(query: "org:TheAxiomFoundation rulespec- in:name archived:false"/.exec(query);
   if (repoSearch) {
@@ -195,6 +195,9 @@ function graphqlAnswer(world: FakeWorld, query: string, variables: Record<string
     if (world.failingAliases.includes(name)) {
       data[alias] = null;
       errors.push({ message: "Timeout on validation of query", path: [alias] });
+    } else if (name.startsWith("rulespec-") && !world.repos[name]) {
+      data[alias] = null;
+      errors.push({ type: "NOT_FOUND", message: `Could not resolve to a Repository with the name '${ORG}/${name}'.`, path: [alias] });
     } else {
       data[alias] = repositoryAnswer(world, name, text, variables);
     }

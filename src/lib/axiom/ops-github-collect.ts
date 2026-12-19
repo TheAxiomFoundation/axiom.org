@@ -90,6 +90,7 @@ export type EtagStore = Record<string, EtagEntry>;
 
 export interface GraphqlError {
   message: string;
+  type?: string;
   path?: Array<string | number>;
 }
 
@@ -459,7 +460,8 @@ export async function collectPins(
       );
       chunk.forEach(({ repo }, j) => {
         // An alias that failed (a timeout, no access) is a failed read, not a missing repo: its state is kept.
-        const failure = failed.find((e) => e.path?.[0] === `r${j}`);
+        // A repo that does not exist (NOT_FOUND) has no pin, as a 404 on the raw file had none.
+        const failure = failed.find((e) => e.path?.[0] === `r${j}` && e.type !== "NOT_FOUND");
         if (failure) errors.push(`${repo} pins: GitHub GraphQL: ${failure.message}`);
         else pages.set(repo, data[`r${j}`] ?? null);
       });
@@ -633,7 +635,8 @@ export async function collectOpsGithub(options: CollectOptions): Promise<OpsGith
   const [runs, pinsAll] = await Promise.all([runsRead, collectPins(github, pinned, ingestState.repos ?? {}, now, pinErrors)]);
   const liveRepos = new Set(repos.map((j) => `rulespec-${j}`));
   const pinsResult = { ...pinsAll, records: pinsAll.records.filter((record) => liveRepos.has(record.repo)) };
-  ingestErrors.push(...pinErrors);
+  // The ingest stations name only their own repos' failures.
+  ingestErrors.push(...pinErrors.filter((error) => liveRepos.has(error.slice(0, error.indexOf(" pins:")))));
   corpusErrors.push(...pinErrors);
 
   // axiom-corpus PRs the runs' commits name: known ones are carried, new ones looked up.

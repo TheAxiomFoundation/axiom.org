@@ -11,6 +11,8 @@ export const dynamic = "force-dynamic";
 
 /** Cache-Control of the full flow answer (no `citation`, no `accepted`). */
 const FULL_ANSWER_CACHE = "public, s-maxage=300, stale-while-revalidate=600";
+/** A degraded answer (a source not read) is kept only briefly: the next minute tries again. */
+const DEGRADED_ANSWER_CACHE = "public, s-maxage=60";
 
 /**
  * The encoding pipeline, mined from its event log, for agents and scripts.
@@ -54,11 +56,11 @@ async function handleGet(request: NextRequest) {
     // (?accepted has the programs).
     getAcceptedHeadline(),
   ]);
-  // A degraded answer (a source not read) is not kept: the next request tries again.
   const degraded = !!error || model.trust.source_errors.length > 0;
-  const shared = { "Cache-Control": degraded ? "no-store" : FULL_ANSWER_CACHE };
+  const shared = { "Cache-Control": degraded ? DEGRADED_ANSWER_CACHE : FULL_ANSWER_CACHE };
   if (params.get("format") === "md") {
-    return new NextResponse(`${agentBrief(model, SITE_URL)}\n${acceptedBrief(accepted, { programs: false })}`, {
+    const stamp = snapshotNote ? `Workflows: ${snapshotNote}.\n` : "";
+    return new NextResponse(`${agentBrief(model, SITE_URL)}\n${stamp}${acceptedBrief(accepted, { programs: false })}`, {
       headers: { ...shared, "Content-Type": "text/markdown; charset=utf-8" },
     });
   }

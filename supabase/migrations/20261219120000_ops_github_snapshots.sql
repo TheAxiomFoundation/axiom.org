@@ -33,6 +33,8 @@ drop policy if exists "ops_github_snapshots are publicly readable"
 create policy "ops_github_snapshots are publicly readable"
   on encodings.ops_github_snapshots for select using (true);
 
+-- A column grant adds to a table grant: take any table-wide select away first.
+revoke select on encodings.ops_github_snapshots from anon, authenticated;
 grant select (dataset, schema_version, generated_at, payload, calls)
   on encodings.ops_github_snapshots to anon, authenticated;
 grant select, insert, update, delete on encodings.ops_github_snapshots to service_role;
