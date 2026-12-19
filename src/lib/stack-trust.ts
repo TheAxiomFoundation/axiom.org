@@ -93,7 +93,7 @@ export const layerTrust: Record<string, LayerTrust> = {
     open: [
       "Coverage is evidence-set specific; the verify page carries the current US comparison and administrative evidence.",
       "Agreement shows two implementations agree; where both misread a provision the same way, it shows nothing.",
-      "On July 27, 2026, the hosted API returned 226.5 for the golden household. The cross-surface parity check is still open (axiom-api#115).",
+      "On July 27, 2026, the hosted API returned 226.5 for the golden household. The daily production check passed with 226 on December 14, 2026; axiom-api#115 closed on December 15 without rerunning the parity gate's cross-surface leg, which remains open.",
     ],
   },
 

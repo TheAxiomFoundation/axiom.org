@@ -234,7 +234,8 @@ export const UNCONNECTED_AS_OF = "As of December 18, 2026: axiom-oracles 4ea61cc
 export const LEDGER_AS_OF = "As of July 27, 2026: axiom-api 5994dd3.";
 const releasedPair = "rules engine 0.1.1 and program-artifacts-59a10dab866e";
 export const HOUSEHOLD_AS_OF = `As of July 26, 2026: ${releasedPair}.`;
-export const API_CHECK = `As of December 14, 2026: the hosted API returned 226 for snap_net_income, matching ${releasedPair}.`;
+export const API_CHECK =
+  "As of December 14, 2026: the daily production check (axiom-api 7136859), which fails on any snap_net_income other than 226, passed.";
 
 export function snapQcTotals(replays: readonly SnapQcReplay[] = SNAP_QC_REPLAYS) {
   return {

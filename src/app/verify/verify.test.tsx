@@ -116,7 +116,11 @@ describe("Verify page", () => {
     ).toBeInTheDocument();
     expect(within(apiArticle!).queryByText("Launched")).not.toBeInTheDocument();
     expect(screen.getByText(/api\.snap_net_income=226\.5/)).toBeInTheDocument();
-    expect(screen.getByText(/As of December 14, 2026: the hosted API returned 226 for snap_net_income/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /As of December 14, 2026: the daily production check \(axiom-api 7136859\), which fails on any snap_net_income other than 226, passed\./,
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText(/"snap_net_income": 226$/)).toBeInTheDocument();
     expect(screen.getByText(/axiom-api#115/)).toBeInTheDocument();
     // Every program in the current manifest carries artifact_format_version,

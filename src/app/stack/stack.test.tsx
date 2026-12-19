@@ -56,8 +56,13 @@ describe("StackPage", () => {
     );
     expect(screen.getAllByText(/test harness/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/python\/js\/rust codegen/i)).toBeInTheDocument();
-    expect(screen.getByText(/As of December 14, 2026: the hosted API returned 226 for snap_net_income/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /As of December 14, 2026: the daily production check \(axiom-api 7136859\), which fails on any snap_net_income other than 226, passed\./
+      )
+    ).toBeInTheDocument();
     expect(screen.queryByText(/still returns snap_net_income = 226\.5/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/still open \(axiom-api#115\)/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /exact source slice/i }));
     expect(screen.getByRole("link", { name: /open extracted source slice/i })).toHaveAttribute(
