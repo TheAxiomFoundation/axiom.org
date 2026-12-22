@@ -1739,6 +1739,21 @@ describe("causes from the encoder's log", () => {
     );
   });
 
+  it("skips the note that a session was too private to upload", () => {
+    // A failed attempt with no `error=` line: the upload note must not become its cause.
+    const log = encoderLog(
+      "compiling the module",
+      "source hash does not match the corpus release",
+      "Synced session 57480cb2 (12 events)",
+      "WARNING: refused session 3dc1da0f: api_key, home_path",
+      "  supabase_sync=skipped",
+      SHUTDOWN
+    );
+    const cause = checkErrorFromLog(log);
+    expect(cause).toContain("source hash does not match the corpus release");
+    expect(cause).not.toContain("refused session");
+  });
+
   it("quotes a blocked validation with its rule, the encoder's own error, or a later tool error", () => {
     const blocked = checkErrorFromLog(
       encoderLog(
