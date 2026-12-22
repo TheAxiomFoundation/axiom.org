@@ -2843,7 +2843,7 @@ const BOOKKEEPING_RE = /(?:^|\s)(?:supabase_sync=|axiom-apply-signer event=|repa
  * facts (tokens, files, run id, applied paths, outcome), and sync notes.
  */
 const RESULT_LINE_RE =
-  /^(?:[a-z_]+=\S|tokens in=|compile=|(?:Output root|Axiom Corpus|Corpus release|Axiom rules engine|Policy repo|Runner|Mode): |\S+ \[[\w.:-]+\]$|Synced session |WARNING: run \S+ \(.*\) was NOT synced|repair_candidate_overlay|auto_reanchored_proof_excerpts:)/;
+  /^(?:[a-z_]+=\S|tokens in=|compile=|(?:Output root|Axiom Corpus|Corpus release|Axiom rules engine|Policy repo|Runner|Mode): |\S+ \[[\w.:-]+\]$|Synced session |WARNING: (?:run \S+ \(.*\) was NOT synced|refused session \S)|repair_candidate_overlay|auto_reanchored_proof_excerpts:)/;
 /** An explicit error: the encoder's `error=`, a blocked apply's reason, or a tool's `error: ...`. */
 const ERROR_LINE_RE = /^(?:error=(.+)|apply=blocked_[a-z_]+:(.+)|(error: .+))$/;
 /** A result block that applied in the end: the errors before it were repaired. */
