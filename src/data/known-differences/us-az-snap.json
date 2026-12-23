@@ -1,0 +1,500 @@
+{
+  "id": "us-az/snap",
+  "program": "Arizona SNAP",
+  "period": "October 2025 to September 2026",
+  "checkedOn": "2026-12-23",
+  "warning": {
+    "headline": "Do not use the program for October 2026 or later.",
+    "reason": "It holds only the amounts of fiscal year 2026 and still uses them after September 2026.",
+    "example": { "household": "One person without income, October 2026", "program": "$298", "correct": "$306" }
+  },
+  "useRule": {
+    "headline": "For a household in a row below, do not rely on the program’s result.",
+    "body": "Use the entry shown only if all its conditions are met. If a household fits more than one row, the program has no correct entry for it; do not rely on its result."
+  },
+  "howToRead": [
+    "Examples are for January 2026, with no other income or costs, unless the row says otherwise.",
+    "“Income” is not from work; “earnings” are from work.",
+    "“Time limit used” means that the person already used the three months that a person without enough work can get.",
+    "“Expanded limit” is Arizona’s higher income limit, which also removes the resource test and the net income test (the manual calls it expanded categorical eligibility).",
+    "The rounding of cents is not settled. Because of this, the correct amounts in situations 3, 10, 11 and 14, and the program amount in situation 15, can be $1 lower.",
+    "We checked each entry on the program with two households."
+  ],
+  "fixSummary": "No fix date is certain. The first fix is rule 3: early January 2027 is likely, and December 29, 2026 is possible only if every step succeeds at the first try.",
+  "rules": [
+    {
+      "n": 1,
+      "household": "A member also gets SNAP in another household",
+      "program": "Refuses the whole household",
+      "law": [
+        {
+          "text": "Only that member is refused. A resident of a shelter for battered women and children who left a household with the person who abused her can get SNAP in two households.",
+          "cite": "7 CFR 273.3(a)"
+        }
+      ],
+      "examples": [{ "household": "Three people, no income, one of them also gets SNAP elsewhere", "program": "$0", "correct": "$546" }],
+      "hasEntry": true,
+      "entry": [
+        "Leave that member out and enter the size of the others, only if that member has no income, pays none of the household’s costs and gives no money to the others.",
+        "In all other cases: no correct entry. Do not rely on the program’s result.",
+        "For the household of a resident of a shelter for battered women and children: keep the resident, answer the shelter question with yes, and enter only that household’s own income, resources and costs. Do not do this for the household that the resident left; there, leave out the people who moved to the shelter. 7 CFR 273.11(g)"
+      ],
+      "fix": { "work": "Apply the rule to each person.", "date": "Late January 2027 at the earliest" }
+    },
+    {
+      "n": 2,
+      "household": "A worker under 30 hours a week, if the State minimum wage is entered",
+      "program": "Compares weekly pay with 30 times the State wage",
+      "law": [
+        {
+          "text": "The test uses the Federal wage: 30 × $7.25 = $217.50 a week.",
+          "cite": "7 CFR 273.7(b)(1)(vii); 7 USC 2015(d)(2)(E)"
+        }
+      ],
+      "examples": [
+        {
+          "household": "One person, 15 hours and $300 a week (earnings $1,290 a month), rent $900, time limit used, State wage entered as $15.15 (an illustration)",
+          "program": "$0",
+          "correct": "$197"
+        }
+      ],
+      "hasEntry": true,
+      "entry": ["Enter $7.25 as the minimum wage."],
+      "fix": { "work": "Correct the wage test.", "date": "Mid-January 2027 at the earliest" }
+    },
+    {
+      "n": 3,
+      "household": "From March 2026: a household under the expanded limit with income between 185% and 200% of the poverty level",
+      "program": "Uses the old limit of 185%",
+      "law": [
+        {
+          "text": "The limit is 200% from March 1, 2026.",
+          "cite": "Arizona manual, “NA Categorical Eligibility” and “NA 200 Percent of Federal Poverty Level”"
+        }
+      ],
+      "examples": [{ "household": "April 2026, one person, income $2,500, rent $1,500", "program": "$0", "correct": "$24" }],
+      "hasEntry": false,
+      "entry": [],
+      "fix": {
+        "work": "Correct both rules, with the two dates.",
+        "date": "Early January 2027 is likely; December 29, 2026 only if every step succeeds at the first try"
+      }
+    },
+    {
+      "n": 4,
+      "household": "An elderly or disabled person with medical costs above $180 a month who can prove only $35.01 to $180 of them",
+      "program": "Gives no medical deduction",
+      "law": [
+        {
+          "text": "The standard deduction of $145 applies when at least $35.01 is proved.",
+          "cite": "Arizona manual, “NA Medical Expenses and Deduction”, section “Verification”"
+        }
+      ],
+      "examples": [{ "household": "Age 70, income $1,200, rent $300, costs $300, proved $100", "program": "$24", "correct": "$44" }],
+      "hasEntry": true,
+      "entry": [
+        "Enter $180 as the cost and the proved amount as it is.",
+        "If more than $180 but not all is proved: no correct entry. Do not rely on the program’s result."
+      ],
+      "fix": {
+        "work": "Correct the medical deduction. First we must find the date on which this Arizona rule started.",
+        "date": "January 2027 at the earliest"
+      }
+    },
+    {
+      "n": 5,
+      "household": "A parent who pays for the care of a disabled child, when the cost is also a medical cost and is entered in both places",
+      "program": "Deducts the cost twice",
+      "law": [
+        {
+          "text": "The cost counts once. Arizona counts it as a medical cost.",
+          "cite": "7 CFR 273.9(d)(4); Arizona manual, “NA Medical Expenses and Deduction”, section “Medical Assistants”"
+        }
+      ],
+      "examples": [{ "household": "Parent and disabled child, earnings $1,500, rent $300, care $300", "program": "$444", "correct": "$328" }],
+      "hasEntry": true,
+      "entry": [
+        "Enter the cost only as a medical cost, only if the full care cost and all other medical costs that you enter are proved.",
+        "If not: no correct entry. Do not rely on the program’s result."
+      ],
+      "fix": {
+        "work": "Correct the care rule and the medical rule. First we must find the date on which the Arizona medical rule started.",
+        "date": "January 2027 at the earliest"
+      }
+    },
+    {
+      "n": 6,
+      "household": "A worker with the time limit who misses hours for a good reason, such as illness",
+      "program": "Counts the month as not worked",
+      "law": [
+        {
+          "text": "The work requirement is met if the State agency finds a good reason and the absence is temporary.",
+          "cite": "7 CFR 273.24(b)(2)"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Age 30, 20-hour job, ill for one week, 60 hours worked, earnings $600, rent $500, time limit used",
+          "program": "$0",
+          "correct": "$298"
+        }
+      ],
+      "hasEntry": true,
+      "entry": ["Enter the hours that the person would have worked, only if the State agency accepts the reason and the absence is temporary."],
+      "fix": { "work": "Correct the work time limit rule.", "date": "Mid-January 2027 at the earliest" }
+    },
+    {
+      "n": 7,
+      "household": "A household of 18 or more people",
+      "program": "Adds $218 for each person, with no limit",
+      "law": [
+        {
+          "text": "The increase stops at 200% of the four-person amount: $1,789 + 2 × $994 = $3,777.",
+          "cite": "7 USC 2012(u)(2)(I)"
+        },
+        {
+          "text": "The USDA table for fiscal year 2027 states the limit. The USDA table for fiscal year 2026 adds $218 for each person and does not mention the limit."
+        }
+      ],
+      "examples": [{ "household": "18 people, no income", "program": "$3,969", "correct": "$3,777" }],
+      "hasEntry": false,
+      "entry": [],
+      "fix": { "work": "Add the limit.", "date": "No fix date yet" }
+    },
+    {
+      "n": 8,
+      "household": "A household with earnings that do not count, such as those of a high school student under 18",
+      "program": "Takes the 20% earnings deduction on these earnings too",
+      "law": [
+        {
+          "text": "Excluded earnings get no earnings deduction.",
+          "cite": "7 CFR 273.9(c)(7), (d)(2); 7 USC 2014(d)(7), (e)(2)"
+        }
+      ],
+      "examples": [{ "household": "Parent with income of $800, student aged 16 who earns $400", "program": "$392", "correct": "$368" }],
+      "hasEntry": true,
+      "entry": ["Do not enter these earnings, as pay or as an exclusion."],
+      "fix": { "work": "Correct the earnings deduction.", "date": "No fix date yet" }
+    },
+    {
+      "n": 9,
+      "household": "A household with a member who is refused: time limit used, work rules not met, no Social Security number given, ineligible student, ineligible noncitizen",
+      "program": "Refuses the member but pays for the size that is entered",
+      "law": [
+        {
+          "text": "A refused member does not count in the size.",
+          "cite": "7 CFR 273.11(c)(1)(ii), (c)(2)(iv), (c)(3), (d)(3); Arizona manual, “Disqualified NA Participant’s Effect on the NA Benefit Amount”"
+        },
+        {
+          "text": "Arizona does not use the expanded limit when a member is disqualified. The program does not check this.",
+          "cite": "Arizona manual, “NA Categorical Eligibility”"
+        }
+      ],
+      "examples": [
+        { "household": "Two people, no income, one of them has the time limit used and does not work", "program": "$546", "correct": "$298" },
+        { "household": "Two people, one an ineligible noncitizen whose earnings of $1,500 all count", "program": "$248", "correct": "$24" }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Leave the refused member out of the list of people and out of the size, only if all of these are true:",
+        "(1) that member has no income, no resources and no costs, and gives no money to the household;",
+        "(2) the household has three people or fewer with that member;",
+        "(3) the expanded limit is not entered, because Arizona does not use it when a member is disqualified;",
+        "(4) if the member did not meet the work rules, that member is not the head of the household.",
+        "In all other cases: no correct entry. Do not rely on the program’s result."
+      ],
+      "fix": { "work": "Count only the eligible members.", "date": "No fix date yet" }
+    }
+  ],
+  "refusedMember": {
+    "title": "Rule 9: how the income of the refused member counts",
+    "rows": [
+      { "member": "Time limit used, or no Social Security number", "counts": "All but that person’s share", "cite": "7 CFR 273.11(c)(2)" },
+      { "member": "Work rules not met", "counts": "All of it", "cite": "7 CFR 273.11(c)(1)" },
+      { "member": "Ineligible noncitizen", "counts": "All of it, or all but that person’s share. The status decides.", "cite": "7 CFR 273.11(c)(3)" },
+      { "member": "Ineligible student", "counts": "None of it. Money that the student gives to the household counts.", "cite": "7 CFR 273.11(d)(1)" }
+    ],
+    "notes": [
+      "Shelter, care and child support costs that the refused member pays, or that are billed to that member, follow that member’s income: they count in full, or without the member’s share where the income is split. For an ineligible student, only the costs that the household itself pays count. Arizona does not split utility costs.",
+      "The size for the utility allowance follows other rules. Arizona counts some refused members in it. This matters between three and four people."
+    ]
+  },
+  "situations": [
+    {
+      "n": 1,
+      "household": "A self-employed farmer (gross proceeds of $1,000 or more a year) with a farm loss",
+      "law": [{ "text": "The loss reduces other income.", "cite": "7 CFR 273.10(e)(1)(i)(A), 273.11(a)(2)(ii)" }],
+      "examples": [{ "household": "One person, other income $1,000, loss $500", "program": "$60", "correct": "$210" }],
+      "hasEntry": true,
+      "entry": [
+        "Enter the loss as an income exclusion, only if the other income is not from work and is at or under the gross income limit before the loss ($1,696 for one person)."
+      ]
+    },
+    {
+      "n": 2,
+      "household": "A migrant or seasonal farmworker household with little or no income when it applies, whose only income sources are new or have ended",
+      "law": [
+        {
+          "text": "Pay from a new source that comes after the application does not count in the first month, if no more than $25 arrives within 10 days of the application. Pay received earlier in the month counts.",
+          "cite": "7 CFR 273.10(e)(3)"
+        }
+      ],
+      "examples": [
+        {
+          "household": "One person applies on the 5th, $3,000 from a new job due on the 25th",
+          "program": "$0",
+          "correct": "$298",
+          "note": "before the first-month reduction"
+        }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Leave the later pay out, and enter the pay already received this month. Only for the first month and only if the household meets all conditions of this situation and of the law shown."
+      ]
+    },
+    {
+      "n": 3,
+      "household": "A person aged 59 who becomes 60 in the application month, when the expanded limit is not entered",
+      "law": [{ "text": "Only the net income test applies.", "cite": "7 CFR 273.10(e)(2)(i)(D)" }],
+      "examples": [{ "household": "One person, income $1,800, rent $1,500", "program": "$0", "correct": "$32" }],
+      "hasEntry": true,
+      "entry": [
+        "Enter the expanded limit, only if the household qualifies for it, its income is at or under 185% of the poverty level ($2,413 for one person), and its shelter deduction is at or under $744. The household in the example does.",
+        "If not: no correct entry. Do not rely on the program’s result."
+      ]
+    },
+    {
+      "n": 4,
+      "household": "A work exemption ends because of a change that the household does not have to report",
+      "law": [
+        { "text": "The person registers at the next review.", "cite": "7 CFR 273.7(b)(2)(ii)" },
+        { "text": "If the change must be reported, the person registers at that time.", "cite": "7 CFR 273.7(b)(2)(i)" }
+      ],
+      "examples": [{ "household": "One person, no income", "program": "$0", "correct": "$298" }],
+      "hasEntry": true,
+      "entry": ["Enter the person as registered, until the next review."]
+    },
+    {
+      "n": 5,
+      "household": "A training activity missed for a good reason",
+      "law": [{ "text": "A good reason prevents the penalty.", "cite": "7 CFR 273.7(f)(1), (i)" }],
+      "examples": [{ "household": "One person, no income", "program": "$0", "correct": "$298" }],
+      "hasEntry": true,
+      "entry": ["Enter the person as having taken part, only if the State agency accepts the reason."]
+    },
+    {
+      "n": 6,
+      "household": "A full-time student who is not the parent but has parental control over a child under 12, has no spouse in the home, and no parent of the child is in the household",
+      "law": [{ "text": "The student can qualify.", "cite": "7 CFR 273.5(b)(10)(ii)" }],
+      "examples": [
+        {
+          "household": "Aunt who studies and her niece aged 8, no income. The program refuses the aunt. With her left out of the size",
+          "program": "$298",
+          "correct": "$546"
+        }
+      ],
+      "hasEntry": true,
+      "entry": ["Enter the student as a single parent, only if all conditions of this situation are met."]
+    },
+    {
+      "n": 7,
+      "household": "A person who is at least half-time in a regular certificate course at a college that gives degrees",
+      "law": [{ "text": "The person is a student and needs a student exemption.", "cite": "7 CFR 273.5(a)" }],
+      "examples": [{ "household": "One person, no exemption, no income", "program": "$298", "correct": "$0" }],
+      "hasEntry": true,
+      "entry": ["Enter the course as a degree program. Enter the student exemptions as they are."]
+    },
+    {
+      "n": 8,
+      "household": "A newborn without a Social Security number, inside the allowed period",
+      "law": [{ "text": "The child stays eligible.", "cite": "7 CFR 273.6(b)(4)" }],
+      "examples": [{ "household": "The newborn is the only eligible member, no income", "program": "$0", "correct": "$298" }],
+      "hasEntry": true,
+      "entry": [
+        "For the newborn only, enter that the number was not refused. Do this only until the next review or until 6 months after the month of birth, whichever is later. Enter the other members as they are."
+      ]
+    },
+    {
+      "n": 9,
+      "household": "A person barred for an intentional violation, as a fleeing felon or for a drug felony, or a person who lives in an institution",
+      "law": [
+        { "text": "The person is not eligible.", "cite": "7 CFR 273.11(c)(1), (m), (n), 273.1(b)(7)" },
+        { "text": "The State can change the drug felony rule.", "cite": "7 CFR 273.11(m)" },
+        {
+          "text": "Some residents stay eligible, such as those in shelters, treatment centers and group homes.",
+          "cite": "7 CFR 273.1(b)(7)(vi)"
+        }
+      ],
+      "examples": [
+        { "household": "One person, no income", "program": "$298", "correct": "$0" },
+        { "household": "Two people, the barred person has income of $1,000", "program": "$308", "correct": "$60" }
+      ],
+      "hasEntry": false,
+      "entry": []
+    },
+    {
+      "n": 10,
+      "household": "A Power AZ energy payment above $20 a year, received in the application month or the 12 months before it, elderly or disabled member",
+      "law": [
+        {
+          "text": "The payment gives the standard utility allowance: $323 for one to three people, $438 for four or more.",
+          "cite": "7 USC 2014(e)(6)(C)(iv); Arizona manual, “NA Utility Expenses and Allowances”"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Elderly person, income $1,200, rent $500, Power AZ payment $100 a year, pays for two utilities that do not heat or cool",
+          "program": "$46",
+          "correct": "$99"
+        }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Enter the payment as LIHEAP, only if all conditions of this situation are met and the household also pays at least one utility bill that is separate from the rent.",
+        "If all utilities are in the rent: no correct entry. Do not rely on the program’s result."
+      ]
+    },
+    {
+      "n": 11,
+      "household": "A participant in Arizona’s simplified program (AZSNAP) who pays for one utility other than telephone",
+      "law": [
+        {
+          "text": "The household gets the standard utility allowance: $323 for one to three people, $438 for four or more.",
+          "cite": "Arizona manual, “NA Utility Expenses and Allowances”"
+        }
+      ],
+      "examples": [{ "household": "Elderly person, income $1,200, rent $500, pays only for water", "program": "$24", "correct": "$99" }],
+      "hasEntry": false,
+      "entry": []
+    },
+    {
+      "n": 12,
+      "household": "A care bill that includes an education cost",
+      "law": [
+        {
+          "text": "Only the education part is refused. The program refuses the whole bill.",
+          "cite": "Arizona manual, “Dependent Care Expense”"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Parent and child aged 10, earnings $1,500, rent $300, bill $500, of which $200 is for education",
+          "program": "$248",
+          "correct": "$338"
+        }
+      ],
+      "hasEntry": true,
+      "entry": ["Enter only the part that is not for education."]
+    },
+    {
+      "n": 13,
+      "household": "Travel to the care provider",
+      "law": [
+        {
+          "text": "A travel amount of 20% of the care cost is added.",
+          "cite": "7 CFR 273.9(d)(4)(ii); Arizona manual, “Dependent Care Expense”"
+        }
+      ],
+      "examples": [
+        { "household": "Parent and child aged 10, earnings $1,500, rent $300, care cost $300", "program": "$338", "correct": "$356" }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Add 20% to the allowed care cost, only if the household pays for the travel, proves it, claims the travel amount and does not live with the care provider."
+      ]
+    },
+    {
+      "n": 14,
+      "household": "Two care providers",
+      "law": [{ "text": "Both costs count.", "cite": "7 CFR 273.9(d)(4)" }],
+      "examples": [
+        { "household": "Parent and child aged 10, earnings $1,500, rent $300, $300 to each provider", "program": "$338", "correct": "$460" }
+      ],
+      "hasEntry": true,
+      "entry": ["Add the two costs together, only if both are allowed and proved."]
+    },
+    {
+      "n": 15,
+      "household": "A payment under State law covers the full heating bill, no elderly or disabled member",
+      "law": [
+        {
+          "text": "The covered bill does not count as a cost, and the payment counts as income.",
+          "cite": "7 USC 2014(k)(4); USDA memo of August 29, 2025"
+        },
+        { "text": "Arizona asks for a heating cost above the payment." },
+        {
+          "text": "LIHEAP and HUD payments are not payments under State law.",
+          "cite": "USDA questions and answers of May 8, 2026"
+        },
+        {
+          "text": "A one-time State payment to repair or replace a heating or cooling device is not income.",
+          "cite": "7 USC 2014(d)(11)(B)"
+        },
+        { "text": "We did not check whether Arizona has such a State program." }
+      ],
+      "examples": [
+        {
+          "household": "One person, income $1,200, rent $700, a State payment of $50 covers the heating bill",
+          "program": "$159",
+          "correct": "$39"
+        }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Do not enter the heating bill, and enter the payment as income, only if the household pays no part of a heating or cooling bill."
+      ]
+    }
+  ],
+  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 15 has a fix date yet.",
+  "readings": [
+    {
+      "point": "Work time limit at age 65. The law says “over 65”; the USDA memo says 65 and older.",
+      "cite": "7 USC 2015(o)(3)(A)",
+      "household": "One person aged 65, no work, no income, time limit used",
+      "program": "$298",
+      "other": "$0"
+    },
+    {
+      "point": "Medical costs above $180 a month, of which more than $180 but not all is proved.",
+      "cite": "7 CFR 273.2(f)(3)(ii); Arizona manual, “NA Medical Expenses and Deduction”",
+      "household": "Age 70, income $1,200, rent $300, costs $400, proved $250",
+      "program": "Gives no medical deduction: $24",
+      "other": "$65, if only the unproved part is dropped. $44, if the standard deduction applies"
+    },
+    {
+      "point": "Four-person maximum of $994.",
+      "cite": "7 USC 2012(u)(3)(C)",
+      "program": "Uses the USDA table",
+      "other": "Not known. The law adjusts the 2025 amount for prices, and we do not have a source for that amount yet"
+    },
+    {
+      "point": "Amount for each added person in a household of 10 to 17.",
+      "cite": "7 USC 2012(u)(2)(I)",
+      "program": "$218, as USDA publishes it: 17 people get $3,751",
+      "other": "$218.68: 17 people get $3,757"
+    }
+  ],
+  "openReadings": "Also open, without a worked example: a LIHEAP payment of exactly $20; LIHEAP when the rent includes all utilities; how cents are rounded; farm workers with a contract that starts within 30 days; the 185% limit from the table or from the formula.",
+  "moreGaps": [
+    { "text": "A household with a member on strike.", "cite": "7 CFR 273.1(e)" },
+    { "text": "Care by a relative who lives in the same household.", "cite": "7 CFR 273.9(d)(4)" },
+    { "text": "Care costs that are not proved." },
+    { "text": "Meals that the household gives to an attendant.", "cite": "7 CFR 273.9(d)(3)(x)" },
+    { "text": "Medical costs of a former member.", "cite": "7 CFR 273.9(d)(3)(ii)" },
+    { "text": "Medical costs that change by $25 or less at a review." },
+    { "text": "A first month that is also the only month and gives less than $10." },
+    {
+      "text": "Three or more people with a result of $0: the State must refuse the household or approve it without payment. The program does not show which.",
+      "cite": "7 CFR 273.10(e)(2)(iii)"
+    },
+    { "text": "A household whose head does not meet the work rules: the State may refuse the whole household.", "cite": "7 CFR 273.7(f)(5)" },
+    {
+      "text": "People refused under another program’s penalty, for child support reasons or for certain crimes.",
+      "cite": "7 CFR 273.11(k), (o) to (q), (s)"
+    },
+    { "text": "The separate household rule for an elderly and disabled person who lives with others (165% limit)." },
+    { "text": "Wages from a work supplementation program." },
+    { "text": "The real utility cost when only one utility is paid." },
+    { "text": "The start date of medical costs for a person who gets SSI." }
+  ]
+}
