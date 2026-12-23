@@ -17,7 +17,7 @@ describe("tariff paper wrapper", () => {
       screen.getByRole("heading", { level: 1, name: /Executable tariff law/ }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Revision 3 · 2026-08-25 · Max Ghenis/),
+      screen.getByText(/Revision 4 · 2026-12-02 · Max Ghenis/),
     ).toBeInTheDocument();
     const iframe = screen.getByTitle(/manuscript/);
     expect(iframe).toHaveAttribute(
@@ -113,7 +113,7 @@ describe("tariff paper wrapper", () => {
 
   it("ships the pinned PDF render, not a stale blob", () => {
     // PINNED_PDF_SHA256 lives beside PAPER_VERSION in page.tsx so the
-    // pair is bumped as one tuple (pin of tariff-rules-paper@1dc3481
+    // pair is bumped as one tuple (pin of tariff-rules-paper@68962a0
     // build/paper.pdf). A forgotten PDF copy fails closed here; r3b
     // shipped a stale blob precisely because nothing checked this.
     const pdf = readFileSync(
