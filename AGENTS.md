@@ -177,6 +177,11 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   says its counts are being refreshed). A bundle's page opens in the same
   count. The old
   `?tab=bundles` links and the old `/ops/bundles/<id>` address only redirect.
+- **Known differences from the law** (`src/data/known-differences/<bundle>.json`,
+  one file per program, listed in `src/lib/axiom/known-differences.ts`): a
+  reviewed list, not collected. `/ops/known-differences/<bundle id>` renders
+  it, and the bundle's page in the Program coverage tab links to it. Change an
+  amount, condition or citation only from a new review, and set `checkedOn`.
 - **Everything executable** (packages, graphs, calculate): the hosted
   axiom-api via `src/lib/axiom/runtime/api.ts`, server-side only.
 

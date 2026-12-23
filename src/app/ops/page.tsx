@@ -13,6 +13,7 @@ import { getPipelineAttempts } from "@/lib/axiom/encoding-pipeline-data";
 import { busiestRoots, LEGACY_OPS_TABS, opsHref, sharedOpsParams, subdivisionsOf } from "@/lib/axiom/ops-href";
 import { attemptJurisdiction, parseScope } from "@/lib/axiom/encoding-pipeline-insights";
 import { loadFlow, parsePopulation, parseWindow } from "@/lib/axiom/pipeline-flow-data";
+import { knownDifferencesHref } from "@/lib/axiom/known-differences";
 import { bundleCount } from "@/lib/axiom/program-bundles";
 import { getProgramBundle, readBundleSummaries } from "@/lib/axiom/program-bundles-data";
 import { getCorpusView } from "@/lib/axiom/corpus-releases";
@@ -117,6 +118,7 @@ export default async function OpsPage({ searchParams }: { searchParams?: Promise
             available={bundle.available}
             referenceMs={referenceMs}
             initialCount={count}
+            differencesHref={validBundle && knownDifferencesHref(validBundle)}
           />
         ) : bundles.length ? (
           <BundleOverview bundles={bundles} initialProgram={one(params.program) ?? undefined} initialCount={count} referenceMs={referenceMs} />

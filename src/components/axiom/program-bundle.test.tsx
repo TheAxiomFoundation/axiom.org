@@ -153,6 +153,15 @@ const documents = [
 ];
 
 describe("ProgramBundle", () => {
+  it("links to the program's known differences from the law when it has a list", () => {
+    const { rerender } = render(<ProgramBundle bundle={withParts} documents={documents} available referenceMs={NOW} />);
+    expect(screen.queryByRole("link", { name: "Known differences from the law" })).toBeNull();
+    rerender(
+      <ProgramBundle bundle={withParts} documents={documents} available referenceMs={NOW} differencesHref="/ops/known-differences/us-az/snap" />
+    );
+    expect(screen.getByRole("link", { name: "Known differences from the law" })).toHaveAttribute("href", "/ops/known-differences/us-az/snap");
+  });
+
   const withParts = { ...bundle, parts: ["Income", "Deductions", "Benefit determination"] };
 
   it("counts documents in both tiers by default, a row per part, each cell its own share", () => {
