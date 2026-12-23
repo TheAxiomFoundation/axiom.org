@@ -30,6 +30,7 @@ describe("Encoding scale planning page", () => {
       screen.getByRole("heading", { name: "Cloud scaling" })
     ).toBeInTheDocument();
     expect(screen.getAllByText("4,103").length).toBeGreaterThan(0);
+    expect(screen.getByText("Module census accessed July 10, 2026.").closest("dd")).toHaveTextContent("July 11, 2026");
     expect(screen.getAllByText("$0.437/module").length).toBeGreaterThan(0);
     expect(screen.getAllByText("[M]").length).toBeGreaterThan(0);
     expect(screen.getAllByText("[D]").length).toBeGreaterThan(0);

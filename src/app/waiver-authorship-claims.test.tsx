@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
+import { htmlCopy } from '@/test/claim-copy'
 
 vi.mock('next/link', () => ({
   default: ({ children, href, ...props }: any) => <a href={href} {...props}>{children}</a>,
@@ -11,12 +12,13 @@ import AboutPage from '@/app/about/page'
 import ValidationPage from '@/app/validation/page'
 import VerifyPage from '@/app/verify/page'
 import ReceiptsPage from '@/app/receipts/page'
+import OverviewPage from '@/app/overview/page'
 import { EncodedLawSection } from '@/components/landing/encoded-law-section'
 import { EncoderSection } from '@/components/landing/encoder-section'
 import { PlanningModelPage } from '@/components/ops/planning-model-page'
 
 // Two facts the copy must not contradict, both read from code on 2026-10-03.
-// - CI skips the tests of waived modules. rulespec-us known-validation-gaps.yaml
+// - CI does not hold waived modules to their tests. rulespec-us known-validation-gaps.yaml
 //   (2066cef61, 2026-10-02) lists 1,940 modules with an active waiver, and
 //   the shared workflow rulespec-us pins (TheAxiomFoundation/.github
 //   validate-rulespec.yml@df2dfb53) skips them in "Validate RuleSpec YAML",
@@ -37,6 +39,7 @@ const RENDERED = [
   ['/validation', () => render(<ValidationPage />)],
   ['/verify', () => render(<VerifyPage />)],
   ['/receipts', () => render(<ReceiptsPage />)],
+  ['/overview', () => render(<OverviewPage />)],
   ['/ (encoded law section)', () => render(<EncodedLawSection />)],
   ['/ (encoder section)', () => render(<EncoderSection />)],
   ['/ops/planning', () => render(<PlanningModelPage />)],
@@ -153,9 +156,18 @@ function expectNoUniversalClaims(text: string) {
   expect(universalClaims(text)).toEqual([])
 }
 
+// A sentence that says a draft must compile and pass its tests to merge makes
+// the waiver exception itself, whatever its subject ("A draft", "Each draft").
+function unqualifiedMergeClaims(text: string) {
+  return sentences(text).filter(
+    (sentence) => /\bmust compile and pass\b/i.test(sentence) && !WAIVER_EXCEPTION.test(sentence),
+  )
+}
+
 // A backstop: a page that says merging requires passing tests, or that CI
 // runs the companion tests, names the public waiver list somewhere.
 function expectWaiverDisclosure(text: string) {
+  expect(unqualifiedMergeClaims(text)).toEqual([])
   const claimsGate =
     /must compile and pass/i.test(text) ||
     /\bwe validate compil/i.test(text) ||
@@ -270,10 +282,29 @@ describe('waiver and encoder-authorship claims', () => {
   it('/verify lists the validation waivers as an open issue with their count', () => {
     const text = renderedText(() => render(<VerifyPage />))
 
-    expect(text).toMatch(/1,940 US modules on a public waiver list/)
-    expect(text).toMatch(/they hold 23,735 of our 34,810 US rules/)
+    expect(text).toMatch(/1,930 US modules on a public waiver list/)
+    expect(text).toMatch(/they hold 23,735 of our 36,004 US rules/)
+    expect(text).toMatch(/all 1,930 still failed validation and 563 also failed their companion tests/)
     expect(text).toMatch(/Each waiver names an owner, an issue, and an expiry date/)
-    expect(text).toMatch(/all 1,940 expire on December 21, 2026/)
+    expect(text).toMatch(/all 1,930 expire on March 8, 2027/)
+    expect(text).toMatch(/we have since extended that date/)
+  })
+
+  // The downloadable PDF is rendered from this file (pdf/overview/README.md).
+  it('the overview PDF print source claims no universal testing or encoder authorship', () => {
+    const text = htmlCopy(readFileSync(join(process.cwd(), 'pdf/overview/axiom-overview.html'), 'utf8'))
+    expectNoUniversalClaims(text)
+    expectWaiverDisclosure(text)
+  })
+
+  it('keeps the size of the waiver list next to the merge claim on /overview and in its PDF', () => {
+    // One card or list step: [^\n] keeps the match inside a single block.
+    const count = /must compile and pass[^\n]{0,120}\bpublic waiver list\b[^\n]{0,60}\bcovered 23,735 of our 36,004 US rules/
+    const pdfCountAndStamp = /must compile and pass[^\n]{0,120}\bpublic waiver list\b[^\n]{0,60}\bcovered 23,735 of our 36,004 US rules on December 14, 2026 \(rulespec-us 309e9d9\)/
+    expect(renderedText(() => render(<OverviewPage />))).toMatch(count)
+    expect(htmlCopy(readFileSync(join(process.cwd(), 'pdf/overview/axiom-overview.html'), 'utf8'))).toMatch(pdfCountAndStamp)
+    const stamp = 'As of December 14, 2026: rulespec-us 309e9d9, axiom-oracles 820f9e0 (oracle-data).'
+    expect(renderedText(() => render(<OverviewPage />))).toContain(stamp)
   })
 
   it('/receipts says how many US rules the encoder wrote', () => {

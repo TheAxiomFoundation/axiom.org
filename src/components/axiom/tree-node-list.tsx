@@ -1,6 +1,7 @@
 "use client";
 
 import type { TreeNode } from "@/lib/tree-data";
+import { OutageNote } from "@/components/unavailable/outage-note";
 
 interface TreeNodeListProps {
   nodes: TreeNode[];
@@ -30,13 +31,13 @@ export function TreeNodeList({
   }
 
   if (error) {
+    // The error text (a fetch failure, an API sentence) stays out of view;
+    // an outage reads as one calm line, as on every other surface.
     return (
-      <div
-        role="alert"
-        className="p-4 bg-[rgba(196,61,61,0.08)] border border-[rgba(196,61,61,0.2)] rounded-md text-sm text-[var(--color-error)]"
-      >
-        {error}
-      </div>
+      <OutageNote
+        className="p-4 bg-[var(--color-paper-elevated)] border border-[var(--color-rule)] rounded-md text-sm text-[var(--color-ink-secondary)]"
+        error={error}
+      />
     );
   }
 

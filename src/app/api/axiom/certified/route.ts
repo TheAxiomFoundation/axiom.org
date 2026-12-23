@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { runtimeProxyGet } from "@/lib/axiom/runtime/api";
+import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 /** Certification-ledger passthrough: identity, vintage and entries,
  *  paginated by optional integer limit/offset. */
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   const params = new URL(request.url).searchParams;
   const query = new URLSearchParams();
   for (const name of ["limit", "offset"]) {
@@ -26,3 +27,6 @@ export async function GET(request: Request) {
     headers: { "cache-control": "public, max-age=300" },
   });
 }
+
+/** A browser opening this address on a failure gets the unavailable screen. */
+export const GET = withBrowserOutagePage(handleGet);

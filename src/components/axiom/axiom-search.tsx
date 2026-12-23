@@ -140,6 +140,9 @@ function Snippet({ html }: { html: string }) {
   );
 }
 
+const SEARCH_UNAVAILABLE =
+  "We’re doing some maintenance. Please try again in a few minutes.";
+
 export function AxiomSearch({ jurisdiction, initialQuery }: AxiomSearchProps) {
   const [query, setQuery] = useState(initialQuery ?? "");
   const [docType, setDocType] = useState<DocTypeFilter>("all");
@@ -192,7 +195,10 @@ export function AxiomSearch({ jurisdiction, initialQuery }: AxiomSearchProps) {
       } catch (err) {
         if (token !== inflightToken.current) return;
         setResults(EMPTY_RESULTS);
-        setError(err instanceof Error ? err.message : "Search failed");
+        // A fetch failure's text ("Failed to fetch", an API sentence) is
+        // not for the visitor: an outage reads as one calm sentence.
+        console.warn("[axiom] search failed", err);
+        setError(SEARCH_UNAVAILABLE);
       } finally {
         if (token === inflightToken.current) setLoading(false);
       }

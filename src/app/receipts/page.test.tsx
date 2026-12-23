@@ -43,7 +43,9 @@ describe("receipts evidence page", () => {
     expect(hrefs).toContain("/api/axiom/certified");
     expect(screen.getByText(/That ledger is empty/)).toBeInTheDocument();
     expect(screen.queryByText(/certifies itself|grants it by hand|not granted/)).not.toBeInTheDocument();
-    // The ledger admits human-attested entries; the row must say so.
-    expect(screen.getByText(/attested by a human signature/)).toBeInTheDocument();
+    // Each ledger entry carries an evidence mode, computed or attested.
+    // Neither means a person signed it, so the row must not say so.
+    expect(screen.getByText(/records its evidence mode, computed or attested/)).toBeInTheDocument();
+    expect(screen.queryByText(/human signature|human-signed|signed by a/i)).not.toBeInTheDocument();
   });
 });

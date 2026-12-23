@@ -5,10 +5,12 @@ import {
   getRecentCorpusScopes,
   groupRecentScopes,
   ingestPlace,
+  readSupabaseRows,
   versionDate,
   supabaseRestUrl,
   type SupabaseRestConfig,
 } from "./corpus-status";
+import { resetOpsLive } from "@/lib/axiom/ops-live";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -21,6 +23,25 @@ function stubSupabaseEnv() {
 }
 
 describe("corpus status helpers", () => {
+  it("sends project key headers on status reads", async () => {
+    for (const anonKey of ["header.payload.sig", "sb_publishable_test"]) {
+      const fetchMock = vi.fn<typeof fetch>(async () => new Response("[]"));
+      vi.stubGlobal("fetch", fetchMock);
+      await readSupabaseRows({ url: "https://db.example", anonKey }, "encodings", "encoding_runs", {});
+      expect(fetchMock.mock.calls[0][1]?.headers).toEqual({
+        apikey: anonKey,
+        ...(anonKey === "header.payload.sig" && { Authorization: `Bearer ${anonKey}` }),
+        "Accept-Profile": "encodings",
+      });
+    }
+  });
+
+  it("redacts publishable keys without a bearer prefix", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("apikey: sb_publishable_test")));
+    const config = { url: "https://db.example", anonKey: "sb_publishable_test" };
+    await expect(readSupabaseRows(config, "encodings", "encoding_runs", {})).rejects.toThrow("apikey: [redacted]");
+  });
+
   it("builds schema REST URLs for Supabase status reads", () => {
     const config: SupabaseRestConfig = {
       url: "https://example.supabase.co",
@@ -98,6 +119,7 @@ describe("getEncodingStatus", () => {
       "current_provisions",
       "encoding_runs",
       "live_encoding_runs",
+      "live_encoding_runs",
     ]);
     expect(status.value?.latest_runs.map((run) => run.id)).toEqual([
       "enc-1",
@@ -106,6 +128,7 @@ describe("getEncodingStatus", () => {
     // Live runs surface, and their citations resolve labels via the
     // provisions-heading fallback (the navigation node's label is blank).
     expect(status.value?.live_runs).toHaveLength(1);
+    expect(status.value?.live_runs[0]?.status).toBe("failed");
     expect(status.value?.live_runs[0]?.runner?.reported_via).toBe(
       "public_ingest"
     );
@@ -259,8 +282,11 @@ describe("getEncodingStatus", () => {
     expect(status.error).not.toContain("access-key");
     expect(status.error).not.toContain("abc123");
 
+    resetOpsLive();
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject("Bearer thrown-string-token")));
-    expect((await getEncodingStatus()).error).toBe("Bearer [redacted]");
+    const thrown = (await getEncodingStatus()).error;
+    expect(thrown).toContain("Bearer [redacted]");
+    expect(thrown).not.toContain("thrown-string-token");
   });
 });
 
@@ -328,6 +354,15 @@ function mockSupabaseFetch(input: RequestInfo | URL) {
     }
 
     if (url.pathname.endsWith("/live_encoding_runs")) {
+      // The two reads straddle a finish. Preserve the terminal state.
+      if (url.searchParams.has("status")) {
+        return Promise.resolve(jsonResponse([{
+          id: "live-1",
+          status: "running",
+          started_at: "2026-05-03T12:30:00.000Z",
+          last_heartbeat_at: "2026-05-03T12:30:59.000Z",
+        }]));
+      }
       return Promise.resolve(
         jsonResponse([
           {

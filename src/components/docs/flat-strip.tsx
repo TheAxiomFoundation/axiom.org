@@ -16,7 +16,7 @@
 // and never blocks apply, so its chip stays unticked. Comparisons never run
 // inside the encoder, so compare has no chip in the loop: it hangs off the
 // compile seal, beside the caption that scopes it. § 2017 runs through the
-// strip and CI skipped that module's checks, so the waiver line sits under
+// strip and CI waived that module's checks, so the waiver line sits under
 // the figure, inside what the fullscreen button enlarges.
 //
 // The stations share one internal system: header OUTSIDE on a common
@@ -26,6 +26,8 @@
 // snap_allotment — runs the whole way.
 
 import { useCallback, useRef } from "react";
+import { AsOf } from "@/components/as-of";
+import { OCTOBER_WAIVERS } from "@/lib/verification-evidence";
 
 const INK = "var(--color-ink)";
 const WAX = "var(--color-accent)";
@@ -113,7 +115,8 @@ export function FlatStrip() {
       <p className="mt-5 mb-0 max-w-[720px] font-body text-[0.88rem] leading-relaxed text-[var(--color-ink-secondary)]">
         One provision, encoded — an illustration. On October 2, 2026 the
         published § 2017(a) module was one of 1,940 rulespec-us modules on the
-        validation waiver list, whose checks CI skipped.
+        validation waiver list, whose checks CI waived.
+        {" "}<AsOf>{OCTOBER_WAIVERS}</AsOf>
       </p>
     </div>
   );
@@ -158,7 +161,7 @@ function Strip({ onFullscreen }: { onFullscreen: () => void }) {
         className="lsk"
         viewBox="0 96 1420 368"
         role="img"
-        aria-label="The Axiom pipeline as five equal stations. The intake: scraping pipelines (eCFR, USLM, state codes, laws-lois) fill the database — nothing ever leaves. The corpus, word for word, with § 2017 pulled forward. One provision at a time feeds the encoding loop, where encoders draft (30 per centum becomes 0.30) and the run and checks validators send failing drafts back. The encoder applies a draft only once it compiles and passes its own tests. The AI review's score does not block apply. The RuleSpec snap_allotment plugs into the rules graph — tfp and income feed it, benefit flows out — which compiles into a program artifact, powering the chatbot, dashboards, and APIs. Programs are compared through their outputs later, where another calculator covers them. On October 2, 2026 the published § 2017(a) module was one of 1,940 rulespec-us modules on the validation waiver list, whose checks CI skipped."
+        aria-label="The Axiom pipeline as five equal stations. The intake: scraping pipelines (eCFR, USLM, state codes, laws-lois) fill the database — nothing ever leaves. The corpus, word for word, with § 2017 pulled forward. One provision at a time feeds the encoding loop, where encoders draft (30 per centum becomes 0.30) and the run and checks validators send failing drafts back. The encoder applies a draft only once it compiles and passes its own tests. The AI review's score does not block apply. The RuleSpec snap_allotment plugs into the rules graph — tfp and income feed it, benefit flows out — which compiles into a program artifact, powering the chatbot, dashboards, and APIs. Programs are compared through their outputs later, where another calculator covers them. On October 2, 2026 the published § 2017(a) module was one of 1,940 rulespec-us modules on the validation waiver list, whose checks CI waived."
       >
         {/* ── THE INTAKE ── */}
         <Station x={IN} title="the intake" sub="hundreds of official sources">

@@ -5,6 +5,7 @@ import { agentBrief, citationLanes } from "@/lib/axiom/pipeline-flow";
 import { getCitationEvents, getPipelineEvents } from "@/lib/axiom/pipeline-events-data";
 import { getAcceptedHeadline, loadAccepted, loadFlow, parsePopulation, parseWindow } from "@/lib/axiom/pipeline-flow-data";
 import { SITE_URL } from "@/lib/urls";
+import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export const dynamic = "force-dynamic";
  * `pop` (all, runs, prs, modules: which cases the line counts) narrow it.
  * The accepted count ignores them: it is the whole history, every case.
  */
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const headers = { "Cache-Control": "no-store" };
 
@@ -55,3 +56,6 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ ...model, accepted, origin, error }, { headers });
 }
 /* v8 ignore stop */
+
+/** A browser opening this address on a failure gets the unavailable screen. */
+export const GET = withBrowserOutagePage(handleGet);

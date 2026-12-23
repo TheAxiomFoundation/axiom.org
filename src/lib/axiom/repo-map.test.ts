@@ -292,18 +292,18 @@ describe("gitHubApiHeaders", () => {
     process.env.GH_TOKEN = original.GH_TOKEN;
   });
 
-  it("sends only the Accept header when no token is configured", () => {
+  it("sends only the Accept header when no token is configured", async () => {
     delete process.env.GITHUB_TOKEN;
     delete process.env.GH_TOKEN;
-    expect(gitHubApiHeaders()).toEqual({
+    expect(await gitHubApiHeaders()).toEqual({
       Accept: "application/vnd.github+json",
     });
   });
 
-  it("authenticates when a token is configured", () => {
+  it("authenticates when a token is configured", async () => {
     delete process.env.GH_TOKEN;
     process.env.GITHUB_TOKEN = "secret-token";
-    expect(gitHubApiHeaders()).toEqual({
+    expect(await gitHubApiHeaders()).toEqual({
       Accept: "application/vnd.github+json",
       Authorization: "Bearer secret-token",
     });

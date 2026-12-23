@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Reveal } from "@/components/landing/reveal";
 import { SITE_URL } from "@/lib/urls";
+import { AsOf } from "@/components/as-of";
+import { LEDGER_AS_OF, MANIFESTS_AS_OF, WAIVER_JOIN_AS_OF } from "@/lib/verification-evidence";
 
 export const metadata: Metadata = {
   title: "Receipts — Axiom Foundation",
@@ -36,6 +38,7 @@ const receipts = [
   },
   {
     name: "Encodings",
+    asOf: WAIVER_JOIN_AS_OF,
     what:
       "Every rule cites the provision of law it encodes, and modules carry companion tests. CI runs a module's tests unless it sits on a public waiver list: 1,940 rulespec-us modules carried an active validation waiver on October 2, 2026, and they hold 23,735 of our 34,810 US rules (rule counts as of September 28). The repositories are the receipt: the citations, the tests, the waiver list, and their history are public.",
     href: "https://github.com/TheAxiomFoundation/rulespec-us",
@@ -50,8 +53,9 @@ const receipts = [
   },
   {
     name: "Certification",
+    asOf: LEDGER_AS_OF,
     what:
-      "A program certifies only when axiom-oracles computes all four premises — conformant, exercised, closed, executable — true with zero open defects, and no flag is set by hand. None passes yet. The API serves a rule as certified only when it is in the certified ledger, where every entry names its claim — computed by a verifier, or attested by a human signature — and pins its evidence. That ledger is empty. The emptiness is the credibility.",
+      "A program certifies only when axiom-oracles computes all four premises — conformant, exercised, closed, executable — true with zero open defects, and no flag is set by hand. None passes yet. The API serves a rule as certified only when it is in the certified ledger, where every entry records its evidence mode, computed or attested, and pins its evidence. That ledger is empty. The emptiness is the credibility.",
     href: "/api/axiom/certified",
     label: "the certified ledger",
   },
@@ -102,6 +106,7 @@ export default function ReceiptsPage() {
                 </div>
                 <p className="m-0 font-body text-[0.95rem] leading-relaxed text-[var(--color-ink-secondary)]">
                   {item.what}
+                  <AsOf>{item.asOf}</AsOf>
                 </p>
               </div>
             ))}
@@ -116,6 +121,7 @@ export default function ReceiptsPage() {
             matched a signed manifest that names the encoder&apos;s apply step.
             About 15,300 more (mostly the generated US tariff schedule) were
             signed in by manual attestation, and their manifests name no model.
+            <AsOf>{MANIFESTS_AS_OF}</AsOf>
           </p>
         </Reveal>
       </div>

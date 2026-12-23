@@ -11,6 +11,8 @@ const navigation = vi.hoisted(() => ({ total: 0 }) as FakeNavigationIndex);
 // The request headers the page reads, as Next hands them over.
 const incoming = vi.hoisted(() => ({ headers: new Headers() }));
 
+// The corpus reads go through the Data Cache in the app; here they run directly.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn }));
 vi.mock("@/lib/supabase", async (importOriginal) => {
   const { fakeEmptyClient, fakeNavigationCorpus } = await import(
     "@/test/navigation-index-fake"
@@ -427,7 +429,7 @@ describe("v2 browse page past its last page", () => {
     render(await visit("/us/statute/26?page=1"));
 
     expect(screen.getByTestId("browse-unavailable")).toHaveTextContent(
-      "Navigation data is temporarily unavailable"
+      "We’re doing some maintenance"
     );
     expect(redirect).not.toHaveBeenCalled();
   });

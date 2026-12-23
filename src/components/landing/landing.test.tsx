@@ -60,6 +60,8 @@ describe('Landing sections', () => {
 
   it('renders the encoder section with the journey film', () => {
     render(<EncoderSection />)
+    const stamp = screen.getByText('As of September 14, 2026: rulespec-us 647a064, test case 1 in us/statutes/7/2017/a.test.yaml.')
+    expect(stamp.closest('figure')).toHaveTextContent('$182')
     expect(
       screen.getByRole('heading', { name: /how a statute gets encoded/i }),
     ).toBeInTheDocument()

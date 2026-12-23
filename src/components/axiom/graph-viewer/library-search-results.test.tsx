@@ -33,5 +33,7 @@ it('bounds initial rendering for broad queries instead of mounting every match',
  render(<LibrarySearchResults query="wide query" local={local} onPick={vi.fn()}/>);
  expect(screen.getAllByRole('button',{name:/Matching rule/})).toHaveLength(12);
  fireEvent.click(screen.getByRole('button',{name:'Show 988 more'}));
- expect(screen.getAllByRole('button',{name:/Matching rule/})).toHaveLength(1000);
+ // By text, not role: computing 1,000 accessible names in jsdom took most of
+ // the 20-second limit in CI.
+ expect(screen.getAllByText(/^Matching rule/)).toHaveLength(1000);
 });

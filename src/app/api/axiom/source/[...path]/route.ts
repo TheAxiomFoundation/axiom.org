@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { getSectionPageData, refsForChunk } from "@/lib/axiom/section-page";
 import { sourceDisplayHeading, type WorkspaceSource } from "@/lib/axiom/workspace-source";
 import { arizonaSource } from "@/lib/axiom/arizona-source";
+import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
-export async function GET(_request: Request, { params }: { params: Promise<{ path: string[] }> }) {
+async function handleGet(_request: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
   if (path.length < 3 || path.length > 30) return NextResponse.json({ error: "Invalid provision path" }, { status: 400 });
   try {
@@ -31,3 +32,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pat
     return NextResponse.json({ error: "Could not load the source. Please try again." }, { status: 503 });
   }
 }
+
+/** A browser opening this address on a failure gets the unavailable screen. */
+export const GET = withBrowserOutagePage(handleGet);

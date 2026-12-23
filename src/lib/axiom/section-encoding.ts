@@ -800,12 +800,19 @@ export async function getSectionEncoding(
     );
   }
 
-  // Mirror miss (not yet synced, or query failure): legacy path —
-  // encoding_runs content / GitHub raw walk-up, plus descendant
-  // fetches from GitHub.
+  // Mirror miss: legacy path — encoding_runs content, plus descendant
+  // files listed from GitHub. The GitHub listing runs only when the
+  // mirror query FAILED (mirror === null). A mirror that answered with no
+  // rows is the authoritative "nothing encoded here" for the live-synced
+  // repos, and that is most corpus pages: listing GitHub for each of them
+  // made every crawled law page a REST call against the site's GitHub
+  // credential (this read runs inside unstable_cache, where Next's fetch
+  // cache is off).
   const [primary, repoDescendants] = await Promise.all([
     getRuleEncoding(rootId).catch(() => null),
-    findEncodedDescendants(citationPath).catch(() => [] as EncodedFile[]),
+    mirror === null
+      ? findEncodedDescendants(citationPath).catch(() => [] as EncodedFile[])
+      : Promise.resolve([] as EncodedFile[]),
   ]);
   const limited = repoDescendants.slice(0, MAX_SECTION_FILES);
   if (limited.length === 0) return emptyResult(primary, citationPath);

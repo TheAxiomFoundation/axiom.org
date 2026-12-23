@@ -43,7 +43,7 @@
  */
 
 import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from "../src/lib/supabase-client.ts";
 import yaml from "js-yaml";
 import { moduleLedger, programIndex, tagPrograms } from "../src/lib/axiom/accepted-modules.ts";
 import { attemptEvents, caseIndex, issueEvents } from "../src/lib/axiom/pipeline-events.ts";

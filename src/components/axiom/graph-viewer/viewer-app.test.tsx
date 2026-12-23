@@ -1336,7 +1336,9 @@ it("cannot calculate after a same-ID package switch fails to load the new graph"
   vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(9));
   vi.mocked(fetchProgramGraph).mockRejectedValueOnce(new Error("New York graph request failed"));
   fireEvent.change(programs, { target: { value: "us-ny/snap" } });
-  await screen.findByText(/New York graph request failed/);
+  // The raw error stays in the console; the visitor reads a plain sentence.
+  await screen.findByText("This could not be shown. Please try again.");
+  expect(screen.queryByText(/New York graph request failed/)).toBeNull();
 
   const run = screen.queryByRole("button", { name: "Run scenario" });
   if (run) await act(async () => fireEvent.click(run));

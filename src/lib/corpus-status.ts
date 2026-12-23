@@ -2,6 +2,22 @@ import { availableGraphCitations } from "@/lib/axiom/ops-graph-availability";
 import { corpusLookupPathsForCitation } from "@/lib/axiom/ops-citations";
 import { ownLevelName } from "@/lib/axiom/jurisdiction-names";
 import { NAVIGATION_NODES_VIEW } from "@/lib/axiom/navigation-index/table";
+import { CAPACITY_HEARTBEAT_WINDOW_MS } from "@/lib/ingest-capacity";
+import { supabaseHeaders } from "@/lib/supabase-headers";
+import {
+  DB_UNREACHABLE,
+  dbSkipped,
+  isUnreachableStatus,
+  markDbUnreachable,
+  noteDbAnswered,
+  noteDbTimeout,
+  OPS_DB_TIMEOUT_MS,
+} from "@/lib/axiom/ops-live";
+
+/** The database answered with an error (a missing table, a bad query). */
+class SupabaseAnswered extends Error {}
+/** The database did not answer; the message starts with DB_UNREACHABLE. */
+class SupabaseUnreachable extends Error {}
 
 const STATUS_REVALIDATE_SECONDS = 300;
 
@@ -115,11 +131,25 @@ async function readEncodingStatusFromSupabase(
   }
 
   const fetchOptions: SupabaseFetchOptions = { fresh: options.fresh };
-  const liveWindowStart = new Date(
-    Date.now() - LIVE_RUN_WINDOW_HOURS * 60 * 60 * 1000
-  ).toISOString();
+  const now = Date.now();
+  const liveWindowStart = new Date(now - LIVE_RUN_WINDOW_HOURS * 60 * 60 * 1000).toISOString();
+  const capacityStart = new Date(now - CAPACITY_HEARTBEAT_WINDOW_MS).toISOString();
+  // Older installations may have no live table. Keep either read usable
+  // when the other fails.
+  const readLive = (query: Record<string, string>) =>
+    readSupabaseRows<LiveEncodingRun>(
+      config,
+      "encodings",
+      "live_encoding_runs",
+      {
+        select:
+          "id,citation,status,started_at,last_heartbeat_at,finished_at,phase,attempt,backend,model,encoder_version,run_id,runner",
+        ...query,
+      },
+      fetchOptions
+    ).catch(() => []);
 
-  const [latestRuns, liveRuns] = await Promise.all([
+  const [latestRuns, history, active] = await Promise.all([
     readSupabaseRows<EncodingStatusRun>(
       config,
       "encodings",
@@ -132,22 +162,33 @@ async function readEncodingStatusFromSupabase(
       },
       fetchOptions
     ),
-    // Live-run presence is written by newer encoders only; a missing table or
-    // read failure must not take down the rest of the encoding status.
-    readSupabaseRows<LiveEncodingRun>(
-      config,
-      "encodings",
-      "live_encoding_runs",
-      {
-        select:
-          "id,citation,status,started_at,last_heartbeat_at,finished_at,phase,attempt,backend,model,encoder_version,run_id,runner",
-        last_heartbeat_at: `gte.${liveWindowStart}`,
-        order: "started_at.desc",
-        limit: "200",
-      },
-      fetchOptions
-    ).catch(() => [] as LiveEncodingRun[]),
+    readLive({
+      last_heartbeat_at: `gte.${liveWindowStart}`,
+      order: "started_at.desc",
+      limit: "200",
+    }),
+    // Newer starts can push a still-running encoder out of recent history.
+    readLive({
+      status: "eq.running",
+      last_heartbeat_at: `gte.${capacityStart}`,
+      order: "last_heartbeat_at.desc",
+      limit: "500",
+    }),
   ]);
+  const byId = new Map(history.map((run) => [run.id, run]));
+  for (const run of active) {
+    const prior = byId.get(run.id);
+    // A finish in history wins if the two reads straddle that write.
+    if (
+      !prior ||
+      (prior.status === "running" && Date.parse(run.last_heartbeat_at) > Date.parse(prior.last_heartbeat_at))
+    ) {
+      byId.set(run.id, run);
+    }
+  }
+  const liveRuns = [...byId.values()].sort(
+    (a, b) => Date.parse(b.started_at) - Date.parse(a.started_at)
+  );
 
   const [citationMetadata, graphCitations] = await Promise.all([
     readCitationMetadata(
@@ -432,6 +473,8 @@ export function documentRootFor(leaf: string, roots: Map<string, boolean>): stri
 
 export interface SupabaseFetchOptions {
   fresh?: boolean;
+  /** How long to wait for an answer; default OPS_DB_TIMEOUT_MS (the /ops page reads). */
+  timeoutMs?: number;
 }
 
 function supabaseCacheOptions(options: SupabaseFetchOptions): RequestInit {
@@ -447,16 +490,52 @@ export async function readSupabaseRows<T>(
   query: Record<string, string>,
   options: SupabaseFetchOptions = {}
 ): Promise<T[]> {
-  const response = await fetch(supabaseRestUrl(config, table, query), {
-    headers: supabaseRestHeaders(config, schema),
-    ...supabaseCacheOptions(options),
-  } as RequestInit);
+  // After the database did not answer, fail at once for a while instead of
+  // waiting again (ops-live.ts).
+  if (dbSkipped()) {
+    throw new Error(`${DB_UNREACHABLE}: ${schema}.${table} not read`);
+  }
+  const timeoutMs = options.timeoutMs ?? OPS_DB_TIMEOUT_MS;
+  // Only a no-store read proves the database answered: a cached read may be
+  // a Data Cache hit (patch-fetch gives no reliable mark), and a hit between
+  // two timeouts must not reset their count.
+  const answered = !!options.fresh;
+  let value: unknown;
+  try {
+    const response = await fetch(supabaseRestUrl(config, table, query), {
+      headers: supabaseRestHeaders(config, schema),
+      ...supabaseCacheOptions(options),
+      signal: AbortSignal.timeout(timeoutMs),
+    } as RequestInit);
 
-  if (!response.ok) {
-    throw new Error(`Supabase returned ${response.status} for ${schema}.${table}`);
+    if (!response.ok) {
+      const text = `Supabase returned ${response.status} for ${schema}.${table}`;
+      if (isUnreachableStatus(response.status)) {
+        markDbUnreachable();
+        throw new SupabaseUnreachable(`${DB_UNREACHABLE}: ${text}`);
+      }
+      if (answered) noteDbAnswered();
+      throw new SupabaseAnswered(text);
+    }
+    if (answered) noteDbAnswered();
+    value = await response.json().catch((error: unknown) => {
+      // An answer that is not JSON is an answer, not an outage.
+      if (error instanceof SyntaxError) throw new SupabaseAnswered(errorMessage(error));
+      throw error;
+    });
+  } catch (error) {
+    if (error instanceof SupabaseAnswered || error instanceof SupabaseUnreachable) throw error;
+    // No answer: the timeout, a network error, or a body cut off. One slow
+    // read alone does not skip the database; two in a row, or a network
+    // error, do.
+    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    if (timedOut) noteDbTimeout();
+    else markDbUnreachable();
+    throw new SupabaseUnreachable(
+      `${DB_UNREACHABLE}: ${timedOut ? `no answer within ${timeoutMs / 1000} s` : errorMessage(error)} for ${schema}.${table}`
+    );
   }
 
-  const value = await response.json();
   if (!Array.isArray(value)) {
     throw new Error(`Supabase returned a non-array payload for ${schema}.${table}`);
   }
@@ -480,8 +559,7 @@ function supabaseRestHeaders(
   schema: string
 ): Record<string, string> {
   return {
-    apikey: config.anonKey,
-    Authorization: `Bearer ${config.anonKey}`,
+    ...supabaseHeaders(config.anonKey),
     "Accept-Profile": schema,
   };
 }
@@ -517,5 +595,6 @@ function redactSensitiveError(message: string): string {
       "AWS4-HMAC-SHA256 Credential=[redacted]"
     )
     .replace(/Signature=[0-9a-f]+/gi, "Signature=[redacted]")
-    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/g, "Bearer [redacted]");
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/g, "Bearer [redacted]")
+    .replace(/\bsb_[A-Za-z0-9._~+/=-]+/g, "[redacted]");
 }

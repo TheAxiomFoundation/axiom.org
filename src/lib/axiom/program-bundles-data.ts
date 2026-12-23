@@ -189,6 +189,15 @@ export interface BundleSummary {
  * included), as the collector stored them. Empty when the tables are not there.
  */
 export async function getBundleSummaries(): Promise<BundleSummary[]> {
+  return (await readBundleSummaries()).bundles;
+}
+
+/**
+ * The bundles and why there are none: `error` is null when the table is
+ * empty or not there, and names the failure when it could not be read (so
+ * the page does not call an outage "no bundles").
+ */
+export async function readBundleSummaries(): Promise<{ bundles: BundleSummary[]; error: string | null }> {
   const pick = (b: BundleRow): BundleSummary => ({
     id: b.id,
     title: b.title,
@@ -200,13 +209,13 @@ export async function getBundleSummaries(): Promise<BundleSummary[]> {
   const file = process.env.AXIOM_OPS_BUNDLES_FILE;
   if (file && process.env.NODE_ENV === "development") {
     try {
-      return (await readBundlesFile(file)).bundles.map(pick);
+      return { bundles: (await readBundlesFile(file)).bundles.map(pick), error: null };
     } catch {
-      return [];
+      return { bundles: [], error: null };
     }
   }
   const config = getSupabaseRestConfig();
-  if (!config) return [];
+  if (!config) return { bundles: [], error: null };
   try {
     const rows = await readSupabaseRows<BundleRow>(
       config,
@@ -215,9 +224,11 @@ export async function getBundleSummaries(): Promise<BundleSummary[]> {
       { select: "id,title,program,jurisdiction,counts,collected_at", order: "id.asc", limit: "2000" },
       { fresh: true }
     );
-    return rows.map(pick);
-  } catch {
-    return [];
+    return { bundles: rows.map(pick), error: null };
+  } catch (error) {
+    const text = message(error);
+    // PostgREST answers 404 for a table it does not know: no bundles yet.
+    return { bundles: [], error: /returned 404/.test(text) ? null : text };
   }
 }
 

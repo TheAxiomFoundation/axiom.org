@@ -50,9 +50,12 @@ import {
   fetchProgramGraph,
   programKey,
   programRefFromSummary,
+  toLoadFailure,
+  type LoadFailure,
   type InputMeta as RuntimeInputMeta,
   type RootInputSlot,
 } from "./api";
+import { LoadFailureNotice } from "./load-failure";
 import type { Country, DashboardSpec, LegalId, ParameterRule, ProgramGraph, ProgramRef, ProgramSummary, RuleNode, TraceNode } from "./types";
 import {
   composeRootOutput,
@@ -103,7 +106,9 @@ export function GraphViewerApp({
   const conflictIndex = useConflictIndex(graph);
   const [selectedOutputs, setSelectedOutputs] = useState<LegalId[]>([]);
   const surveyRef = useRef(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadFailure | null>(null);
+  // Retries made since the last successful load; paces the Retry button.
+  const [retryAttempt, setRetryAttempt] = useState(0);
   const [programsLoading, setProgramsLoading] = useState(true);
   const [loading, setLoading] = useState(false);
   const [outputSearch, setOutputSearch] = useState("");
@@ -405,6 +410,10 @@ export function GraphViewerApp({
   // Re-reads the root catalog alone (not the graph) when the server's
   // relation set has moved under a roles run.
   const [catalogNonce, setCatalogNonce] = useState(0);
+  // Bumped by the load-failure Retry: re-reads the composed graph. Kept
+  // apart from reloadNonce, which "Retry loading inputs" also bumps while a
+  // graph is on screen.
+  const [composeReloadNonce, setComposeReloadNonce] = useState(0);
   // The corrective run error a catalog re-read answers (a relation set that
   // moved), so a re-read that finds Run unavailable clears only that one.
   const correctiveRunErrorRef = useRef<string | null>(null);
@@ -796,7 +805,7 @@ export function GraphViewerApp({
           );
       })
       .catch((err) => {
-        if (!cancelled) setError(String(err));
+        if (!cancelled) setError(reportLoadFailure(err));
       })
       .finally(() => {
         if (!cancelled) setProgramsLoading(false);
@@ -1826,6 +1835,7 @@ export function GraphViewerApp({
         if (shownGraph.current !== owner) setBaseInputMeta(meta ?? { dtypes: {}, defaults: {} });
         shownGraph.current = owner;
         setGraph(nextGraph);
+        setRetryAttempt(0);
         if (surveyPendingRef.current || !pendingFocusRef.current) {
           // The survey IS the default view: first render shows the
           // whole law (deep links with ?focus keep their scoped view).
@@ -1876,7 +1886,7 @@ export function GraphViewerApp({
         });
       })
       .catch((err) => {
-        if (!cancelled) setError(String(err));
+        if (!cancelled) setError(reportLoadFailure(err));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -1901,6 +1911,7 @@ export function GraphViewerApp({
         if (cancelled) return;
         composedGraphRef.current = composed.graph;
         openComposedGraph(composed.graph, composeFocus, entrySelectionsRef.current);
+        setRetryAttempt(0);
         setComposedFiles(composed.files);
         setComposedTruncated(composed.truncated);
         // No package registry backs a composed view; the graph's own
@@ -1919,7 +1930,7 @@ export function GraphViewerApp({
           .catch(() => { /* The independent readiness probe controls Run. */ });
       })
       .catch((err) => {
-        if (!cancelled) setError(String(err));
+        if (!cancelled) setError(reportLoadFailure(err));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -1928,7 +1939,9 @@ export function GraphViewerApp({
       cancelled = true;
       rootReads.current = null;
     };
-  }, [composeFocus, openComposedGraph]);
+    // composeReloadNonce: the failure notice's Retry. Without it Retry
+    // cleared the notice and fetched nothing.
+  }, [composeFocus, composeReloadNonce, openComposedGraph]);
 
   // Compilation capability is independent of whether an empty household can
   // produce a result. The input catalog compiles without executing a scenario.
@@ -2930,19 +2943,16 @@ export function GraphViewerApp({
             </div>
           )}
           {error && (
-            <div className="status error">
-              {error}
-              <button
-                type="button"
-                className="status-retry"
-                onClick={() => {
-                  setError(null);
-                  setReloadNonce((n) => n + 1);
-                }}
-              >
-                Retry
-              </button>
-            </div>
+            <LoadFailureNotice
+              failure={error}
+              attempt={retryAttempt}
+              onRetry={() => {
+                setRetryAttempt((n) => n + 1);
+                setError(null);
+                setReloadNonce((n) => n + 1);
+                setComposeReloadNonce((n) => n + 1);
+              }}
+            />
           )}
 
           {loading ? (
@@ -3001,7 +3011,7 @@ export function GraphViewerApp({
               selectedOutputIds={selectedSet}
             />
             </InputEditContext.Provider>
-          ) : (
+          ) : error ? null : (
             <div className="empty-state">Select at least one output to render its computation graph.</div>
           )}
         </div>
@@ -3776,6 +3786,14 @@ function buildStructureTraces(
       .filter((legalId) => rulesById.has(legalId))
       .map((legalId) => [legalId, nodeFor(legalId)]),
   );
+}
+
+/** The visitor-facing form of a failed load. The original error goes to
+ *  the console, where support can read the status, code and request id. */
+function reportLoadFailure(error: unknown): LoadFailure {
+  const failure = toLoadFailure(error);
+  console.warn("[axiom] load failed", failure.reference ?? "", error);
+  return failure;
 }
 
 function traceDtype(dtype: string | null): TraceNode["dtype"] {

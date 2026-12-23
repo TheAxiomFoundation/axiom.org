@@ -66,6 +66,7 @@ export function EncodingScalePlanningPage() {
                 </dt>
                 <dd className="mt-1 font-medium text-[var(--color-ink)]">
                   {formatDate(model.as_of)}
+                  <small className="block">Module census accessed {formatDate(sourceById.get("axiom_corpus")!.accessed)}.</small>
                 </dd>
               </div>
               <div>
@@ -1377,7 +1378,7 @@ function formatDate(date: string): string {
   const parsed = new Date(`${date}T00:00:00Z`);
   return new Intl.DateTimeFormat("en-US", {
     year: "numeric",
-    month: "short",
+    month: "long",
     day: "numeric",
     timeZone: "UTC",
   }).format(parsed);

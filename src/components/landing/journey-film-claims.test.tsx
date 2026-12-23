@@ -20,8 +20,8 @@ import { fileCopy, renderedText } from "@/test/claim-copy";
 //   replay uses USDA case records.
 // - review is one call to an AI model (REVIEWER_CLI_MODEL = "opus"),
 //   skipped by --skip-reviewers, and its verdict never blocks apply.
-// - Nothing holds for every published module: rulespec CI skips the 1,940
-//   modules on known-validation-gaps.yaml (2066cef6, 2026-10-02),
+// - Nothing holds for every published module: rulespec CI waives checks for
+//   the 1,940 modules on known-validation-gaps.yaml (2066cef6, 2026-10-02),
 //   § 2017(a) among them, and the TheAxiomFoundation/.github workflow
 //   validate-rulespec.yml prints "SKIPPED (known-validation-gaps
 //   validate_failures)" for each.
@@ -131,9 +131,9 @@ const COMPARE_CAPTION = "programs compared where another calculator covers them"
 const COMPARE_SENTENCE =
   /\b[Pp]rograms are compared through their outputs later, where another calculator covers them/;
 const WAIVER_LINE =
-  "On October 2, 2026 the published § 2017(a) module was one of 1,940 rulespec-us modules on the validation waiver list, whose checks CI skipped.";
+  "On October 2, 2026 the published § 2017(a) module was one of 1,940 rulespec-us modules on the validation waiver list, whose checks CI waived.";
 const STILL_WAIVER_LINE =
-  "On October 2, 2026, CI skipped the checks on 1,940 rulespec-us modules on the validation waiver list, the published § 2017(a) module among them.";
+  "On October 2, 2026, CI waived the checks on 1,940 rulespec-us modules on the validation waiver list, the published § 2017(a) module among them.";
 // The reduced-motion still's whole label, pinned so a sentence added
 // anywhere fails. It describes what the still draws (scene II alone): the
 // title, § 2017's three sections, the open workbench, its four stamped
@@ -143,7 +143,7 @@ const STILL_LABEL =
   STILL_WAIVER_LINE;
 // Every edit to the label changes a claim, so each one has to change here too.
 const STRIP_LABEL =
-  "The Axiom pipeline as five equal stations. The intake: scraping pipelines (eCFR, USLM, state codes, laws-lois) fill the database — nothing ever leaves. The corpus, word for word, with § 2017 pulled forward. One provision at a time feeds the encoding loop, where encoders draft (30 per centum becomes 0.30) and the run and checks validators send failing drafts back. The encoder applies a draft only once it compiles and passes its own tests. The AI review's score does not block apply. The RuleSpec snap_allotment plugs into the rules graph — tfp and income feed it, benefit flows out — which compiles into a program artifact, powering the chatbot, dashboards, and APIs. Programs are compared through their outputs later, where another calculator covers them. On October 2, 2026 the published § 2017(a) module was one of 1,940 rulespec-us modules on the validation waiver list, whose checks CI skipped.";
+  "The Axiom pipeline as five equal stations. The intake: scraping pipelines (eCFR, USLM, state codes, laws-lois) fill the database — nothing ever leaves. The corpus, word for word, with § 2017 pulled forward. One provision at a time feeds the encoding loop, where encoders draft (30 per centum becomes 0.30) and the run and checks validators send failing drafts back. The encoder applies a draft only once it compiles and passes its own tests. The AI review's score does not block apply. The RuleSpec snap_allotment plugs into the rules graph — tfp and income feed it, benefit flows out — which compiles into a program artifact, powering the chatbot, dashboards, and APIs. Programs are compared through their outputs later, where another calculator covers them. On October 2, 2026 the published § 2017(a) module was one of 1,940 rulespec-us modules on the validation waiver list, whose checks CI waived.";
 // The encoding station's box, from XS.loop and BOX.w in flat-strip.tsx.
 const LOOP_BOX = { left: 500, right: 700 };
 
@@ -490,7 +490,7 @@ describe("/docs page claims", () => {
     }
   });
 
-  // § 2017 runs through the strip, and CI skipped that module's checks. A
+  // § 2017 runs through the strip, and CI waived that module's checks. A
   // screen reader gets the waiver line from the figure; a sighted reader gets
   // it as text under the figure, in full, and keeps it in fullscreen.
   it("shows the whole waiver line under the strip, in fullscreen too", async () => {
@@ -504,7 +504,7 @@ describe("/docs page claims", () => {
       const strip = container.querySelector("svg[role='img']");
       const line = [...container.querySelectorAll("details p")].find((p) => p.textContent?.includes("2017(a)"));
       const text = (line?.textContent ?? "").replace(/\s+/g, " ");
-      expect(text).toBe(`One provision, encoded — an illustration. ${WAIVER_LINE}`);
+      expect(text).toBe(`One provision, encoded — an illustration. ${WAIVER_LINE} As of October 2, 2026: rulespec-us 2066cef.`);
       expect(line?.getAttribute("aria-hidden")).toBeNull();
       expect(
         line?.closest(

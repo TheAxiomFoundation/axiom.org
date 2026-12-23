@@ -2,10 +2,11 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { searchAxiom } from "@/lib/axiom/search";
+import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const q = request.nextUrl.searchParams.get("q") ?? "";
   const jurisdiction = cleanParam(request.nextUrl.searchParams.get("jurisdiction"));
   const docType = cleanParam(request.nextUrl.searchParams.get("docType"));
@@ -27,3 +28,6 @@ function cleanParam(value: string | null): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 /* v8 ignore stop */
+
+/** A browser opening this address on a failure gets the unavailable screen. */
+export const GET = withBrowserOutagePage(handleGet);

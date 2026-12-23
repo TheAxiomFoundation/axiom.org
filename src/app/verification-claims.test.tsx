@@ -60,6 +60,7 @@ const SURFACES = [
   ['/validation', () => render(<ValidationPage />)],
   ['/verify', () => render(<VerifyPage />)],
   ['/receipts', () => render(<ReceiptsPage />)],
+  ['/overview', () => render(<OverviewPage />)],
   ['/ (encoded law section)', () => render(<EncodedLawSection />)],
   ['/ (encoder section)', () => render(<EncoderSection />)],
 ] as const
@@ -158,6 +159,16 @@ describe('verification claims', () => {
     expect(source).not.toMatch(/independent calc(ulator)?s?/i)
   })
 
+  // The downloadable PDF is rendered from this file (pdf/overview/README.md).
+  // It names no calculator, so it needs no PolicyEngine or TAXSIM disclosure.
+  it('keeps the overview PDF print source free of independence claims', () => {
+    const text = htmlCopy(readFileSync(join(process.cwd(), 'pdf/overview/axiom-overview.html'), 'utf8'))
+    expect(text).not.toMatch(/\bexternal (engines?|oracles?|calculators?)\b/i)
+    expect(text).not.toMatch(/\bindependent(ly)?\b/i)
+    expect(text).not.toMatch(/never grades its own work/i)
+    expect(text).not.toMatch(/PolicyEngine|TAXSIM/)
+  })
+
   it('keeps the validation metadata free of independence and coverage claims', () => {
     expect(validationMetadata.description).not.toMatch(/independent/i)
     expect(validationMetadata.description).not.toMatch(/\bevery\b/i)
@@ -222,8 +233,7 @@ describe('encoder record claims', () => {
     )
   })
 
-  const RENDERED = [...SURFACES, ['/overview', () => render(<OverviewPage />)]] as const
-  for (const [route, renderSurface] of RENDERED) {
+  for (const [route, renderSurface] of SURFACES) {
     it(`${route} makes no claim about the encoder's record`, () => {
       expect(encoderRecordClaims(pageText(renderSurface))).toEqual([])
     })

@@ -217,7 +217,10 @@ describe("AxiomBrowser", () => {
       });
 
       render(<AxiomBrowser segments={["us"]} />);
-      expect(screen.getByText("Failed to connect")).toBeInTheDocument();
+      expect(screen.getByTestId("outage-note")).toHaveTextContent(
+        "We’re doing some maintenance. Please try again in a few minutes."
+      );
+      expect(screen.queryByText(/Failed to connect/)).toBeNull();
     });
 
     it("shows empty state", () => {

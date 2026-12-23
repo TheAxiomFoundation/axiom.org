@@ -12,13 +12,32 @@ export interface EvidenceSource {
   repo: string;
   path: string;
   commit: string;
-  /** The date the cited file was generated or last changed. */
+  /**
+   * The day the figure is as of: the cited file was generated, last changed,
+   * or read at that commit on this date.
+   */
   date: string;
 }
 
 const ORACLES_REPO = "TheAxiomFoundation/axiom-oracles";
 // axiom-oracles main, read 2026-10-05.
 const ORACLES_MAIN = "8826215dc9055f141737e2cdb0231df825952b62";
+
+export function evidenceDate(date: string) {
+  return new Date(date).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" });
+}
+
+// The October waiver count joins to September's rule inventory.
+const septemberRules = "axiom-oracles d1e9d5a (rulespec-us 54d90a7)";
+export const MANIFESTS_AS_OF = `As of September 28, 2026: ${septemberRules}.`;
+export const OCTOBER_WAIVERS = "As of October 2, 2026: rulespec-us 2066cef.";
+export const WAIVER_JOIN_AS_OF = `${OCTOBER_WAIVERS} September 28 rule counts from ${septemberRules}.`;
+
+const decemberRules = {
+  commit: "309e9d974d336c2b63253c17b2d85bb83a7b6f9d",
+  date: "2026-12-14",
+};
+const decemberStamp = `As of ${evidenceDate(decemberRules.date)}: rulespec-us ${decemberRules.commit.slice(0, 7)}`;
 
 export function formatCount(n: number): string {
   return n.toLocaleString("en-US");
@@ -30,37 +49,39 @@ export function formatCount(n: number): string {
 
 /**
  * rule_verification_summary.json, `rules.total` and
- * `rules.on_oracle_surface`, as generated on 2026-09-28 against rulespec-us
- * 54d90a72. scripts/rule_verification.py maps each rule's path to a program
+ * `rules.on_oracle_surface`, as generated on 2026-12-14 against rulespec-us
+ * 309e9d97. scripts/rule_verification.py maps each rule's path to a program
  * surface in coverage_overview.json (`classify()`), and a rule counts as on
  * an oracle surface when that surface's status says a live comparison
  * exercises it. The file measures the surface, not the rule: its comment
  * says a compared surface does not mean each of its rules was compared.
  * The difference from the total is not a count of uncompared rules either:
- * 16,716 rules map to no surface at all (`family: None`), so they are
+ * 17,072 rules map to no surface at all (`family: None`), so they are
  * never on an oracle surface, and some are compared directly (us_tariff_duty
  * in axiom-usitc-us-tariff.json, nj_pit_pilot_income_tax_liability in
  * axiom-policyengine-taxsim-nj-income-tax-liability.json). Copy states only
- * the on-surface count. The 2026-09-28 snapshot is the one axiom.org#304's
- * waiver and manifest counts use, so every page quotes the same total.
+ * the on-surface count. VALIDATION_WAIVERS below joins to this same
+ * snapshot. Pages that state encoder-authorship counts quote the 2026-09-28
+ * snapshot (34,810 rules) and say so, because nobody has redone that join.
  */
 export const RULE_COVERAGE = {
-  month: "September 2026",
-  totalRules: 34_810,
-  rulesOnComparedSurface: 14_030,
+  get asOf() { return `${decemberStamp}, axiom-oracles ${this.source.commit.slice(0, 7)} (oracle-data).`; },
+  month: "December 2026",
+  totalRules: 36_004,
+  rulesOnComparedSurface: 14_308,
   // The detail link stays live; the dated evidence below remains at its cited commit.
   perRuleFileUrl:
     "https://github.com/TheAxiomFoundation/axiom-oracles/blob/oracle-data/dashboard/public/data/rule_verification.json",
   source: {
     repo: ORACLES_REPO,
     path: "dashboard/public/data/rule_verification_summary.json",
-    commit: "d1e9d5ad859d16179eef732acc3b8efc1747214b",
-    date: "2026-09-28",
+    commit: "820f9e07998008ad13d6b1e6a6dea4b1517892df",
+    date: decemberRules.date,
   } satisfies EvidenceSource,
 } as const;
 
 /**
- * "In September 2026, our coverage map tied 14,030 of our 34,810 US rules to
+ * "In December 2026, our coverage map tied 14,308 of our 36,004 US rules to
  * a program that a live comparison exercises, though a comparison of a
  * program does not check each of its rules"
  */
@@ -73,39 +94,97 @@ export function ruleCoverageClause(coverage: {
 }
 
 /**
- * rulespec-us oracle-coverage-pending.yaml: `entries` (14,952, equal to its
- * `ceiling`) at rulespec-us main f468c8da (2026-10-04; the file last changed
- * 2026-09-18). The shared CI gate runs `axiom-encode oracle-coverage
- * --fail-on-unmapped --fail-on-untested-comparable` without
- * `--fail-on-pending` (TheAxiomFoundation/.github validate-rulespec.yml), so
- * these outputs pass with no comparison.
+ * rulespec-us known-validation-gaps.yaml at 309e9d97: entries with an `active`
+ * record, all with the same `expires`, and the count whose `issue` is
+ * rulespec-us#782. `rules` joins those module paths to `module_path` in
+ * rule_verification.json, generated the same day against the same commit. CI
+ * skips a module with an active waiver in "Validate RuleSpec YAML", "Execute
+ * RuleSpec companion tests" and "Validate RuleSpec proofs and claims"
+ * (TheAxiomFoundation/.github validate-rulespec.yml@38ed4b01, the ref
+ * rulespec-us pins). "Enforce validation waiver ratchet" separately reruns
+ * validation and any companion test for every waived module and fails when one
+ * passes or its failure fingerprint changes. `companionFailures` is from that
+ * step's JSON in the 52 legs of the scheduled run of 2026-12-14 at 309e9d97
+ * (Actions run 49228998944): the audited paths equal the 1,930 active waivers,
+ * every one failed validation, 563 also failed their companion tests, 1,363
+ * passed them and 4 have none. 309e9d97 was the head of main that day; the file
+ * itself last changed on 2026-12-08.
  */
-export const PENDING_OUTPUTS = {
-  month: "October 2026",
-  count: 14_952,
+export const VALIDATION_WAIVERS = {
+  asOf: RULE_COVERAGE.asOf,
+  date: evidenceDate(decemberRules.date),
+  active: 1_930,
+  rules: 23_735,
+  companionFailures: 563,
+  expires: "March 8, 2027",
+  linkedToIssue782: 1_639,
   source: {
     repo: "TheAxiomFoundation/rulespec-us",
-    path: "oracle-coverage-pending.yaml",
-    commit: "f468c8daeb3c0e7184b85be7fb97585475d74a1b",
-    date: "2026-10-04",
+    ...decemberRules,
+    path: "known-validation-gaps.yaml",
   } satisfies EvidenceSource,
 } as const;
 
 /**
- * conformance/scoreboard.json, the `us-pe` row (policyengine-us 1.767.3):
- * covered 36 of 127 policies in scope, unexplained_total 0,
- * axiom_attributed_open 0, conformant false.
+ * rulespec-us CI's "Require money proof atoms" step at 309e9d97, scheduled run
+ * of 2026-12-14 (Actions run 49228998944): "118 monetary value(s) lack a proof
+ * atom citing a provision across 2941 monetary obligation(s)", within the
+ * allowance in known-missing-money-atoms.yaml (`total_allowed`). It covers
+ * currency parameters, parameter tables and currency literals in formulas, not
+ * other values. The rule around a value can still name a source.
+ */
+export const UNCITED_MONEY_VALUES = {
+  asOf: `${decemberStamp}.`,
+  date: evidenceDate(decemberRules.date),
+  count: 118,
+  checked: 2_941,
+  source: {
+    repo: "TheAxiomFoundation/rulespec-us",
+    ...decemberRules,
+    path: "known-missing-money-atoms.yaml",
+  } satisfies EvidenceSource,
+} as const;
+
+/**
+ * rulespec-us oracle-coverage-pending.yaml: `entries` (15,624, equal to its
+ * `ceiling`) at rulespec-us 309e9d97, the head of main on 2026-12-14; the file
+ * itself last changed on 2026-12-09. The shared CI gate runs
+ * `axiom-encode oracle-coverage --fail-on-unmapped
+ * --fail-on-untested-comparable` without `--fail-on-pending`
+ * (TheAxiomFoundation/.github validate-rulespec.yml), so these outputs pass
+ * with no comparison.
+ */
+export const PENDING_OUTPUTS = {
+  asOf: `${decemberStamp}.`,
+  month: "December 2026",
+  count: 15_624,
+  source: {
+    repo: "TheAxiomFoundation/rulespec-us",
+    ...decemberRules,
+    path: "oracle-coverage-pending.yaml",
+  } satisfies EvidenceSource,
+} as const;
+
+/**
+ * conformance/scoreboard.json, the `us-pe` row: covered 16 of 127 policies in
+ * scope, unexplained_total 0, axiom_attributed_open 0, conformant false.
+ * It read 36 until axiom-oracles#368 (2026-10-10) stopped counting a policy
+ * as covered unless its report attests that the run happened and compared the
+ * policy's registered outputs. That change took the row to 15 and lowered the
+ * ratchet floor (conformance/ratchet.yaml `covered_min`) to match; #430 made
+ * it 16.
  */
 export const US_CONFORMANCE = {
-  covered: 36,
+  get asOf() { return `As of ${evidenceDate(this.source.date)}: axiom-oracles ${this.source.commit.slice(0, 7)}, PolicyEngine-US 1.767.3.`; },
+  covered: 16,
   inScope: 127,
   unexplained: 0,
   axiomAttributed: 0,
   source: {
     repo: ORACLES_REPO,
     path: "conformance/scoreboard.json",
-    commit: "f78333fe7c4806f71a173690274f4ba96e9d6529",
-    date: "2026-08-14",
+    commit: "21e60e39a105753a2358cdd7b7842cf982d49d03",
+    date: "2026-10-11",
   } satisfies EvidenceSource,
 } as const;
 
@@ -146,6 +225,17 @@ export const SNAP_QC_SOURCE: EvidenceSource = {
   commit: ORACLES_MAIN,
   date: "2026-09-23",
 };
+
+export function snapQcAsOf(scope: "Colorado" | "all") {
+  return `${scope === "Colorado" ? "Run" : "Runs"} of ${evidenceDate(SNAP_QC_SOURCE.date)}, on rulespec-us f43dec5 and USDA's FY 2024 QC file.`;
+}
+
+export const UNCONNECTED_AS_OF = "As of December 18, 2026: axiom-oracles 4ea61cc.";
+export const LEDGER_AS_OF = "As of July 27, 2026: axiom-api 5994dd3.";
+const releasedPair = "rules engine 0.1.1 and program-artifacts-59a10dab866e";
+export const HOUSEHOLD_AS_OF = `As of July 26, 2026: ${releasedPair}.`;
+export const API_CHECK =
+  "As of December 14, 2026: the daily production check (axiom-api 7136859), which fails on any snap_net_income other than 226, passed.";
 
 export function snapQcTotals(replays: readonly SnapQcReplay[] = SNAP_QC_REPLAYS) {
   return {
@@ -376,6 +466,7 @@ export const SOUTHMOD_FACTS = (() => {
   const countries = SOUTHMOD_MODELS.map((m) => m.country);
   return {
     ...totals,
+    asOf: `Runs of ${evidenceDate(SOUTHMOD_SOURCE.date)}, on SOUTHMOD_A4.0 (EUROMOD EM_Executable 1.0.0), rules engine 0.2.2, rulespec-gh 4d84b15, rulespec-ug c0b6597, rulespec-zm 664fbba, rulespec-et 98dfbac and rulespec-rw 001fa4b.`,
     countryNames: countries,
     countryList: listJoin(countries),
     summary: `${totals.suites} suites compare our rules for ${listJoin(countries)}: ${formatCount(totals.matches)} of ${formatCount(totals.comparisons)} comparisons match, and we attribute the other ${countWord(totals.modelGaps)} to gaps in the models, with the arithmetic published.`,

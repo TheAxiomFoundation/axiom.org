@@ -64,7 +64,10 @@ vi.mock("@/lib/tree-data", () => ({
 }));
 
 import {
+  getSectionCorpusReads,
+  getSectionEncodingReads,
   getSectionPageData,
+  getSectionPageDataFromResolution,
   resolveSection,
   rulespecSourceCitationPath,
   structuralFocus,
@@ -980,5 +983,64 @@ describe("reader metadata follows the resolution", () => {
       ),
       { numRuns: 100 }
     );
+  });
+});
+
+describe("getSectionPageDataFromResolution read sources", () => {
+  const queueSection = () =>
+    queueTables({
+      current_provisions: [{ data: [], error: null }],
+      current_navigation_nodes: [
+        { data: NAV_NODE, error: null },
+        { data: [{ path: "us/statute/26/31", citation_path: "us/statute/26/31", label: "§ 31" }], error: null },
+        { data: [{ path: "us/statute/26/33", citation_path: null, label: "§ 33" }], error: null },
+      ],
+    });
+
+  it("builds the same page from reads kept in the Data Cache, without querying", async () => {
+    getProvisionByCitationPathMock.mockResolvedValue(rule("us/statute/26/32"));
+    getRuleEncodingMock.mockResolvedValue({ rulespec_content: YAML });
+    getRuleReferencesMock.mockResolvedValue([
+      {
+        direction: "outgoing",
+        citation_text: "section 21",
+        pattern_kind: "usc_section",
+        confidence: 1,
+        start_offset: 0,
+        end_offset: 10,
+        other_citation_path: "us/statute/26/21",
+        other_provision_id: null,
+        other_heading: null,
+        target_resolved: true,
+      },
+    ]);
+    const resolution = (await resolveSection(["us", "statute", "26", "32"]))!;
+
+    queueSection();
+    const direct = await getSectionPageDataFromResolution(resolution);
+
+    queueSection();
+    // The Data Cache stores JSON: the page must not need anything JSON drops.
+    const stored = JSON.parse(
+      JSON.stringify({
+        corpus: await getSectionCorpusReads(resolution),
+        encoding: await getSectionEncodingReads(resolution),
+      })
+    );
+    fromMock.mockReset();
+    encodingsFromMock.mockReset();
+    getRuleReferencesMock.mockReset();
+    getRuleEncodingMock.mockReset();
+
+    const cached = await getSectionPageDataFromResolution(resolution, {
+      corpus: async () => stored.corpus,
+      encoding: async () => stored.encoding,
+    });
+    expect(cached).toEqual(direct);
+    expect(cached!.prev?.citationPath).toBe("us/statute/26/31");
+    expect(fromMock).not.toHaveBeenCalled();
+    expect(encodingsFromMock).not.toHaveBeenCalled();
+    expect(getRuleReferencesMock).not.toHaveBeenCalled();
+    expect(getRuleEncodingMock).not.toHaveBeenCalled();
   });
 });

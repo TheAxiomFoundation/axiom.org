@@ -5,6 +5,8 @@ import { useState } from "react";
 import CodeBlock from "@/components/code-block";
 import { axiomAppHref } from "@/lib/urls";
 import { layerTrust } from "@/lib/stack-trust";
+import { AsOf } from "@/components/as-of";
+import { MANIFESTS_AS_OF, WAIVER_JOIN_AS_OF } from "@/lib/verification-evidence";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -227,7 +229,7 @@ rules:
     summary:
       "The RuleSpec engine is what turns encodings into something executable: validators, test runners, interpreters, and code generation targets.",
     details: [
-      "The `axiom-rules-engine` compiler, runtime, and test harness are where an encoding first runs. In rulespec-us CI, modules on a public waiver list skip validation, companion tests, and proof checks.",
+      "The `axiom-rules-engine` compiler, runtime, and test harness are where an encoding first runs. In rulespec-us, CI waives validation, companion tests, and proof checks for modules on a public waiver list.",
       "The runtime and codegen layers are what make a `.yaml` file more than documentation: they let the same encoding drive evaluation and external integrations.",
       "This is where imports, periods, dtypes, formulas, and built-ins become machine behavior.",
     ],
@@ -512,6 +514,7 @@ export function StackSystemPage() {
                   encoder&apos;s apply step, and about 15,300 more (mostly the
                   generated US tariff schedule) were signed in by manual
                   attestation.
+                  <AsOf>{MANIFESTS_AS_OF}</AsOf>
                 </p>
                 <div className="flex flex-wrap gap-3">
                   <Link href="/encoder" className="btn-outline">
@@ -551,6 +554,7 @@ export function StackSystemPage() {
                     </div>
                   </div>
                 ))}
+                <div className="col-span-full"><AsOf>As of April 7, 2026: axiom.org 4fb24bd.</AsOf></div>
               </div>
             </div>
           </div>
@@ -877,6 +881,7 @@ export function StackSystemPage() {
                                 </div>
                               ),
                             )}
+                            <AsOf>{layerTrust[selectedLayer.id].checkableAsOf}</AsOf>
                           </div>
 
                           <div className="flex flex-col gap-3">
@@ -889,6 +894,7 @@ export function StackSystemPage() {
                                 <span>{item}</span>
                               </div>
                             ))}
+                            <AsOf>{layerTrust[selectedLayer.id].openAsOf}</AsOf>
                           </div>
                         </div>
                       </div>
@@ -1038,12 +1044,13 @@ export function StackSystemPage() {
               </h2>
               <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] max-w-[760px] leading-relaxed">
                 After a rule is encoded, it moves to CI checks, runtime
-                execution, and public inspection. CI skips validation,
+                execution, and public inspection. CI waives validation,
                 companion tests, and proof checks for modules on a public
                 waiver list: on October 2, 2026, 1,940 rulespec-us modules
                 carried an active validation waiver, and they hold 23,735 of
                 our 34,810 US rules. This section covers the steps after encoding;
                 the layer detail above maps the architecture.
+                <AsOf>{WAIVER_JOIN_AS_OF}</AsOf>
               </p>
             </div>
             <Link href="/encoder" className="btn-outline">

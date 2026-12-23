@@ -245,12 +245,18 @@ describe("OpsDashboard", () => {
     render(
       <OpsDashboard
         initialStatus={null}
-        encodingError="supabase down"
+        encodingError="Supabase returned 522 for encodings.encoding_runs"
       />,
     );
-    expect(
-      screen.getByText(/Encoding telemetry is unavailable — supabase down/),
-    ).toBeInTheDocument();
+    // A calm line and the status for support; never the raw error text.
+    const note = screen.getByTestId("outage-note");
+    expect(note).toHaveTextContent(
+      "We’re doing some maintenance. Please try again in a few minutes.",
+    );
+    // The status for support stays off screen, in a data attribute.
+    expect(note).toHaveAttribute("data-reference", "HTTP 522");
+    expect(note).not.toHaveTextContent(/Reference|522/);
+    expect(document.body.textContent).not.toMatch(/Supabase returned|encodings\.encoding_runs/);
   });
 
   it("says when the last encode is a synced local batch run", () => {
@@ -512,5 +518,16 @@ describe("OpsDashboard", () => {
     } finally {
       delete (document as { visibilityState?: unknown }).visibilityState;
     }
+  });
+
+  it("shows one meta line under the tabs when the page shows a saved copy", () => {
+    const props = { initialStatus: status({}), encodingError: null };
+    render(<OpsDashboard {...props} />);
+    expect(screen.queryByText(/Showing the last saved data/)).not.toBeInTheDocument();
+    cleanup();
+    const note = "We’re doing some maintenance. Showing the last saved data, from Dec 7, 14:05 UTC.";
+    render(<OpsDashboard {...props} initialTab="programs" panel={<p>bundles</p>} dataNote={note} />);
+    expect(screen.getAllByText(note)).toHaveLength(1);
+    expect(screen.getByText("bundles")).toBeInTheDocument();
   });
 });

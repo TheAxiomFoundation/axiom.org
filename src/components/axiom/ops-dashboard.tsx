@@ -44,6 +44,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { OutageNote } from "@/components/unavailable/outage-note";
 
 const POLL_INTERVAL_MS = 30_000;
 const RETURN_REFRESH_GAP_MS = 5_000;
@@ -71,6 +72,8 @@ interface OpsDashboardProps {
    * waits for approval or is still in setup.
    */
   starting?: StartingRuns;
+  /** One meta line when the tab shows a saved copy because the database did not answer. */
+  dataNote?: string | null;
 }
 
 /** Unfinished dispatches as the pipeline index last read them. */
@@ -262,6 +265,7 @@ export function OpsDashboard({
   initialTab = "now",
   shared = {},
   starting,
+  dataNote = null,
 }: OpsDashboardProps) {
   const searchParams = useSearchParams();
   const [status, setStatus] = useState(initialStatus);
@@ -356,6 +360,8 @@ export function OpsDashboard({
             </Link>
           ))}
         </nav>
+
+        {dataNote ? <p className={styles.dataNote}>{dataNote}</p> : null}
 
         {tab === "now" ? (
           <>
@@ -516,10 +522,10 @@ function DocketBand({
         <span>Synced runs only; a local --no-sync batch shows after its folder is synced, never while it runs.</span>
       </div>
       {status == null ? (
-        <p className="font-mono text-sm text-[var(--color-code-comment)]">
-          Encoding telemetry is unavailable{error ? ` — ${error}` : ""}. The
-          board recovers on the next refresh.
-        </p>
+        <OutageNote
+          className="font-mono text-sm text-[var(--color-code-comment)]"
+          error={error}
+        />
       ) : running.length > 0 ? (
         <>
           <DocketHeader

@@ -117,8 +117,18 @@
 
 .tabs + .workspace,
 .tabs + .ledgerOnly,
-.tabs + [id^="ops-panel-"] {
+.tabs + [id^="ops-panel-"],
+.dataNote + .workspace,
+.dataNote + .ledgerOnly,
+.dataNote + [id^="ops-panel-"] {
   margin-top: 24px;
+}
+
+/* One meta line: the tab shows a saved copy while the database does not answer. */
+.dataNote {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--color-ink-secondary);
 }
 
 .workspace {
