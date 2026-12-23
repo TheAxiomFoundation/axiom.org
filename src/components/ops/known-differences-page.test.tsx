@@ -49,6 +49,11 @@ describe("KnownDifferencesPage", () => {
     expect(large).toHaveTextContent("No fix date yet");
   });
 
+  it("marks the amounts that the rounding of cents can lower by $1", () => {
+    const marked = list.situations.filter((row) => row.examples.some((e) => e.note?.includes("can be $1 lower")));
+    expect(marked.map((row) => row.n)).toEqual([3, 10, 11, 14, 15]);
+  });
+
   it("counts the rows an entry can correct", () => {
     render(<KnownDifferencesPage list={list} />);
     const rules = screen.getByRole("region", { name: "Rules that give a wrong result" });

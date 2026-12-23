@@ -256,7 +256,7 @@
       "n": 3,
       "household": "A person aged 59 who becomes 60 in the application month, when the expanded limit is not entered",
       "law": [{ "text": "Only the net income test applies.", "cite": "7 CFR 273.10(e)(2)(i)(D)" }],
-      "examples": [{ "household": "One person, income $1,800, rent $1,500", "program": "$0", "correct": "$32" }],
+      "examples": [{ "household": "One person, income $1,800, rent $1,500", "program": "$0", "correct": "$32", "note": "the correct amount can be $1 lower" }],
       "hasEntry": true,
       "entry": [
         "Enter the expanded limit, only if the household qualifies for it, its income is at or under 185% of the poverty level ($2,413 for one person), and its shelter deduction is at or under $744. The household in the example does.",
@@ -345,7 +345,7 @@
         {
           "household": "Elderly person, income $1,200, rent $500, Power AZ payment $100 a year, pays for two utilities that do not heat or cool",
           "program": "$46",
-          "correct": "$99"
+          "correct": "$99", "note": "the correct amount can be $1 lower"
         }
       ],
       "hasEntry": true,
@@ -363,7 +363,7 @@
           "cite": "Arizona manual, “NA Utility Expenses and Allowances”"
         }
       ],
-      "examples": [{ "household": "Elderly person, income $1,200, rent $500, pays only for water", "program": "$24", "correct": "$99" }],
+      "examples": [{ "household": "Elderly person, income $1,200, rent $500, pays only for water", "program": "$24", "correct": "$99", "note": "the correct amount can be $1 lower" }],
       "hasEntry": false,
       "entry": []
     },
@@ -408,7 +408,7 @@
       "household": "Two care providers",
       "law": [{ "text": "Both costs count.", "cite": "7 CFR 273.9(d)(4)" }],
       "examples": [
-        { "household": "Parent and child aged 10, earnings $1,500, rent $300, $300 to each provider", "program": "$338", "correct": "$460" }
+        { "household": "Parent and child aged 10, earnings $1,500, rent $300, $300 to each provider", "program": "$338", "correct": "$460", "note": "the correct amount can be $1 lower" }
       ],
       "hasEntry": true,
       "entry": ["Add the two costs together, only if both are allowed and proved."]
@@ -436,7 +436,7 @@
         {
           "household": "One person, income $1,200, rent $700, a State payment of $50 covers the heating bill",
           "program": "$159",
-          "correct": "$39"
+          "correct": "$39", "note": "the program amount can be $1 lower"
         }
       ],
       "hasEntry": true,
