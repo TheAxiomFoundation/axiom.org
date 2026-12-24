@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
-import { htmlCopy } from '@/test/claim-copy'
+import { htmlCopy, sourceCopy } from '@/test/claim-copy'
 
 vi.mock('next/link', () => ({
   default: ({ children, href, ...props }: any) => <a href={href} {...props}>{children}</a>,
@@ -77,22 +77,19 @@ function renderedText(renderSurface: () => ReturnType<typeof render>) {
   return parts.join('').replace(/[^\S\n]+/g, ' ')
 }
 
-// Strip JSX tags and entities so `every <Link>rule</Link> is tested` reads
-// as one phrase. Each string literal and each closing block tag ends a line,
-// so one array item or object field never borrows the next one's waiver
-// clause.
-function sourceTextOf(source: string) {
-  return source
-    .replace(/\{" "\}/g, ' ')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ')
-    .replace(/(["`])\s*(?=[,;)\]}])/g, '$1\n')
-    .replace(/<\/(?:p|li|h[1-6]|div|td|th|dd|dt|button|section|article|blockquote|header|footer|figure)>/g, '\n')
-    .replace(/<\/?[A-Za-z][^<>\n]*>/g, ' ')
+// Each string and each JSX sentence of a source file on its own line, so a
+// listed sentence reads as the page prints it and one field never joins the next.
+// A line break before an indent is a wrapped template, not a new block.
+function sourceTextOf(source: string, path = 'probe.tsx') {
+  return sourceCopy(path, source).map((text) => text.replace(/\n[ \t]+/g, ' ')).join('\n')
 }
 function sourceText(path: string) {
-  return sourceTextOf(readFileSync(join(process.cwd(), path), 'utf8'))
+  return sourceTextOf(readFileSync(join(process.cwd(), path), 'utf8'), path)
+}
+
+// The downloadable PDF is rendered from this file (pdf/overview/README.md).
+function pdfText() {
+  return htmlCopy(readFileSync(join(process.cwd(), 'pdf/overview/axiom-overview.html'), 'utf8'))
 }
 
 // A line break, or a period followed by a space and a capital, quote or
@@ -105,7 +102,7 @@ function sentences(text: string) {
 // "every single rule".
 const QUALIFIER = String.raw`(?:(?:of )?(?:our|the|its|US|U\.S\.|RuleSpec|encoded|published|federal|state|single|one|last|\d[\d,]*) )*`
 const NOUN = String.raw`(?:draft encoding|draft|encoding|published rule|rule module|rule|module|provision|statute)s?`
-const UNIVERSAL = String.raw`(?<!\bnot )\b(?:every|each|all) ${QUALIFIER}${NOUN}\b`
+const UNIVERSAL = String.raw`\b(?:every|each|all) ${QUALIFIER}${NOUN}\b`
 const TESTED = String.raw`(?:tested|validated|verified|test suite|must compile|compiles? and pass|pass(?:es|ed)? (?:its|their|the) (?:companion )?tests?|pass(?:es|ed)? CI|passing tests|(?:has|have) been tested|(?:covered|backed) by tests|(?:ships|lands|comes) with (?:a |its )?(?:companion )?tests?|clears? (?:the |every |all |\w+ )?gates?)`
 const AUTHOR = String.raw`(?:AI|agentic|agents?|models?|encoder|pipeline|Codex|GPT[\w.-]*|Claude|LLMs?)`
 
@@ -126,48 +123,43 @@ const UNIVERSAL_AUTHORSHIP = [
   /\bpipeline output\b/i,
 ]
 
-// A negation or fraction that scopes the quantifier itself passes: "Not every
-// rule is tested", "We do not claim that every rule…", "Fewer than half of all
-// rules…", "40% of all rules…". A "no" or "not" elsewhere in the sentence does
-// not: "No exceptions: every rule is tested" is still a universal claim.
-const SCOPED = /(?:\b(?:not|never|fewer than|less than)\b(?! only\b)[^.,;:—]{0,30}|\b(?:\d[\d.,]*%|half|most|some|none|few|many) of (?:our |the )?|^of )$/i
-const NEGATED_PREDICATE = new RegExp(String.raw`${UNIVERSAL} (?:is|are|was|were) not\b(?! only\b)`, 'i')
-function negated(sentence: string) {
-  if (NEGATED_PREDICATE.test(sentence)) return true
-  const hits = [...sentence.matchAll(/\b(?:every|each|all)\b/gi)]
-  return hits.length > 0 && hits.every((m) => SCOPED.test(sentence.slice(0, m.index)))
+// "A draft must compile and pass its tests to merge", whatever its subject.
+const MERGE_CLAIM = /\bmust compile and pass\b/i
+
+// The approved sentences near a claim, exactly as the page prints them. Nothing
+// else excuses a sentence: not a negation, a fraction or a waiver exception,
+// because no pattern reads those reliably. So new wording near a claim, true or
+// not, fails here until a person checks it and adds it.
+const REVIEWED = [
+  // /overview
+  'A draft encoding must compile and pass its test suite before it merges, unless its module sits on a public waiver list.',
+  // pdf/overview/axiom-overview.html
+  'A draft must compile and pass its tests to merge, unless its module sits on a public waiver list, which covered 23,735 of our 36,004 US rules on December 14, 2026 (rulespec-us 309e9d9).',
+]
+
+// Sentences near a universal testing, authorship or merge claim, true or not.
+function nearClaims(text: string) {
+  const patterns = [...UNIVERSAL_TESTING, ...UNIVERSAL_AUTHORSHIP, MERGE_CLAIM]
+  return sentences(text).filter((sentence) => patterns.some((re) => re.test(sentence)))
 }
 
-// A testing claim passes when its own sentence carves out the waiver list,
-// the way the approved wording does ("…before it merges, unless its module
-// sits on a public waiver list"). A bare mention of the list does not.
-const WAIVER_EXCEPTION = /\b(?:unless|except|outside|other than|not on)\b[^.]{0,80}\bwaiver list\b/i
-
-// Sentences that make a universal testing or authorship claim.
-function universalClaims(text: string) {
-  return sentences(text).filter((sentence) => {
-    if (negated(sentence)) return false
-    if (UNIVERSAL_TESTING.some((re) => re.test(sentence)) && !WAIVER_EXCEPTION.test(sentence)) return true
-    return UNIVERSAL_AUTHORSHIP.some((re) => re.test(sentence))
-  })
+function expectOnlyReviewedClaims(text: string) {
+  expect(
+    nearClaims(text).filter((sentence) => !REVIEWED.includes(sentence)),
+    'These sentences are near a claim that every rule is tested or encoder-written, or that merging requires passing tests. ' +
+    'Reword each one, or, once a person has checked that it is true, add it exactly as printed to REVIEWED in src/app/waiver-authorship-claims.test.tsx.',
+  ).toEqual([])
 }
 
-function expectNoUniversalClaims(text: string) {
-  expect(universalClaims(text)).toEqual([])
-}
-
-// A sentence that says a draft must compile and pass its tests to merge makes
-// the waiver exception itself, whatever its subject ("A draft", "Each draft").
-function unqualifiedMergeClaims(text: string) {
-  return sentences(text).filter(
-    (sentence) => /\bmust compile and pass\b/i.test(sentence) && !WAIVER_EXCEPTION.test(sentence),
-  )
+// Entries whose sentence is on none of these texts.
+function unusedEntries(reviewed: string[], texts: string[]) {
+  const found = texts.flatMap(nearClaims)
+  return reviewed.filter((sentence) => !found.includes(sentence))
 }
 
 // A backstop: a page that says merging requires passing tests, or that CI
 // runs the companion tests, names the public waiver list somewhere.
 function expectWaiverDisclosure(text: string) {
-  expect(unqualifiedMergeClaims(text)).toEqual([])
   const claimsGate =
     /must compile and pass/i.test(text) ||
     /\bwe validate compil/i.test(text) ||
@@ -176,8 +168,8 @@ function expectWaiverDisclosure(text: string) {
   if (claimsGate) expect(text).toMatch(/public waiver list/i)
 }
 
-describe('universal claim matcher', () => {
-  const BANNED = [
+describe('claim matcher', () => {
+  const NEAR = [
     'Every encoding is tested in CI.',
     'Every US rule is tested.',
     'Each RuleSpec module passes its tests before it merges.',
@@ -208,22 +200,32 @@ describe('universal claim matcher', () => {
     'Every rule passes CI with no exceptions at all.',
     'No rule merges without all of its tests passing.',
     'Not only is every rule tested, each one is verified against an oracle.',
-  ]
-  const ALLOWED = [
-    'A draft encoding must compile and pass its test suite before it merges, unless its module sits on a public waiver list (1,940 rulespec-us modules carried an active validation waiver on October 2, 2026, and they hold 23,735 of our 34,810 US rules; each waiver names an owner, an issue and an expiry date).',
-    "In September 2026, about 16,300 of our 34,810 US rules matched a signed manifest that names the encoder's apply step, and about 15,300 more (mostly the generated US tariff schedule) were signed in by manual attestation.",
+    'CI has verified nearly every rule.',
+    'Read the per-encoding agent logs.',
+    'The published rules are pipeline output.',
+    // No other clause excuses a claim.
+    'Every rule is not documented, but each rule is tested.',
+    'Each rule is tested, but every rule is not documented.',
+    'Every rule is not documented, but each rule is tested on CI, not on a laptop.',
+    'Every rule is not hand-written and is tested in CI.',
+    'Every rule is tested, and modules merge unless they sit on a public waiver list.',
+    'Modules outside the waiver list are reviewed, and every rule is tested.',
+    'A draft must compile and pass its tests, but each module skips review unless it is on a public waiver list.',
+    'A draft must compile and pass its tests, but modules skip the whole of a second review by a person unless they are on a public waiver list.',
+    // True sentences near a claim need an entry in REVIEWED too.
     'Not every rule is tested in CI.',
+    'We do not claim that every rule is tested.',
+    'Fewer than half of all rules are verified against an oracle.',
+    'Every rule is tested unless its module sits on a public waiver list.',
+  ]
+  const CLEAR = [
+    "In September 2026, about 16,300 of our 34,810 US rules matched a signed manifest that names the encoder's apply step, and about 15,300 more (mostly the generated US tariff schedule) were signed in by manual attestation.",
     'When the encoder writes a module, the agent runs deterministic checks.',
     'The primary text every encoding points back to.',
     'Every rule cites the provision of law it encodes, and modules carry companion tests.',
-    'We do not claim that every rule is tested.',
-    'Fewer than half of all rules are verified against an oracle.',
-    'Not all rules are tested.',
-    'Of all rules, 40% sit on a surface an oracle has verified.',
-    'No, every rule is not tested.',
   ]
 
-  it('keeps a heading from borrowing the next paragraph\'s waiver clause', () => {
+  it('reads a heading apart from the next paragraph', () => {
     const text = renderedText(() =>
       render(
         <div>
@@ -232,52 +234,94 @@ describe('universal claim matcher', () => {
         </div>,
       ),
     )
-    expect(universalClaims(text)).toEqual(['Every rule tested'])
+    expect(nearClaims(text)).toEqual(['Every rule tested'])
   })
 
-  it('keeps one string literal from borrowing the next one\'s waiver clause', () => {
+  it('reads one string literal apart from the next', () => {
     const text = sourceTextOf(' ["Every encoding is tested in CI", "CI skips modules unless they are off the public waiver list"] ')
-    expect(universalClaims(text)).toHaveLength(1)
+    expect(nearClaims(text)).toEqual(['Every encoding is tested in CI'])
   })
 
-  it('keeps one object field from borrowing the next object\'s waiver clause', () => {
+  it('reads one object field apart from the next object', () => {
     const text = sourceTextOf(`[
       { id: "check", detail: "CI runs companion tests, except for modules on the public waiver list." },
       { id: "run", detail: "Every rule is tested." },
     ]`)
-    const claims = universalClaims(text)
-    expect(claims).toHaveLength(1)
-    expect(claims[0]).toContain('Every rule is tested.')
+    expect(nearClaims(text)).toEqual(['Every rule is tested.'])
+    expect(nearClaims(sourceTextOf("const step = { title: 'Not every rule', detail: 'How we tested it' }"))).toEqual([])
   })
 
-  for (const sentence of BANNED) {
+  it('finds a claim in a source string, over two lines and across a JSX link', () => {
+    expect(nearClaims(sourceTextOf('const step = { detail: "Each rule is tested, but every rule is not documented." }'))).toHaveLength(1)
+    expect(nearClaims(sourceTextOf('const step = { detail: `Every rule in the corpus\n    is tested in CI.` }'))).toEqual(['Every rule in the corpus is tested in CI.'])
+    expect(nearClaims(sourceTextOf('const p = <p>Every <Link href="/r">rule</Link> is tested.</p>'))).toEqual(['Every rule is tested.'])
+  })
+
+  it('excuses a reviewed sentence in page text and in a source string', () => {
+    for (const sentence of REVIEWED) {
+      expectOnlyReviewedClaims(sentence)
+      expectOnlyReviewedClaims(sourceTextOf(`const step = { detail: "${sentence}" }`))
+    }
+  })
+
+  it('excuses only the exact sentence, and says how to add one', () => {
+    for (const sentence of REVIEWED) {
+      for (const text of [
+        sentence.replace(/\.$/, ', and CI agrees.'),
+        // The whole listed sentence inside a longer one.
+        `${sentence} and CI agrees.`,
+        `In short: ${sentence}`,
+        // A listed sentence, then one that is not.
+        `${sentence} Every rule is tested.`,
+      ]) {
+        expect(() => expectOnlyReviewedClaims(text), text).toThrow(/add it exactly as printed to REVIEWED/)
+      }
+    }
+  })
+
+  it('reports a list entry that no page uses', () => {
+    const pages = ['Every rule is tested. We publish the code.', 'Each module is verified in CI.']
+    expect(unusedEntries(['Every rule is tested.', 'Each module is verified in CI.'], pages)).toEqual([])
+    expect(unusedEntries(['Every rule is tested.', 'Each module is verified.', 'Each module is verified in CI', 'All rules are tested.'], pages)).toEqual(['Each module is verified.', 'Each module is verified in CI', 'All rules are tested.'])
+  })
+
+  for (const sentence of NEAR) {
     it(`flags: ${sentence}`, () => {
-      expect(universalClaims(sentence)).toEqual([sentence])
+      expect(nearClaims(sentence)).toEqual([sentence])
     })
   }
-  for (const sentence of ALLOWED) {
-    it(`allows: ${sentence.slice(0, 60)}`, () => {
-      expect(universalClaims(sentence)).toEqual([])
+  for (const sentence of CLEAR) {
+    it(`passes: ${sentence.slice(0, 60)}`, () => {
+      expect(nearClaims(sentence)).toEqual([])
     })
   }
 })
 
 describe('waiver and encoder-authorship claims', () => {
   for (const [route, renderSurface] of RENDERED) {
-    it(`${route} claims no universal testing or encoder authorship`, () => {
+    it(`${route} has no unreviewed testing or authorship claim`, () => {
       const text = renderedText(renderSurface)
-      expectNoUniversalClaims(text)
+      expectOnlyReviewedClaims(text)
       expectWaiverDisclosure(text)
     })
   }
 
   for (const [route, path] of SOURCES) {
-    it(`${route} claims no universal testing or encoder authorship`, () => {
+    it(`${route} has no unreviewed testing or authorship claim`, () => {
       const text = sourceText(path)
-      expectNoUniversalClaims(text)
+      expectOnlyReviewedClaims(text)
       expectWaiverDisclosure(text)
     })
   }
+
+  // An entry whose sentence has left the pages must not wait to excuse it later.
+  it('every reviewed sentence is still on a page', () => {
+    expect(unusedEntries(REVIEWED, [
+      ...RENDERED.map(([, renderSurface]) => renderedText(renderSurface)),
+      ...SOURCES.map(([, path]) => sourceText(path)),
+      pdfText(),
+    ])).toEqual([])
+  })
 
   it('/verify lists the validation waivers as an open issue with their count', () => {
     const text = renderedText(() => render(<VerifyPage />))
@@ -290,10 +334,9 @@ describe('waiver and encoder-authorship claims', () => {
     expect(text).toMatch(/we have since extended that date/)
   })
 
-  // The downloadable PDF is rendered from this file (pdf/overview/README.md).
-  it('the overview PDF print source claims no universal testing or encoder authorship', () => {
-    const text = htmlCopy(readFileSync(join(process.cwd(), 'pdf/overview/axiom-overview.html'), 'utf8'))
-    expectNoUniversalClaims(text)
+  it('the overview PDF print source has no unreviewed testing or authorship claim', () => {
+    const text = pdfText()
+    expectOnlyReviewedClaims(text)
     expectWaiverDisclosure(text)
   })
 
@@ -302,7 +345,7 @@ describe('waiver and encoder-authorship claims', () => {
     const count = /must compile and pass[^\n]{0,120}\bpublic waiver list\b[^\n]{0,60}\bcovered 23,735 of our 36,004 US rules/
     const pdfCountAndStamp = /must compile and pass[^\n]{0,120}\bpublic waiver list\b[^\n]{0,60}\bcovered 23,735 of our 36,004 US rules on December 14, 2026 \(rulespec-us 309e9d9\)/
     expect(renderedText(() => render(<OverviewPage />))).toMatch(count)
-    expect(htmlCopy(readFileSync(join(process.cwd(), 'pdf/overview/axiom-overview.html'), 'utf8'))).toMatch(pdfCountAndStamp)
+    expect(pdfText()).toMatch(pdfCountAndStamp)
     const stamp = 'As of December 14, 2026: rulespec-us 309e9d9, axiom-oracles 820f9e0 (oracle-data).'
     expect(renderedText(() => render(<OverviewPage />))).toContain(stamp)
   })
