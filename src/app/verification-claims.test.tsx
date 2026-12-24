@@ -294,7 +294,11 @@ const VALUE_CITATION = new RegExp(
   String.raw`(?<!\bnot )\b${VALUE}[^.;\n]{0,40}?\b${CITES}[^.,;\n]*|\b(?:cite|source|citation)s?\b[^.;\n]{0,20} for ${VALUE}[^.,;\n]*`,
   'gi',
 )
-const valueCitationClaims = (text: string) => (text.match(VALUE_CITATION) ?? []).map((claim) => claim.trim())
+// Some rules' source lines name our own step or an agency page, not a provision
+// (us/policies/usda/snap/state-plan-composition.yaml, for one).
+const RULE_CITATION = /\b(?:every|each|all) (?:rules? (?:cites?|traces?|(?:can be )?traced)|part of a rule can be traced)\b[^.,;\n]*/gi
+const valueCitationClaims = (text: string) =>
+  [VALUE_CITATION, RULE_CITATION].flatMap((pattern) => text.match(pattern) ?? []).map((claim) => claim.trim())
 
 // True where they stand, so each is let through whole and only in its file.
 // The first three speak of one module, 7 USC 2017(a), whose rules each carry a
@@ -307,8 +311,8 @@ const SCOPED: [file: string, claim: string][] = [
   ['public/tariff/paper/web/index.html', 'every operative number on the evaluated witness paths traces to one of them'],
   ['src/lib/stack-trust.ts', 'Every displayed value links to the provision it came from and the release it was computed in'],
 ]
-// Copy that open pull request #454 rewrites. Delete this list once #454 lands:
-// until then it lets these exact claims through, in these files, and no others.
+// Copy that open pull request #454 rewrites. #454 deletes this list, and the
+// test fails on an entry the copy no longer holds. Until then it lets these exact claims through, in these files, and no others.
 const PENDING_454: [file: string, claim: string][] = [
   ['src/app/about/page.tsx', 'Every value cites its statute'],
   ['src/app/overview/page.tsx', 'Every value points at the authority it came from'],
@@ -338,9 +342,12 @@ describe('citation claims', () => {
       'Every value is grounded in statute',
       'Every rate cites its statute',
       'We cite a source for every value',
+      'Every rule cites the provision of law it encodes',
+      'Every part of a rule can be traced back to its primary source.',
     ]) expect(valueCitationClaims(claim), claim).toHaveLength(1)
     for (const copy of [
       'Every rule names its source',
+      'Every rule has a source line. Where it cites a legal text, you can trace the rule back to it.',
       'Encoded US values cite the provision they came from',
       'Every value is a number. Rules cite a statute.',
       'Not every value cites its source',
@@ -355,7 +362,8 @@ describe('citation claims', () => {
       ...[...publicHtmlFiles(join(root, 'public')), join(root, 'pdf/overview/axiom-overview.html')]
         .map((path) => [path, htmlCopy(readFileSync(path, 'utf8'))] as const),
     ].flatMap(([path, text]) => valueCitationClaims(text).map((claim) => `${relative(root, path).split('\\').join('/')}: ${claim}`))
-      .filter((hit) => !allowed.has(hit))
-    expect(hits).toEqual([])
+    expect(hits.filter((hit) => !allowed.has(hit))).toEqual([])
+    const stale = [...allowed].filter((claim) => !hits.includes(claim))
+    expect(stale, 'delete these from SCOPED or PENDING_454: the copy no longer says them').toEqual([])
   }, 60_000)
 })
