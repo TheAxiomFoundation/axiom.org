@@ -360,7 +360,8 @@ function mockSupabaseFetch(input: RequestInfo | URL) {
           id: "live-1",
           status: "running",
           started_at: "2026-05-03T12:30:00.000Z",
-          last_heartbeat_at: "2026-05-03T12:30:59.000Z",
+          // Later than the finish: only its status keeps the finish.
+          last_heartbeat_at: "2026-05-03T12:31:01.000Z",
         }]));
       }
       return Promise.resolve(

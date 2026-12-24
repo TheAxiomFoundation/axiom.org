@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { NextResponse } from "next/server";
 import { CAPACITY_HEARTBEAT_WINDOW_MS } from "@/lib/ingest-capacity";
 import { supabaseHeaders } from "@/lib/supabase-headers";
@@ -27,7 +28,10 @@ const MAX_ATTEMPT = 1000;
 const TOKEN_RE = /^[A-Za-z0-9_.:/-]+$/;
 const MAX_OUTCOME_STATUS_LENGTH = 64;
 const MAX_ERROR_RULE_LENGTH = 160;
-/** Admission limit for running self-reported rows across all client keys. */
+/** Admission limit for running self-reported rows across all client keys.
+ *  The database holds the same limit, and one per client
+ *  (supabase/migrations/20261224120000_live_run_capacity.sql). This one, and
+ *  the renewal margin below, stand only until that migration is applied. */
 const MAX_PUBLIC_RUNNING_ROWS = 200;
 /** The margin protects a slot only if the PATCH reaches the table within
  *  two minutes of the route reading the clock. We stop waiting after 20s,
@@ -169,6 +173,35 @@ async function errorCode(response: Response): Promise<string | null> {
   }
 }
 
+/** PostgREST's code for a function it doesn't know (PGRST202), and Postgres's (42883). */
+const MISSING_FUNCTION_CODES = new Set(["PGRST202", "42883"]);
+
+/** Calls one of the migration's functions, which decide on database time and
+ *  one at a time. Undefined when the database doesn't have it yet. */
+async function callDatabase(
+  config: IngestConfig,
+  name: "start_public_live_run" | "renew_public_live_run",
+  args: Record<string, unknown>
+): Promise<unknown> {
+  const response = await fetch(`${config.url}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    signal: AbortSignal.timeout(HEARTBEAT_WRITE_TIMEOUT_MS),
+    headers: restHeaders(config),
+    body: JSON.stringify(args),
+    cache: "no-store",
+  });
+  if (response.ok) return response.json();
+  const code = await errorCode(response);
+  if (code !== null && MISSING_FUNCTION_CODES.has(code)) return undefined;
+  throw new IngestWriteError(response.status, code);
+}
+
+/** The client's name in the database: keyed, so it can't be turned back
+ *  into an address without the service key. */
+function clientTag(config: IngestConfig, request: Request): string {
+  return createHmac("sha256", config.key).update(clientKey(request)).digest("hex");
+}
+
 /** Check the stored status and heartbeat time in the same PATCH as the renewal. */
 async function updateIngestRow(
   config: IngestConfig,
@@ -228,9 +261,6 @@ export async function POST(request: Request) {
       if (!citation) {
         return NextResponse.json({ error: "invalid_citation" }, { status: 400 });
       }
-      if ((await countPublicRunningRows(config, nowMs)) >= MAX_PUBLIC_RUNNING_ROWS) {
-        return NextResponse.json({ error: "board_full" }, { status: 429 });
-      }
       const row: Record<string, unknown> = {
         id,
         citation,
@@ -246,6 +276,21 @@ export async function POST(request: Request) {
         phase: cleanText(body.phase, MAX_FIELD_LENGTH),
         runner: sanitizeRunner(body.runner),
       };
+      const outcome = await callDatabase(config, "start_public_live_run", {
+        p_run: row,
+        p_client: clientTag(config, request),
+      });
+      if (outcome === "started") return new NextResponse(null, { status: 204 });
+      if (outcome === "board_full" || outcome === "client_full") {
+        return NextResponse.json({ error: outcome }, { status: 429 });
+      }
+      if (outcome === "duplicate_id") {
+        return NextResponse.json({ error: outcome }, { status: 409 });
+      }
+      if (outcome !== undefined) throw new Error("unexpected answer to a start");
+      if ((await countPublicRunningRows(config, nowMs)) >= MAX_PUBLIC_RUNNING_ROWS) {
+        return NextResponse.json({ error: "board_full" }, { status: 429 });
+      }
       const response = await fetch(`${config.url}/rest/v1/live_encoding_runs`, {
         method: "POST",
         headers: restHeaders(config),
@@ -262,7 +307,17 @@ export async function POST(request: Request) {
     }
 
     if (op === "heartbeat") {
-      const data = { last_heartbeat_at: now, ...cleanRunState(body) };
+      const state = cleanRunState(body);
+      const renewed = await callDatabase(config, "renew_public_live_run", {
+        p_id: id,
+        p_state: state,
+      });
+      if (renewed === true) return new NextResponse(null, { status: 204 });
+      if (renewed === false) {
+        return NextResponse.json({ error: "unknown_run" }, { status: 404 });
+      }
+      if (renewed !== undefined) throw new Error("unexpected answer to a heartbeat");
+      const data = { last_heartbeat_at: now, ...state };
       // A late heartbeat must not overwrite a finish or a newer heartbeat.
       // Either case matches no row and returns 404. Encoders ignore a failed
       // heartbeat. The lower bound also keeps lapsed runs from renewing.
