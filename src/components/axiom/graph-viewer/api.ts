@@ -294,7 +294,10 @@ export async function fetchComposedGraph(focus: string): Promise<ComposedGraph> 
 export interface RootInputSlot {
   name: string;
   dtype: string;
-  default: string | number | boolean;
+  /** Left out for an input without a default, marked `required` or `no_default`. */
+  default?: string | number | boolean;
+  required?: boolean;
+  no_default?: boolean;
   entity: string;
   category?: string;
   order?: number;

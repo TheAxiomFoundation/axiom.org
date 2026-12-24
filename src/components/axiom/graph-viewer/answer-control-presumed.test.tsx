@@ -264,3 +264,8 @@ it.each([
   fireEvent.change(select, { target: { value: pick } });
   expect(onChange).toHaveBeenCalledWith(answer);
 });
+
+it.each([{ required: true }, { no_default: true }])("believes the catalog's mark %o over a default sent beside it, as for a package", (mark) => {
+  const meta = withRuntimeInputs(censusInputMeta([]), [{ ...slot("flag", true, "bool"), ...mark }]);
+  expect([meta.defaults.flag, meta.unconfirmed]).toEqual([undefined, { flag: true }]);
+});

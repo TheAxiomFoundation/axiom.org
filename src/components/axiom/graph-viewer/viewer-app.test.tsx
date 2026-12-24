@@ -1697,6 +1697,87 @@ it("sends only what was answered for a picked rule, and calls the rest unanswere
   expect(card(sent!)).toHaveTextContent("Not reported");
 });
 
+/** The open card's row that says how its question was answered. */
+const answeredRow = () => inspectorRow("Answered") ?? inspectorRow("Question");
+
+it.each([
+  ["required", { required: true }],
+  ["no_default", { no_default: true }],
+  ["nothing", {}],
+] as const)("starts a fact blank when the catalog gives it no default (%s), and sends false or 0", async (_, mark) => {
+  const [filed, rent, other] = ["filed", "rent", "other"].map((name) => ({ ...graph.inputs[0]!, legalId: `${fixture.root}#input.${name}`, name, entity: "TaxUnit", sample: undefined }));
+  composedGraph = { ...graph, rules: [{ ...graph.rules[0]!, inputDeps: [filed!, rent!, other!].map(({ legalId }) => legalId) }], inputs: [filed!, rent!, other!] };
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=run`);
+  // As the API lists them: a mark or nothing, and no `default`.
+  const slots: RootInputSlot[] = [filed!, rent!, other!].map(({ name }) => ({ name, dtype: name === "rent" ? "decimal" : "bool", entity: "TaxUnit", ...mark }));
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(slots));
+  const requests = stubCalculate(() => computedCredit(1));
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run scenario" });
+  await settle();
+  expect(within(screen.getByLabelText(/^Filed/)).getAllByRole("option").map((option) => option.textContent)).toEqual(["—", "false", "true"]);
+  expect(screen.getByLabelText(/^Rent/)).toHaveValue(null);
+  fireEvent.change(screen.getByLabelText(/^Filed/), { target: { value: "false" } });
+  fireEvent.change(screen.getByLabelText(/^Rent/), { target: { value: "0" } });
+  fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("region", { name: "Result explanation" });
+  expect(requests[0]).toMatchObject({ facts: { filed: false, rent: 0 } });
+  expect(requests[0]).not.toHaveProperty("facts.other");
+  fireEvent.click(graphTab());
+  expect(JSON.parse(screen.getByTestId("canvas-defaults").textContent!)).toEqual({});
+  const open = (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "Find a rule" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search this scope" }), { target: { value: name } });
+    fireEvent.click(screen.getByRole("button", { name: `${name} Input` }));
+  };
+  open("Filed");
+  expect([inspectorValue(), answeredRow(), defaultRow()]).toEqual(["No", "by your scenario", undefined]);
+  open("Other");
+  expect([inspectorValue(), answeredRow(), defaultRow()]).toEqual([undefined, "unanswered", undefined]);
+});
+
+it("shows an input's open card the current run's answer, and names a default only where one stood in", async () => {
+  composedGraph = withSample(7.25);
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&selection=${encodeURIComponent(fixture.input)}&view=map`);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce([amountSlot(3)]);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([amountSlot(3)]));
+  stubCalculate(() => computedCredit(1));
+  render(<GraphViewerApp />);
+  const views = within(await screen.findByRole("navigation", { name: "Workspace views" }));
+  await waitFor(() => expect(answeredRow()).toBe("unanswered"));
+  const typed = (value: string) => fireEvent.change(inspector()!.querySelector("input[type=number]")!, { target: { value } });
+  const run = async (answer: string) => {
+    fireEvent.click(views.getByRole("button", { name: "Relationships" }));
+    const field = screen.getAllByRole("spinbutton")[0]!;
+    fireEvent.change(field, { target: { value: answer } });
+    if (answer === "5") {
+      // Before any run, the form's own answer.
+      fireEvent.click(views.getByRole("button", { name: "Graph" }));
+      expect(answeredRow()).toBe("by your scenario");
+      fireEvent.click(views.getByRole("button", { name: "Relationships" }));
+    }
+    fireEvent.click(await screen.findByRole("button", { name: /^Run (scenario|again)$/ }));
+    await screen.findByRole("button", { name: "Run again" });
+    await settle();
+    fireEvent.click(views.getByRole("button", { name: "Graph" }));
+  };
+  const mini = () => screen.getByTestId("mini-graph").textContent!.split("|")[0];
+  await run("5");
+  const card = screen.getByTestId("canvas-card");
+  card.dataset.node = JSON.stringify({ kind: "input", label: "payment_amount", legalId: fixture.input, source: "user", value: "5", showValues: true, meta: { legalId: fixture.input } });
+  fireEvent.click(card);
+  expect([inspectorValue(), mini(), answeredRow()]).toEqual(["5", "Payment Amount 5", "by your scenario"]);
+  await run("6");
+  expect([inspectorValue(), mini(), answeredRow()]).toEqual(["6", "Payment Amount 6", "by your scenario"]);
+  await run("");
+  // Also when opened again from its canvas card, and whatever is typed since.
+  card.dataset.node = card.dataset.node!.replace('"value":"5"', '"value":"—"');
+  fireEvent.click(card);
+  typed("8");
+  expect([inspectorValue(), mini(), answeredRow()]).toEqual([undefined, "Payment Amount 3", "by its default"]);
+});
+
 it("asks when the link names a rule the file doesn't have", async () => {
   openTiedFile(`&selection=${encodeURIComponent(`${regF38}#no_such_rule`)}`);
   render(<GraphViewerApp />);

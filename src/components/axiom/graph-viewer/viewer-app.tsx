@@ -3328,8 +3328,12 @@ export function GraphViewerApp({
             // The card's computed value from the live run — the same
             // number the canvas box shows, whichever door opened this
             // inspector (canvas click or flow-panel row).
-            const evidence = runResult && graph && rule ? recordedEvidence(graph, runResult, rule.legalId) : undefined;
+            const evidence = runResult && graph && legalId ? recordedEvidence(graph, runResult, legalId) : undefined;
             const liveRaw = evidence && cardValue(evidence);
+            // Who answered an input: in the run on screen, else in the form.
+            const inputStanding = (runResult ? hasReportableValue(evidence?.value) : input && inputEditCtx.answered.has(input.name))
+              ? "by your scenario"
+              : runResult && input && ownValue(runDefaults, input.name) != null ? "by its default" : "unanswered";
             const liveValue =
               liveRaw === undefined || liveRaw === null
                 ? null
@@ -3446,7 +3450,8 @@ export function GraphViewerApp({
                 inspected.value &&
                 "showValues" in inspected &&
                 inspected.showValues &&
-                (!rule || inspectedRun === runResult)
+                !input &&
+                inspectedRun === runResult
                   ? inspected.value
                   : null;
               const shown = cardValue ?? liveValue;
@@ -3477,12 +3482,8 @@ export function GraphViewerApp({
             <dl className="node-inspector-meta">
               {"kind" in inspected && inspected.kind === "input" ? (
                 <>
-                  <dt>Answered</dt>
-                  <dd>
-                    {inspected.source === "user"
-                      ? "by your scenario"
-                      : "by its default"}
-                  </dd>
+                  <dt>{inputStanding === "unanswered" ? "Question" : "Answered"}</dt>
+                  <dd>{inputStanding}</dd>
                 </>
               ) : null}
               {(() => {
@@ -4115,6 +4116,7 @@ export function censusInputMeta(
 
 /** Settle the catalog defaults the same way for applying and comparing them. */
 function settledRootDefault(slot: RootInputSlot): RootInputSlot["default"] {
+  if (slot.required || slot.no_default || slot.default == null) return undefined;
   if (slot.dtype === "bool") return Boolean(slot.default);
   if (slot.dtype === "integer" || slot.dtype === "decimal") return Number(slot.default) || 0;
   return slot.default;
@@ -4142,7 +4144,8 @@ export function withRuntimeInputs(
     if (slot.dtype !== "bool" && !numeric) continue;
     defaultEntities.set(slot.name, defaultEntities.has(slot.name) ? null : slot.entity);
     merged.defaults[slot.name] = settledRootDefault(slot);
-    delete merged.unconfirmed[slot.name];
+    if (merged.defaults[slot.name] === undefined) merged.unconfirmed[slot.name] = true;
+    else delete merged.unconfirmed[slot.name];
     if (slot.dtype === "bool") {
       merged.dtypes[slot.name] = "bool";
     } else {
