@@ -679,6 +679,16 @@ describe("resolveSection climb through en-dash ancestors (#413)", () => {
     expect(await resolveSection(requested)).toBeNull();
   });
 
+  it("still refuses a title whose section is stored only as subsections", async () => {
+    serve([rule("us/statute/42", { body: null })], { "us/statute/42": [rule(`${section}/a`)] });
+    expect(await resolveSection(requested)).toBeNull();
+  });
+
+  it("focuses (a–1), not (a)(1), under an en-dash section", async () => {
+    serve([rule(section, { body: "Text." })], { [section]: [rule(`${section}/a/1`), rule(`${section}/a–1/2`)] });
+    expect(await resolveSection(["us", "statute", "42", "1395w-113", "a-1", "9"])).toMatchObject({ focusAnchor: "a–1" });
+  });
+
   it("reads each ancestor of a path without a hyphen once", async () => {
     serve([]);
     await resolveSection(["us", "statute", "26", "32", "z", "9"]);

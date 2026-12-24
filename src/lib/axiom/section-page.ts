@@ -1144,8 +1144,12 @@ export async function resolveSection(
         const subtree = await getSubtreeProvisions(candidate);
         const found = rule;
         const typedAnchor = ruleSegments[end];
+        // Only an ancestor found by its en-dash spelling is asked for the
+        // en-dash anchor: under a title, that anchor would match a section
+        // the climb didn't find.
+        const typed = candidate === [slug, ...ruleSegments.slice(0, end)].join("/");
         const anchor =
-          [typedAnchor, dashSegments[end]].find((spelled) =>
+          (typed ? [typedAnchor] : [dashSegments[end], typedAnchor]).find((spelled) =>
             anchorExistsUnder(found, candidate, spelled, subtree),
           ) ?? null;
         if (anchor === null && !rule.body) {
