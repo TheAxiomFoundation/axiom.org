@@ -1690,7 +1690,7 @@ function MemberAnswers({ name }: { name: string | null }) {
   );
 }
 
-export const InputNode = ({ data }: NodeProps) => {
+const InputNode = ({ data }: NodeProps) => {
   const d = data as Extract<IrgNodeData, { kind: "input" }>;
   const status = d.source === "user" ? "selected" : "not selected";
   const pop = useHoverPopover();
@@ -1742,7 +1742,7 @@ export const InputNode = ({ data }: NodeProps) => {
           default rather than an answer. */}
       {d.showValues && settable && !isAnswered && (
         <div className="irg-default-chip">
-          {inputName && defaults && Object.hasOwn(defaults, inputName)
+          {inputName && defaults && inputName in defaults
             ? `default — ${String(defaults[inputName])}`
             : "using default"}
         </div>

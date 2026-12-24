@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import fc from "fast-check";
 import { filterStandaloneRules } from "./compose-filter";
-import { inputAwareEvidence, recordedEvidence, relevantInputs, resultReason, resultBlockers, ResultExplanation, type ExplanationRun } from "./result-explanation";
+import { cardValue, inputAwareEvidence, recordedEvidence, relevantInputs, resultReason, resultBlockers, ResultExplanation, type ExplanationRun } from "./result-explanation";
 import type { ProgramGraph, RuleNode } from "./types";
 const rule = (legalId: string): RuleNode => ({ legalId, name: legalId.split("#").at(-1)!, fileLegalId: "law", kind: "derived", entity: null, dtype: null, period: null, unit: null, source: null, ruleDeps: [], inputDeps: [], relationDeps: [] });
 const graph: ProgramGraph = { rules: [{...rule("law#result"), ruleDeps:["law#condition","law#missing"], formula:"if condition: 5 else: 0"},rule("law#condition")], inputs:[],relations:[],ownOutputs:[],terminalOutputs:[] };
@@ -51,8 +51,16 @@ describe("execution evidence", () => {
    const trace = [{ variable: id, value }];
    expect(recordedEvidence(graph, { outputs: { condition: null }, trace }, id)).toEqual({ value, origin: "Recorded by engine" });
    expect(recordedEvidence(graph, { outputs: { [id]: null }, trace }, id)).toEqual({ value, origin: "Recorded by engine" });
-   expect(recordedEvidence(graph, { outputs: { condition: 0 }, trace }, id)).toEqual({ value: 0, origin: "Returned result" });
+   expect(recordedEvidence(graph, { outputs: { condition: 0 }, trace }, id)).toEqual({ value: 0, origin: "Returned result", ...(value !== 0 && { other: value }) });
   }), { seed: 435, numRuns: 25, examples: [[false], [0], [""]] });
+ });
+ it("shows one person's answer as theirs, and agrees with it in either form", () => {
+  const trace = [{ variable: "condition", value: null, instances: [{ entity_id: "person1", value: 7 }] }];
+  expect(recordedEvidence(graph, { outputs: { condition: "7.00" }, trace }, "law#condition")).toEqual({ value: { person1: 7 }, origin: "Recorded by engine" });
+ });
+ it("puts every instance, and both of two answers, on a card", () => {
+  const card = (value: unknown, other?: unknown) => cardValue({ value, other, origin: "" });
+  expect([card({ a: 1000, b: 400 }), card({ a: true, b: false }), card({ a: 7 }), card(null), card(false, true)]).toEqual(["1000 · 400", "✓ · ✗", 7, null, "✗ / ✓"]);
  });
  it("keeps entity identities attached to values", () => {
   expect(recordedEvidence(graph,{...run,trace:[{variable:"condition",value:null,instances:[{entity_id:"person1",value:false},{entity_id:"person2",value:true}]}]},"law#condition")?.value).toEqual({person1:false,person2:true});

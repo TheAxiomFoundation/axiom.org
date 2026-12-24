@@ -7,7 +7,7 @@ import { ConventionNote, RelationRoles } from "./relation-roles";
 import { RelationTuples } from "./relation-tuples";
 import { flattenRoles, instanceKindsOf, kindStem, MAX_KIND_INSTANCES, reconcileRoles, rolesForRun, type InstanceAnswers, type RelationDecl, type RoleMembership } from "@/lib/axiom/runtime/relation-roles";
 import { isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule } from "@/lib/axiom/runtime/run-period";
-import { ResultExplanation, hasReportableValue, inputAwareEvidence, ownRecords, ownRunValue, recordedEvidence, recordedTableRow } from "./result-explanation";
+import { ResultExplanation, hasReportableValue, cardValue, EvidenceConflict, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
 import { RuleChoice } from "./rule-choice";
@@ -806,15 +806,18 @@ export function GraphViewerApp({
     )
       ? onScreenId
       : null;
-  // Run can narrow to the inputs connected to a chosen derived rule in a
-  // composed view. Program views and automatic selections keep the full form.
+  // The computed rule Run answers: the lead of a tied file, else the chosen
+  // one. Program views and automatic selections have none.
+  const askedRule = walkRuleById.get((rulesTie ? leadRuleId : chosenRuleId) ?? "");
+  const askedRuleId = askedRule?.kind === "derived" ? askedRule.legalId : null;
+  // Run can narrow to the inputs connected to that rule.
   const inputFocus = useMemo<InputFocus | null>(() => {
-    if (!graph || !chosenRuleId) return null;
-    const names = inputsFeeding(graph, chosenRuleId);
-    const rule = walkRuleById.get(chosenRuleId);
+    if (!graph || !askedRuleId) return null;
+    const names = inputsFeeding(graph, askedRuleId);
+    const rule = walkRuleById.get(askedRuleId);
     if (!names || !rule) return null;
-    return { id: chosenRuleId, label: humanizeRuleName(rule.name), names };
-  }, [graph, chosenRuleId, walkRuleById]);
+    return { id: askedRuleId, label: humanizeRuleName(rule.name), names };
+  }, [graph, askedRuleId, walkRuleById]);
   const [composedFiles, setComposedFiles] = useState<LegalId[]>([]);
   const [composedTruncated, setComposedTruncated] = useState(false);
   // A successful input catalog enables Run. A refusal leaves the graph
@@ -1028,7 +1031,7 @@ export function GraphViewerApp({
     }> = [];
     for (const input of graph?.inputs ?? []) {
       if (seen.has(input.name)) continue;
-      if (!Object.hasOwn(inputMeta.dtypes, input.name)) continue;
+      if (!(input.name in inputMeta.dtypes)) continue;
       seen.add(input.name);
       const isBool = inputMeta.dtypes[input.name] === "bool";
       catalog.push({
@@ -1430,6 +1433,8 @@ export function GraphViewerApp({
       const traceRoots = (graph ? traceRootIds(graph) : []).filter((id) =>
         walkRuleById.has(id),
       );
+      // The rule the reader asks about first, so the cap never drops it.
+      if (askedRuleId) walk(askedRuleId);
       for (const id of traceRoots) walk(id);
       // Compose mode speaks the run-by-root shape (`{ root, facts }`);
       // package programs keep their coordinates. Same envelope back.
@@ -1607,7 +1612,7 @@ export function GraphViewerApp({
         return entity == null || /household|unit/i.test(entity);
       };
       const ordered = [...reachable].sort(
-        (a, b) => Number(isUnitScoped(b)) - Number(isUnitScoped(a)),
+        (a, b) => Number(b === askedRuleId) - Number(a === askedRuleId) || Number(isUnitScoped(b)) - Number(isUnitScoped(a)),
       );
       const allNames = [
         ...new Set(ordered.map((id) => id.split("#").pop() ?? id)),
@@ -2200,6 +2205,11 @@ export function GraphViewerApp({
     }
     return values;
   }, [inputCatalog, scenario, runModeActive, scopeInstanceKinds]);
+  // Entities that share a name can have different defaults: name neither.
+  const runDefaults = useMemo(
+    () => Object.fromEntries(Object.entries(inputMeta.defaults).filter(([name]) => inputMeta.defaultEntities?.get(name) !== null)),
+    [inputMeta],
+  );
   const inputEditCtx = useMemo(
     () => ({
       answered: new Set([
@@ -2278,14 +2288,11 @@ export function GraphViewerApp({
     }
     return scope;
   }, [selectedOutputs, structureTraces]);
-  // The headline result: ONLY the main node of whatever the canvas is
-  // currently showing — the computed value whose rule has the deepest
-  // dependency closure. Scope decides which node that is: on the full
-  // graph it's the final answer, and inside a lens it's the rule that
-  // lens is rooted on, because a subtree's root always closes over its
-  // own descendants. Intermediates stay on the canvas, where the
-  // execution layer already paints them; the grid never repeats them.
-  // Purely graph-driven; nothing is declared or curated. Shared with
+  // The headline result: one rule's own answer. A tied file's lead rule
+  // comes first, then the best ranked for what the canvas shows: the
+  // summit on the full graph, the rule a lens is rooted on inside it.
+  // Intermediates stay on the canvas, where the execution layer already
+  // paints them; the grid never repeats them. Shared with
   // the inspector, which skips re-printing a value that already sits
   // on a results cell in the same panel. Run outputs are keyed by the
   // rule's legal-id fragment, which is not always its display name —
@@ -2300,6 +2307,7 @@ export function GraphViewerApp({
     }
     return byFragment;
   }, [graph]);
+  const labelOf = (legalId: string) => humanizeRuleName(walkRuleById.get(legalId)?.name ?? legalId);
   type ResultCandidate = { name: string; legalId: string | null; size: number; value?: unknown };
   const compareResultCandidates = useCallback((a: ResultCandidate, b: ResultCandidate) => {
     // Graph ranks its in-scope summit first, then other visible rules,
@@ -2325,35 +2333,24 @@ export function GraphViewerApp({
       .filter(({ name, legalId }) => ruleReadAs(name) === legalId)
       .sort(compareResultCandidates);
   }, [runResult, graph, closureSizeOf, compareResultCandidates, ruleReadAs]);
+  // The asked rule, when this run has no answer for it: Graph and Run say
+  // so, and both show the best answer there is.
+  const unreportedId = runResult && askedRuleId && !reportedRules.some(({ legalId }) => legalId === askedRuleId) ? askedRuleId : null;
   const resultHeadline = useMemo<ResultCandidate | null>(() => {
     if (!runResult) return null;
-    if (rulesTie && graph) {
-      const [lead] = reportedRules;
-      return lead ? { ...lead, value: ownRunValue(graph, runResult, lead.legalId) } : null;
-    }
+    if (rulesTie || unreportedId) return reportedRules[0] ?? null;
     return Object.entries(runResult.outputs)
       .filter(([name]) => !name.includes(":"))
       .flatMap(([name, value]): ResultCandidate[] => {
         const legalId = ruleReadAs(name);
         if (!legalId || !graph) return [{ name, legalId: null, size: 0, value }];
-        const { key } = ownRecords(graph, runResult, legalId);
-        return key ? [{ name, legalId, size: closureSizeOf(legalId), value: runResult.outputs[key] }] : [];
+        return recordedEvidence(graph, runResult, legalId) ? [{ name, legalId, size: closureSizeOf(legalId) }] : [];
       })
       .sort(compareResultCandidates)[0] ?? null;
-  }, [runResult, graph, rulesTie, reportedRules, ruleReadAs, closureSizeOf, compareResultCandidates]);
+  }, [runResult, graph, rulesTie, unreportedId, reportedRules, ruleReadAs, closureSizeOf, compareResultCandidates]);
 
-  // Run leads with a reportable value attributed to the chosen derived rule.
-  // It can fall back to another attributed output using the Graph ranking.
-  const runExplanation = useMemo(() => {
-    if (!runResult || !graph) return null;
-    const selected = walkRuleById.get((rulesTie ? leadRuleId : chosenRuleId) ?? "");
-    if (selected?.kind !== "derived") return { rootId: resultHeadline?.legalId ?? null, unreported: null };
-    if (reportedRules.some(({ legalId }) => legalId === selected.legalId)) {
-      return { rootId: selected.legalId, unreported: null };
-    }
-    return { rootId: reportedRules[0]?.legalId ?? null, unreported: selected };
-  }, [runResult, graph, rulesTie, leadRuleId, chosenRuleId, walkRuleById, resultHeadline, reportedRules]);
-  const runExplanationRootId = runExplanation?.rootId ?? null;
+  const runExplanationRootId = askedRuleId && !unreportedId ? askedRuleId : resultHeadline?.legalId ?? null;
+  const fallbackNote = unreportedId && <p className="workspace-result-fallback" role="note">This run reported no value for <strong>{labelOf(unreportedId)}</strong>{runExplanationRootId && <>, so this shows <strong>{labelOf(runExplanationRootId)}</strong></>}.</p>;
 
   // Take me there — wherever "there" is: in-scope results fly in
   // place; out-of-scope results leave the lens and re-root on the
@@ -2496,7 +2493,7 @@ export function GraphViewerApp({
   }, [debouncedScenario, extraMembers, memberScenario, runResult, relationRoles, rootRelations, composeFocus, scopeInstanceKeys, runPeriod]);
 
   // Execution overlay: clone the structural traces and light them
-  // with the run's computed values (each rule's own, see ownRecords)
+  // with the run's computed values (each rule's own, see recordedEvidence)
   // and its submitted input values.
   const liveTraces = useMemo(() => {
     if (!runResult)
@@ -2523,7 +2520,8 @@ export function GraphViewerApp({
     const light = (node: TraceNode): TraceNode => {
       const cached = seen.get(node);
       if (cached) return cached;
-      const ranValue = graph ? ownRunValue(graph, runResult, node.legalId) : undefined;
+      const evidence = graph && node.dtype !== "input" ? recordedEvidence(graph, runResult, node.legalId) : undefined;
+      const ranValue = evidence && cardValue(evidence);
       const inputValue =
         node.dtype === "input"
           ? inputValues.get(node.legalId)
@@ -2919,7 +2917,7 @@ export function GraphViewerApp({
             run={runResult}
             renderInput={(id, selectedMember) => {
               const input = graph.inputs.find(item => item.legalId === id);
-              if (!input || !Object.hasOwn(inputMeta.dtypes, input.name)) return null;
+              if (!input || !(input.name in inputMeta.dtypes)) return null;
               const name = input.name;
               const unconfirmed = isUnconfirmed(inputMeta, name);
               const fallback = unconfirmed ? undefined : ownValue(inputMeta.defaults, name);
@@ -2951,7 +2949,7 @@ export function GraphViewerApp({
             }}
             scenario={scenarioFlowUI}
             graphControls={<div className="graph-controls-slot" ref={setGraphControlsSlot} />}
-            valueOf={(id) => graph ? inputAwareEvidence(graph, runResult, id, inputMeta.defaults) : undefined}
+            valueOf={(id) => graph ? inputAwareEvidence(graph, runResult, id, runDefaults) : undefined}
             hasRun={Boolean(runResult)}
             showRunResult={showRunResult}
             stale={resultsStale}
@@ -3092,14 +3090,18 @@ export function GraphViewerApp({
                 ×
               </button>
             </div>
+            {workspaceView !== "run" && fallbackNote}
+            {workspaceView !== "run" && graph && resultHeadline?.legalId && <EvidenceConflict graph={graph} run={runResult} id={resultHeadline.legalId} />}
             {workspaceView !== "run" && <div className="results-grid">
               {(() => {
                 // The cell is a door to its node on the canvas.
                 if (!resultHeadline) return null;
-                const { name, value } = resultHeadline;
+                const { name, legalId: headlineId } = resultHeadline;
+                const evidence = graph && headlineId ? recordedEvidence(graph, runResult, headlineId) : undefined;
+                const value = evidence ? cardValue({ ...evidence, other: undefined }) : resultHeadline.value;
                 return (
                     <div className="results-cell">
-                      <span className="results-label">{humanize(name)}</span>
+                      <span className="results-label">{headlineId ? labelOf(headlineId) : humanizeRuleName(name)}</span>
                       <span className="results-value">
                         {typeof value === "boolean"
                           ? value
@@ -3114,7 +3116,7 @@ export function GraphViewerApp({
               })()}
             </div>}
             {workspaceView === "run" && graph && <>
-              {runExplanation?.unreported && <p className="workspace-result-fallback" role="note">This run reported no value for <strong>{humanizeRuleName(runExplanation.unreported.name)}</strong>{runExplanationRootId && <>, so this shows <strong>{humanizeRuleName(walkRuleById.get(runExplanationRootId)?.name ?? runExplanationRootId)}</strong></>}.</p>}
+              {fallbackNote}
               {runExplanationRootId ? <ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={runExplanationRootId} graph={graph} run={runResult} rootId={runExplanationRootId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {
                 inspectRule(id); setWorkspaceView("structure"); setRunPanelOpen(false);
               }} onGraph={(id) => {
@@ -3293,8 +3295,8 @@ export function GraphViewerApp({
             // The card's computed value from the live run — the same
             // number the canvas box shows, whichever door opened this
             // inspector (canvas click or flow-panel row).
-            const own = runResult && graph && legalId ? ownRecords(graph, runResult, legalId) : undefined;
-            const liveRaw = own?.trace?.value ?? (own?.key ? runResult?.outputs[own.key] : undefined);
+            const evidence = runResult && graph && rule ? recordedEvidence(graph, runResult, rule.legalId) : undefined;
+            const liveRaw = evidence && cardValue(evidence);
             const liveValue =
               liveRaw === undefined || liveRaw === null
                 ? null
@@ -3390,7 +3392,7 @@ export function GraphViewerApp({
               </nav>
             )}
             <h2 className="node-inspector-title">
-              {humanize("label" in inspected ? (inspected.label ?? "") : "")}
+              {humanizeRuleName("label" in inspected ? (inspected.label ?? "") : "")}
             </h2>
             {parameterValue ? (
               <p className="parameter-value">
@@ -3433,6 +3435,7 @@ export function GraphViewerApp({
                 </p>
               );
             })()}
+            {runResult && graph && rule && resultHeadline?.legalId !== rule.legalId && <EvidenceConflict graph={graph} run={runResult} id={rule.legalId} />}
             {/* Answer rows stay in the open for question nodes; the
                 rest of the metadata lives in the Details disclosure
                 further down. */}
@@ -3563,7 +3566,7 @@ export function GraphViewerApp({
             consumers.length > 0 ? (
               (() => {
                 const miniValue = (id: string): string | null => {
-                  const raw = graph ? inputAwareEvidence(graph, runResult, id, inputMeta.defaults) : undefined;
+                  const raw = graph ? inputAwareEvidence(graph, runResult, id, runDefaults) : undefined;
                   if (raw === undefined || raw === null) return null;
                   if (typeof raw === "boolean")
                     return raw ? "✓ true" : "✗ false";
@@ -3574,7 +3577,7 @@ export function GraphViewerApp({
                 const deps = [
                   ...(rule?.ruleDeps ?? []).map((depId) => ({
                     id: depId,
-                    label: humanize(
+                    label: humanizeRuleName(
                       walkRuleById.get(depId)?.name ??
                         depId.split("#").pop() ??
                         depId,
@@ -3601,7 +3604,7 @@ export function GraphViewerApp({
                           ? "✓ true"
                           : "✗ false"
                         : raw.toLocaleString("en-US", { maximumFractionDigits: 6 });
-                    const fallback = inputMeta.defaults[bareName];
+                    const fallback = runDefaults[bareName];
                     const answered =
                       miniValue(depId) ??
                       ((typeof fromScenario === "number" || typeof fromScenario === "boolean")
@@ -3633,7 +3636,7 @@ export function GraphViewerApp({
                 ];
                 const uses = consumers.map((consumer) => ({
                   id: consumer.legalId,
-                  label: humanize(consumer.name),
+                  label: humanizeRuleName(consumer.name),
                   kind: "rule" as const,
                   value: miniValue(consumer.legalId),
                   hint: inScopeIds.has(consumer.legalId)
@@ -4053,9 +4056,10 @@ function ownValue(record: Record<string, unknown> | undefined, key: string): unk
   return record && Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
-/** Whether a name's registry value may not be called its default. */
-function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed">, name: string): boolean {
-  return ownValue(meta.unconfirmed, name) === true;
+/** Whether a name's registry value may not be called its default: it is a
+ *  sample, two reads disagree on it, or several entities share the name. */
+function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed" | "defaultEntities">, name: string): boolean {
+  return ownValue(meta.unconfirmed, name) === true || meta.defaultEntities?.get(name) === null;
 }
 
 /** A composed view's registry before the runtime catalog loads. */
