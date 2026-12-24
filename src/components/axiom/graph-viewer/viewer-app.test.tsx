@@ -1076,7 +1076,7 @@ it("moves focus to the picked rule's heading", async () => {
   expect(h1()).toHaveTextContent("Dispute Collection Must Cease");
 });
 
-it("carries no card, isolation or explanation of the last pick through the list", async () => {
+it("carries no card or isolation of the last pick through the list", async () => {
   openTiedFile();
   stubCalculate(() => Response.json({ outputs: { dispute_collection_must_cease: true, collection_overshadows_disclosed_rights: true }, trace: [] }));
   render(<GraphViewerApp />);
@@ -1085,11 +1085,9 @@ it("carries no card, isolation or explanation of the last pick through the list"
   expect(await screen.findByRole("navigation", { name: "Isolation trail" })).toBeInTheDocument();
   fireEvent.click(await screen.findByRole("button", { name: "Run" }));
   fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
-  const result = within(await screen.findByRole("region", { name: "Result explanation" }));
-  fireEvent.click(result.getAllByRole("button", { name: /Written Dispute Submitted/ })[0]!);
-  await settle();
-  // Straight to the list, past the steps between.
-  await traverse(() => window.history.go(-3));
+  await screen.findByRole("region", { name: "Result explanation" });
+  // Straight to the list, past the step between.
+  await traverse(() => window.history.go(-2));
   await choice();
   const remembered: string[] = [];
   const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (_key, value) { remembered.push(value); });

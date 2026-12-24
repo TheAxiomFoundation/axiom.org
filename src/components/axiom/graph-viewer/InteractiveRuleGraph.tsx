@@ -1742,7 +1742,7 @@ export const InputNode = ({ data }: NodeProps) => {
           default rather than an answer. */}
       {d.showValues && settable && !isAnswered && (
         <div className="irg-default-chip">
-          {inputName && defaults && inputName in defaults
+          {inputName && defaults && Object.hasOwn(defaults, inputName)
             ? `default — ${String(defaults[inputName])}`
             : "using default"}
         </div>

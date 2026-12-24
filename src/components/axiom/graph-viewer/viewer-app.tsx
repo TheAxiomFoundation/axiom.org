@@ -64,6 +64,7 @@ import {
   rulesToChooseFrom,
   tiedRootOutputs,
 } from "./compose-filter";
+import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
 import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, runValueMaps, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, type RunPayload } from "./run-request";
 import { trackAxiomEvent } from "@/lib/analytics";
 import {
@@ -608,17 +609,19 @@ export function GraphViewerApp({
   // The workspace URL also records automatic selections. Keep the explicit
   // choices on the history entry so going back can distinguish the two.
   const [entrySelections, setEntrySelections] = useState(linkEntrySelections);
-  // Among tied rules the summit is only the first one listed: a view whose
-  // entry named one of them stays on that one when no card is open.
-  const namedTiedRule = useMemo(() => {
-    const tied = composeFocus && graph ? tiedRootOutputs(graph) : [];
-    return tied.length > 1 ? entrySelections.find((id) => tied.includes(id)) ?? null : null;
-  }, [composeFocus, graph, entrySelections]);
+  // Among tied rules the summit is only the first one listed, so a tied
+  // file has no default rule: the rule on screen is the last one opened,
+  // its card open or closed. Every other view rests on its summit.
+  const rulesTie = useMemo(() => Boolean(composeFocus && graph && tiedRootOutputs(graph).length > 1), [composeFocus, graph]);
+  const [lastOpenedId, setLastOpenedId] = useState<LegalId | null>(null);
+  if (inspectedLegalId && inspectedLegalId !== lastOpenedId) setLastOpenedId(inspectedLegalId);
+  const onScreenId = inspectedLegalId ?? (rulesTie ? lastOpenedId : null);
+  const leadRuleId = rulesTie && onScreenId && walkRuleById.has(onScreenId) ? onScreenId : summitOutput;
   // The rule the workspace shows: its heading, and the rule the Run form
   // and the Run view's result lead with.
   const workspaceSelectedId =
     graph && graph.rules.length > 0
-      ? inspectedLegalId || namedTiedRule || summitOutput || graph.terminalOutputs[0] || graph.rules[0]!.legalId
+      ? onScreenId || summitOutput || graph.terminalOutputs[0] || graph.rules[0]!.legalId
       : null;
   const inspectedConsumers = useMemo(
     () => (inspectedLegalId ? consumersOf(inspectedLegalId) : []),
@@ -701,9 +704,9 @@ export function GraphViewerApp({
     ? withRunCatalog(baseInputMeta, catalogInputSlots.slots)
     : baseInputMeta, [baseInputMeta, catalogInputSlots, composeFocus]);
   // Compose can open on an own output when the graph lists no terminals.
-  const defaultComposeRule = useMemo(() => composeFocus && graph
+  const defaultComposeRule = useMemo(() => composeFocus && graph && !rulesTie
     ? summitOutput ?? composeRootOutput(graph)
-    : null, [composeFocus, graph, summitOutput]);
+    : null, [composeFocus, graph, summitOutput, rulesTie]);
   const composedGraphRef = useRef<ProgramGraph | null>(null);
   const openComposedGraph = useCallback((composed: ProgramGraph, focus: LegalId, selections: LegalId[]) => {
     const { graph: filteredGraph } = filterStandaloneRules(composed, focus, ...selections);
@@ -714,9 +717,7 @@ export function GraphViewerApp({
       // a pick leaves none of its view behind.
       pendingFocusRef.current = null;
       graphJustLoaded.current = false;
-      savedSelection.current = null;
       setLensTrail([]);
-      setExplanationTrail([]);
       setInspected(null);
       setSelectedOutputs([]);
       setWorkspaceView("map");
@@ -737,6 +738,7 @@ export function GraphViewerApp({
     const picked = (derived.length > 0 ? derived : own).slice(0, 24);
     const ordered = root ? [root, ...picked.filter((id) => id !== root)] : picked;
     const focused = focusedComposeRule(filteredGraph, pendingFocusRef.current);
+    setLastOpenedId(focused);
     if (focused) {
       pendingFocusRef.current = null;
       openingRuleRef.current = focused;
@@ -767,26 +769,31 @@ export function GraphViewerApp({
     () => (composeFocus && graph ? rulesToChooseFrom(graph, [composeFocus, ...entrySelections]) : []),
     [composeFocus, graph, entrySelections],
   );
+  const focusPicked = useRef(false);
   // A pick is a history entry of its own, written as a link naming the
   // rule: Back returns to the list, and the address opens the rule.
   const chooseRule = (id: LegalId) => {
     if (!composeFocus || !composedGraphRef.current) return;
     const url = new URL(window.location.href);
+    const requested = url.searchParams.get("view");
+    const view = requested === "read" || requested === "structure" || requested === "run" ? requested : "map";
     url.searchParams.set("selection", id);
+    const trailKey = fileLegalIdOf(composeFocus);
+    saveTrail(trailKey, pickStep(loadTrail(trailKey), window.location.href, { id, view, trail: [], url: url.toString() }));
+    focusPicked.current = true;
     window.history.pushState({ ...window.history.state, axiomEntrySelections: [id] }, "", url.toString());
     pendingFocusRef.current = id;
     entrySelectionsRef.current = [id];
     setEntrySelections([id]);
     openComposedGraph(composedGraphRef.current, composeFocus, [id]);
   };
-  const openRuleId = inspectedLegalId ?? namedTiedRule;
   const chosenRuleId =
-    composeFocus && openRuleId && (
-      openRuleId !== defaultComposeRule ||
-      openRuleId === composeFocus ||
-      entrySelections.includes(openRuleId)
+    composeFocus && onScreenId && (
+      onScreenId !== defaultComposeRule ||
+      onScreenId === composeFocus ||
+      entrySelections.includes(onScreenId)
     )
-      ? openRuleId
+      ? onScreenId
       : null;
   // Run can narrow to the inputs connected to a chosen derived rule in a
   // composed view. Program views and automatic selections keep the full form.
@@ -2287,10 +2294,11 @@ export function GraphViewerApp({
   type ResultCandidate = { name: string; legalId: string | null; size: number };
   const compareResultCandidates = useCallback((a: ResultCandidate, b: ResultCandidate) => {
     // Graph ranks its in-scope summit first, then other visible rules,
-    // then the rest. A lens can change which outputs are in scope.
-    const priority = (id: string | null) => id && inScopeIds.has(id) ? (id === summitOutput ? 0 : 1) : 2;
+    // then the rest. A lens can change which outputs are in scope. In a
+    // tied file the rule on screen goes before them all.
+    const priority = (id: string | null) => rulesTie && id === leadRuleId ? -1 : id && inScopeIds.has(id) ? (id === summitOutput ? 0 : 1) : 2;
     return priority(a.legalId) - priority(b.legalId) || b.size - a.size || a.name.localeCompare(b.name);
-  }, [inScopeIds, summitOutput]);
+  }, [inScopeIds, summitOutput, rulesTie, leadRuleId]);
   const resultHeadline = useMemo(() => {
     if (!runResult) return null;
     return Object.keys(runResult.outputs)
@@ -2563,13 +2571,12 @@ export function GraphViewerApp({
     // But when a card is already open in the inspector the user is
     // mid-thought there — answering a question from the graph must
     // not yank the camera back to the summit.
-    const landing = namedTiedRule ?? summitOutput;
-    if (landing && !inspected) {
+    if (leadRuleId && !inspected) {
       setFlyTarget((current) => ({
-        legalId: landing,
+        legalId: leadRuleId,
         nonce: (current?.nonce ?? 0) + 1,
       }));
-      inspectRule(landing);
+      inspectRule(leadRuleId);
     }
     const timer = window.setTimeout(() => setPlaneFresh(false), 2600);
     return () => window.clearTimeout(timer);
@@ -2744,6 +2751,15 @@ export function GraphViewerApp({
   const openingWorkspace = launcher !== "open" && !error && (
     (!graph && (programsLoading || Boolean(composeFocus))) || loading || (workspaceView === "map" && spec && Object.keys(structureTraces).length > 0 && readyGraphKey !== graphKey)
   );
+  // The picked row is gone: focus the opened rule's heading, once the
+  // canvas is ready and the page is no longer inert.
+  useEffect(() => {
+    if (!focusPicked.current || openingWorkspace) return;
+    const heading = document.querySelector<HTMLElement>(".rule-workspace:not(.workspace-rule-choice) h1");
+    if (!heading) return;
+    focusPicked.current = false;
+    heading.focus({ preventScroll: true });
+  });
 
   return (
     <div className="graph-viewer-root has-workspace" data-workspace-view={workspaceView} data-run-stage={showRunResult ? "result" : "inputs"} data-graph-mounted={graphMounted}>
