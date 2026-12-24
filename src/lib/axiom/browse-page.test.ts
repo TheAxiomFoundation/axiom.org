@@ -336,10 +336,31 @@ describe("getBrowsePageData", () => {
     ]);
   });
 
+  it("folds an orphan that ends in its Title's own number", async () => {
+    // 7 CFR 273.7 is stored at us/regulation/7/273/7.
+    const work = orphan("7", "Work provisions", "us/regulation/7/273/7");
+    const listed = {
+      segment: "7",
+      label: "Title 7 — Agriculture",
+      hasChildren: true,
+      nodeType: "title",
+      rule: { citation_path: "us/regulation/7" },
+    };
+    for (const [nodes, label] of [
+      [[work], "Title 7"],
+      [[work, listed], "Title 7 — Agriculture"],
+    ] as const) {
+      loadTreeNodesMock.mockResolvedValue({ nodes: [...nodes], hasMore: false });
+      const data = (await getBrowsePageData(["us", "regulation"])) as BrowsePageData;
+      expect(data.nodes.map((node) => [node.segment, node.label])).toEqual([["7", label]]);
+      expect(data.nodes[0]!.rule?.citation_path).not.toBe("us/regulation/7/273/7");
+    }
+  });
+
   it("folds every orphan into exactly its Title (property)", async () => {
     const fc = (await import("fast-check")).default;
     const title = fc.constantFrom("7", "20", "26", "42", "45");
-    const tail = fc.array(fc.constantFrom("273", "435", "2", "a", "b", "subpart-c"), {
+    const tail = fc.array(fc.constantFrom("273", "435", "2", "7", "42", "a", "b", "subpart-c"), {
       minLength: 1,
       maxLength: 4,
     });
