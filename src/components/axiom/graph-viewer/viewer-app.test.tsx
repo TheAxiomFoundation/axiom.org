@@ -1687,6 +1687,8 @@ it("sends only what was answered for a picked rule, and calls the rest unanswere
   fireEvent.click(graphTab());
   expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual(notes);
   expect(JSON.parse(screen.getByTestId("canvas-defaults").textContent!)).toEqual({});
+  const [root] = Object.values(JSON.parse(screen.getByTestId("canvas-evidence").textContent!) as Record<string, { children: { label: string; value: unknown }[] }>);
+  expect(Object.fromEntries(root!.children.map(({ label, value }) => [label, value]))).toMatchObject({ [written!]: false, [received!]: 0, [sent!]: null });
   // Beside the result, an unanswered fact has no value: its sample was never sent.
   fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Relationships" }));
   const card = (name: string) => screen.getByRole("button", { name: new RegExp(`^Input ${humanizeRuleName(name)}`) });

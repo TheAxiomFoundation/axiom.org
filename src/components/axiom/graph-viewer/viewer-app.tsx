@@ -2566,7 +2566,9 @@ export function GraphViewerApp({
       const next: TraceNode = {
         ...node,
         value:
-          value === undefined ? node.value : (value as TraceNode["value"]),
+          // An unanswered input's node holds the law file's sample, which
+          // the run never got: its card names the default, if there is one.
+          value !== undefined ? (value as TraceNode["value"]) : node.dtype === "input" ? null : node.value,
         inputSource:
           node.dtype === "input" &&
           submittedInputs.has(node.legalId)
