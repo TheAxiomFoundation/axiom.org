@@ -79,8 +79,9 @@ function renderedText(renderSurface: () => ReturnType<typeof render>) {
 
 // Each string and each JSX sentence of a source file on its own line, so a
 // listed sentence reads as the page prints it and one field never joins the next.
+// A line break before an indent is a wrapped template, not a new block.
 function sourceTextOf(source: string, path = 'probe.tsx') {
-  return sourceCopy(path, source).join('\n')
+  return sourceCopy(path, source).map((text) => text.replace(/\n[ \t]+/g, ' ')).join('\n')
 }
 function sourceText(path: string) {
   return sourceTextOf(readFileSync(join(process.cwd(), path), 'utf8'), path)
@@ -250,8 +251,9 @@ describe('claim matcher', () => {
     expect(nearClaims(sourceTextOf("const step = { title: 'Not every rule', detail: 'How we tested it' }"))).toEqual([])
   })
 
-  it('finds a claim in a source string and across a JSX link', () => {
+  it('finds a claim in a source string, over two lines and across a JSX link', () => {
     expect(nearClaims(sourceTextOf('const step = { detail: "Each rule is tested, but every rule is not documented." }'))).toHaveLength(1)
+    expect(nearClaims(sourceTextOf('const step = { detail: `Every rule in the corpus\n    is tested in CI.` }'))).toEqual(['Every rule in the corpus is tested in CI.'])
     expect(nearClaims(sourceTextOf('const p = <p>Every <Link href="/r">rule</Link> is tested.</p>'))).toEqual(['Every rule is tested.'])
   })
 
@@ -280,7 +282,7 @@ describe('claim matcher', () => {
   it('reports a list entry that no page uses', () => {
     const pages = ['Every rule is tested. We publish the code.', 'Each module is verified in CI.']
     expect(unusedEntries(['Every rule is tested.', 'Each module is verified in CI.'], pages)).toEqual([])
-    expect(unusedEntries(['Every rule is tested.', 'Each module is verified.', 'All rules are tested.'], pages)).toEqual(['Each module is verified.', 'All rules are tested.'])
+    expect(unusedEntries(['Every rule is tested.', 'Each module is verified.', 'Each module is verified in CI', 'All rules are tested.'], pages)).toEqual(['Each module is verified.', 'Each module is verified in CI', 'All rules are tested.'])
   })
 
   for (const sentence of NEAR) {
