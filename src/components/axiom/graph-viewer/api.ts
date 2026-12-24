@@ -239,10 +239,15 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
     const optionLabels: Record<string, Record<number, string>> = {};
     for (const entity of json.data?.package?.entities ?? []) {
       for (const input of entity.inputs ?? []) {
-        dtypes[input.name] = input.dtype ?? "number";
+        const dtype = input.dtype ?? "number";
+        // A name listed again is unclear only when its entity, type or
+        // default differs: SNAP packages repeat some names unchanged.
+        const clear = !defaultEntities.has(input.name) ||
+          (defaultEntities.get(input.name) === entity.entity && dtypes[input.name] === dtype && defaults[input.name] === input.default);
+        defaultEntities.set(input.name, clear ? entity.entity : null);
+        dtypes[input.name] = dtype;
         defaults[input.name] = input.default;
         if (input.required || input.no_default) unconfirmed[input.name] = true;
-        defaultEntities.set(input.name, defaultEntities.has(input.name) ? null : entity.entity);
         if (input.choices?.length) {
           options[input.name] = input.choices.map(choice => choice.value);
           optionLabels[input.name] = Object.fromEntries(input.choices.map(choice => [choice.value, choice.label]));

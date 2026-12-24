@@ -4048,6 +4048,7 @@ export function withRuntimeInputs(
 ): InputMeta {
   if (slots.length === 0) return current;
   const defaultEntities = new Map<string, string | null>();
+  const seen = new Map<string, RootInputSlot>();
   const merged = {
     dtypes: { ...current.dtypes },
     defaults: { ...current.defaults },
@@ -4062,7 +4063,12 @@ export function withRuntimeInputs(
     const numeric = slot.dtype === "integer" || slot.dtype === "decimal";
     // Text/date slots can't travel the run wire (facts are number|boolean).
     if (slot.dtype !== "bool" && !numeric) continue;
-    defaultEntities.set(slot.name, defaultEntities.has(slot.name) ? null : slot.entity);
+    // As in fetchInputMeta: an unchanged repeat of a name leaves it clear.
+    const earlier = seen.get(slot.name);
+    const clear = !earlier || (defaultEntities.get(slot.name) === slot.entity &&
+      earlier.dtype === slot.dtype && settledRootDefault(earlier) === settledRootDefault(slot));
+    defaultEntities.set(slot.name, clear ? slot.entity : null);
+    seen.set(slot.name, slot);
     merged.defaults[slot.name] = settledRootDefault(slot);
     delete merged.unconfirmed[slot.name];
     if (slot.dtype === "bool") {
@@ -4196,7 +4202,8 @@ function statedDefault(name: string, meta: InputMeta): number | boolean | undefi
  * names a finite, nonzero, confirmed default in its placeholder.
  * A plain number field uses its numeric default when unanswered.
  * `undefined` from onChange means "back to the default" — the caller
- * removes the entry from the scenario.
+ * removes the entry from the scenario, except the Run form, which keeps
+ * a stated default.
  */
 export function AnswerControl({
   name,
