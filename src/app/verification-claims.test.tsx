@@ -282,3 +282,65 @@ describe('encoder record claims', () => {
     expect(hits).toEqual([])
   }, 60_000)
 })
+
+// #352. A rule names a source; a value need not cite one of its own. On
+// rulespec-us main b5411cb4 (2026-12-24) all 36,404 parameter, derived and
+// derived_relation rules carry a source field, and known-missing-money-atoms.yaml
+// allows 118 monetary values with no proof atom citing a provision. So copy may
+// say "every rule names its source", never "every value cites its source".
+const VALUE_CITATION = new RegExp(
+  String.raw`\b(?:every|each|all|any)(?: \w+){0,2} (?:values?|numbers?|figures?|amounts?)\b[^.;\n]{0,40}` +
+    String.raw`\b(?:cit(?:e[sd]?|ing|ations?)|trac(?:e[sd]?|ing|eable)|tied to|points? (?:at|to)|sourced)\b[^.;\n]*`,
+  'gi',
+)
+const valueCitationClaims = (text: string) => text.match(VALUE_CITATION) ?? []
+
+// These don't speak for every module. The first two describe 7 USC 2017(a),
+// whose rules each carry a proof atom citing it. The third is the tariff paper's.
+const SCOPED = [
+  'each value cites its words',
+  'every value citing its source words',
+  'every operative number on the evaluated witness paths traces to one of them',
+]
+// Copy that open pull requests #454 and #298 own. Delete this list once #454
+// lands: until then it lets these exact sentences through and no others.
+const PENDING_454 = [
+  'Every value cites its statute',
+  'Every value cites its source',
+  'Every value cites a statute',
+  'every value cites a section, every clause is dated, formulas are executable',
+  'every value traces to a statute',
+  'Every value tied to the provision it comes from, effective-dated, in versioned releases',
+  'Every value points at the authority it came from',
+  'Every value cites its authority, every clause carries its effective dates',
+]
+const allowed = (claim: string) =>
+  PENDING_454.some((sentence) => claim.startsWith(sentence)) || SCOPED.some((sentence) => claim.startsWith(sentence))
+
+describe('citation claims', () => {
+  it('tells a claim about every value from one about every rule', () => {
+    for (const claim of [
+      'Every value cites a statute',
+      'Every value is built to cite the provision it comes from',
+      'Every value keeps the citation it came from.',
+      'Each encoded value traces to its source.',
+      'All values are cited.',
+      'Every number points to the law.',
+    ]) expect(valueCitationClaims(claim), claim).toHaveLength(1)
+    for (const copy of [
+      'Every rule names its source',
+      'Encoded US values cite the provision they came from',
+      'Every value is a number. Rules cite a statute.',
+    ]) expect(valueCitationClaims(copy), copy).toEqual([])
+  })
+
+  it('no copy says every value cites its source', () => {
+    const root = process.cwd()
+    const hits = [
+      ...copyFiles(join(root, 'src')).flatMap((path) => fileCopy(path).map((text) => [path, text] as const)),
+      ...[...publicHtmlFiles(join(root, 'public')), join(root, 'pdf/overview/axiom-overview.html')]
+        .map((path) => [path, htmlCopy(readFileSync(path, 'utf8'))] as const),
+    ].flatMap(([path, text]) => valueCitationClaims(text).filter((claim) => !allowed(claim)).map((claim) => `${relative(root, path)}: ${claim}`))
+    expect(hits).toEqual([])
+  }, 60_000)
+})

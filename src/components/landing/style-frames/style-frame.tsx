@@ -53,7 +53,7 @@ const CAPTIONS: Record<string, { kicker: string; title: string }> = {
   },
   "4": {
     kicker: "5 / 8 · Cited code",
-    title: "Every value cites the sentence it came from.",
+    title: "Every rule names its source.",
   },
   "6": {
     kicker: `7 / 8 · All the law · ${snapshotMonth()} snapshot`,
