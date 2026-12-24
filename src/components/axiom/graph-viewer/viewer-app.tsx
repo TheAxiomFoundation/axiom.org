@@ -11,7 +11,7 @@ import { ResultExplanation, hasReportableValue, cardValue, EvidenceConflict, inp
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
 import { RuleChoice } from "./rule-choice";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   InputEditContext,
   InteractiveRuleGraph,
@@ -1345,6 +1345,15 @@ export function GraphViewerApp({
   const allScenarioFields = scenarioFields;
   useEffect(() => { setExplanationTrail([]); }, [composeFocus, selectedPackageKey]);
 
+  // A run belongs to the file or program it was started on. Leaving that one
+  // ends the run: its answer, error or refusal is dropped when it arrives,
+  // and Run is free at once for what opened next.
+  const visit = useRef(0);
+  useLayoutEffect(() => () => {
+    visit.current += 1;
+    setRunning(false);
+  }, [composeFocus, selectedPackageKey]);
+
   const programResetKey = selectedPackageKey ?? composedProgram?.programId;
   useEffect(() => {
     // A program switch is a clean slate: every piece of state that
@@ -1399,6 +1408,11 @@ export function GraphViewerApp({
     window.dispatchEvent(new Event("axiom:tour-end"));
     setRunning(true);
     setRunError(null);
+    const startedOn = visit.current;
+    // Called after a wait, before the run touches the page or asks again.
+    const stopIfLeft = () => {
+      if (visit.current !== startedOn) throw new Error("the page moved on");
+    };
     const runRoles =
       composeFocus && rootRelations.mode === "explicit"
         ? rolesForRun(rootRelations.relations, relationRoles, ["person_1", ...extraMembers], scopeInstanceKeys)
@@ -1487,6 +1501,7 @@ export function GraphViewerApp({
       // Inputs without a default that a program's requests stopped at.
       const missingInputs = new Set<string>();
       const attempt = async (variables: string[]) => {
+        stopIfLeft();
         refusal.coverage = null;
         const root = asksForRoot(variables);
         if (root && rootAnswer && refusal.seen) {
@@ -1501,6 +1516,7 @@ export function GraphViewerApp({
           // A hung request must never strand the Run buttons disabled.
           signal: AbortSignal.timeout(30_000),
         });
+        stopIfLeft();
         // The root endpoint vanished mid-session (deploy rollback):
         // fold the affordance back away instead of error-looping.
         // With extra members aboard, a 404 more likely means the
@@ -1579,6 +1595,7 @@ export function GraphViewerApp({
               // The server's relation set moved since the grid loaded:
               // re-read the catalog so the grid shows the relations a run
               // must answer (answers for relations still declared are kept).
+              stopIfLeft();
               const message = payload.message ?? "The runtime refused this scenario as entered.";
               if (payload.error === "relation_roles_required" || payload.error === "unknown_relation") {
                 correctiveRunErrorRef.current = message;
@@ -1745,6 +1762,7 @@ export function GraphViewerApp({
       // until the root itself computes at it.
       if (refusal.seen && !outputsOnly) outputsOnly = await runRootOutputs();
       if (!response) response = outputsOnly ?? (await runOutputsOnly());
+      stopIfLeft();
       lastRunRequest.current = requestBody(askedFor.get(response) ?? []);
       let data = (await response.json()) as RunPayload;
       if (overflowNames.length > 0) {
@@ -1755,6 +1773,7 @@ export function GraphViewerApp({
           // Rate limited or refused: the primary batch stands alone.
         }
       }
+      stopIfLeft();
       // Scenario key → engine instance id: people by household order, and
       // per-request instances (payments) as the runtime echoed them.
       const allocatedIds = Object.values(
@@ -1774,6 +1793,7 @@ export function GraphViewerApp({
       setEditingRunInputs(false);
       trackRun("ok");
     } catch (err) {
+      if (visit.current !== startedOn) return;
       if (err instanceof Error && err.name === "RunBlockedError") {
         // A refusal, not a failure: the styled run-blocked state
         // carries the API's message; no generic error on top.
@@ -1794,7 +1814,7 @@ export function GraphViewerApp({
         trackRun("error");
       }
     } finally {
-      setRunning(false);
+      if (visit.current === startedOn) setRunning(false);
     }
   };
 

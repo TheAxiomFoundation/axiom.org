@@ -2583,3 +2583,111 @@ it("spends few requests on the rules that lack a fact", async () => {
   expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
   expect(requests).toHaveLength(6);
 });
+
+/** Holds each calculate request open; `answer` settles the one sent at `index`. */
+function holdCalculate() {
+  const waiting: ((response: Response) => void)[] = [];
+  const requests = stubCalculate(() => new Promise<Response>((resolve) => { waiting.push(resolve); }));
+  return { requests, out: () => waiting.length, answer: (index: number, response: Response) => act(async () => { waiting[index]!(response); }) };
+}
+const secondFile = "us:statutes/26/24";
+/** Leaves the file on screen through Overview for `target`, which reads an input of the same name. */
+async function openAnother(target = secondFile) {
+  composedGraph = JSON.parse(JSON.stringify(graph).replaceAll(fixture.root, target)) as ProgramGraph;
+  overviewFile = target;
+  fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open provision" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+}
+const openView = (name: "Run" | "Graph") => fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name }));
+const runButton = () => screen.findByRole("button", { name: "Run scenario" });
+
+it.each([
+  ["answer", () => computedCredit(4321)],
+  ["error", () => new Response(null, { status: 500 })],
+  ["rate limit", () => new Response(null, { status: 429 })],
+  ["missing endpoint", () => new Response(null, { status: 404 })],
+  ["refusal", () => Response.json({ error: "compile_failed", message: "the first file was refused" }, { status: 422 })],
+  ["role refusal", () => Response.json({ error: "relation_roles_required", message: "the first file needs roles" }, { status: 422 })],
+])("drops a late %s for the file the visitor left", async (_kind, response) => {
+  const run = holdCalculate();
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  fireEvent.click(await runButton());
+  await waitFor(() => expect(run.out()).toBe(1));
+  await openAnother();
+  // The run left behind doesn't hold the new file's Run button.
+  expect(await runButton()).toBeEnabled();
+  const catalogReads = vi.mocked(fetchRootCatalog).mock.calls.length;
+  await run.answer(0, response());
+  await settle();
+  expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  openView("Graph");
+  expect(await screen.findByTestId("canvas-evidence")).not.toHaveTextContent("4321");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByText(/the first file|run failed|Too many runs|isn't available on this deployment/)).not.toBeInTheDocument();
+  openView("Run");
+  expect(await runButton()).toBeEnabled();
+  // It asks nothing more either: no recovery requests, no catalog re-read.
+  expect(run.requests).toHaveLength(1);
+  expect(vi.mocked(fetchRootCatalog).mock.calls).toHaveLength(catalogReads);
+});
+
+it("drops a late answer when the same file was left and opened again", async () => {
+  const run = holdCalculate();
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  fireEvent.click(await runButton());
+  await waitFor(() => expect(run.out()).toBe(1));
+  await openAnother(fixture.root);
+  await run.answer(0, computedCredit(4321));
+  await settle();
+  // Its answers went with the first visit, so its result has none to stand on.
+  expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+});
+
+it.each(["before", "after"])("shows the second file's answer when the first file's comes %s it", async (first) => {
+  const run = holdCalculate();
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  fireEvent.click(await runButton());
+  await waitFor(() => expect(run.out()).toBe(1));
+  await openAnother();
+  fireEvent.click(await runButton());
+  await waitFor(() => expect(run.out()).toBe(2));
+  expect(run.requests.map(({ root }) => root)).toEqual([fixture.root, secondFile]);
+  if (first === "before") {
+    await run.answer(0, computedCredit(4321));
+    // The second file's run is still out, and still holds its button.
+    expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Running…" })[0]).toBeDisabled();
+    await run.answer(1, computedCredit(8765));
+  } else {
+    await run.answer(1, computedCredit(8765));
+    await screen.findByRole("button", { name: "Dismiss results" });
+    await run.answer(0, computedCredit(4321));
+  }
+  await settle();
+  await screen.findByRole("button", { name: "Dismiss results" });
+  expect(await runButton()).toBeEnabled();
+  openView("Graph");
+  expect(await screen.findByTestId("canvas-evidence")).toHaveTextContent("8765");
+  expect(screen.getByTestId("canvas-evidence")).not.toHaveTextContent("4321");
+});
+
+it("drops a late answer for the program the visitor switched away from", async () => {
+  const programs = await openPackage("co-snap", "ny-snap");
+  const run = holdCalculate();
+  openView("Run");
+  fireEvent.click(await runButton());
+  await waitFor(() => expect(run.out()).toBe(1));
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(9));
+  vi.mocked(fetchProgramGraph).mockResolvedValueOnce(withSample(7.25));
+  fireEvent.change(programs, { target: { value: "us-ny/ny-snap" } });
+  await settle();
+  await run.answer(0, computedCredit(4321));
+  await settle();
+  expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  expect(screen.getByTestId("canvas-evidence")).not.toHaveTextContent("4321");
+  expect(run.requests).toHaveLength(1);
+});
