@@ -22,6 +22,7 @@ describe("a citation path that holds a colon", () => {
     ["us-nj:statutes/54a:4-7", "54a:4-7(a), 54a:4-8(b)", "/us-nj/statute/54a:4-7/a"],
     ["us-nj:statutes/54a:4-7", "54a:4-8(b), 54a:4-7(a), 54a:4-9(c)", "/us-nj/statute/54a:4-7/a"],
     ["us-nj:statutes/54a:4-7", "N.J.S.A. 54A:4-7(a), 54A:4-8(b)", "/us-nj/statute/54a:4-7/a"],
+    ["us-nj:statutes/54A:4-7", "54a:4-7(a), 54a:4-8(b)", "/us-nj/statute/54A:4-7/a"],
     ["us-nj:statutes/54a:4-7/a", "54a:4-7(a)(2), 54a:4-8(b)", "/us-nj/statute/54a:4-7/a/2"],
     ["us-la:statutes/47:297/4", "47:297.4(A), 47:297.5(B)", "/us-la/statute/47:297/4/A"],
     // The section number is matched whole: "4" alone also ends 47:32.4.
@@ -31,6 +32,8 @@ describe("a citation path that holds a colon", () => {
     // No colon in the path: as before.
     ["us-nj:statutes/54a/4-7", "54a:4-7(a), 54a:4-8(b)", "/us-nj/statute/54a/4-7/a"],
     ["us:statutes/26/152", "26 USC 6013(d), 152(c)(1), 21(b)", "/us/statute/26/152/c/1"],
+    ["us:statutes/26/21", "26 USC 21(a), 26/21(b)", "/us/statute/26/21/a"],
+    ["us-ia:statutes/422/12C", "422.12C(3), 422.13(4)", "/us-ia/statute/422/12C/3"],
     ["uk:regulations/uksi/2013/376/36", "reg. 36(1)(a), reg. 37(2)", "/uk/regulation/uksi/2013/376/36/1/a"],
     ["uk-isle-of-wight:policies/ctr/2026/12", "para 12(3), para 13(4)", "/uk-isle-of-wight/policy/ctr/2026/12/3"],
   ])("links %s cited as %s to its own subsection", (file, citation, href) => {

@@ -196,6 +196,7 @@ describe("POST /api/axiom/runtime/run", () => {
       const dropped = [
         { wages: 41234 },
         "wages of 41234",
+        ["us:statutes/7#wages-41234"],
         "us:statutes/..\nforged line#a",
         "us:statutes/../7#a\u202e",
         long,
@@ -204,7 +205,7 @@ describe("POST /api/axiom/runtime/run", () => {
       expect((await run([NARROW, ...dropped])).status).toBe(200);
       expect(variablesOf(0)).toEqual(["credit", NARROW]);
       expect(lines()).toEqual([
-        `${LEFT_OUT} not rule ids: 55 ("us:statutes/../7#a\\u202e", "${long.slice(0, 100)}", "us:statutes/../0#bad")`,
+        `${LEFT_OUT} not rule ids: 56 ("us:statutes/../7#a\\u202e", "${long.slice(0, 100)}", "us:statutes/../0#bad")`,
       ]);
     });
 

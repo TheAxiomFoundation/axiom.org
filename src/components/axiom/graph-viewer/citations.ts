@@ -354,13 +354,11 @@ export function citationTailSegments(
   citation: string,
 ): string[] | null {
   const run = /(?:\(\s*[^()]{1,8}\s*\)\s*)+/y;
-  const colonAt = baseSegments.findIndex((segment) => segment.includes(":"));
-  const wholeNumbers =
-    colonAt >= 0 && colonAt + 1 < baseSegments.length
-      ? [".", "/"].map((mark) =>
-          baseSegments.slice(colonAt, colonAt + 2).join(mark),
-        )
-      : [];
+  const wholeNumbers = baseSegments.flatMap((segment, i) =>
+    segment.includes(":")
+      ? [".", "/"].map((mark) => baseSegments.slice(i, i + 2).join(mark))
+      : [],
+  );
   for (const segment of [...wholeNumbers, ...[...baseSegments].reverse()]) {
     // Only designator-shaped segments anchor the search — jurisdiction
     // and bucket words ("us", "statute") would false-match inside prose.
