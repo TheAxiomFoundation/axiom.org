@@ -159,13 +159,15 @@ describe("runtime api client", () => {
 
   it.each([
     [422, "unknown_variable", 1, null],
-    [422, "uncertified_node", 1, { uncertified: true }],
+    [422, "uncertified_node", 0, { uncertified: true }],
+    [422, "missing_input", 0, { missingInput: null }],
     [429, "rate_limited", 0, null],
     [502, "runtime_error", 1, null],
     [502, "uncertified_node", 0, null],
+    [502, "missing_input", 0, null],
     [502, undefined, 0, null],
     [503, "runtime_error", 0, null],
-  ])("reports a %i %s as a refusal %i times", async (status, code, times, answer) => {
+  ])("reports a %i %s as a nameless refusal %i times", async (status, code, times, answer) => {
     vi.stubEnv("AXIOM_RUNTIME_API_KEY", "k");
     vi.stubGlobal(
       "fetch",

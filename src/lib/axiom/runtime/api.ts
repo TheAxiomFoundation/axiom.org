@@ -296,7 +296,14 @@ export interface CalculateResult {
   /** Present on certified-serving successes: the ledger, vintage and
    *  per-output certificates the computation ran under. */
   provenance?: CalculateProvenance;
+  /** Inputs the request left out that took a default, where the runtime
+   *  lists them. */
+  defaulted_inputs?: Array<{ name: string; value: unknown }>;
 }
+
+/** An input as the scenario form names it: the runtime can name it by its
+ *  legal id, `…#input.household_size`. */
+export const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/^input\./, "");
 
 /**
  * POST /v1/calculate. Uncached — every run executes.
@@ -304,16 +311,19 @@ export interface CalculateResult {
  * Certified serving refuses requests naming uncertified nodes with a
  * 422 `uncertified_node`; callers must distinguish that (a state to
  * present) from a transport failure, so it surfaces as
- * `{ uncertified: true }` instead of null. Any other 422 (an output the
- * package doesn't define, say) and a run the engine rejects (502
- * `runtime_error`) stay null. `onRefused` is called for all three, so a
- * caller that can ask for less can do so. An engine timeout is a
+ * `{ uncertified: true }` instead of null. A 422 `missing_input`, an input
+ * the request left out that has no default, surfaces as `missingInput`: its
+ * name, or null when the message doesn't give one.
+ *
+ * Any other 422 (an output the package doesn't define, say) and a run the
+ * engine rejects (502 `runtime_error`) stay null, and `onRefused` is called,
+ * so a caller that can ask for less can do so. An engine timeout is a
  * `runtime_error` too, and can't be told from a rejected run here.
  */
 export async function runCalculate(
   request: unknown,
   onRefused?: () => void
-): Promise<CalculateResult | { uncertified: true } | null> {
+): Promise<CalculateResult | { uncertified: true } | { missingInput: string | null } | null> {
   if (!isRuntimeApiConfigured()) return null;
   const key = process.env.AXIOM_RUNTIME_API_KEY;
   try {
@@ -333,16 +343,21 @@ export async function runCalculate(
         let code: string | undefined;
         try {
           const failure = (await response.json()) as {
-            error?: { code?: string };
+            error?: { code?: string; message?: string };
           };
           code = failure.error?.code;
+          if (response.status === 422 && code === "uncertified_node") {
+            return { uncertified: true };
+          }
+          if (response.status === 422 && code === "missing_input") {
+            // The message opens with "Input" and the input's name.
+            const id = /^Input (\S+)/.exec(failure.error?.message ?? "")?.[1];
+            return { missingInput: id ? inputNameOf(id) : null };
+          }
         } catch {
           // Unparseable body — fall through to the generic null.
         }
         if (response.status === 422 || code === "runtime_error") onRefused?.();
-        if (response.status === 422 && code === "uncertified_node") {
-          return { uncertified: true };
-        }
       }
       return null;
     }

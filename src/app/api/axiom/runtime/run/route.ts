@@ -148,21 +148,33 @@ export async function POST(request: Request) {
   const added = sectionRules.filter((id) => !baseVariables.includes(id));
   const narrowRules = added.filter(isCalculationRuleId);
   const widerRules = added.filter(isWider);
-  // One refused variable refuses the whole calculation, and the API need not
-  // say which one, so each step runs without a whole group.
+  // One variable the runtime won't run stops the whole request, and it need
+  // not say which one, so each step leaves out a whole group. The next call:
+  //
+  //   sent                  uncertified or       another 422, or
+  //                         missing input        502 runtime_error
+  //   wider (and narrower)  narrower, or the     the same
+  //                         sample if none
+  //   narrower only         the sample           none: 502
+  //   the sample            none: 422 or 502     none: 502
+  //
+  // So there are three calls at most, no two alike. An engine timeout is a
+  // `runtime_error` too, and can't be told apart. Our own timeout, a rate
+  // limit or any other API error ends the run.
   let refused = false;
   let result = await runCalculate(requestWith(added), () => {
     refused = true;
   });
-  if (refused && widerRules.length > 0) {
-    // A real refusal can be a 502 `runtime_error`, and so can an engine
-    // timeout, so that is tried again too. Our own timeout, a rate limit or
-    // any other API error is not.
+  if (
+    widerRules.length > 0 &&
+    (refused || (result && !("outputs" in result)))
+  ) {
     logLeftOut(widerRules, "the API gave no result with them");
     result = await runCalculate(requestWith(narrowRules));
   }
-  if (result && "uncertified" in result && narrowRules.length > 0) {
-    // The section's rules may lag the certified ledger while the sample
+  if (result && !("outputs" in result) && narrowRules.length > 0) {
+    // The section's rules may lag the certified ledger, or read an input the
+    // sample leaves out and the package gives no default, while the sample
     // itself still runs, so the reader keeps its outputs, just unlit.
     logLeftOut(narrowRules, "the API gave no result with them");
     result = await runCalculate(detail.sample_request);
@@ -170,7 +182,7 @@ export async function POST(request: Request) {
   if (result && "uncertified" in result) {
     return NextResponse.json({ error: "uncertified_program" }, { status: 422 });
   }
-  if (!result) {
+  if (!result || "missingInput" in result) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
   }
   const payload = {

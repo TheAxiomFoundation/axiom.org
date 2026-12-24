@@ -15,6 +15,7 @@ import {
   getRuntimePackage,
   runCalculate,
   runCalculateRoot,
+  inputNameOf,
   runtimeProxyGet,
   isRuntimeApiConfigured,
 } from "@/lib/axiom/runtime/api";
@@ -51,6 +52,36 @@ function sanitizeValues(raw: unknown): {
   return { sanitized, rejected };
 }
 
+type Scenario = Record<string, unknown> & {
+  household: { entities: Record<string, Record<string, Record<string, unknown>>> };
+  variables?: unknown;
+};
+
+/**
+ * A package's sample request without its facts: the entities it names, each
+ * blank, its relations and its period. The sample describes a household of
+ * its own, in `facts` as well as on the entities. The runtime gives an input the request leaves out the package's
+ * own default.
+ */
+function blankScenario(request: unknown): Scenario {
+  const { household, ...rest } = structuredClone(request) as Record<string, unknown> & {
+    household?: { entities?: Record<string, Record<string, unknown>>; relations?: unknown; period?: unknown };
+  };
+  return {
+    ...rest,
+    household: {
+      entities: Object.fromEntries(
+        Object.entries(household?.entities ?? {}).map(([entity, instances]) => [
+          entity,
+          Object.fromEntries(Object.keys(instances).map((id) => [id, {}])),
+        ])
+      ),
+      ...(household?.relations === undefined ? {} : { relations: household.relations }),
+      ...(household?.period === undefined ? {} : { period: household.period }),
+    },
+  };
+}
+
 const SLUG_RE = /^[a-z0-9-]{1,64}$/;
 const INPUT_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,511}$/;
 // Additional household members: person_2 … person_12 (person_1 IS
@@ -69,8 +100,8 @@ const MAX_VARIABLES = 96;
 /**
  * Scenario execution for the Plane. The caller names a program,
  * answers inputs by their REAL registry names, and asks for trace
- * variables. Values are grafted onto the package's entity household
- * exactly where the registry says each input lives — every input
+ * variables. Values are placed on the package's entity household, blank
+ * but for them, where the registry says each input lives — every input
  * the law asks is settable, verified end to end (grafting
  * employee_wages_received moves gross income; household_size moves
  * the allotment table).
@@ -329,10 +360,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
   }
 
-  const sample = structuredClone(detail.sample_request) as {
-    household?: { entities?: Record<string, Record<string, Record<string, unknown>>> };
-    variables?: unknown;
-  } & Record<string, unknown>;
+  const sample = blankScenario(detail.sample_request);
   const baseVariables = Array.isArray(sample.variables)
     ? (sample.variables as string[])
     : (detail.default_outputs ?? []);
@@ -341,12 +369,13 @@ export async function POST(request: Request) {
   // Graft each value onto the entity that owns the input per the
   // package registry — adding the key when the sample omits it.
   const applied: string[] = [];
-  const entities = sample.household?.entities ?? {};
+  const { entities } = sample.household;
   for (const entity of detail.entities ?? []) {
     const container = entities[entity.entity];
     if (!container) continue;
     for (const input of entity.inputs ?? []) {
-      if (!(input.name in values)) continue;
+      // Own keys only: `in` also finds an unanswered `constructor`.
+      if (!Object.hasOwn(values, input.name)) continue;
       for (const instance of Object.values(container)) {
         instance[input.name] = values[input.name];
       }
@@ -362,6 +391,14 @@ export async function POST(request: Request) {
     // (and this route) never echo node ids.
     return NextResponse.json({ error: "uncertified_node" }, { status: 422 });
   }
+  if (result && "missingInput" in result) {
+    // An unanswered input without a default. The client names it; nothing
+    // is filled in for it here.
+    return NextResponse.json(
+      { error: "missing_input", inputs: result.missingInput ? [result.missingInput] : [] },
+      { status: 422 }
+    );
+  }
   if (!result) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
   }
@@ -369,6 +406,7 @@ export async function POST(request: Request) {
     {
       outputs: result.outputs,
       trace: result.trace ?? [],
+      ...(Array.isArray(result.defaulted_inputs) ? { defaulted_inputs: result.defaulted_inputs.map((input) => ({ ...input, name: inputNameOf(input.name) })) } : {}),
       period: detail.default_period ?? null,
       provenance: result.provenance ?? null,
       applied,

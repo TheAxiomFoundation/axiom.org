@@ -114,6 +114,18 @@ describe("POST /api/axiom/runtime/run", () => {
     });
   });
 
+  it("drops section rules that need an input the sample leaves out, and fails when the sample itself does", async () => {
+    getRuntimePackageMock.mockResolvedValue({ sample_request: { program_id: "co-snap" }, default_outputs: [] });
+    const request = () => post({ jurisdiction: "us-co", program_id: "co-snap", section_rules: ["us:statutes/7/2017/a#snap_allotment"] });
+    runCalculateMock.mockResolvedValue({ missingInput: "household_size" });
+    expect((await POST(request())).status).toBe(502);
+
+    runCalculateMock
+      .mockResolvedValueOnce({ missingInput: "household_size" })
+      .mockResolvedValueOnce({ outputs: { snap_allotment: 298 } });
+    expect((await (await POST(request())).json()).outputs).toEqual({ snap_allotment: 298 });
+  });
+
   it("422s uncertified_program when even the bare sample is refused", async () => {
     getRuntimePackageMock.mockResolvedValue({
       sample_request: { program_id: "co-snap" },
@@ -289,10 +301,12 @@ describe("POST /api/axiom/runtime/run", () => {
 
     // The runtime can refuse a colon, and one refused output refuses the
     // whole calculation: the ids that ran before must still run.
-    const refuseOnce = (answer: { uncertified: true } | null) =>
+    // The client calls back only for a refusal it answers with null.
+    type Refusal = { uncertified: true } | { missingInput: string } | null;
+    const refuseOnce = (answer: Refusal) =>
       runCalculateMock.mockImplementationOnce(
         async (_request: unknown, onRefused?: () => void) => {
-          onRefused?.();
+          if (answer === null) onRefused?.();
           return answer;
         }
       );
@@ -308,6 +322,38 @@ describe("POST /api/axiom/runtime/run", () => {
         expect(lines()).toEqual([`${LEFT_OUT} ${REFUSED}: 1 ("${WIDE[1]}")`]);
       }
     );
+
+    // Every order of answers: the ids of each call, the status and the ids
+    // logged. "ok" is the default answer.
+    const MISSING = { missingInput: "household_size" };
+    const UNCERTIFIED = { uncertified: true } as const;
+    const W = WIDE[1]!;
+    const N = NARROW;
+    it.each<[string, string[], Refusal[], string[][], number, string[]]>([
+      ["a wider id lacks an input", [W, N], [MISSING], [[N, W], [N]], 200, [W]],
+      ["a narrower id lacks one", [N], [MISSING], [[N], []], 200, [N]],
+      ["a narrower id beside a wider one lacks one", [W, N], [MISSING, MISSING], [[N, W], [N], []], 200, [W, N]],
+      ["the sample lacks one, both kinds sent", [W, N], [MISSING, MISSING, MISSING], [[N, W], [N], []], 502, [W, N]],
+      ["the sample lacks one, wider only", [W], [MISSING, MISSING], [[W], []], 502, [W]],
+      ["the sample lacks one, no ids", [], [MISSING], [[]], 502, []],
+      ["refused, then an input is missing", [W, N], [null, MISSING], [[N, W], [N], []], 200, [W, N]],
+      ["an input is missing, then refused", [W, N], [MISSING, null], [[N, W], [N]], 502, [W]],
+      ["uncertified, then an input is missing", [W, N], [UNCERTIFIED, MISSING], [[N, W], [N], []], 200, [W, N]],
+      ["an input is missing, then uncertified throughout", [W, N], [MISSING, UNCERTIFIED, UNCERTIFIED], [[N, W], [N], []], 422, [W, N]],
+      ["refused twice", [W, N], [null, null], [[N, W], [N]], 502, [W]],
+    ])("%s", async (_, ids, answers, calls, status, logged) => {
+      answers.forEach(refuseOnce);
+      expect((await run(ids)).status).toBe(status);
+      const sent = runCalculateMock.mock.calls.map(([request]) => request);
+      expect(sent).toEqual(
+        calls.map((added) => ({
+          program_id: "la-tax",
+          ...(added.length > 0 ? { variables: ["credit", ...added] } : {}),
+        }))
+      );
+      expect(new Set(sent.map((request) => JSON.stringify(request))).size).toBe(sent.length);
+      expect(lines()).toEqual(logged.map((id) => `${LEFT_OUT} ${REFUSED}: 1 ("${id}")`));
+    });
 
     it("logs both groups when the narrower ids are uncertified too", async () => {
       refuseOnce({ uncertified: true });
