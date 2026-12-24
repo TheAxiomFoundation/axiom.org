@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 // The layout's fonts and global stylesheet are build-time concerns
 // with nothing to check here.
 vi.mock("./globals.css", () => ({}));
+vi.mock("./fonts.css", () => ({}));
 vi.mock("next/font/local", () => ({
   default: ({ variable }: { variable: string }) => ({ variable, className: "" }),
 }));
