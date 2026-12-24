@@ -331,10 +331,10 @@ export function axiomAppUrl(fileLegalId: string): string | null {
 /** Longer text than this names more than one section. */
 const MAX_CITATION_LENGTH = 300;
 
-/** Subsection designators ("a", "12", "iv", "2.5", "a1"), not words or
- *  years. */
+/** Subsection designators ("a", "12", "iv", "2.5", "a1", "e-1"), not words,
+ *  years or ranges ("a-c", "1-3"). */
 const DESIGNATOR =
-  /^(?:\d{1,3}[a-z]{0,2}|[a-z]{1,2}\d{0,2}|([a-z])\1{2,3}|[ivxl]{3,7})(?:[.-][a-z\d]{1,2})?$/i;
+  /^(?!(?:[a-z]-[a-z]|\d+-\d+)$)(?:\d{1,3}[a-z]{0,2}|[a-z]{1,2}\d{0,2}|([a-z])\1{2,3}|[ivxl]{3,7})(?:[.-][a-z\d]{1,2})?$/i;
 
 /** The numbers and short letters of a citation or an address segment, however
  *  they are joined: "47:297.4" and "47:297/4" read the same. Longer words
@@ -370,8 +370,9 @@ function citedSubsection(base: string, citation: string): string[] {
     .split(/\)\s*\(/)
     .map((part) => part.trim());
 
-  // Another section, subsection, code or jurisdiction in the same text.
-  if (/[\d()]|\b(?:[a-z]|seq)\b/i.test(text.slice(open + run.length))) return [];
+  // Another section, subsection, code or jurisdiction in the same text, a
+  // range ("(i)-iv") or a law named after it ("21(c) of the ... Act").
+  if (/^[-–]|^of\b|[\d()]|\b(?:[a-z]|seq)\b/i.test(text.slice(open + run.length))) return [];
   if (/\d\w*\s*(?:[;&]|,\s*\d|(?:and|or|to|through)\b)/i.test(lead)) return [];
   if (bucket === "statute" && /\bc\.?f\.?r\b|regulation/i.test(lead)) return [];
   if (bucket === "regulation" && /\bu\.?s\.?c\b|statute/i.test(lead)) return [];
