@@ -1027,6 +1027,42 @@ it.each(["pick", "link"])("headlines a run in Graph with the tied rule on screen
   expect(headline()).toMatch(/^Collection Overshadows Disclosed RightsNo$/i);
 });
 
+it.each(["pick", "link"])("keeps the rule from a %s in front while an input's card opens and closes", async (how) => {
+  openTiedFile(how === "link" ? `&selection=${encodeURIComponent(`${regF38}#dispute_collection_must_cease`)}` : "");
+  stubCalculate(() => Response.json({ outputs: { duplicative_dispute: false, dispute_collection_must_cease: true }, trace: [] }));
+  render(<GraphViewerApp />);
+  if (how === "pick") await pick(/^Dispute Collection Must Cease/);
+  const views = within(await screen.findByRole("navigation", { name: "Workspace views" }));
+  fireEvent.click(views.getByRole("button", { name: "Relationships" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("button", { name: "Run again" });
+  fireEvent.click(views.getByRole("button", { name: "Graph" }));
+  const headline = () => document.querySelector(".results-cell")?.textContent;
+  fireEvent.click(screen.getByRole("button", { name: "Find a rule" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Search this scope" }), { target: { value: "received" } });
+  fireEvent.click(screen.getByRole("button", { name: "Dispute Received By Debt Collector Input" }));
+  expect(h1()).toHaveTextContent(/received/i);
+  expect(headline()).toMatch(/^Dispute Collection Must CeaseYes$/i);
+  fireEvent.click(await screen.findByRole("button", { name: "Close inspector" }));
+  await settle();
+  expect(h1()).toHaveTextContent("Dispute Collection Must Cease");
+  expect(new URL(window.location.href).searchParams.get("selection")).toBe(`${regF38}#dispute_collection_must_cease`);
+  expect(headline()).toMatch(/^Dispute Collection Must CeaseYes$/i);
+});
+
+it("stays on the parameter found after a pick when a file's tied rules are parameters", async () => {
+  openTiedFile();
+  composedGraph = { ...regF1006_38, rules: regF1006_38.rules.map((rule) => ({ ...rule, kind: "parameter" })) };
+  render(<GraphViewerApp />);
+  await pick(/^Dispute Collection Must Cease/);
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  fireEvent.click(screen.getByRole("button", { name: "Find a rule" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Duplicative Dispute / }));
+  fireEvent.click(await screen.findByRole("button", { name: "Close inspector" }));
+  await settle();
+  expect(h1()).toHaveTextContent("Duplicative Dispute");
+});
+
 it.each(["pick", "link"])("stays on the rule found after a %s once its card closes", async (how) => {
   openTiedFile(how === "link" ? `&selection=${encodeURIComponent(`${regF38}#dispute_collection_must_cease`)}` : "");
   stubCalculate(summitOnly);

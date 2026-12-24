@@ -611,12 +611,15 @@ export function GraphViewerApp({
   const [entrySelections, setEntrySelections] = useState(linkEntrySelections);
   // Among tied rules the summit is only the first one listed, so a tied
   // file has no default rule: the rule on screen is the last one opened,
-  // its card open or closed. Every other view rests on its summit.
-  const rulesTie = useMemo(() => Boolean(composeFocus && graph && tiedRootOutputs(graph).length > 1), [composeFocus, graph]);
-  const [lastOpenedId, setLastOpenedId] = useState<LegalId | null>(null);
-  if (inspectedLegalId && inspectedLegalId !== lastOpenedId) setLastOpenedId(inspectedLegalId);
-  const onScreenId = inspectedLegalId ?? (rulesTie ? lastOpenedId : null);
-  const leadRuleId = rulesTie && onScreenId && walkRuleById.has(onScreenId) ? onScreenId : summitOutput;
+  // its card open or closed. An input's or a parameter's card doesn't
+  // replace it. Every other view rests on its summit.
+  const tiedIds = useMemo(() => composeFocus && graph ? tiedRootOutputs(graph) : [], [composeFocus, graph]);
+  const rulesTie = tiedIds.length > 1;
+  const [lastRuleId, setLastRuleId] = useState<LegalId | null>(null);
+  if (inspectedLegalId && inspectedLegalId !== lastRuleId &&
+    (walkRuleById.get(inspectedLegalId)?.kind === "derived" || tiedIds.includes(inspectedLegalId))) setLastRuleId(inspectedLegalId);
+  const onScreenId = inspectedLegalId ?? (rulesTie ? lastRuleId : null);
+  const leadRuleId = rulesTie && lastRuleId && walkRuleById.has(lastRuleId) ? lastRuleId : summitOutput;
   // The rule the workspace shows: its heading, and the rule the Run form
   // and the Run view's result lead with.
   const workspaceSelectedId =
@@ -738,7 +741,7 @@ export function GraphViewerApp({
     const picked = (derived.length > 0 ? derived : own).slice(0, 24);
     const ordered = root ? [root, ...picked.filter((id) => id !== root)] : picked;
     const focused = focusedComposeRule(filteredGraph, pendingFocusRef.current);
-    setLastOpenedId(focused);
+    setLastRuleId(focused);
     if (focused) {
       pendingFocusRef.current = null;
       openingRuleRef.current = focused;
