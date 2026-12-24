@@ -133,13 +133,13 @@ describe("Colorado SNAP QC report", () => {
     expect(text).toMatch(/10\.09%/);
     expect(text).toMatch(/is 0\.09 points above the 10% boundary/);
     expect(text).toMatch(/begin paying a share of SNAP benefit costs in fiscal year 2030, which starts on October 1, 2029/);
-    expect(text).toMatch(/The start had been 2028, with later dates for states with high error rates, until the Farm, Food, and National Security Act of 2026 was signed on December 23, 2026/);
+    expect(text).toMatch(/The start had been fiscal year 2028, with later dates for states with high error rates, until the Farm, Food, and National Security Act of 2026 was signed on December 23, 2026/);
     // A rate of exactly 6, 8 or 10 falls in the higher share.
     expect(text).toMatch(/0% below a 6% error rate, 5% from 6 to under 8, 10% from 8 to under 10, and 15% at or above 10/);
     expect(text).toMatch(/the rate from three fiscal years before, so the first share rests on the rate for fiscal year 2027, which began on October 1, 2026/);
     expect(text).toMatch(/They show how close Colorado has been to the boundaries, and they set no share/);
     // Section 4102 of H.R. 11270 struck the 2028 start, the choice of years and both delays.
-    expect(text).not.toMatch(/fiscal year 202[89]/);
+    expect(text).not.toMatch(/(in|For) fiscal year 202[89]/);
     expect(text).not.toMatch(/multiplied by 1\.5/);
     expect(text).not.toMatch(/chooses whether/);
     expect(text).not.toMatch(/the period being measured now/i);

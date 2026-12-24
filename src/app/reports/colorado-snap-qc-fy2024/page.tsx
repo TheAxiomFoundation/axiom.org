@@ -65,9 +65,9 @@ export default function ColoradoSnapQcReport() {
           <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed mb-6">
             Under 7 U.S.C. 2013(a)(2), states begin paying a share of SNAP
             benefit costs in fiscal year 2030, which starts on October 1,
-            2029. The start had been 2028, with later dates for states with
-            high error rates, until the Farm, Food, and National Security Act
-            of 2026 was signed on December 23, 2026. A state&apos;s payment
+            2029. The start had been fiscal year 2028, with later dates for
+            states with high error rates, until the Farm, Food, and National
+            Security Act of 2026 was signed on December 23, 2026. A state&apos;s payment
             error rate sets its share: 0% below a 6% error rate, 5% from 6 to
             under 8, 10% from 8 to under 10, and 15% at or above 10. Each year
             uses the rate from three fiscal years before, so the first share
