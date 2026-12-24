@@ -18,6 +18,7 @@ import {
   isGatedCitationPath,
   withoutGatedRows,
 } from "@/lib/axiom/rulespec/index-visibility";
+import { inListValue } from "@/lib/axiom/citation-path";
 import { isSameOriginPath } from "@/lib/axiom/public-path";
 
 /**
@@ -229,7 +230,7 @@ async function getEncodedEntries(
       supabaseCorpus
         .from("current_provisions")
         .select("citation_path,heading")
-        .in("citation_path", lookups),
+        .in("citation_path", lookups.map(inListValue)),
       deadline
     );
     if (result && !result.error) {
