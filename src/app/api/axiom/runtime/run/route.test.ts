@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 
 const { getRuntimePackageMock, runCalculateMock, isConfiguredMock } =
   vi.hoisted(() => ({
@@ -151,5 +151,83 @@ describe("POST /api/axiom/runtime/run", () => {
     );
     const data = await response.json();
     expect(data.provenance).toEqual(provenance);
+  });
+
+  describe("section rules", () => {
+    const NARROW = "us:statutes/7/2017/a#snap_allotment";
+    const WIDE = [
+      "uk-isle-of-wight:policies/council-tax-reduction/2026#maximum_reduction",
+      "us-la:statutes/47:297/4#child_care_expense_credit",
+      "us:statutes/26/24#input.x",
+    ];
+    const run = (sectionRules: unknown[]) =>
+      POST(
+        post({
+          jurisdiction: "us-la",
+          program_id: "la-tax",
+          section_rules: sectionRules,
+        })
+      );
+    const variablesOf = (call: number) =>
+      (runCalculateMock.mock.calls[call][0] as { variables?: string[] }).variables;
+    let warn: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      getRuntimePackageMock.mockResolvedValue({
+        sample_request: { program_id: "la-tax" },
+        default_outputs: ["credit"],
+      });
+      runCalculateMock.mockResolvedValue({ outputs: { credit: 1 } });
+    });
+    afterEach(() => warn.mockRestore());
+
+    it.each(WIDE)("traces %s", async (id) => {
+      expect((await run([id])).status).toBe(200);
+      expect(variablesOf(0)).toEqual(["credit", id]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("logs dropped ids once per request, bounded and escaped", async () => {
+      const dropped = [
+        "us:statutes/../7#a\nforged line\u2028\u202e",
+        "x".repeat(5000),
+        { wages: 41234 },
+        ...Array.from({ length: 50 }, (_, i) => `bad id ${i}`),
+      ];
+      expect((await run([NARROW, ...dropped])).status).toBe(200);
+      expect(variablesOf(0)).toEqual(["credit", NARROW]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const line = warn.mock.calls[0].join(" ");
+      expect(line).toContain("53 section rule ids dropped");
+      expect(line).toContain("us:statutes/../7#a\\u000aforged line\\u2028\\u202e");
+      expect(line).toMatch(/^[\x20-\x7e]+$/);
+      expect(line.length).toBeLessThan(1000);
+      expect(line).not.toContain("41234");
+    });
+
+    // The runtime can refuse a colon, and one refused output refuses the
+    // whole calculation: the ids that ran before must still run.
+    it.each([null, { uncertified: true }])(
+      "falls back to the narrower ids when the wider ones fail with %j",
+      async (failure) => {
+        runCalculateMock.mockResolvedValueOnce(failure);
+        expect((await run([WIDE[1], NARROW])).status).toBe(200);
+        expect(runCalculateMock).toHaveBeenCalledTimes(2);
+        expect(variablesOf(1)).toEqual(["credit", NARROW]);
+      }
+    );
+
+    it("runs the bare sample when only wider ids were sent and they fail", async () => {
+      runCalculateMock.mockResolvedValueOnce(null);
+      expect((await run([WIDE[1]])).status).toBe(200);
+      expect(runCalculateMock.mock.calls[1][0]).toEqual({ program_id: "la-tax" });
+    });
+
+    it("never lets a wider id take a narrower id's place under the cap", async () => {
+      const narrow = Array.from({ length: 12 }, (_, i) => `us:statutes/7/${i}#r`);
+      await run([...WIDE, ...narrow]);
+      expect(variablesOf(0)).toEqual(["credit", ...narrow]);
+    });
   });
 });

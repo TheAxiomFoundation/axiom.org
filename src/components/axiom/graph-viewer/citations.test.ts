@@ -12,6 +12,13 @@ import {
   readableSourceFileLegalId,
 } from "./citations";
 
+describe("a citation path that holds a colon", () => {
+  it("keeps the whole section number in the link and the citation", () => {
+    expect(axiomAppUrl("us-la:statutes/47:297/4")).toBe("/us-la/statute/47:297/4");
+    expect(humanizeCitation("us-la:statutes/47:297/4")).toBe("Louisiana Code § 47:297.4");
+  });
+});
+
 describe("axiomAppUrlForCitation", () => {
   it("appends the cited subsection as path segments", () => {
     expect(
