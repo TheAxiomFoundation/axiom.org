@@ -980,12 +980,14 @@ export async function rulespecSourceCitationPath(
       // the scalar, else the first list item.
       // Same-line value only: an empty scalar followed by another key
       // must not capture the next line's token as a path.
+      // A path can hold a colon (us-la/statute/47:297.4) or an en dash
+      // (us/statute/42/1396u–1): cut short there, it names other law.
       const single = yaml.match(
-        /corpus_citation_path:[ \t]*["']?([\w./-]+)["']?/,
+        /corpus_citation_path:[ \t]*["']?([\w./:\u2013-]+)["']?/,
       );
       if (single?.[1]) return single[1];
       const plural = yaml.match(
-        /corpus_citation_paths:\s*\n\s*-\s*["']?([\w./-]+)["']?/,
+        /corpus_citation_paths:\s*\n\s*-\s*["']?([\w./:\u2013-]+)["']?/,
       );
       if (plural?.[1]) return plural[1];
     }

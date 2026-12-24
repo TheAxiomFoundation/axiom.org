@@ -920,6 +920,50 @@ describe("rulespecSourceCitationPath", () => {
     ).toBe("us/statute/26/32");
   });
 
+  it.each([
+    "us-la/statute/47:297.4",
+    "us/statute/42/1396u\u20131",
+    "us-nj/statute/54:4-8.40",
+  ])("reads %s whole, as a scalar, quoted, and as a list's first item", async (path) => {
+    for (const yaml of [
+      `corpus_citation_path: ${path}\n`,
+      `corpus_citation_path: "${path}" # the section\n`,
+      `corpus_citation_paths:\n      - ${path}\n      - us/statute/26/1\n`,
+      `corpus_citation_paths:\n      - '${path}'\n`,
+      `corpus_citation_path:\n    corpus_citation_paths:\n      - ${path}\n`,
+    ]) {
+      encodingsFromMock.mockImplementation(() =>
+        chain({ data: [{ raw_yaml: `module:\n  source_verification:\n    ${yaml}` }], error: null })
+      );
+      expect(await rulespecSourceCitationPath("us-la", ["statute", "47:297", "4"])).toBe(path);
+    }
+  });
+
+  it("opens a subsection of a file whose address has a colon on its section (#482)", async () => {
+    const section = "us-la/statute/47:297.4";
+    getProvisionByCitationPathMock.mockImplementation((path: string) =>
+      Promise.resolve(path === section ? rule(section, { body: "A. (1) Text. (2) More text." }) : null)
+    );
+    fromMock.mockImplementation(() => chain({ data: [], error: null }));
+    encodingsFromMock.mockImplementation(() => {
+      let asked: unknown;
+      const query = {
+        select: () => query,
+        eq: (_column: string, value: unknown) => { asked = value; return query; },
+        limit: () => Promise.resolve({
+          data: asked === "us-la/statute/47:297/4"
+            ? [{ raw_yaml: `module:\n  source_verification:\n    corpus_citation_path: ${section}\n` }]
+            : [],
+          error: null,
+        }),
+      };
+      return query;
+    });
+    const resolution = await resolveSection(["us-la", "statute", "47:297", "4", "A", "2"]);
+    expect(resolution?.citationPath).toBe(section);
+    expect(resolution?.root.body).toContain("(2) More text.");
+  });
+
   it("refuses the mirror for a gated pilot family", async () => {
     // Same registered-visibility refusal getSectionEncoding makes: a
     // gated family's YAML is unreadable everywhere else, so it must not
