@@ -3,7 +3,7 @@ import { useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
-import { neighborhood, RuleWorkspace, type WorkspaceView } from "./rule-workspace";
+import { inputSubtitle, neighborhood, RuleWorkspace, type WorkspaceView } from "./rule-workspace";
 import type { ProgramGraph, RuleNode } from "./types";
 
 beforeEach(() => {
@@ -27,6 +27,21 @@ describe("rule workspace", () => {
     window.history.replaceState({}, "", "/");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  });
+  it("heads an input with the provisions of the rules that read it, not a missing source", () => {
+    const reader: RuleNode = { ...rule("root#reader"), source: "26 USC 21(e)(10)", inputDeps: ["root#fact"] };
+    const data: ProgramGraph = { rules: [reader, rule("root#bare")], inputs: [{ legalId: "root#fact", name: "fact", fileLegalId: "root", entity: "TaxUnit" }], relations: [], ownOutputs: ["root#reader"], terminalOutputs: ["root#reader"] };
+    const props = { graph: data, onSelect: vi.fn(), view: "map" as WorkspaceView, onViewChange: vi.fn(), scopeLabel: "Test", truncated: false, runReady: false, scenario: null, hasRun: false, stale: false, valueOf: () => undefined };
+    const { rerender } = render(<RuleWorkspace {...props} selectedId="root#fact" />);
+    expect(document.querySelector(".workspace-citation")?.textContent).toBe("Input · read under 26 USC 21(e)(10)");
+    // A rule without a source still says so.
+    rerender(<RuleWorkspace {...props} selectedId="root#bare" />);
+    expect(document.querySelector(".workspace-citation")?.textContent).toBe("Source not specified");
+  });
+  it("shortens a long list of reader provisions", () => {
+    expect(inputSubtitle([])).toBe("Input · a fact that you supply");
+    expect(inputSubtitle(["A", "B"])).toBe("Input · read under A; B");
+    expect(inputSubtitle(["A", "B", "C", "D"])).toBe("Input · read under A; B and 2 more");
   });
   it("says why a scope cannot run instead of silently dropping the Run tab", () => {
     const reason = "This source needs each person's relationship roles, and the connected runtime cannot take them yet.";

@@ -246,6 +246,11 @@ body:has(.has-workspace) .nav-bar { display: none; }
 .graph-viewer-root.has-workspace .workspace-subject > .graph-controls-slot { flex: 0 1 620px; min-width: 0; }
 .graph-viewer-root.has-workspace .workspace-subject .irg-controls-inline { justify-content: flex-end; flex-wrap: nowrap; width: 100%; }
 .graph-viewer-root.has-workspace .workspace-subject .irg-toolbar { flex: 1; min-width: 0; justify-content: flex-end; }
+/* The title keeps a readable measure: when the row cannot hold it beside
+   the graph controls, the controls move to their own line instead of
+   squeezing the title to a few characters per line. */
+.graph-viewer-root.has-workspace[data-workspace-view="map"] .workspace-subject { flex-wrap: wrap; }
+.graph-viewer-root.has-workspace[data-workspace-view="map"] .workspace-subject > div:nth-child(2) { flex: 1 1 280px; }
 @media (max-width: 900px) {
   .graph-viewer-root.has-workspace .workspace-subject > .graph-controls-slot { flex-basis: 100%; }
 }
@@ -624,6 +629,8 @@ body:has(.has-workspace) .nav-bar { display: none; }
 .node-inspector .node-metadata { margin-top: 12px; padding-bottom: 0; }
 .node-metadata-github:hover { color: var(--color-accent-hover); text-decoration: underline; }
 .node-metadata-note { font-size: 12px; line-height: 1.5; margin: 8px 0; }
+.node-metadata-input { margin: 0 0 10px; font-size: 13px; line-height: 1.5; }
+.node-metadata-input strong { font-weight: 600; }
 .node-metadata-loading { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; opacity: .7; }
 .node-metadata-loading svg { animation: spin 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .node-metadata-loading svg { animation: none; } }
