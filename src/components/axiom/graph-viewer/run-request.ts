@@ -115,6 +115,17 @@ export function missingInputMessage(names: string[]): string {
     : "This program needs a fact that has no default, and the runtime didn't name it.";
 }
 
+/** Asks for the answers a placeholder stands in for, or null when none is missing. */
+export function unansweredPlaceholderMessage(
+  placeholders: Record<string, string> | undefined,
+  scenario: Record<string, number | boolean>,
+): string | null {
+  const missing = Object.entries(placeholders ?? {}).filter(([name]) => !Object.hasOwn(scenario, name) || !Number.isFinite(scenario[name]));
+  return missing.length > 0
+    ? `Answer this before you run: ${missing.map(([name, hint]) => `${humanizeRuleName(name)} (${hint.charAt(0).toLowerCase()}${hint.slice(1)})`).join(", ")}.`
+    : null;
+}
+
 /**
  * Fold a follow-up batch's trace into the primary run. The primary
  * wins every overlap — both batches evaluate the same facts, so an

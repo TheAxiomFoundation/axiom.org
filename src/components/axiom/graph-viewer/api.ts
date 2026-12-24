@@ -1,4 +1,5 @@
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
+import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import type { RelationDecl } from "@/lib/axiom/runtime/relation-roles";
 import type {
   Country,
@@ -211,6 +212,9 @@ export interface InputMeta {
   defaultEntities?: ReadonlyMap<string, string | null>;
   /** Inputs whose default must not be shown, such as those without one. */
   unconfirmed?: Record<string, true>;
+  /** Inputs whose default is a placeholder: a run needs an answer. By name,
+   *  what belongs there. */
+  placeholders?: Record<string, string>;
   options?: Record<string, number[]>;
   optionLabels?: Record<string, Record<number, string>>;
 }
@@ -254,7 +258,11 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
         }
       }
     }
-    return { dtypes, defaults, defaultEntities, unconfirmed, options, optionLabels };
+    const placeholders = Object.fromEntries(
+      placeholderInputsOf(program, json.data?.package).map(({ name, hint }) => [name, hint]),
+    );
+    for (const name of Object.keys(placeholders)) unconfirmed[name] = true;
+    return { dtypes, defaults, defaultEntities, unconfirmed, placeholders, options, optionLabels };
   } catch {
     return { dtypes: {}, defaults: {} };
   }

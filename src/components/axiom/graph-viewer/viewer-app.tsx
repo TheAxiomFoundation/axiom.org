@@ -66,7 +66,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, type RunPayload } from "./run-request";
+import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
 import { trackAxiomEvent } from "@/lib/analytics";
 import {
   DEFAULT_LAUNCHER_MODE,
@@ -1336,10 +1336,11 @@ export function GraphViewerApp({
         label: inputMeta.presentation?.[input.name]?.label ?? input.name,
         category: inputMeta.presentation?.[input.name]?.category,
         order: inputMeta.presentation?.[input.name]?.order,
+        hint: ownValue(inputMeta.placeholders, input.name) as string | undefined,
         sample: input.sample,
         entity: input.entity,
       })),
-    [inputCatalog, inputMeta.presentation],
+    [inputCatalog, inputMeta.presentation, inputMeta.placeholders],
   );
 
   const allScenarioFields = scenarioFields;
@@ -1382,6 +1383,9 @@ export function GraphViewerApp({
     );
   }, [allScenarioFields]);
 
+  // A program can start an input at a placeholder: no run goes out on it.
+  const unansweredPlaceholder = composeFocus ? null : unansweredPlaceholderMessage(inputMeta.placeholders, scenario);
+
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
     // Package execution needs the selected package's graph. Composed
@@ -1392,6 +1396,10 @@ export function GraphViewerApp({
     // button lands here, Relationships' included.
     if (composeFocus && runPeriodTextIncomplete) {
       setRunError(RUN_PERIOD_INCOMPLETE);
+      return;
+    }
+    if (unansweredPlaceholder) {
+      setRunError(unansweredPlaceholder);
       return;
     }
     // Executing a run outgrows the tour — end it rather than talking
@@ -2638,6 +2646,8 @@ export function GraphViewerApp({
   }
 
   const launchRun = () => {
+    // The answer is still to be typed: the form stays, and says which.
+    if (unansweredPlaceholder) return void runScenario();
     // Always closes the panel — even when the answer-edit auto-run is
     // already in flight (the first press used to be swallowed by a
     // disabled button while that run finished behind the panel).
@@ -4376,6 +4386,7 @@ export function AnswerControl({
   // comparison. A blank non-plain field names a finite, nonzero,
   // confirmed default and otherwise keeps the caller's placeholder.
   const confirmed = confirmedInputDefault(name, entity, meta);
+  const hint = ownValue(meta.placeholders, name) as string | undefined;
   const presumedNumber =
     typeof confirmed === "number" && Number.isFinite(confirmed) && confirmed !== 0
       ? confirmed
@@ -4385,7 +4396,8 @@ export function AnswerControl({
       type="number"
       className={inputClassName}
       step={dtype === "integer" ? 1 : "any"}
-      placeholder={presumedNumber !== null && !plainDefaults ? `default — ${presumedNumber}` : placeholder}
+      title={hint}
+      placeholder={hint ? "needed" : presumedNumber !== null && !plainDefaults ? `default — ${presumedNumber}` : placeholder}
       value={typeof value === "number" ? String(value) : plainDefaults && typeof fallback === "number" ? String(fallback) : ""}
       onChange={(event) =>
         onChange(

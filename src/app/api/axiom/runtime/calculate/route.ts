@@ -19,6 +19,7 @@ import {
   runtimeProxyGet,
   isRuntimeApiConfigured,
 } from "@/lib/axiom/runtime/api";
+import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import { parseRunPeriod } from "@/lib/axiom/runtime/run-period";
 import { clientKey, isRateLimited } from "../run/limiter";
 
@@ -358,6 +359,14 @@ export async function POST(request: Request) {
   const detail = await getRuntimePackage(jurisdiction, programId);
   if (!detail?.sample_request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
+  }
+
+  // The package would work the result out from a placeholder.
+  const unanswered = placeholderInputsOf({ jurisdiction, programId }, detail)
+    .map(({ name }) => name)
+    .filter((name) => typeof values[name] !== "number");
+  if (unanswered.length > 0) {
+    return NextResponse.json({ error: "missing_input", inputs: unanswered }, { status: 422 });
   }
 
   const sample = blankScenario(detail.sample_request);

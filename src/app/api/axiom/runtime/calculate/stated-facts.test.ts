@@ -137,3 +137,23 @@ it("passes on the defaults the runtime lists", async () => {
     defaulted_inputs: [{ name: "member_age", value: 21 }, { name: "monthly_rent", value: 0 }],
   });
 });
+
+it("refuses an Arizona run that leaves the food plan amount to the package's placeholder", async () => {
+  const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
+  const withPlaceholder = (key: string) => detailOf({ ...snap(key), entities: { Household: { id: "unit_a", inputs: { [name]: 292 } } } });
+  const sent = serve(withPlaceholder("us-az/snap"));
+  for (const values of [{}, { [name]: true }]) {
+    const response = await run("us-az/snap", values);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: "missing_input", inputs: [name] });
+  }
+  expect(sent).toHaveLength(0);
+  expect((await run("us-az/snap", { [name]: 298 })).status).toBe(200);
+  expect(sent).toHaveLength(1);
+});
+
+it("runs another program that has an input of that name", async () => {
+  const sent = serve(detailOf({ ...snap("us-ny/snap"), entities: { Household: { id: "unit_a", inputs: { thrifty_food_plan_amount_for_budgetary_unit_size: 292 } } } }));
+  expect((await run("us-ny/snap", {})).status).toBe(200);
+  expect(sent).toHaveLength(1);
+});

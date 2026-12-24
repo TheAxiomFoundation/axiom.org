@@ -13,6 +13,7 @@ import {
 } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
+const foodPlan = "thrifty_food_plan_amount_for_budgetary_unit_size";
 
 it("marks a package's inputs without a default, so that none is shown for them", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: { entities: [{ entity: "Person", inputs: [
@@ -23,6 +24,16 @@ it("marks a package's inputs without a default, so that none is shown for them",
   expect((await fetchInputMeta({ jurisdiction: "us", programId: "snap" } as Parameters<typeof fetchInputMeta>[0])).unconfirmed)
     .toEqual({ is_student: true, rent: true });
 });
+
+it.each([["us-az", { [foodPlan]: "The maximum monthly SNAP allotment for the household’s size" }], ["us-ny", {}]])(
+  "marks the placeholder of the %s package, and no input of the same name elsewhere", async (jurisdiction, placeholders) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: { entities: [{ entity: "Household", inputs: [
+      { name: foodPlan, dtype: "decimal", default: 292 }, { name: "rent", dtype: "decimal", default: 0 },
+    ] }] } } })));
+    const meta = await fetchInputMeta({ jurisdiction, programId: "snap" });
+    expect(meta.placeholders).toEqual(placeholders);
+    expect(meta.unconfirmed).toEqual(Object.fromEntries(Object.keys(placeholders).map((name) => [name, true])));
+  });
 
 describe("root input readiness", () => {
   it("reads inputs without executing a household", async () => {

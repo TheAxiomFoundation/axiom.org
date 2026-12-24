@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { humanizeRuleName } from "./citations";
 
-type Field = { name: string; label: string; entity?: string | null; category?: string; order?: number };
+type Field = { name: string; label: string; entity?: string | null; category?: string; order?: number; hint?: string };
 const RELATIONSHIPS_ID = "relationships";
 
 /** A per-request instance kind the scenario allocates instance by instance
@@ -184,7 +184,7 @@ export function HouseholdComposer({ fields, members, canAddPeople, running, onAd
       </p>}
       {visibleEntities.map(item => <section className="household-input-section" key={item.id} aria-label={`${item.label} fields`}>
         {searching && <h4>{item.label}</h4>}
-        <div className="household-input-topics">{topics(item.inputs).map((group, index) => <fieldset key={`${index}:${group.title}`} disabled={running} className="household-fields">{group.title && <legend>{group.title}</legend>}{group.fields.map(field => <label key={`${item.id}:${field.name}`}><span>{humanizeRuleName(field.label)}</span>{renderControl(field, item.member)}</label>)}</fieldset>)}</div>
+        <div className="household-input-topics">{topics(item.inputs).map((group, index) => <fieldset key={`${index}:${group.title}`} disabled={running} className="household-fields">{group.title && <legend>{group.title}</legend>}{group.fields.map(field => <label key={`${item.id}:${field.name}`}><span>{humanizeRuleName(field.label)}{field.hint && <><br /><small className="run-hint">{field.hint}</small></>}</span>{renderControl(field, item.member)}</label>)}</fieldset>)}</div>
       </section>)}
       {showingRelationships && !searching && relationships}
       {!visibleEntities.length && !(showingRelationships && !searching) && <p className="run-hint">{searching ? "No matching inputs across the scenario." : narrowing && !showAll ? (waiting.length > 0 ? `The inputs that feed ${narrowing.label} belong to ${waiting.map(collection => pluralLabel(entityLabel(collection.entity)).toLowerCase()).join(" and ")}; add one to answer them.` : `No ${current?.label ?? "entity"} input feeds ${narrowing.label}.`) : "No inputs are available for this graph."}</p>}

@@ -2583,3 +2583,43 @@ it("spends few requests on the rules that lack a fact", async () => {
   expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
   expect(requests).toHaveLength(6);
 });
+
+describe("an input the package starts at a placeholder", () => {
+  const hint = "The maximum monthly SNAP allotment for the household’s size";
+  const asked = "Answer this before you run: Payment Amount (the maximum monthly SNAP allotment for the household’s size).";
+  const placeholderMeta = { ...amountMeta(292), unconfirmed: { payment_amount: true as const }, placeholders: { payment_amount: hint } };
+  const openForm = async () => {
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-az", "snap")]);
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce(placeholderMeta);
+    window.history.replaceState({}, "", "/app?program=us-az%2Fsnap&view=run");
+    const requests = stubCalculate(computed);
+    render(<GraphViewerApp />);
+    return { requests, field: await screen.findByRole<HTMLInputElement>("spinbutton", { name: /^Payment Amount/ }) };
+  };
+  const press = (name: string) => act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+
+  it("starts blank, says what belongs there, and sends no run until it is answered", async () => {
+    const { requests, field } = await openForm();
+    expect(field).toHaveValue(null);
+    expect(field.closest("label")).toHaveTextContent(hint);
+    expect(document.body).not.toHaveTextContent("292");
+    await press("Run scenario");
+    expect((await screen.findAllByText(asked)).length).toBeGreaterThan(0);
+    expect(requests).toHaveLength(0);
+    fireEvent.change(field, { target: { value: "298" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    expect(requests[0]).toMatchObject({ values: { payment_amount: 298 } });
+    expect(screen.queryByText(asked)).not.toBeInTheDocument();
+  });
+
+  it("asks again once the answer is taken out", async () => {
+    const { requests, field } = await openForm();
+    fireEvent.change(field, { target: { value: "298" } });
+    fireEvent.change(field, { target: { value: "" } });
+    expect(field).toHaveValue(null);
+    await press("Run scenario");
+    expect((await screen.findAllByText(asked)).length).toBeGreaterThan(0);
+    expect(requests).toHaveLength(0);
+  });
+});
