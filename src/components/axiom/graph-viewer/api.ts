@@ -213,6 +213,31 @@ export interface InputMeta {
   unconfirmed?: Record<string, true>;
   options?: Record<string, number[]>;
   optionLabels?: Record<string, Record<number, string>>;
+  /** The rule behind the benefit that Run shows: its legal id, or its bare
+   *  name where the package gives no id. */
+  benefitRule?: string;
+}
+
+/** The result name every SNAP package maps to its final benefit rule. */
+const BENEFIT_RESULT = "snap_benefit_amount";
+
+interface PackageOutputs {
+  outputs?: Array<{ name: string; legal_id?: string }>;
+  output_aliases?: Record<string, string>;
+}
+
+function benefitRuleOf(pkg: PackageOutputs | undefined): string | undefined {
+  const aliases = pkg?.output_aliases ?? {};
+  const rule = Object.hasOwn(aliases, BENEFIT_RESULT) ? aliases[BENEFIT_RESULT] : undefined;
+  return rule && (pkg?.outputs?.find(({ name }) => name === rule)?.legal_id ?? rule);
+}
+
+/** Whether a program's graph lacks the rule behind its final benefit. */
+export function stopsBeforeBenefit(graph: ProgramGraph, benefitRule: string | undefined): boolean {
+  if (!benefitRule) return false;
+  return !graph.rules.some((rule) => benefitRule.includes("#")
+    ? rule.legalId === benefitRule
+    : rule.legalId.split("#").pop() === benefitRule);
 }
 export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
   const url = `${trimSlash(API_BASE)}/runtime/packages/${encodeURIComponent(
@@ -223,7 +248,7 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
     if (!response.ok) return { dtypes: {}, defaults: {} };
     const json = (await response.json()) as {
       data?: {
-        package?: {
+        package?: PackageOutputs & {
           entities?: Array<{
             entity: string;
             inputs?: Array<{ name: string; dtype?: string; default?: unknown; required?: boolean; no_default?: boolean; choices?: Array<{ value: number; label: string }> }>;
@@ -254,7 +279,7 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
         }
       }
     }
-    return { dtypes, defaults, defaultEntities, unconfirmed, options, optionLabels };
+    return { dtypes, defaults, defaultEntities, unconfirmed, options, optionLabels, benefitRule: benefitRuleOf(json.data?.package) };
   } catch {
     return { dtypes: {}, defaults: {} };
   }

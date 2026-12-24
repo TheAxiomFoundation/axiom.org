@@ -9,6 +9,7 @@ import {
   fetchProgramGraph,
   fetchRootCatalog,
   fetchRootInputs,
+  stopsBeforeBenefit,
   toLoadFailure,
 } from "./api";
 
@@ -22,6 +23,34 @@ it("marks a package's inputs without a default, so that none is shown for them",
   ] }] } } })));
   expect((await fetchInputMeta({ jurisdiction: "us", programId: "snap" } as Parameters<typeof fetchInputMeta>[0])).unconfirmed)
     .toEqual({ is_student: true, rent: true });
+});
+
+describe("the rule behind the final benefit", () => {
+  const benefit = "us-az:policies/des/benefit#na_regular_month_allotment";
+  const graphOf = (...ids: string[]) => ({ rules: ids.map((legalId) => ({ legalId })) }) as Awaited<ReturnType<typeof fetchProgramGraph>>;
+  const benefitRule = async (pkg: object) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: pkg } })));
+    return (await fetchInputMeta({ jurisdiction: "us-az", programId: "snap" })).benefitRule;
+  };
+  const output_aliases = { snap_benefit_amount: "na_regular_month_allotment", snap_net_income: "na_net_income" };
+
+  it("comes from the package, and is missed only while the graph lacks it", async () => {
+    const rule = await benefitRule({ output_aliases, outputs: [{ name: "snap_benefit_amount", legal_id: benefit }, { name: "na_regular_month_allotment", legal_id: benefit }] });
+    expect(rule).toBe(benefit);
+    expect(stopsBeforeBenefit(graphOf("us:statutes/7/2017#snap_net_income"), rule)).toBe(true);
+    // A rule of that name in another file is not the one behind the result.
+    expect(stopsBeforeBenefit(graphOf("us:other#na_regular_month_allotment"), rule)).toBe(true);
+    expect(stopsBeforeBenefit(graphOf("us:other#rent", benefit), rule)).toBe(false);
+  });
+  it("goes by name where the package gives no id", async () => {
+    const rule = await benefitRule({ output_aliases });
+    expect(stopsBeforeBenefit(graphOf("us:other#rent"), rule)).toBe(true);
+    expect(stopsBeforeBenefit(graphOf(benefit), rule)).toBe(false);
+  });
+  it.each([{}, { output_aliases: { snap_net_income: "na_net_income" } }, { outputs: [{ name: "snap_benefit_amount", legal_id: benefit }] }])(
+    "says nothing for a package without that entry: %j", async (pkg) => {
+      expect(stopsBeforeBenefit(graphOf("us:other#rent"), await benefitRule(pkg))).toBe(false);
+    });
 });
 
 describe("root input readiness", () => {
