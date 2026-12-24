@@ -161,7 +161,9 @@ describe("runtime api client", () => {
     [422, "unknown_variable", 1],
     [422, "uncertified_node", 0],
     [429, "rate_limited", 0],
-    [502, "runtime_error", 0],
+    [502, "runtime_error", 1],
+    [502, undefined, 0],
+    [503, "runtime_error", 0],
   ])("reports a %i %s as a refusal %i times", async (status, code, times) => {
     vi.stubEnv("AXIOM_RUNTIME_API_KEY", "k");
     vi.stubGlobal(

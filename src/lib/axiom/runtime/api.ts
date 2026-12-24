@@ -305,8 +305,9 @@ export interface CalculateResult {
  * 422 `uncertified_node`; callers must distinguish that (a state to
  * present) from a transport failure, so it surfaces as
  * `{ uncertified: true }` instead of null. Any other 422 (an output the
- * package doesn't define, say) stays null, and `onRefused` tells a caller
- * that can ask for less that this was a refusal, not a failure.
+ * package doesn't define, say) and a run the engine rejects (502
+ * `runtime_error`) stay null, and `onRefused` tells a caller that can ask
+ * for less that this was a refusal, not a failure to answer.
  */
 export async function runCalculate(
   request: unknown,
@@ -327,18 +328,20 @@ export async function runCalculate(
       cache: "no-store",
     });
     if (!response.ok) {
-      if (response.status === 422) {
+      if (response.status === 422 || response.status === 502) {
+        let code: string | undefined;
         try {
           const failure = (await response.json()) as {
             error?: { code?: string };
           };
-          if (failure.error?.code === "uncertified_node") {
-            return { uncertified: true };
-          }
+          code = failure.error?.code;
         } catch {
-          // Unparseable 422 body — fall through to the generic null.
+          // Unparseable body — fall through to the generic null.
         }
-        onRefused?.();
+        if (response.status === 422 && code === "uncertified_node") {
+          return { uncertified: true };
+        }
+        if (response.status === 422 || code === "runtime_error") onRefused?.();
       }
       return null;
     }
