@@ -2623,3 +2623,27 @@ describe("an input the package starts at a placeholder", () => {
     expect(requests).toHaveLength(0);
   });
 });
+
+describe("a program graph without the final benefit rule", () => {
+  const line = "This graph stops before the final benefit.";
+  const openSnap = async (benefitRule: string | undefined, view: string) => {
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-ny", "snap")]);
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), benefitRule });
+    window.history.replaceState({}, "", `/app?program=us-ny%2Fsnap&view=${view}`);
+    render(<GraphViewerApp />);
+    await screen.findByRole("navigation", { name: "Workspace views" });
+    await settle();
+  };
+  it.each(["map", "structure"])("says so on the %s view", async (view) => {
+    await openSnap("us-ny:made/up#snap_benefit", view);
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+  it("says nothing on the Run form, where the benefit is", async () => {
+    await openSnap("us-ny:made/up#snap_benefit", "run");
+    expect(screen.queryByText(line)).not.toBeInTheDocument();
+  });
+  it.each([["has the rule", graph.rules[0]!.legalId], ["names no benefit rule", undefined]])("says nothing once the program %s", async (_, rule) => {
+    await openSnap(rule, "map");
+    expect(screen.queryByText(line)).not.toBeInTheDocument();
+  });
+});

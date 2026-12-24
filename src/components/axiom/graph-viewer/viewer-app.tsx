@@ -47,6 +47,7 @@ import {
   fetchRootCatalog,
   fetchRootInputs,
   fetchInputMeta,
+  stopsBeforeBenefit,
   fetchProgramGraph,
   programKey,
   programRefFromSummary,
@@ -2943,6 +2944,7 @@ export function GraphViewerApp({
             }}
             scopeLabel={composeFocus ? humanizeCitation(fileLegalIdOf(composeFocus)) : effectiveProgram?.displayName ?? "Program"}
             truncated={composedTruncated}
+            graphNote={!composeFocus && stopsBeforeBenefit(graph, baseInputMeta.benefitRule) ? "This graph stops before the final benefit." : null}
             runReady={runAffordanceReady}
             runChecking={runChecking}
             runCheckFailed={runCheckUnanswered}
