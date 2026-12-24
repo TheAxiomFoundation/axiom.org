@@ -1971,6 +1971,7 @@ it("lets an answer picked from an unconfirmed field's choices be taken back", as
   expect(within(field).getAllByRole("option").map((option) => option.textContent)).toEqual(["—", "One", "Two"]);
   fireEvent.change(field, { target: { value: "2" } });
   expect(field).toHaveDisplayValue("Two");
+  expect(within(field).getByRole("option", { name: "—" })).toBeInTheDocument();
   fireEvent.change(field, { target: { value: "" } });
   expect(field).toHaveDisplayValue("—");
 });

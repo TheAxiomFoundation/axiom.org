@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { arrive, EMPTY_TRAIL, loadTrail, locationHref, pushStep, replaceStep, saveTrail, trailUrl, type TrailEntry } from "./workspace-trail";
+import { arrive, EMPTY_TRAIL, loadTrail, locationHref, pickStep, pushStep, replaceStep, RULE_LIST, saveTrail, trailUrl, type TrailEntry } from "./workspace-trail";
 
 const BASE = "https://axiom.org/app?compose=us-ny%3Astatutes%2FNYC%2F11-1701";
 const at = (id: string, view: TrailEntry["view"] = "map"): TrailEntry => ({
@@ -38,6 +38,14 @@ describe("workspace trail", () => {
     const trail = replaceStep(pushStep({ ...EMPTY_TRAIL, current: open }, at("band", "run")), at("band"));
     expect(trail.past).toEqual([open]);
     expect(trail.current?.view).toBe("map");
+  });
+
+  it("keeps the list of rules one step behind each pick from it", () => {
+    const first = pickStep(EMPTY_TRAIL, BASE, at("band"));
+    // The list doesn't move the saved trail, so the second pick starts from the first.
+    const second = pickStep(first, BASE, at("rate"));
+    expect(second.past.map((entry) => entry.id)).toEqual([RULE_LIST]);
+    expect(second.current?.id).toBe("rate");
   });
 
   it("matches a source reader entry to the location it opened from", () => {
