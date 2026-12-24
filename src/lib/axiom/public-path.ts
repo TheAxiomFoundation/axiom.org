@@ -33,6 +33,6 @@ export function isSameOriginPath(path: string): boolean {
  */
 export function citationHref(segments: string[]): string {
   return `/${segments
-    .map((segment) => segment.replace(/[%/?#\\\x00-\x1f]| +$/g, encodeURIComponent))
+    .map((segment) => segment.replace(/[%/?#\\\x00-\x1f]| $/g, encodeURIComponent))
     .join("/")}`;
 }
