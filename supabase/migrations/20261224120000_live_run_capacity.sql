@@ -8,7 +8,17 @@
 -- the call began, before it waited for the lock.
 --
 -- Apply this before the route that calls the functions deploys. Until they
--- exist the route keeps its own check.
+-- exist the route keeps its own check, and logs a warning on every call.
+--
+-- To undo it, drop the functions first: the route then goes back to its own
+-- check. Without the table, the start function fails and every start gets a 502.
+--   drop function encodings.start_public_live_run(jsonb, text);
+--   drop function encodings.renew_public_live_run(text, jsonb);
+--   drop table encodings.live_run_clients;
+--   notify pgrst, 'reload schema';
+
+-- All or nothing, also where each statement would commit on its own.
+begin;
 
 -- Which client started each run that holds a slot: a keyed hash, never an
 -- address. It has its own table because live_encoding_runs is public. A row
@@ -88,3 +98,5 @@ grant execute on function encodings.start_public_live_run(jsonb, text) to servic
 grant execute on function encodings.renew_public_live_run(text, jsonb) to service_role;
 
 notify pgrst, 'reload schema';
+
+commit;

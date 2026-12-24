@@ -7,8 +7,8 @@ const SUPABASE_URL = "https://example.supabase.co";
 /** A database without 20261224120000_live_run_capacity.sql: the route then
  *  keeps its own check, which the tests below hold it to. */
 const isRpc = (url: string | URL) => String(url).includes("/rest/v1/rpc/");
-const noFunction = () =>
-  new Response(JSON.stringify({ code: "PGRST202", message: "Could not find the function" }), { status: 404 });
+const noFunction = (code = "PGRST202") =>
+  new Response(JSON.stringify({ code, message: "Could not find the function" }), { status: 404 });
 
 function post(body: unknown, forwardedFor = "203.0.113.5"): Request {
   return new Request("http://localhost/api/ops/encoding/ingest", {
@@ -39,14 +39,16 @@ function stubSupabase({
   runningCount = 0,
   writeStatus = 201,
   matchedRows = 1,
+  missingCode = "PGRST202",
 }: {
   runningCount?: number;
   writeStatus?: number;
   matchedRows?: number;
+  missingCode?: string;
 } = {}) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
-    if (isRpc(url)) return noFunction();
+    if (isRpc(url)) return noFunction(missingCode);
     calls.push({ url: String(url), init: init ?? {} });
     if (init?.method === "HEAD") {
       return new Response(null, {
@@ -72,11 +74,14 @@ describe("POST /api/ops/encoding/ingest", () => {
     _resetIngestRouteState();
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", SUPABASE_URL);
     vi.stubEnv("AXIOM_OPS_SUPABASE_SERVICE_KEY", "service-key");
+    // The route warns on every call that finds no function.
+    vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("returns 503 when the service key is not configured", async () => {
@@ -439,13 +444,26 @@ describe("POST /api/ops/encoding/ingest", () => {
     expect(response.status).toBe(502);
   });
 
+  // PostgREST's code, and Postgres's for a function dropped since PostgREST last looked.
+  it.each(["PGRST202", "42883"])("keeps its own check, and logs it, when a function is missing (%s)", async (missingCode) => {
+    const { calls } = stubSupabase({ missingCode });
+    expect((await POST(post(startBody()))).status).toBe(204);
+    expect((await POST(post({ op: "heartbeat", id: "live-abc123def456" }))).status).toBe(204);
+    expect(calls.map(({ init }) => init.method)).toEqual(["HEAD", "POST", "PATCH"]);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      [expect.stringContaining(`encodings.start_public_live_run (${missingCode})`)],
+      [expect.stringContaining(`encodings.renew_public_live_run (${missingCode})`)],
+    ]);
+  });
+
   describe("with the database's own check", () => {
-    /** Answers the functions; any other request is one the route shouldn't make. */
+    /** Answers the functions. Any other request is one the route shouldn't make. The
+     *  route answers this throw with 502, like a refusal, so record the request first. */
     function stubFunctions(answer: unknown, status = 200) {
       const calls: Array<{ name: string; args: Record<string, never>; init: RequestInit }> = [];
       vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+        calls.push({ name: url.split("/").pop()!, args: JSON.parse(String(init.body ?? "{}")), init });
         if (!isRpc(url)) throw new Error(`unexpected request ${url}`);
-        calls.push({ name: url.split("/").pop()!, args: JSON.parse(String(init.body)), init });
         return new Response(JSON.stringify(answer), { status });
       });
       return calls;
@@ -503,7 +521,8 @@ describe("POST /api/ops/encoding/ingest", () => {
       const calls = stubFunctions(answer, status);
       expect((await POST(post(startBody()))).status).toBe(502);
       expect((await POST(post(heartbeat))).status).toBe(502);
-      expect(calls).toHaveLength(2);
+      expect(calls.map(({ name }) => name)).toEqual(["start_public_live_run", "renew_public_live_run"]);
+      expect(console.warn).not.toHaveBeenCalled();
     });
   });
 

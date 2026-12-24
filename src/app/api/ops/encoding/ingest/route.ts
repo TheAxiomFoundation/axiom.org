@@ -177,7 +177,8 @@ async function errorCode(response: Response): Promise<string | null> {
 const MISSING_FUNCTION_CODES = new Set(["PGRST202", "42883"]);
 
 /** Calls one of the migration's functions, which decide on database time and
- *  one at a time. Undefined when the database doesn't have it yet. */
+ *  one at a time. Undefined when the database doesn't have it: the caller
+ *  then keeps its own check, and the log says so on every call. */
 async function callDatabase(
   config: IngestConfig,
   name: "start_public_live_run" | "renew_public_live_run",
@@ -192,7 +193,12 @@ async function callDatabase(
   });
   if (response.ok) return response.json();
   const code = await errorCode(response);
-  if (code !== null && MISSING_FUNCTION_CODES.has(code)) return undefined;
+  if (code !== null && MISSING_FUNCTION_CODES.has(code)) {
+    console.warn(
+      `[ingest] the database can't find encodings.${name} (${code}); using the route's own check, which lets two starts at once both take the last slot. Apply supabase/migrations/20261224120000_live_run_capacity.sql`
+    );
+    return undefined;
+  }
   throw new IngestWriteError(response.status, code);
 }
 

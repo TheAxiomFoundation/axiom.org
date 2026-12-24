@@ -56,6 +56,9 @@ begin
   perform pg_temp.expect('finished', encodings.renew_public_live_run('live-captest0001', '{}'), false);
   perform pg_temp.expect('lapsed', encodings.renew_public_live_run('live-captest0002', '{}'), false);
   perform pg_temp.expect('nearly lapsed', encodings.renew_public_live_run('live-captest0003', '{}'), true);
+  -- It moved the time heard from, by the clock and not the transaction's start.
+  perform pg_temp.expect('time heard from',
+    (select last_heartbeat_at > now() from encodings.live_encoding_runs where id = 'live-captest0003'), true);
   perform pg_temp.expect('freed 1', pg_temp.start(23, 'a'), 'started');
   perform pg_temp.expect('freed 2', pg_temp.start(24, 'a'), 'started');
   perform pg_temp.expect('full again', pg_temp.start(25, 'a'), 'client_full');
