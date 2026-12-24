@@ -66,7 +66,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, type RunPayload } from "./run-request";
+import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, type RunPayload } from "./run-request";
 import { trackAxiomEvent } from "@/lib/analytics";
 import {
   DEFAULT_LAUNCHER_MODE,
@@ -354,6 +354,8 @@ export function GraphViewerApp({
   const [editingRunInputs, setEditingRunInputs] = useState(false);
   const [explanationTrail, setExplanationTrail] = useState<string[]>([]);
   const [runResult, setRunResult] = useState<(RunPayload & {
+    /** Inputs without a default that rules this run left out read. */
+    missingInputs?: string[];
     submittedFacts?: Record<string, unknown>;
     submittedInstances?: InstanceAnswers;
     submittedPersonIds?: Record<string, string>;
@@ -1482,6 +1484,8 @@ export function GraphViewerApp({
       // The request each answer came from, so the request on record is the
       // one whose answer is shown.
       const askedFor = new WeakMap<Response, string[]>();
+      // Inputs without a default that a program's requests stopped at.
+      const missingInputs = new Set<string>();
       const attempt = async (variables: string[]) => {
         refusal.coverage = null;
         const root = asksForRoot(variables);
@@ -1592,6 +1596,13 @@ export function GraphViewerApp({
             }
             return response;
           }
+          const payload = (await response.clone().json().catch(() => null)) as { error?: string; inputs?: string[] } | null;
+          // A traced rule can read an input the answer itself doesn't
+          // need: recovery sheds that rule, or stops at the bare run.
+          if (payload?.error === "missing_input") {
+            for (const name of payload.inputs ?? []) missingInputs.add(name);
+            return response;
+          }
           // Certified serving refused the run (422 uncertified_node).
           // Probing chunks can't help — the ledger, not a bad name, is
           // the gate. Name what WE asked for; the API never names ids.
@@ -1639,11 +1650,14 @@ export function GraphViewerApp({
           if (bare.status === 422) {
             // A runtime_error refusal that survived even the bare run:
             // subtree-level after all — style it as the blocked state.
-            let payload: { message?: string | null } = {};
+            let payload: { error?: string; inputs?: string[]; message?: string | null } = {};
             try {
               payload = await bare.json();
             } catch {
               // Anonymous refusal.
+            }
+            if (!composeFocus && payload.error === "missing_input") {
+              throw new Error(missingInputMessage(payload.inputs ?? []));
             }
             const blocked = new Error(
               payload.message ??
@@ -1679,6 +1693,13 @@ export function GraphViewerApp({
       let names = bareNames;
       let outputsOnly: Response | null = null;
       let probes = 0;
+      if (!response && missingInputs.size > 0) {
+        // Does the answer itself lack the fact? If so this stops here and
+        // names it. If not, a few probes: each run must leave requests
+        // for the next one.
+        outputsOnly = await runOutputsOnly();
+        probes = 5;
+      }
       if (!response && refusal.coverage) {
         // A traced rule has no version at the run's month. Only the root
         // check says whether the root computes at it (it throws the run
@@ -1744,6 +1765,7 @@ export function GraphViewerApp({
       setResultsStale(false);
       setRunResult({
         ...data,
+        missingInputs: [...missingInputs],
         submittedFacts: { ...scenario },
         submittedInstances: runInstances,
         submittedPersonIds: Object.fromEntries([...["person_1", ...extraMembers].map((id, index) => [id, `person:1:${index + 1}`]), ...allocatedIds]),
@@ -2211,9 +2233,10 @@ export function GraphViewerApp({
     }
     return values;
   }, [inputCatalog, scenario, runModeActive, scopeInstanceKinds]);
-  // Entities that share a name can have different defaults: name neither.
+  // What may be called an unanswered input's default, on a card and beside
+  // a result: a sample never held for the run.
   const runDefaults = useMemo(
-    () => Object.fromEntries(Object.entries(inputMeta.defaults).filter(([name]) => inputMeta.defaultEntities?.get(name) !== null)),
+    () => Object.fromEntries(Object.entries(inputMeta.defaults).filter(([name]) => !isUnconfirmed(inputMeta, name))),
     [inputMeta],
   );
   const inputEditCtx = useMemo(
@@ -2230,10 +2253,9 @@ export function GraphViewerApp({
       // value held for the run — the default applies whether or not the
       // question was asked.
       defaults: Object.fromEntries(
-        Object.entries(inputMeta.defaults).filter(
+        Object.entries(runDefaults).filter(
           (entry): entry is [string, number | boolean] =>
-            (typeof entry[1] === "number" || typeof entry[1] === "boolean") &&
-            !isUnconfirmed(inputMeta, entry[0]),
+            typeof entry[1] === "number" || typeof entry[1] === "boolean",
         ),
       ),
       // Person-level cards show every member's answer (read-only
@@ -2273,7 +2295,7 @@ export function GraphViewerApp({
           return { ...current, [name]: value };
         }),
     }),
-    [inputEditValues, scenario, inputMeta, personCatalog, extraMembers, memberScenario, instanceCatalog, scopeInstanceKeys],
+    [inputEditValues, scenario, runDefaults, personCatalog, extraMembers, memberScenario, instanceCatalog, scopeInstanceKeys],
   );
 
   const structureTraces = useMemo(
@@ -2709,7 +2731,7 @@ export function GraphViewerApp({
         />
         {inputCatalog.length === 0 && (graph?.inputs.length ?? 0) > 0 && <button type="button" className="status-retry" onClick={() => setReloadNonce(n => n + 1)}>Retry loading inputs</button>}
         <div className="run-actions">
-          <p className="run-assumptions">{answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · unanswered inputs use engine defaults</p>
+          <p className="run-assumptions">{answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · {UNANSWERED_FACTS}</p>
           {composeFocus && (
             <div className="run-period">
               <label htmlFor="run-period-input" className="run-period-label">Month</label>
@@ -3096,7 +3118,7 @@ export function GraphViewerApp({
                 ×
               </button>
             </div>
-            {workspaceView !== "run" && fallbackNote}
+            {fallbackNote}
             {workspaceView !== "run" && graph && resultHeadline?.legalId && <EvidenceConflict graph={graph} run={runResult} id={resultHeadline.legalId} />}
             {workspaceView !== "run" && <div className="results-grid">
               {(() => {
@@ -3121,8 +3143,11 @@ export function GraphViewerApp({
                 );
               })()}
             </div>}
+            <p className="workspace-result-fallback" role="note">In this run, {UNANSWERED_FACTS}.
+              {(runResult.defaulted_inputs?.length ?? 0) > 0 && <> Unanswered facts it may have used: {[...new Set(runResult.defaulted_inputs!.map(({ name, value }) => `${humanizeRuleName(name)} (${String(value)})`))].join(", ")}.</>}
+              {(runResult.missingInputs?.length ?? 0) > 0 && <> Some rules were left out, because at least one of them needs an answer for {runResult.missingInputs!.map(humanizeRuleName).join(", ")}.</>}
+            </p>
             {workspaceView === "run" && graph && <>
-              {fallbackNote}
               {runExplanationRootId ? <ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={runExplanationRootId} graph={graph} run={runResult} rootId={runExplanationRootId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {
                 inspectRule(id); setWorkspaceView("structure"); setRunPanelOpen(false);
               }} onGraph={(id) => {
@@ -4050,11 +4075,10 @@ function InputOutlineBranch({
 }
 
 /**
- * The input registry. `unconfirmed` marks census samples and defaults
- * withdrawn after conflicting catalog reads.
+ * The input registry. `unconfirmed` marks inputs without a default, census
+ * samples and defaults withdrawn after conflicting catalog reads.
  */
 type InputMeta = RuntimeInputMeta & {
-  unconfirmed?: Record<string, true>;
   presentation?: Record<string, { category?: string; order?: number; label?: string }>;
 };
 
@@ -4063,8 +4087,9 @@ function ownValue(record: Record<string, unknown> | undefined, key: string): unk
   return record && Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
-/** Whether a name's registry value may not be called its default: it is a
- *  sample, two reads disagree on it, or several entities share the name. */
+/** Whether a name's registry value may not be called its default: there is
+ *  none, it is a sample, two reads disagree on it, or several entities share
+ *  the name. */
 function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed" | "defaultEntities">, name: string): boolean {
   return ownValue(meta.unconfirmed, name) === true || meta.defaultEntities?.get(name) === null;
 }

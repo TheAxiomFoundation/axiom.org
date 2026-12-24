@@ -250,3 +250,17 @@ it("leaves a plain number field blank while its value is only a sample", () => {
   render(<AnswerControl entity="Person" name="rate" value={undefined} meta={censusInputMeta([{ name: "rate", sample: 7.25 }])} onChange={vi.fn()} plainDefaults />);
   expect((screen.getByRole("spinbutton") as HTMLInputElement).value).toBe("");
 });
+
+it.each([
+  ["bool", undefined, "false", false],
+  ["integer", [0, 1], "0", 0],
+])("starts a %s input without a default blank, and takes its zero or false as an answer", (dtype, options, pick, answer) => {
+  const onChange = vi.fn();
+  render(<AnswerControl name="slot" value={undefined} plainDefaults onChange={onChange} meta={{
+    dtypes: { slot: dtype }, defaults: { slot: undefined }, unconfirmed: { slot: true }, ...(options ? { options: { slot: options } } : {}),
+  }} />);
+  const select = screen.getByRole("combobox");
+  expect(select).toHaveDisplayValue("—");
+  fireEvent.change(select, { target: { value: pick } });
+  expect(onChange).toHaveBeenCalledWith(answer);
+});

@@ -1,4 +1,5 @@
 import { createClient } from './supabase-client'
+import { inListValue } from '@/lib/axiom/citation-path'
 import { getLandingJurisdictions } from '@/lib/axiom/landing-jurisdictions'
 import { NAVIGATION_NODES_VIEW } from '@/lib/axiom/navigation-index/table'
 import {
@@ -511,7 +512,7 @@ export async function getRuleEncoding(ruleId: string): Promise<RuleEncodingData 
   const { data, error } = await supabaseEncodings
     .from('encoding_runs')
     .select('id, citation, session_id, file_path, rulespec_content, final_scores, iterations, total_duration_ms, agent_type, agent_model, data_source, has_issues, note, timestamp, encoder_version')
-    .in('file_path', candidates)
+    .in('file_path', candidates.map(inListValue))
     .order('timestamp', { ascending: false })
 
   // Some encoding_runs rows are telemetry-only (rulespec_content is

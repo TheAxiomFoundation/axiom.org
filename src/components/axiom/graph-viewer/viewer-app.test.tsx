@@ -621,6 +621,8 @@ const readyRegF38 = () => {
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
   vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38) as Awaited<ReturnType<typeof fetchRootInputs>>);
 };
+/** What a result says about whose answer it is, not the note on unanswered facts. */
+const NOTICE = /^This run re(ported|corded) /;
 const summitOnly = () => Response.json({ outputs: { duplicative_dispute: false }, trace: [] });
 
 const runTab = () => within(screen.getByRole("navigation", { name: "Workspace views" })).queryByRole("button", { name: "Run" });
@@ -738,7 +740,7 @@ it("keeps the whole form for a file link that chooses no rule", async () => {
   fireEvent.click(within(run).getByRole("button", { name: "Run scenario" }));
   const explanation = await screen.findByRole("region", { name: "Result explanation" });
   expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent("Duplicative Dispute");
-  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
 });
 
 it("keeps all file-link inputs when the compose graph lists no terminal outputs", async () => {
@@ -768,7 +770,7 @@ it("answers a shared Run link's standalone rule when its Boolean differs from th
       fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
       const result = await screen.findByRole("region", { name: "Result explanation" });
       expect(within(result).getByRole("heading", { level: 3 })).toHaveTextContent(new RegExp(`^Failure To Dispute Is Legal Admission\\s*${selectedValue ? "True" : "False"}$`));
-      expect(screen.queryByRole("note")).not.toBeInTheDocument();
+      expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
     } finally {
       workspace.unmount();
     }
@@ -1360,7 +1362,7 @@ it.each([
   // Run says the same.
   fireEvent.click(views.getByRole("button", { name: "Run" }));
   expect(within(await screen.findByRole("region", { name: "Result explanation" })).getByRole("heading", { level: 3 })).toHaveTextContent(answer);
-  expect(screen.getByRole("note")).toHaveTextContent(`This run reported no value for ${note}, so this shows ${answer}.`);
+  expect(screen.getByText(NOTICE)).toHaveTextContent(`This run reported no value for ${note}, so this shows ${answer}.`);
 });
 
 it.each(["tied", "led"])("shows no result in a %s file when the run's only one is a namesake's", async (file) => {
@@ -1376,7 +1378,7 @@ it.each(["tied", "led"])("shows no result in a %s file when the run's only one i
   await settle();
   fireEvent.click(await views.findByRole("button", { name: "Run" }));
   fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
-  expect(await screen.findByRole("note")).toHaveTextContent(/^This run reported no value for [^,]+\.$/);
+  expect(await screen.findByText(NOTICE)).toHaveTextContent(/^This run reported no value for [^,]+\.$/);
   expect(screen.queryByRole("region", { name: "Result explanation" })).not.toBeInTheDocument();
   fireEvent.click(views.getByRole("button", { name: "Graph" }));
   expect(screen.getByText("Scenario result")).toBeInTheDocument();
@@ -1392,7 +1394,7 @@ it("names the rule that leads when an input's card is open and the run didn't re
   fireEvent.change(screen.getByRole("textbox", { name: "Search this scope" }), { target: { value: "received" } });
   fireEvent.click(screen.getByRole("button", { name: "Dispute Received By Debt Collector Input" }));
   fireEvent.click(await screen.findByRole("button", { name: "Run" }));
-  expect(await screen.findByRole("note")).toHaveTextContent("This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.");
+  expect(await screen.findByText(NOTICE)).toHaveTextContent("This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.");
   fireEvent.click(screen.getByRole("button", { name: "Edit inputs" }));
   expect(screen.getByText(/that feed/)).toHaveTextContent("Showing the 5 inputs that feed Dispute Collection Must Cease.");
 });
@@ -1405,7 +1407,7 @@ it("headlines an output the graph has no rule for by its name, after saying the 
   render(<GraphViewerApp />);
   await runThenGraph();
   expect(headline()).toBe("Grand Total5");
-  expect(screen.getByRole("note")).toHaveTextContent(/^This run reported no value for Duplicative Dispute\.$/);
+  expect(screen.getByText(NOTICE)).toHaveTextContent(/^This run reported no value for Duplicative Dispute\.$/);
 });
 
 it("headlines the isolated rule, not the summit outside it, and shows other cards their own value", async () => {
@@ -1456,7 +1458,7 @@ it("reads a shared name as the rule on screen, even below the namesake in the ra
   await settle();
   fireEvent.click(await views.findByRole("button", { name: "Run" }));
   fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
-  expect(await screen.findByRole("note")).toHaveTextContent("This run reported no value for Duplicative Dispute, so this shows Dispute Collection Must Cease.");
+  expect(await screen.findByText(NOTICE)).toHaveTextContent("This run reported no value for Duplicative Dispute, so this shows Dispute Collection Must Cease.");
   fireEvent.click(views.getByRole("button", { name: "Graph" }));
   expect(headline()).toMatch(/^Dispute Collection Must CeaseNo$/i);
 });
@@ -1521,11 +1523,11 @@ it.each([
   const views = await runThenGraph();
   const note = "This run reported no value for Eligible, so this shows SNAP Eligible.";
   expect(h1()).toHaveTextContent(/^Eligible$/);
-  expect(screen.getByRole("note")).toHaveTextContent(note);
+  expect(screen.getByText(NOTICE)).toHaveTextContent(note);
   expect(headline()).toBe("SNAP EligibleYes");
   expect(inspectorValue()).toBeUndefined();
   fireEvent.click(views.getByRole("button", { name: "Run" }));
-  expect(screen.getByRole("note")).toHaveTextContent(note);
+  expect(screen.getByText(NOTICE)).toHaveTextContent(note);
   // Its own card carries its whole name too.
   fireEvent.click(views.getByRole("button", { name: "Graph" }));
   findRule("SNAP Eligible");
@@ -1562,7 +1564,7 @@ it.each([
   stubCalculate(() => Response.json({ outputs, trace }));
   render(<GraphViewerApp />);
   const views = await runThenGraph();
-  const check = () => note ? expect(screen.getByRole("note")).toHaveTextContent(note) : expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  const check = () => note ? expect(screen.getByText(NOTICE)).toHaveTextContent(note) : expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
   expect(h1()).toHaveTextContent(/^Eligible$/);
   expect(headline()).toBe(shown);
   check();
@@ -1577,7 +1579,7 @@ it("expects no answer from a parameter a file opens on", async () => {
   stubCalculate(() => Response.json({ outputs: {}, trace: [] }));
   render(<GraphViewerApp />);
   await runThenGraph();
-  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
 });
 
 it("knows a rule's answer beside a namesake by the one source its trace names", async () => {
@@ -1588,7 +1590,7 @@ it("knows a rule's answer beside a namesake by the one source its trace names", 
   await runThenGraph();
   expect(headline()).toBe("EligibleYes");
   expect(canvasValues()).toMatchObject({ eligible: true });
-  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
 });
 
 it("gives one answer in Run, Graph and the node card, and says when the run recorded two", async () => {
@@ -1600,9 +1602,9 @@ it("gives one answer in Run, Graph and the node card, and says when the run reco
   const views = await runThenGraph();
   const both = "This run recorded two different answers for Eligible: False and True.";
   expect(inspectorValue()).toBe("✗ / ✓");
-  expect(screen.getByRole("note")).toHaveTextContent(both);
+  expect(screen.getByText(NOTICE)).toHaveTextContent(both);
   fireEvent.click(views.getByRole("button", { name: "Run" }));
-  expect(screen.getByRole("note")).toHaveTextContent(both);
+  expect(screen.getByText(NOTICE)).toHaveTextContent(both);
   expect(within(screen.getByRole("region", { name: "Result explanation" })).getByRole("heading", { level: 3 })).toHaveTextContent(/^Eligible\s*False$/);
   cleanup();
   // In a tied file it is the headline itself, also when only traces hold it.
@@ -1611,7 +1613,7 @@ it("gives one answer in Run, Graph and the node card, and says when the run reco
   render(<GraphViewerApp />);
   await runThenGraph();
   expect(headline()).toBe("EligibleNo");
-  expect(screen.getByRole("note")).toHaveTextContent(both);
+  expect(screen.getByText(NOTICE)).toHaveTextContent(both);
 });
 
 it("keeps no earlier run's answer on a card that stays open", async () => {
@@ -1650,6 +1652,49 @@ it.each(["picked from a tie", "leading its file"])("asks first for a rule %s whe
   expect(within(await screen.findByRole("region", { name: "Result explanation" })).getByRole("heading", { level: 3 })).toHaveTextContent(/^Rule 200\s*True$/);
 });
 
+it("sends only what was answered for a picked rule, and calls the rest unanswered, not a sample", async () => {
+  openTiedFile("&view=run");
+  // Neither read confirms a default, so true, 9 and true are only samples.
+  const [written, received, sent] = DISPUTE_CEASE_INPUTS;
+  const samples: Record<string, unknown> = { [written!]: true, [received!]: 9, [sent!]: true };
+  composedGraph = { ...regF1006_38, inputs: regF1006_38.inputs.map((input) => ({ ...input, sample: samples[input.name] ?? false })) };
+  vi.mocked(fetchRootInputs).mockReset().mockRejectedValueOnce(new Error("The runtime could not check this source (503)."));
+  const bodies: { facts: unknown }[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url !== "/api/axiom/runtime/calculate") return Response.json({ content: "" });
+    bodies.push(JSON.parse(String(init?.body)) as { facts: unknown });
+    return Response.json({ outputs: { duplicative_dispute: false }, trace: [] });
+  });
+  render(<GraphViewerApp />);
+  await pick(/^Dispute Collection Must Cease/);
+  const field = (name: string) => screen.getByLabelText(new RegExp(`^${humanizeRuleName(name)}`));
+  await screen.findByRole("button", { name: "Run scenario" });
+  expect(field(written!)).toHaveDisplayValue("—");
+  expect(field(received!)).toHaveValue(null);
+  expect(field(sent!)).toHaveDisplayValue("—");
+  fireEvent.change(field(written!), { target: { value: "false" } });
+  fireEvent.change(field(received!), { target: { value: "0" } });
+  expect(screen.getByText(/inputs answered/)).toHaveTextContent("2 inputs answered · unanswered facts count as zero or false, unless the program sets another default");
+  fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("region", { name: "Result explanation" });
+  expect(bodies.map(({ facts }) => facts)).toEqual([{ [written!]: false, [received!]: 0 }]);
+  // The notice comes first; both views say what the rest counted as.
+  const notes = [
+    "This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.",
+    "In this run, unanswered facts count as zero or false, unless the program sets another default.",
+  ];
+  expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual(notes);
+  fireEvent.click(graphTab());
+  expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual(notes);
+  expect(JSON.parse(screen.getByTestId("canvas-defaults").textContent!)).toEqual({});
+  // Beside the result, an unanswered fact has no value: its sample was never sent.
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Relationships" }));
+  const card = (name: string) => screen.getByRole("button", { name: new RegExp(`^Input ${humanizeRuleName(name)}`) });
+  expect(card(written!)).toHaveTextContent("False");
+  expect(card(received!)).toHaveTextContent("0");
+  expect(card(sent!)).toHaveTextContent("Not reported");
+});
+
 it("asks when the link names a rule the file doesn't have", async () => {
   openTiedFile(`&selection=${encodeURIComponent(`${regF38}#no_such_rule`)}`);
   render(<GraphViewerApp />);
@@ -1686,7 +1731,7 @@ it("asks only the facts the selected rule reads, says Scenario, and answers that
   expect(within(run).getByRole("heading", { level: 2, name: "Scenario" })).toBeInTheDocument();
   expect(within(run).queryByText(/household/i)).not.toBeInTheDocument();
   expect(within(run).getByRole("navigation", { name: "Scenario composition" })).toBeInTheDocument();
-  expect(within(run).getByText("0 inputs answered · unanswered inputs use engine defaults")).toBeInTheDocument();
+  expect(within(run).getByText("0 inputs answered · unanswered facts count as zero or false, unless the program sets another default")).toBeInTheDocument();
   // The five facts 1006.38(d)(2) reads, not the module's eighteen.
   const shown = () => within(screen.getByRole("region", { name: "Business inputs" })).getAllByRole("combobox").map((select) => select.closest("label")!.querySelector("span")!.textContent);
   expect(shown().sort()).toEqual(DISPUTE_CEASE_INPUTS.map(humanizeRuleName).sort());
@@ -1707,7 +1752,7 @@ it("asks only the facts the selected rule reads, says Scenario, and answers that
   for (const name of ["written_dispute_submitted_within_validation_period", "dispute_received_by_debt_collector"]) {
     fireEvent.change(within(run).getByRole("combobox", { name: new RegExp(`^${humanizeRuleName(name)}`) }), { target: { value: "true" } });
   }
-  expect(within(run).getByText("2 inputs answered · unanswered inputs use engine defaults")).toBeInTheDocument();
+  expect(within(run).getByText("2 inputs answered · unanswered facts count as zero or false, unless the program sets another default")).toBeInTheDocument();
   fireEvent.click(within(run).getByRole("button", { name: "Run scenario" }));
   // The result answers the rule the link selected, not the module's
   // first-listed output.
@@ -1724,7 +1769,7 @@ it("says so when the run reported no value for the selected rule, rather than an
   fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
   const explanation = await screen.findByRole("region", { name: "Result explanation" });
   expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent("Duplicative Dispute");
-  expect(screen.getByRole("note")).toHaveTextContent("This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.");
+  expect(screen.getByText(NOTICE)).toHaveTextContent("This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.");
 });
 
 it("explains the fallback when the selected rule returns null", async () => {
@@ -1734,7 +1779,7 @@ it("explains the fallback when the selected rule returns null", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
   const explanation = await screen.findByRole("region", { name: "Result explanation" });
   expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent(/^Duplicative Dispute\s*False$/);
-  expect(screen.getByRole("note")).toHaveTextContent("This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.");
+  expect(screen.getByText(NOTICE)).toHaveTextContent("This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.");
 });
 
 it.each([
@@ -1745,7 +1790,7 @@ it.each([
   stubCalculate(() => Response.json({ outputs: { ...outputs, dispute_collection_must_cease: null }, trace }));
   render(<GraphViewerApp />);
   fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
-  expect(await screen.findByRole("note")).toHaveTextContent("This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.");
+  expect(await screen.findByText(NOTICE)).toHaveTextContent("This run reported no value for Dispute Collection Must Cease, so this shows Duplicative Dispute.");
   const explanation = screen.getByRole("region", { name: "Result explanation" });
   expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent(/^Duplicative Dispute\s*False$/);
 });
@@ -1765,7 +1810,7 @@ it("keeps Graph's fallback ranking across evidence sources", async () => {
       const explanation = await screen.findByRole("region", { name: "Result explanation" });
       const formatted = typeof value === "boolean" ? (value ? "True" : "False") : String(value);
       expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent(new RegExp(`^Duplicative Dispute\\s*${formatted}$`));
-      expect(screen.getByRole("note")).toHaveTextContent("so this shows Duplicative Dispute.");
+      expect(screen.getByText(NOTICE)).toHaveTextContent("so this shows Duplicative Dispute.");
     } finally {
       unmount();
     }
@@ -1802,7 +1847,7 @@ it("uses the selected rule only after an instance has a recorded value", async (
   fireEvent.click(explanation().getByRole("button", { name: "Edit inputs" }));
   fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
   expect(await screen.findByRole("heading", { level: 3, name: /^Dispute Collection Must Cease\s*0$/ })).toBeVisible();
-  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
 });
 
 it("keeps inputs editable when a selected rule has no reportable fallback", async () => {
@@ -1810,7 +1855,7 @@ it("keeps inputs editable when a selected rule has no reportable fallback", asyn
   stubCalculate(() => Response.json({ outputs: { dispute_collection_must_cease: null }, trace: [] }));
   render(<GraphViewerApp />);
   fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
-  expect(await screen.findByRole("note")).toHaveTextContent("This run reported no value for Dispute Collection Must Cease.");
+  expect(await screen.findByText(NOTICE)).toHaveTextContent("This run reported no value for Dispute Collection Must Cease.");
   expect(screen.queryByRole("region", { name: "Result explanation" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Edit inputs" }));
   expect(screen.getByRole("button", { name: "Run scenario" })).toBeVisible();
@@ -1848,7 +1893,7 @@ it("does not assign a hidden standalone namesake's certified result to the selec
   fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
   const explanation = await screen.findByRole("region", { name: "Result explanation" });
   expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent(/^Duplicative Dispute\s*True$/);
-  expect(screen.getByRole("note")).toHaveTextContent("This run reported no value for Failure To Dispute Is Legal Admission, so this shows Duplicative Dispute.");
+  expect(screen.getByText(NOTICE)).toHaveTextContent("This run reported no value for Failure To Dispute Is Legal Admission, so this shows Duplicative Dispute.");
 });
 
 it("keeps a user in Run when re-reading a scope that ran fails for a transient reason", async () => {
@@ -2309,4 +2354,58 @@ it("applies the metadata a retry recovers for the package on screen, though its 
   await settle();
   fireEvent.click(within(await screen.findByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Graph" }));
   await waitFor(() => expect(defaultRow()).toBe("3"));
+});
+
+/** Opens a package's Run form; `answer` serves its calculations. */
+async function runPackage(answer: (request: CalculateRequest) => Response) {
+  await openPackage("co-snap", "ny-snap");
+  const requests = stubCalculate(answer);
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Run" }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" })));
+  await settle();
+  return requests;
+}
+const missingInput = (...inputs: string[]) => Response.json({ error: "missing_input", inputs }, { status: 422 });
+
+it("says beside a program's result what unanswered facts count as, and names those the answer lists", async () => {
+  await runPackage(() => Response.json({
+    outputs: { credit: 0 }, trace: [],
+    defaulted_inputs: [{ name: "household_size", value: 1 }, { name: "member_is_student", value: false }],
+  }));
+  expect(await screen.findByText(/^In this run, unanswered facts count as zero or false, unless the program sets another default\./))
+    .toHaveTextContent("Unanswered facts it may have used: Household Size (1), Member Is Student (false).");
+});
+
+it("names nothing where the answer lists no defaults", async () => {
+  await runPackage(computed);
+  expect((await screen.findByText(/^In this run, unanswered facts/)).textContent)
+    .toBe("In this run, unanswered facts count as zero or false, unless the program sets another default.");
+});
+
+it("names the fact a program can't run without, and shows no result", async () => {
+  const requests = await runPackage(() => missingInput("household_size"));
+  expect((await screen.findAllByText("This program has no default for Household Size. Answer it and run again.")).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/certified/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  // Two requests, so that an answered run still fits the minute's limit.
+  expect(requests.map(({ variables }) => variables)).toEqual([["credit"], []]);
+  // Run stays: an answer is all it takes.
+  expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
+});
+
+it("keeps an answer whose traced rule alone lacks a fact, and names the fact", async () => {
+  await runPackage(({ variables }) => variables.length > 0 ? missingInput("household_size") : computed());
+  expect(await screen.findByText(/^In this run, unanswered facts/)).toHaveTextContent("Some rules were left out, because at least one of them needs an answer for Household Size.");
+});
+
+it("spends few requests on the rules that lack a fact", async () => {
+  composedGraph = withUntraceables(16);
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", "co-snap")]);
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(3));
+  window.history.replaceState({}, "", "/app?program=us-co%2Fco-snap&view=run");
+  const requests = stubCalculate(({ variables }) => variables.length > 0 ? missingInput("rent") : computed());
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
+  expect(requests).toHaveLength(6);
 });

@@ -506,6 +506,27 @@ describe("getBrowsePageData", () => {
     expect(asked[0]).toContain("il/statute/income-tax-ordinance/section-121");
   });
 
+  it("escapes a quote in a path the heading lookup's client will quote", async () => {
+    encodedCountRows({
+      data: [{ citation_path: "il/statute/a/1" }, { citation_path: 'il/statute/a/2",b' }],
+      error: null,
+    });
+    const asked = corpusHeadingRows({
+      data: [{ citation_path: "il/statute/a", heading: "Law" }],
+      error: null,
+    });
+    const data = (await getBrowsePageData(["il"])) as BrowsePageData;
+    expect(asked).toEqual([
+      ["il/statute/a/1", 'il/statute/a/2\\",b', "il/statute/a"],
+    ]);
+    expect(
+      data.encodedEntries?.map((entry) => [entry.citationPath, entry.groupHeading])
+    ).toEqual([
+      ["il/statute/a/1", "Law"],
+      ['il/statute/a/2",b', "Law"],
+    ]);
+  });
+
   it("groups at the instrument the corpus names, whatever its depth", async () => {
     encodedCountRows({
       data: [

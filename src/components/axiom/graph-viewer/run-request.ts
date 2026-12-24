@@ -1,4 +1,4 @@
-import { fileLegalIdOf } from "./citations";
+import { fileLegalIdOf, humanizeRuleName } from "./citations";
 import type { LegalId, ProgramGraph } from "./types";
 import type { CalculateProvenance } from "@/lib/axiom/runtime/api";
 
@@ -101,6 +101,18 @@ export interface RunPayload {
     sources?: string[];
   }>;
   provenance?: Pick<CalculateProvenance, "certificates"> | null;
+  /** Unanswered inputs that took a default, where the runtime lists them. */
+  defaulted_inputs?: Array<{ name: string; value: unknown }>;
+}
+
+/** What an unanswered fact counts as, for the Run form and its result. */
+export const UNANSWERED_FACTS = "unanswered facts count as zero or false, unless the program sets another default";
+
+/** Names the unanswered inputs a program can't run without. */
+export function missingInputMessage(names: string[]): string {
+  return names.length > 0
+    ? `This program has no default for ${names.map(humanizeRuleName).join(", ")}. Answer it and run again.`
+    : "This program needs a fact that has no default, and the runtime didn't name it.";
 }
 
 /**
@@ -112,8 +124,10 @@ export interface RunPayload {
 export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayload {
   const traced = new Set(primary.trace.map((entry) => entry.variable));
   const provenance = primary.provenance ?? extra.provenance;
+  const defaulted = [...(primary.defaulted_inputs ?? []), ...(extra.defaulted_inputs ?? [])];
   return {
     ...primary,
+    ...(defaulted.length > 0 && { defaulted_inputs: defaulted }),
     outputs: { ...extra.outputs, ...primary.outputs },
     trace: [...primary.trace, ...extra.trace.filter((entry) => !traced.has(entry.variable))],
     ...(provenance && {
@@ -134,6 +148,7 @@ export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayl
  *  the scope: they surface as a run error and leave Run available. */
 const USER_FIXABLE_REFUSALS = new Set([
   "invalid_household",
+  "missing_input",
   "relation_roles_required",
   "unknown_member",
   "unknown_relation",

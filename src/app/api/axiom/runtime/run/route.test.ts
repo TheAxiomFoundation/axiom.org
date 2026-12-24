@@ -114,6 +114,18 @@ describe("POST /api/axiom/runtime/run", () => {
     });
   });
 
+  it("drops section rules that need an input the sample leaves out, and fails when the sample itself does", async () => {
+    getRuntimePackageMock.mockResolvedValue({ sample_request: { program_id: "co-snap" }, default_outputs: [] });
+    const request = () => post({ jurisdiction: "us-co", program_id: "co-snap", section_rules: ["us:statutes/7/2017/a#snap_allotment"] });
+    runCalculateMock.mockResolvedValue({ missingInput: "household_size" });
+    expect((await POST(request())).status).toBe(502);
+
+    runCalculateMock
+      .mockResolvedValueOnce({ missingInput: "household_size" })
+      .mockResolvedValueOnce({ outputs: { snap_allotment: 298 } });
+    expect((await (await POST(request())).json()).outputs).toEqual({ snap_allotment: 298 });
+  });
+
   it("422s uncertified_program when even the bare sample is refused", async () => {
     getRuntimePackageMock.mockResolvedValue({
       sample_request: { program_id: "co-snap" },
