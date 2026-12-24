@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
 import { BrowseView } from "./browse-view";
 import type { BrowsePageData } from "@/lib/axiom/browse-page";
+import type { Rule } from "@/lib/supabase";
 
 function makeData(overrides: Partial<BrowsePageData> = {}): BrowsePageData {
   return {
@@ -54,6 +55,77 @@ describe("BrowseView", () => {
     expect(crumbLink).toHaveAttribute("href", "/us");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       "Statute"
+    );
+  });
+
+  // A row links to its own citation path when the index knows it, and to its
+  // segment under the level when it does not.
+  const childHrefs = (segments: string[], segment: string) => {
+    const node = { segment, label: "Row", hasChildren: true, nodeType: "title" as const };
+    const path = [...segments, segment].join("/");
+    return [node, { ...node, rule: { citation_path: path } as Rule }].map((row) => {
+      const { unmount } = render(
+        <BrowseView data={makeData({ segments, nodes: [row] })} />
+      );
+      const href = screen.getByText("Row").closest("a")!.getAttribute("href");
+      unmount();
+      return href;
+    });
+  };
+
+  it.each([
+    [["us-la", "statute"], "47:297.4"],
+    [["us-mt", "statute"], "Rule 35"],
+    [["us-nh", "regulation", "he-w-700"], "He-W 734.01"],
+    [["us-ny", "regulation", "18-nycrr", "387", "14", "a"], "5(b)-(c)"],
+    [["us", "statute", "42"], "1395w\u2013113"],
+    [["il", "statute"], "פקודת-מס"],
+    [["us", "guidance"], "a&b=c,d;e+f@g'h~i"],
+    [["us"], "statute"],
+  ])("links %j to its child %s unescaped", (segments, segment) => {
+    const href = `/${segments.join("/")}/${segment}`;
+    expect(childHrefs(segments, segment)).toEqual([href, href]);
+  });
+
+  it.each([
+    [["us"], "a?b", "/us/a%253Fb"],
+    [["us", "statute"], "a?b", "/us/statute/a%253Fb"],
+    [["us", "statute"], "a#b", "/us/statute/a%2523b"],
+    [["us", "statute"], "a\\b", "/us/statute/a%255Cb"],
+    [["us", "statute"], "5%20App", "/us/statute/5%252520App"],
+  ])("escapes what would cut or change the link from %j to %s", (segments, segment, href) => {
+    expect(childHrefs(segments, segment)).toEqual([href, href]);
+  });
+
+  it("escapes the breadcrumb links and the encoded list the same way", () => {
+    render(
+      <BrowseView
+        data={makeData({
+          segments: ["us"],
+          breadcrumbs: [
+            { label: "Axiom", href: "/" },
+            { label: "Part", href: "/us/regulation/a?b" },
+            { label: "Last", href: "/us/regulation/a?b/c" },
+          ],
+          encodedEntries: [
+            {
+              citationPath: "us/statute/26/a#b",
+              heading: "Entry",
+              group: "us/statute/26",
+              groupHeading: null,
+            },
+          ],
+        })}
+      />
+    );
+    expect(screen.getByText("Axiom").closest("a")).toHaveAttribute("href", "/");
+    expect(screen.getByText("Part").closest("a")).toHaveAttribute(
+      "href",
+      "/us/regulation/a%253Fb"
+    );
+    expect(screen.getByText("Entry").closest("a")).toHaveAttribute(
+      "href",
+      "/us/statute/26/a%2523b"
     );
   });
 

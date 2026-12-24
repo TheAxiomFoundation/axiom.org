@@ -451,3 +451,49 @@ describe("v2 browse page past its last page", () => {
     }
   );
 });
+
+describe("v2 browse page links", () => {
+  beforeEach(() => {
+    cleanup();
+    vi.mocked(resolveSection).mockReset();
+    navigation.total = 250;
+    navigation.childPage = null;
+    navigation.childPages = [];
+    navigation.missing = [];
+    navigation.stale = [];
+  });
+
+  const hrefOf = (name: string | RegExp) =>
+    screen.getByRole("link", { name }).getAttribute("href")!;
+
+  // What the last segment looks up, and how the request spells it. The page
+  // decodes a segment once more than Next does, so a "%" arrives escaped twice.
+  it.each([
+    ["5 App", "5%20App"],
+    ["47:297.4", "47:297.4"],
+    ["5%20App", "5%252520App"],
+    ["100%", "100%2525"],
+    ["a?b", "a%3Fb"],
+    ["a#b", "a%23b"],
+    ["a\\b", "a%5Cb"],
+    ["a/b", "a%252Fb"],
+  ])("lead from the level %s to its own pages and children", async (last, typed) => {
+    asContainer();
+    for (const parents of [["us", "statute"], ["us", "regulation", "7"]]) {
+      cleanup();
+      const level = [...parents, last];
+      render(await visit(`/${parents.join("/")}/${typed}?page=1`));
+      expect(lastLookup()).toEqual(level);
+      const [child, previous, next] = [hrefOf(/^101\b/), hrefOf(/previous/), hrefOf(/more/)];
+
+      expect(arrive(next)?.query).toEqual({ page: "2" });
+      expect(arrive(previous)?.query).toEqual({});
+      await visit(next);
+      expect(lastLookup(), next).toEqual(level);
+      await visit(previous);
+      expect(lastLookup(), previous).toEqual(level);
+      await visit(child);
+      expect(lastLookup(), child).toEqual([...level, "101"]);
+    }
+  });
+});
