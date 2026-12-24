@@ -5,7 +5,9 @@
 // and the subsection rows for their headings) on 2026-10-15; whitespace
 // normalized, stray spaces before punctuation removed. Public-domain law
 // text; long sections are cut at a word, and § 2016's “end” is its real
-// closing text.
+// closing text. This is the law as of October 15, 2026: the Farm, Food, and
+// National Security Act of 2026, signed on December 23, changed § 2013(a)(2)
+// and other sections. The pages only turn past, so they stay as captured.
 
 export type BookSection = {
   no: string;

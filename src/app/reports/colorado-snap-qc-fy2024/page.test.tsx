@@ -126,15 +126,21 @@ describe("Colorado SNAP QC report", () => {
     expect(text).not.toMatch(/reproducible/i);
   });
 
-  it("dates the cost-share framing to the published FY 2025 rate", () => {
+  it("states the cost-share schedule of the law signed on December 23, 2026", () => {
     const text = pageText();
 
     expect(text).toMatch(/Colorado official FY 2025 payment error rate/);
     expect(text).toMatch(/10\.09%/);
     expect(text).toMatch(/is 0\.09 points above the 10% boundary/);
-    expect(text).toMatch(/FY 2025 rate, multiplied by 1\.5, is 20% or more starts in fiscal year 2029 instead, and one whose FY 2026 rate meets that test starts in fiscal year 2030/);
+    expect(text).toMatch(/begin paying a share of SNAP benefit costs in fiscal year 2030, which starts on October 1, 2029/);
+    expect(text).toMatch(/the rate from three fiscal years before, so the first share rests on the rate for fiscal year 2027/);
+    expect(text).toMatch(/They show how close Colorado has been to the boundaries, and they set no share/);
+    // Section 4102 of H.R. 11270 struck the 2028 start, the choice of years and both delays.
+    expect(text).not.toMatch(/fiscal year 202[89]/);
+    expect(text).not.toMatch(/multiplied by 1\.5/);
+    expect(text).not.toMatch(/chooses whether/);
     expect(text).not.toMatch(/the period being measured now/i);
-    expect(text).toMatch(/revised October 2026/);
+    expect(text).toMatch(/revised December 2026/);
   });
 
   it("keeps the cause-code table shares consistent with its dollar figures", () => {
