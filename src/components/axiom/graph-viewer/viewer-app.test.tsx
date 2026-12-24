@@ -72,10 +72,10 @@ vi.mock("./InteractiveRuleGraph", async () => {
   return {
   InputEditContext,
   initialCollapse: () => new Set(),
-  InteractiveRuleGraph: ({ onReady, spec, traces, onLens, pinnedLegalId }: { onReady?: () => void; spec: { outputs: { label: string }[] }; traces: unknown; onLens: (id: string) => void; pinnedLegalId: string | null }) => {
+  InteractiveRuleGraph: ({ onReady, spec, traces, onLens, onInspect, pinnedLegalId }: { onReady?: () => void; spec: { outputs: { label: string }[] }; traces: unknown; onLens: (id: string) => void; onInspect: (node: unknown) => void; pinnedLegalId: string | null }) => {
     useEffect(() => { if (!canvasHeld) onReady?.(); }, [onReady]);
     const defaults = useContext(InputEditContext)?.defaults;
-    return <>{pinnedLegalId && <button onClick={() => onLens(pinnedLegalId)}>Isolate pinned</button>}<output data-testid="canvas-labels">{spec.outputs.map((output) => output.label).join("|")}</output><output data-testid="canvas-evidence">{JSON.stringify(traces)}</output><output data-testid="canvas-defaults">{JSON.stringify(defaults)}</output></>;
+    return <>{pinnedLegalId && <button onClick={() => onLens(pinnedLegalId)}>Isolate pinned</button>}<i data-testid="canvas-card" onClick={(event) => onInspect(JSON.parse(event.currentTarget.dataset.node!))} /><output data-testid="canvas-labels">{spec.outputs.map((output) => output.label).join("|")}</output><output data-testid="canvas-evidence">{JSON.stringify(traces)}</output><output data-testid="canvas-defaults">{JSON.stringify(defaults)}</output></>;
   },
   };
 });
@@ -1612,6 +1612,24 @@ it("gives one answer in Run, Graph and the node card, and says when the run reco
   await runThenGraph();
   expect(headline()).toBe("EligibleNo");
   expect(screen.getByRole("note")).toHaveTextContent(both);
+});
+
+it("keeps no earlier run's answer on a card that stays open", async () => {
+  openRules(["eligible", "z_rule"], "eligible");
+  // One rule leads, so Graph's headline leaves the other's card its value.
+  composedGraph = { ...composedGraph, rules: composedGraph.rules.map((rule) => rule.name === "z_rule" ? { ...rule, ruleDeps: [`${regF38}#eligible`] } : rule) };
+  let answer = true;
+  stubCalculate(() => Response.json({ outputs: { eligible: answer, z_rule: true }, trace: [] }));
+  render(<GraphViewerApp />);
+  await runThenGraph();
+  const card = screen.getByTestId("canvas-card");
+  card.dataset.node = JSON.stringify({ kind: "rule", label: "eligible", legalId: `${regF38}#eligible`, value: "✓ true", showValues: true, meta: { legalId: `${regF38}#eligible` } });
+  fireEvent.click(card);
+  expect(inspectorValue()).toBe("✓ true");
+  answer = false;
+  fireEvent.click(screen.getByRole("button", { name: "Run again" }));
+  await waitFor(() => expect(canvasValues()).toMatchObject({ eligible: false }));
+  expect(inspectorValue()).toBe("No");
 });
 
 it.each(["picked from a tie", "leading its file"])("asks first for a rule %s when there are more than a run can trace", async (how) => {

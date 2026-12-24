@@ -209,6 +209,8 @@ export function GraphViewerApp({
     if (!runPeriodTextIncomplete) setRunError((current) => (current === RUN_PERIOD_INCOMPLETE ? null : current));
   }, [runPeriodTextIncomplete]);
   const [inspected, setInspected] = useState<IrgNodeData | null>(null);
+  // The run the open card was picked on: the value it carries is that run's.
+  const [inspectedRun, setInspectedRun] = useState<unknown>(null);
   // The inspector shares the exec panel's scroll with the results
   // section — bring it into view when a node is picked, or its card
   // opens below the fold.
@@ -338,6 +340,7 @@ export function GraphViewerApp({
   const focusNode = (data: IrgNodeData) => {
     // The workspace records the step (URL + history) as the selection lands.
     setInspected(data);
+    setInspectedRun(runResult);
     trackNodeOpened(data.kind);
     // The graph coordinates selection layout and camera as one transition.
   };
@@ -3415,7 +3418,8 @@ export function GraphViewerApp({
                 "value" in inspected &&
                 inspected.value &&
                 "showValues" in inspected &&
-                inspected.showValues
+                inspected.showValues &&
+                (!rule || inspectedRun === runResult)
                   ? inspected.value
                   : null;
               const shown = cardValue ?? liveValue;
