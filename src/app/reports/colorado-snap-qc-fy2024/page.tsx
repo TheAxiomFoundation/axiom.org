@@ -42,7 +42,7 @@ export default function ColoradoSnapQcReport() {
       <div className="max-w-[800px] mx-auto">
         <header className="mb-16">
           <p className="font-body text-xs tracking-[0.14em] uppercase text-[var(--color-ink-muted)] mb-4">
-            Report · July 2026 · revised October 2026
+            Report · July 2026 · revised December 2026
           </p>
           <h1 className="heading-page mb-6">
             Colorado SNAP and the FY 2024 Quality Control data
@@ -63,16 +63,17 @@ export default function ColoradoSnapQcReport() {
         <section className="mb-16">
           <h2 className="heading-sub mb-4">Why the error rate is now a budget line</h2>
           <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed mb-6">
-            Under 7 U.S.C. 2013(a)(2), as amended in 2025, states begin paying
-            a share of SNAP benefit costs in fiscal year 2028, set by their
-            payment error rate: 0% below a 6% error rate, 5% from 6 to 8, 10%
-            from 8 to 10, and 15% at or above 10. A state whose FY 2025 rate,
-            multiplied by 1.5, is 20% or more starts in fiscal year 2029
-            instead, and one whose FY 2026 rate meets that test starts in
-            fiscal year 2030. For fiscal year 2028, each
-            state chooses whether its FY 2025 or FY 2026 error rate sets the
-            share. USDA published FY 2025 rates in June 2026; FY 2026 ended on
-            September 30, 2026.
+            Under 7 U.S.C. 2013(a)(2), states begin paying a share of SNAP
+            benefit costs in fiscal year 2030, which starts on October 1,
+            2029. The start had been fiscal year 2028, with later dates for
+            states with high error rates, until the Farm, Food, and National
+            Security Act of 2026 was signed on December 23, 2026. A state&apos;s payment
+            error rate sets its share: 0% below a 6% error rate, 5% from 6 to
+            under 8, 10% from 8 to under 10, and 15% at or above 10. Each year
+            uses the rate from three fiscal years before, so the first share
+            rests on the rate for fiscal year 2027, which began on October 1,
+            2026. The rates below are from earlier years. They show how close
+            Colorado has been to the boundaries, and they set no share.
           </p>
           <div className="card-edition p-6">
             <StatRow
