@@ -680,7 +680,7 @@ describe("SectionReader", () => {
     });
 
     it.each(["UTC", "America/Los_Angeles", "Pacific/Auckland"])(
-      "prints the same UTC dates to a reader in %s",
+      "prints UTC dates when the rendering process runs in %s",
       (zone) => {
         const original = process.env.TZ;
         try {
