@@ -296,7 +296,7 @@ const VALUE_CITATION = new RegExp(
 )
 // Some rules' source lines name our own step or an agency page, not a provision
 // (us/policies/usda/snap/state-plan-composition.yaml, for one).
-const RULE_CITATION = /\b(?:every|each|all) (?:rules? (?:cites?|traces?|(?:can be )?traced)|part of a rule can be traced)\b[^.,;\n]*/gi
+const RULE_CITATION = /(?<!\bnot )\b(?:every|each|all)(?: encoded| published)? (?:rules? (?:cites?|traces?|(?:is |are |can be )?traced|links? (?:back )?to)|part of a rule can be traced)\b[^.,;\n]*|\bbehind (?:any|every|each) (?:number|value|figure)\b/gi
 const valueCitationClaims = (text: string) =>
   [VALUE_CITATION, RULE_CITATION].flatMap((pattern) => text.match(pattern) ?? []).map((claim) => claim.trim())
 
@@ -311,8 +311,9 @@ const SCOPED: [file: string, claim: string][] = [
   ['public/tariff/paper/web/index.html', 'every operative number on the evaluated witness paths traces to one of them'],
   ['src/lib/stack-trust.ts', 'Every displayed value links to the provision it came from and the release it was computed in'],
 ]
-// Copy that open pull request #454 rewrites. #454 deletes this list, and the
-// test fails on an entry the copy no longer holds. Until then it lets these exact claims through, in these files, and no others.
+// Copy that open pull request #454 rewrites. Whichever of the two lands second
+// deletes this list: the test fails on an entry the copy no longer holds. Until
+// then it lets these exact claims through, in these files, and no others.
 const PENDING_454: [file: string, claim: string][] = [
   ['src/app/about/page.tsx', 'Every value cites its statute'],
   ['src/app/overview/page.tsx', 'Every value points at the authority it came from'],
@@ -344,6 +345,9 @@ describe('citation claims', () => {
       'We cite a source for every value',
       'Every rule cites the provision of law it encodes',
       'Every part of a rule can be traced back to its primary source.',
+      'Every encoded rule cites a statute',
+      'Every rule is traced to a provision',
+      'all able to point at the statute behind any number',
     ]) expect(valueCitationClaims(claim), claim).toHaveLength(1)
     for (const copy of [
       'Every rule names its source',
@@ -351,6 +355,7 @@ describe('citation claims', () => {
       'Encoded US values cite the provision they came from',
       'Every value is a number. Rules cite a statute.',
       'Not every value cites its source',
+      'Not every rule cites a provision',
       'All figures cited are from USDA',
     ]) expect(valueCitationClaims(copy), copy).toEqual([])
   })
