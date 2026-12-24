@@ -1010,7 +1010,7 @@ export function GraphViewerApp({
     }> = [];
     for (const input of graph?.inputs ?? []) {
       if (seen.has(input.name)) continue;
-      if (!(input.name in inputMeta.dtypes)) continue;
+      if (!Object.hasOwn(inputMeta.dtypes, input.name)) continue;
       seen.add(input.name);
       const isBool = inputMeta.dtypes[input.name] === "bool";
       catalog.push({
@@ -2192,13 +2192,14 @@ export function GraphViewerApp({
           .map((input) => input.name),
       ]),
       values: inputEditValues,
-      // Registry defaults, so an unanswered card can say WHICH value
-      // held for the run — the default applies whether or not the
+      // Confirmed registry defaults, so an unanswered card can say WHICH
+      // value held for the run — the default applies whether or not the
       // question was asked.
       defaults: Object.fromEntries(
         Object.entries(inputMeta.defaults).filter(
           (entry): entry is [string, number | boolean] =>
-            typeof entry[1] === "number" || typeof entry[1] === "boolean",
+            (typeof entry[1] === "number" || typeof entry[1] === "boolean") &&
+            !isUnconfirmed(inputMeta, entry[0]),
         ),
       ),
       // Person-level cards show every member's answer (read-only
@@ -2900,9 +2901,12 @@ export function GraphViewerApp({
             run={runResult}
             renderInput={(id, selectedMember) => {
               const input = graph.inputs.find(item => item.legalId === id);
-              if (!input || !(input.name in inputMeta.dtypes)) return null;
+              if (!input || !Object.hasOwn(inputMeta.dtypes, input.name)) return null;
               const name = input.name;
-              const fallback = inputMeta.defaults[name];
+              const unconfirmed = isUnconfirmed(inputMeta, name);
+              const fallback = unconfirmed ? undefined : ownValue(inputMeta.defaults, name);
+              const options = ownValue(inputMeta.options, name) as number[] | undefined;
+              const labels = ownValue(inputMeta.optionLabels, name) as Record<number, string> | undefined;
               const instanceKind = input.entity && scopeInstanceKinds.includes(input.entity) ? input.entity : null;
               const members = selectedMember !== undefined ? [selectedMember] : input.entity === "Person" ? [null, ...extraMembers] : instanceKind ? scopeInstanceKeys[instanceKind] ?? [] : [null];
               if (members.length === 0) return <p className="run-hint">No {humanize(kindStem(instanceKind ?? "item"))} instances in this scenario yet. Add one on the Run tab.</p>;
@@ -2920,9 +2924,9 @@ export function GraphViewerApp({
                 };
                 return <label key={member ?? "household"}><span>{members.length > 1 ? member ? memberLabel(member) : "Person 1" : humanize(name)}</span>
                   {inputMeta.dtypes[name] === "bool" ? <select disabled={running} value={effective === true ? "true" : effective === false ? "false" : ""} onChange={event => change(event.target.value === "" ? undefined : event.target.value === "true")}>
-                    {typeof effective !== "boolean" && <option value="">—</option>}<option value="false">false</option><option value="true">true</option>
-                  </select> : inputMeta.options?.[name] ? <select disabled={running} value={typeof effective === "number" ? effective : ""} onChange={event => change(event.target.value === "" ? undefined : Number(event.target.value))}>
-                    {typeof effective !== "number" && <option value="">—</option>}{inputMeta.options[name]!.map(option => <option key={option} value={option}>{inputMeta.optionLabels?.[name]?.[option] ?? String(option)}</option>)}
+                    {(unconfirmed || typeof effective !== "boolean") && <option value="">—</option>}<option value="false">false</option><option value="true">true</option>
+                  </select> : options ? <select disabled={running} value={typeof effective === "number" ? effective : ""} onChange={event => change(event.target.value === "" ? undefined : Number(event.target.value))}>
+                    {(unconfirmed || typeof effective !== "number") && <option value="">—</option>}{options.map(option => <option key={option} value={option}>{labels?.[option] ?? String(option)}</option>)}
                   </select> : <input disabled={running} type="number" step="any" value={typeof effective === "number" ? effective : ""} onChange={event => change(event.target.value === "" ? undefined : event.target.valueAsNumber)} />}
                 </label>;
               })}</div>;
@@ -4037,6 +4041,11 @@ function ownValue(record: Record<string, unknown> | undefined, key: string): unk
   return record && Object.hasOwn(record, key) ? record[key] : undefined;
 }
 
+/** Whether a name's registry value may not be called its default. */
+function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed">, name: string): boolean {
+  return ownValue(meta.unconfirmed, name) === true;
+}
+
 /** A composed view's registry before the runtime catalog loads. */
 export function censusInputMeta(
   inputs: { name: string; sample?: unknown }[],
@@ -4104,12 +4113,15 @@ export function withRuntimeInputs(
 
 /**
  * Run uses the ready catalog's types and choices. An unchanged control
- * keeps its applied default while a moved default is unconfirmed.
+ * keeps its applied default. A default the two reads disagree on stays
+ * unconfirmed.
  */
 function withRunCatalog(applied: InputMeta, slots: RootInputSlot[]): InputMeta {
   const checked = withRuntimeInputs(applied, slots);
   for (const { name } of slots) {
-    if (!applied.defaultEntities?.has(name) || checked.dtypes[name] !== applied.dtypes[name]) continue;
+    if (!applied.defaultEntities?.has(name)) continue;
+    if (checked.unconfirmed && isUnconfirmed(applied, name)) checked.unconfirmed[name] = true;
+    if (checked.dtypes[name] !== applied.dtypes[name]) continue;
     const before = applied.options?.[name] ?? [];
     const after = checked.options?.[name] ?? [];
     if (before.length === after.length && before.every((option, index) => option === after[index])) {
@@ -4132,8 +4144,8 @@ function rootSlotsByName(slots: RootInputSlot[]): Map<string, RootInputSlot[]> {
 /**
  * Marks names unconfirmed when the two catalog reads differ. A successful
  * empty read withdraws every applied name. The inspector falls back to its
- * node sample and blank non-plain number fields lose the hint. Selects and
- * plain fields still use the applied registry.
+ * node sample, blank number fields lose the hint or value, selects start
+ * at "—", and canvas cards name no value.
  */
 export function withdrawMovedDefaults(
   current: InputMeta,
@@ -4177,7 +4189,7 @@ function confirmedInputDefault(
   meta: DefaultMeta,
 ): unknown {
   if (entity == null || meta.defaultEntities?.get(name) !== entity ||
-    ownValue(meta.unconfirmed, name) === true) return undefined;
+    isUnconfirmed(meta, name)) return undefined;
   return ownValue(meta.defaults, name);
 }
 
@@ -4201,6 +4213,8 @@ export function inspectorInputValue(
  * everything else is a number field. A blank non-plain number field
  * names a finite, nonzero, confirmed default in its placeholder.
  * A plain number field uses its numeric default when unanswered.
+ * An unconfirmed value is never shown as the default: selects offer every
+ * answer after "—", and a plain number field stays blank.
  * `undefined` from onChange means "back to the default" — the caller
  * removes the entry from the scenario.
  */
@@ -4227,13 +4241,14 @@ export function AnswerControl({
 }) {
   // Own keys only, as in `ownValue`: an input may be named `constructor`.
   const dtype = ownValue(meta.dtypes, name);
-  const fallback = ownValue(meta.defaults, name);
+  const unconfirmed = isUnconfirmed(meta, name);
+  const fallback = unconfirmed ? undefined : ownValue(meta.defaults, name);
   if (dtype === "bool") {
     // Two options only: the default (named) and its opposite — a
     // separate "false" when the default IS false would be the same
     // answer twice. Explicitly picking the default value collapses
     // into "default".
-    const presumed = Boolean(fallback);
+    const presumed = unconfirmed ? undefined : Boolean(fallback);
     return (
       <select
         className={selectClassName}
@@ -4246,8 +4261,8 @@ export function AnswerControl({
           )
         }
       >
-        <option value="">{plainDefaults ? String(presumed) : `default — ${String(presumed)}`}</option>
-        <option value={String(!presumed)}>{String(!presumed)}</option>
+        <option value="">{presumed === undefined ? "—" : plainDefaults ? String(presumed) : `default — ${String(presumed)}`}</option>
+        {[false, true].filter((option) => option !== presumed).map((option) => <option key={String(option)} value={String(option)}>{String(option)}</option>)}
       </select>
     );
   }
@@ -4256,7 +4271,7 @@ export function AnswerControl({
   if (domain) {
     // Same rule for closed domains: the default's own entry folds into
     // the "default" option instead of appearing twice.
-    const presumed = Number(fallback) || 0;
+    const presumed = unconfirmed ? undefined : Number(fallback) || 0;
     return (
       <select
         className={selectClassName}
@@ -4271,7 +4286,7 @@ export function AnswerControl({
           )
         }
       >
-        <option value="">{plainDefaults ? (labels?.[presumed] ?? String(presumed)) : `default — ${(labels?.[presumed] ?? String(presumed))}`}</option>
+        <option value="">{presumed === undefined ? "—" : plainDefaults ? (labels?.[presumed] ?? String(presumed)) : `default — ${(labels?.[presumed] ?? String(presumed))}`}</option>
         {domain
           .filter((option) => option !== presumed)
           .map((option) => (

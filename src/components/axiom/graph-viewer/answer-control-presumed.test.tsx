@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AnswerControl, censusInputMeta, inspectorInputValue, withdrawMovedDefaults, withRuntimeInputs } from "./viewer-app";
 
@@ -206,4 +206,46 @@ it("reads an input named after an Object.prototype member by its own entries", (
   cleanup();
   render(<AnswerControl entity="Person" name="toString" value={undefined} meta={{ dtypes: { toString: "number" }, defaults: {}, options: {} }} onChange={vi.fn()} placeholder="answer…" />);
   expect((screen.getByRole("spinbutton") as HTMLInputElement).placeholder).toBe("answer…");
+});
+
+// The same rule for selects and plain (Run tab) fields as for the number
+// field's placeholder: only a confirmed default may stand for "unanswered".
+const options = () => within(screen.getByRole("combobox")).getAllByRole("option").map((option) => option.textContent);
+const choice = (value: number, choices = [{ value: 1, label: "One" }, { value: 2, label: "Two" }]) => ({ ...slot("size", value, "integer"), choices });
+
+it.each([true, false])("offers every answer, none as the default, while a select's default is unconfirmed (plain: %s)", (plainDefaults) => {
+  const onChange = vi.fn();
+  const applied = [slot("flag", true, "bool"), choice(1)];
+  const loaded = withRuntimeInputs(censusInputMeta([]), applied);
+  const moved = withdrawMovedDefaults(loaded, applied, [slot("flag", false, "bool"), choice(2)]);
+  const control = (name: string, current: typeof loaded, value?: number | boolean) => {
+    cleanup();
+    render(<AnswerControl entity="Person" name={name} value={value} meta={current} onChange={onChange} plainDefaults={plainDefaults} />);
+    return screen.getByRole("combobox") as HTMLSelectElement;
+  };
+  for (const [name, current, labels, answer] of [
+    ["flag", censusInputMeta([{ name: "flag", sample: true }]), ["—", "false", "true"], true],
+    ["flag", moved, ["—", "false", "true"], true],
+    ["size", moved, ["—", "One", "Two"], 1],
+  ] as const) {
+    const select = control(name, current);
+    expect(options()).toEqual(labels);
+    expect(select.value).toBe("");
+    // The withdrawn value is an answer like any other: it is sent, and shown as given.
+    fireEvent.change(select, { target: { value: String(answer) } });
+    expect(onChange).toHaveBeenLastCalledWith(answer);
+    expect(control(name, current, answer).value).toBe(String(answer));
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "" } });
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+  }
+  // A confirmed default is named as before, once.
+  control("flag", loaded);
+  expect(options()).toEqual([plainDefaults ? "true" : "default — true", "false"]);
+  control("size", loaded);
+  expect(options()).toEqual([plainDefaults ? "One" : "default — One", "Two"]);
+});
+
+it("leaves a plain number field blank while its value is only a sample", () => {
+  render(<AnswerControl entity="Person" name="rate" value={undefined} meta={censusInputMeta([{ name: "rate", sample: 7.25 }])} onChange={vi.fn()} plainDefaults />);
+  expect((screen.getByRole("spinbutton") as HTMLInputElement).value).toBe("");
 });

@@ -67,13 +67,15 @@ vi.mock("./api", async (original) => ({
 }));
 // Keep the real scenario controls and Relationships view; jsdom has no canvas layout.
 vi.mock("./InteractiveRuleGraph", async () => {
-  const { createContext, useEffect } = await import("react");
+  const { createContext, useContext, useEffect } = await import("react");
+  const InputEditContext = createContext<{ defaults?: Record<string, unknown> } | null>(null);
   return {
-  InputEditContext: createContext(null),
+  InputEditContext,
   initialCollapse: () => new Set(),
   InteractiveRuleGraph: ({ onReady, traces }: { onReady?: () => void; traces: unknown }) => {
     useEffect(() => { onReady?.(); }, [onReady]);
-    return <output data-testid="canvas-evidence">{JSON.stringify(traces)}</output>;
+    const defaults = useContext(InputEditContext)?.defaults;
+    return <><output data-testid="canvas-evidence">{JSON.stringify(traces)}</output><output data-testid="canvas-defaults">{JSON.stringify(defaults)}</output></>;
   },
   };
 });
@@ -694,6 +696,7 @@ it("uses recovered Boolean types and defaults after both catalog reads fail", as
 
 it.each(["on the initial check", "after a retry"])("keeps catalog choices and their default %s when the graph supplies numeric input metadata", async (when) => {
   window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=run`);
+  vi.mocked(fetchRootInputs).mockRejectedValueOnce(new Error("The runtime could not check this source (503)."));
   if (when === "after a retry") {
     vi.mocked(fetchRootCatalog).mockRejectedValueOnce(new Error("The runtime could not check this source (503)."));
   }
@@ -1339,6 +1342,70 @@ async function startReRead(result: Promise<RootCatalog>) {
   await waitFor(() => expect(catalog).toHaveBeenCalledTimes(reads + 1));
 }
 
+/** The composed view's Run field, Relationships field and canvas defaults. */
+async function shownDefaults() {
+  const views = within(await screen.findByRole("navigation", { name: "Workspace views" }));
+  const field = (region: string) => screen.getByRole("region", { name: region }).querySelector<HTMLInputElement | HTMLSelectElement>("input[type=number], select")!.value;
+  fireEvent.click(await views.findByRole("button", { name: "Run" }));
+  await screen.findByRole("button", { name: "Run scenario" });
+  const run = field("Tax Unit fields");
+  fireEvent.click(views.getByRole("button", { name: "Relationships" }));
+  const relationships = field("Immediate dependencies");
+  return { run, relationships, canvas: JSON.parse(screen.getByTestId("canvas-defaults").textContent!) as Record<string, unknown> };
+}
+
+it.each([
+  { sample: 7.25, first: null, second: [], shown: { run: "", relationships: "", canvas: {} } },
+  { sample: true, first: null, second: [], shown: { run: "", relationships: "", canvas: {} } },
+  { sample: 7.25, first: [amountSlot(3)], second: [amountSlot(4)], shown: { run: "", relationships: "", canvas: {} } },
+  { sample: 7.25, first: [amountSlot(3)], second: [amountSlot(3)], shown: { run: "3", relationships: "3", canvas: { payment_amount: 3 } } },
+  { sample: 7.25, first: null, second: [amountSlot(4)], shown: { run: "4", relationships: "4", canvas: { payment_amount: 4 } } },
+])("shows in Run, Relationships and the canvas only a confirmed default ($first, then $second; sample $sample)", async ({ sample, first, second, shown }) => {
+  composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit", sample }] };
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=map`);
+  if (first) vi.mocked(fetchRootInputs).mockResolvedValueOnce(first);
+  else vi.mocked(fetchRootInputs).mockRejectedValueOnce(new Error("The runtime could not check this source (503)."));
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(second));
+  render(<GraphViewerApp />);
+  expect(await shownDefaults()).toEqual(shown);
+});
+
+it("lets an answer to an unconfirmed Relationships field be taken back", async () => {
+  composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit", sample: true }] };
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce([]);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([]));
+  render(<GraphViewerApp />);
+  const field = within(await screen.findByRole("region", { name: "Immediate dependencies" })).getByRole("combobox");
+  fireEvent.change(field, { target: { value: "true" } });
+  expect(field).toHaveValue("true");
+  expect(within(field).getByRole("option", { name: "—" })).toBeInTheDocument();
+  fireEvent.change(field, { target: { value: "" } });
+  expect(field).toHaveValue("");
+  expect(within(field).getByRole("option", { name: "—" })).toHaveProperty("selected", true);
+});
+
+it("reads an input named constructor by its own registry entries", async () => {
+  const input = { ...graph.inputs[0]!, legalId: `${fixture.root}#input.constructor`, name: "constructor", entity: "TaxUnit", sample: 2 };
+  composedGraph = { ...graph, rules: [{ ...graph.rules[0]!, inputDeps: [input.legalId] }], inputs: [input] };
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=structure`);
+  // Another input's slot gives the registry its map of choices.
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce([amountSlot(1)]);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([amountSlot(1)]));
+  const composed = render(<GraphViewerApp />);
+  const field = within(await screen.findByRole("region", { name: "Immediate dependencies" })).getByRole("spinbutton");
+  fireEvent.change(field, { target: { value: "5" } });
+  expect(field).toHaveValue(5);
+  composed.unmount();
+  // A package whose registry doesn't hold the name asks nothing for it.
+  window.history.replaceState({}, "", "/app?program=us-co%2Fone&view=structure");
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", "one")]);
+  render(<GraphViewerApp />);
+  const relationships = within(await screen.findByRole("region", { name: "Immediate dependencies" }));
+  expect(relationships.queryByRole("spinbutton")).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  expect(screen.getByRole("button", { name: "Retry loading inputs" })).toBeInTheDocument();
+});
+
 it("withholds a TaxUnit default when an agreeing catalog also names a different Person default", async () => {
   composedGraph = withSample(7.25);
   const slots = [amountSlot(1), { ...amountSlot(2), entity: "Person" }];
@@ -1468,7 +1535,8 @@ it.each(reReads)("withholds the delayed default when an earlier catalog $change"
   expect(defaultRow()).toBeUndefined();
   expect(sampleRow()).toBe("7.25");
   fireEvent.click(screen.getByRole("button", { name: "Edit inputs" }));
-  expect(await screen.findByRole("spinbutton", { name: /^Payment amount$/i })).toHaveValue(1);
+  // The Run field too leaves the withdrawn default out.
+  expect(await screen.findByRole("spinbutton", { name: /^Payment amount$/i })).toHaveValue(null);
 });
 
 const pkg = (jurisdiction: string, programId: string) => ({ jurisdiction, programId, runtimeId: programId, mode: "package", status: "ready", defaultOutputs: [] });
