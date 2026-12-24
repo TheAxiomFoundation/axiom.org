@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AnswerControl, censusInputMeta, inspectorInputValue, withdrawMovedDefaults, withRuntimeInputs } from "./viewer-app";
 
@@ -206,4 +206,18 @@ it("reads an input named after an Object.prototype member by its own entries", (
   cleanup();
   render(<AnswerControl entity="Person" name="toString" value={undefined} meta={{ dtypes: { toString: "number" }, defaults: {}, options: {} }} onChange={vi.fn()} placeholder="answer…" />);
   expect((screen.getByRole("spinbutton") as HTMLInputElement).placeholder).toBe("answer…");
+});
+
+it.each([
+  ["bool", undefined, "false", false],
+  ["integer", [0, 1], "0", 0],
+])("starts a %s input without a default blank, and takes its zero or false as an answer", (dtype, options, pick, answer) => {
+  const onChange = vi.fn();
+  render(<AnswerControl name="slot" value={undefined} plainDefaults onChange={onChange} meta={{
+    dtypes: { slot: dtype }, defaults: { slot: undefined }, unconfirmed: { slot: true }, ...(options ? { options: { slot: options } } : {}),
+  }} />);
+  const select = screen.getByRole("combobox");
+  expect(select).toHaveDisplayValue("—");
+  fireEvent.change(select, { target: { value: pick } });
+  expect(onChange).toHaveBeenCalledWith(answer);
 });
