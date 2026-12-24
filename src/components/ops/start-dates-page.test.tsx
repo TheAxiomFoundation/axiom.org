@@ -50,6 +50,7 @@ describe("StartDatesPage", () => {
     render(<StartDatesPage list={startDates} />);
     const arizona = screen.getByRole("region", { name: "Arizona SNAP" });
     expect(arizona).toHaveTextContent("The result uses 7 Arizona rule files. 6 of them are on this list.");
+    expect(arizona).toHaveTextContent("Today all 21 test households have an answer in each month from October 2025.");
     expect(screen.getByRole("row", { name: /October 2025 to February 2026 4 of 21/ })).toBeInTheDocument();
     const medical = screen.getByRole("row", { name: /^Medical deduction/ });
     expect(medical).toHaveTextContent("Arizona rule file that the result uses");

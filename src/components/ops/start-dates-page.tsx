@@ -72,7 +72,7 @@ export function StartDatesPage({ list }: { list: StartDates }) {
 
           <h3>Programs that read the most files with the placeholder</h3>
           <p className={styles.reading}>
-            Programs read {count(list.placeholderRead)} files with the placeholder, with the files that we could not check.
+            Programs read {count(list.placeholderRead)} files with the placeholder, including the files that we could not check.
             A program can read a file that its result does not use.
           </p>
           <table className={styles.table} data-table="programs">
@@ -128,10 +128,12 @@ export function StartDatesPage({ list }: { list: StartDates }) {
             </tbody>
           </table>
 
-          <h3>If each rule started on the date that our source supports</h3>
+          <h3>If the rules started on the dates that we can support today</h3>
           <p className={styles.reading}>
-            We ran {arizona.test.households} test households. No amount changed, but most households had no answer for older
-            months. For a source without a date, we used the month after we copied it.
+            Today all {arizona.test.households} test households have an answer in each month from October 2025. With the dates
+            that we can support, no amount changed, but most households had no answer for older months. For a source without a
+            date, we used the month after we copied it. For 7 CFR 273.3, 273.6 and 273.9 we used the date since which the text
+            is unchanged. We did not move 273.5 and 273.8.
           </p>
           <table className={styles.table} data-table="arizona-test">
             <thead>

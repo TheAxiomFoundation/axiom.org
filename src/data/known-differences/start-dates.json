@@ -94,14 +94,14 @@
         "role": "arizona",
         "start": "October 1, 2016",
         "supported": null,
-        "effect": "Our source states no date for the rule. We copied it in July 2026"
+        "effect": "Our source states no date for the rule. Our copy does not support months before August 2026"
       },
       {
         "rule": "Who gets a utility allowance",
         "role": "arizona",
         "start": "October 1, 2025",
         "supported": null,
-        "effect": "Our source states no date for the rule. We copied it in July 2026"
+        "effect": "Our source states no date for the rule. Our copy does not support months before August 2026"
       },
       {
         "rule": "Dependent care expense",
@@ -115,14 +115,14 @@
         "role": "federal",
         "start": "Placeholder for older months; August 1, 2025 for 2026",
         "supported": null,
-        "effect": "Our source states no date for the rule. We copied it in April 2026"
+        "effect": "Our source states no date for the rule. Our copy does not support months before May 2026"
       },
       {
         "rule": "Elderly or disabled member, 7 USC 2012(j)",
         "role": "federal",
         "start": "October 1, 2008",
         "supported": null,
-        "effect": "Our source states no date for the rule. We copied it in June 2026"
+        "effect": "Our source states no date for the rule. Our copy does not support months before July 2026"
       },
       {
         "rule": "Other federal rules: 7 CFR 273.3, 273.5, 273.6, 273.8 and 273.9",
@@ -136,7 +136,7 @@
         "role": "unused",
         "start": "Placeholder",
         "supported": "2026-03-01",
-        "effect": "None. The result does not use this file"
+        "effect": "None. The program also reads 13 Arizona files on this list that its result does not use; this is one of them"
       }
     ],
     "test": {
