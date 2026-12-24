@@ -18,25 +18,29 @@ const SLUG_RE = /^[a-z0-9-]{1,64}$/;
 const MAX_SECTION_RULES = 12;
 const MAX_LOGGED_IDS = 3;
 const MAX_LOGGED_ID_LENGTH = 100;
+const ID_SHAPE_RE = /^[a-z]{2}(?:-[\w-]*)?:\S+#\S+$/i;
 
-/** One line for the section rules a run leaves out. Their text is the
- *  caller's, so a few are shown, cut short and in ASCII. */
-function logDroppedRules(dropped: unknown[], reason: string) {
-  if (dropped.length === 0) return;
-  const shown = dropped
-    .filter((id): id is string => typeof id === "string")
+/** One line for the section rules a run leaves out, if any: how many, and the
+ *  first few that are shaped like a rule id. The text is the caller's, so
+ *  nothing else of it is shown, and an id is cut short and kept in ASCII. */
+function logLeftOut(leftOut: unknown[], reason: string) {
+  if (leftOut.length === 0) return;
+  const shown = leftOut
+    .filter(
+      (id): id is string => typeof id === "string" && ID_SHAPE_RE.test(id)
+    )
     .slice(0, MAX_LOGGED_IDS)
-    .map(
-      (id) =>
-        `"${id
-          .slice(0, MAX_LOGGED_ID_LENGTH)
-          .replace(
-            /[^\x20-\x7e]/g,
-            (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
-          )}"`
-    );
+    .map((id) => {
+      const ascii = id
+        .slice(0, MAX_LOGGED_ID_LENGTH)
+        .replace(
+          /[^\x20-\x7e]/g,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
+        );
+      return `"${ascii}"`;
+    });
   console.warn(
-    `[runtime-run] ${dropped.length} section rule ids dropped, ${reason}: ${shown.join(", ")}`
+    `[runtime-run] section rule ids left out, ${reason}: ${leftOut.length} (${shown.join(", ")})`
   );
 }
 
@@ -86,23 +90,25 @@ export async function POST(request: Request) {
   const sentRules: unknown[] = Array.isArray(body.section_rules)
     ? body.section_rules
     : [];
-  const ruleIds = sentRules.filter(
-    (id): id is string => typeof id === "string" && isRuleId(id)
-  );
-  logDroppedRules(
-    sentRules.filter((id) => typeof id !== "string" || !isRuleId(id)),
+  const ruleIds = [...new Set(sentRules.filter(isRuleId))];
+  // A calculation may still refuse the wider ids (a colon in the path, a
+  // council), so the narrower ones come first under the limit and can run
+  // without them.
+  const ordered = [
+    ...ruleIds.filter(isCalculationRuleId),
+    ...ruleIds.filter((id) => !isCalculationRuleId(id)),
+  ];
+  const sectionRules = ordered.slice(0, MAX_SECTION_RULES);
+  const narrowRules = sectionRules.filter(isCalculationRuleId);
+  const widerRules = sectionRules.slice(narrowRules.length);
+  logLeftOut(
+    sentRules.filter((id) => !isRuleId(id)),
     "not rule ids"
   );
-  // A calculation may still refuse the wider ids (a colon in the path, a
-  // council), so the narrower ones come first under the cap and can run
-  // without them.
-  const narrowRules = ruleIds
-    .filter(isCalculationRuleId)
-    .slice(0, MAX_SECTION_RULES);
-  const sectionRules = [
-    ...narrowRules,
-    ...ruleIds.filter((id) => !isCalculationRuleId(id)),
-  ].slice(0, MAX_SECTION_RULES);
+  logLeftOut(
+    ordered.slice(MAX_SECTION_RULES),
+    `over the limit of ${MAX_SECTION_RULES}`
+  );
 
   const cacheKey = `${jurisdiction}/${programId}|${[...sectionRules]
     .sort()
@@ -129,29 +135,21 @@ export async function POST(request: Request) {
           variables: [...new Set([...baseVariables, ...rules])],
         }
       : detail.sample_request;
-  const widerRules = sectionRules.slice(narrowRules.length);
+  // One refused variable refuses the whole calculation, and the API need not
+  // say which one, so each step runs without a whole group.
   let refused = false;
-  let result =
-    widerRules.length > 0
-      ? await runCalculate(requestWith(sectionRules), () => {
-          refused = true;
-        })
-      : await runCalculate(requestWith(sectionRules));
-  if (
-    widerRules.length > 0 &&
-    (refused || (result && "uncertified" in result))
-  ) {
-    // One refused variable refuses the whole calculation, so run what ran
-    // before the wider ids were let through. A timeout or an API error is
-    // not a refusal and is not tried again.
-    logDroppedRules(widerRules, "refused by the API");
+  let result = await runCalculate(requestWith(sectionRules), () => {
+    refused = true;
+  });
+  if (refused && widerRules.length > 0) {
+    // A timeout or an API error is not a refusal and is not tried again.
+    logLeftOut(widerRules, "the run with them was refused");
     result = await runCalculate(requestWith(narrowRules));
   }
   if (result && "uncertified" in result && narrowRules.length > 0) {
-    // Certified serving refuses the WHOLE request when any explicit
-    // variable is uncertified — the section's rules may lag the
-    // ledger while the sample itself still runs. Retry once without
-    // them so the reader keeps its outputs, just unlit.
+    // The section's rules may lag the certified ledger while the sample
+    // itself still runs, so the reader keeps its outputs, just unlit.
+    logLeftOut(narrowRules, "the run with them was refused");
     result = await runCalculate(detail.sample_request);
   }
   if (result && "uncertified" in result) {

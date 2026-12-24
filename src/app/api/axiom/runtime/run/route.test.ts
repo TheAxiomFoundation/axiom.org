@@ -57,7 +57,7 @@ describe("POST /api/axiom/runtime/run", () => {
     expect(data.trace).toHaveLength(1);
     expect(data.period).toBe("2026-01");
     expect(data.sample).toBe(true);
-    expect(runCalculateMock).toHaveBeenCalledWith({ program_id: "co-snap" });
+    expect(runCalculateMock.mock.calls[0][0]).toEqual({ program_id: "co-snap" });
   });
 
   it("rejects malformed program coordinates", async () => {
@@ -188,7 +188,7 @@ describe("POST /api/axiom/runtime/run", () => {
       expect(warn).not.toHaveBeenCalled();
     });
 
-    const lines = () => warn.mock.calls.map((call) => call.join(" "));
+    const lines = () => warn.mock.calls.map((call: unknown[]) => call.join(" "));
     const LEFT_OUT = "[runtime-run] section rule ids left out,";
 
     it("logs what it drops in one bounded ASCII line", async () => {

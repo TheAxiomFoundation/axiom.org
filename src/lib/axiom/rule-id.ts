@@ -31,10 +31,11 @@ export function parseModuleId(
   return match ? { jurisdiction: match[1], path: match[2] } : null;
 }
 
-export function isRuleId(id: string): boolean {
-  return RULE_ID_RE.test(id);
+export function isRuleId(id: unknown): id is string {
+  return typeof id === "string" && RULE_ID_RE.test(id);
 }
 
+/** Which of the rule ids `isRuleId` accepts are the narrower kind. */
 export function isCalculationRuleId(id: string): boolean {
-  return isRuleId(id) && CALCULATION_RULE_ID_RE.test(id);
+  return CALCULATION_RULE_ID_RE.test(id);
 }

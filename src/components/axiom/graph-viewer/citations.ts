@@ -343,20 +343,33 @@ export function axiomAppUrl(fileLegalId: string): string | null {
  * "21(a)(2)(A), 21(g)(3)" with base …/21 → the first, primary run),
  * allows whitespace between groups ("(a) (5)"), and only then falls
  * back to a trailing run at the end of the string.
+ *
+ * A section number that holds a colon is looked for whole before its
+ * parts, whatever its case: "…/47:297/4" as "47:297.4" or "47:297/4", so
+ * the "4" that ends another section's "47:32.4" can't stand for it, and
+ * "…/54a:4-7" also as "54A:4-7".
  */
 export function citationTailSegments(
   baseSegments: string[],
   citation: string,
 ): string[] | null {
   const run = /(?:\(\s*[^()]{1,8}\s*\)\s*)+/y;
-  for (let i = baseSegments.length - 1; i >= 0; i--) {
-    const segment = baseSegments[i]!;
+  const colonAt = baseSegments.findIndex((segment) => segment.includes(":"));
+  const wholeNumbers =
+    colonAt >= 0 && colonAt + 1 < baseSegments.length
+      ? [".", "/"].map((mark) =>
+          baseSegments.slice(colonAt, colonAt + 2).join(mark),
+        )
+      : [];
+  for (const segment of [...wholeNumbers, ...[...baseSegments].reverse()]) {
     // Only designator-shaped segments anchor the search — jurisdiction
     // and bucket words ("us", "statute") would false-match inside prose.
-    if (!/^[\w.-]+$/.test(segment) || !/\d/.test(segment)) continue;
+    if (!/^[\w.:/-]+$/.test(segment) || !/\d/.test(segment)) continue;
+    const find = segment.includes(":") ? lowerAscii(segment) : segment;
+    const text = segment.includes(":") ? lowerAscii(citation) : citation;
     let from = 0;
     while (from < citation.length) {
-      const at = citation.indexOf(segment, from);
+      const at = text.indexOf(find, from);
       if (at < 0) break;
       const after = at + segment.length;
       // A section designator must start at a token boundary. Without
@@ -379,6 +392,11 @@ export function citationTailSegments(
   }
   const trailing = citation.match(/(?:\(\s*[^()]{1,8}\s*\)\s*)+$/);
   return trailing ? parenGroups(trailing[0]) : null;
+}
+
+/** Lower case that keeps every character's position. */
+function lowerAscii(text: string): string {
+  return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 function parenGroups(rawRun: string): string[] | null {
