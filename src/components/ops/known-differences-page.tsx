@@ -4,6 +4,7 @@ import flow from "@/components/ops/flow/flow.module.css";
 import styles from "./known-differences.module.css";
 import type { DifferenceExample, KnownDifference, KnownDifferences, LawPoint } from "@/lib/axiom/known-differences";
 import { bundleHref } from "@/lib/axiom/program-bundles";
+import { START_DATES_HREF, startDates } from "@/lib/axiom/start-dates";
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
@@ -101,6 +102,11 @@ export function KnownDifferencesPage({ list }: { list: KnownDifferences }) {
           <p>
             <strong>{list.useRule.headline}</strong> {list.useRule.body}
           </p>
+          {startDates.arizona.bundle === list.id ? (
+            <p>
+              <a href={`${START_DATES_HREF}#arizona`}>Rules whose source does not state their start date</a>
+            </p>
+          ) : null}
         </section>
 
         <details className={styles.fold}>

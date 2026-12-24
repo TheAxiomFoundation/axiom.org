@@ -1,0 +1,55 @@
+{
+  "checkedOn": "2026-12-24",
+  "commit": "b5411cb43f5c28dd7893f935733d9a041b638200",
+  "modules": { "all": 5552, "checked": 4716, "refused": 2697, "notCheckable": 836 },
+  "placeholder": { "all": 1652, "notCheckable": 361 },
+  "classes": [
+    {
+      "id": "placeholder",
+      "name": "Placeholder",
+      "start": "January 1 of the year 1",
+      "modules": 1291,
+      "readByProgram": 549,
+      "effect": "The rule answers for every month in the past. The answers for months before the real start have no source, and an older version of the rule can be missing."
+    },
+    {
+      "id": "capture",
+      "name": "Capture date",
+      "start": "The day that we copied the source, or the first day of the next month, although the text prints a date",
+      "modules": 335,
+      "readByProgram": 1,
+      "effect": "The rule starts too late or on an unrelated day. There is no answer for earlier months."
+    },
+    {
+      "id": "not-stated",
+      "name": "Date not stated",
+      "start": "A real date that the rule's own source does not state, or the start of another rule that it uses",
+      "modules": 1071,
+      "readByProgram": 184,
+      "effect": "Not known. The date can be right."
+    }
+  ],
+  "placeholderPrograms": [
+    { "program": "South Carolina SNAP", "modules": 268 },
+    { "program": "Massachusetts SNAP", "modules": 110 },
+    { "program": "Florida cash assistance (TCA)", "modules": 96 },
+    { "program": "California SNAP", "modules": 75 },
+    { "program": "Alabama SNAP", "modules": 47 },
+    { "program": "Arizona SNAP", "modules": 12 }
+  ],
+  "arizona": {
+    "bundle": "us-az/snap",
+    "outputs": 7,
+    "refusedOutputs": 6,
+    "rows": [
+      { "rule": "Expanded categorical eligibility", "role": "output", "start": "Placeholder", "supported": "2026-03-01", "months": "All months before March 2026: no source. From March 2026 the limit itself is wrong: rule 3 of the Arizona list" },
+      { "rule": "Benefit calculation for categorical eligibility", "role": "output", "start": "Placeholder", "supported": "2026-03-01", "months": "All months before March 2026: no source" },
+      { "rule": "Benefit calculation, fiscal year 2026", "role": "output", "start": "October 1, 2025", "supported": "2026-03-01", "months": "October 2025 to February 2026: no source" },
+      { "rule": "Medical deduction", "role": "output", "start": "October 1, 2016", "supported": null, "months": "October 2016 to July 2026: no source" },
+      { "rule": "Who gets a utility allowance", "role": "output", "start": "October 1, 2025", "supported": null, "months": "October 2025 to July 2026: no source" },
+      { "rule": "Dependent care expense", "role": "output", "start": "October 1, 2025", "supported": "2025-09-02", "months": "September 2025: no answer, although the page applies" },
+      { "rule": "Benefit amount", "role": "used", "start": "Placeholder", "supported": "2026-03-01", "months": "None. No result of the program uses it" },
+      { "rule": "Citizenship and immigration status, 7 CFR 273.4", "role": "used", "start": "Placeholder; the rules for 2026 start on August 1, 2025", "supported": null, "months": "All months before May 2026: no source" }
+    ]
+  }
+}
