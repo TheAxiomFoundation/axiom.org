@@ -188,53 +188,102 @@ describe("POST /api/axiom/runtime/run", () => {
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it("logs dropped ids once per request, bounded and escaped", async () => {
+    const lines = () => warn.mock.calls.map((call) => call.join(" "));
+    const LEFT_OUT = "[runtime-run] section rule ids left out,";
+
+    it("logs what it drops in one bounded ASCII line", async () => {
+      const long = `us:statutes/../${"x".repeat(5000)}#a`;
       const dropped = [
-        "us:statutes/../7#a\nforged line\u2028\u202e",
-        "x".repeat(5000),
         { wages: 41234 },
-        ...Array.from({ length: 50 }, (_, i) => `bad id ${i}`),
+        "wages of 41234",
+        "us:statutes/..\nforged line#a",
+        "us:statutes/../7#a\u202e",
+        long,
+        ...Array.from({ length: 50 }, (_, i) => `us:statutes/../${i}#bad`),
       ];
       expect((await run([NARROW, ...dropped])).status).toBe(200);
       expect(variablesOf(0)).toEqual(["credit", NARROW]);
-      expect(warn).toHaveBeenCalledTimes(1);
-      const line = warn.mock.calls[0].join(" ");
-      expect(line).toContain("53 section rule ids dropped");
-      expect(line).toContain("us:statutes/../7#a\\u000aforged line\\u2028\\u202e");
-      expect(line).toMatch(/^[\x20-\x7e]+$/);
-      expect(line.length).toBeLessThan(1000);
-      expect(line).not.toContain("41234");
-      expect(line).not.toContain("bad id 40");
+      expect(lines()).toEqual([
+        `${LEFT_OUT} not rule ids: 55 ("us:statutes/../7#a\\u202e", "${long.slice(0, 100)}", "us:statutes/../0#bad")`,
+      ]);
+    });
+
+    it.each([
+      ["first", (narrow: string[]) => [...narrow, WIDE[2]]],
+      ["last", (narrow: string[]) => [WIDE[2], ...narrow]],
+    ])("counts a repeated id once under the limit, repeats %s", async (_, order) => {
+      await run(order(Array<string>(12).fill(NARROW)));
+      expect(variablesOf(0)).toEqual(["credit", NARROW, WIDE[2]]);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("keeps the narrower ids under the limit, and logs the rest", async () => {
+      const narrow = Array.from({ length: 13 }, (_, i) => `us:statutes/7/${i}#r`);
+      runCalculateMock.mockResolvedValueOnce(null);
+      await run([WIDE[0], ...narrow]);
+      expect(variablesOf(0)).toEqual(["credit", ...narrow.slice(0, 12)]);
+      expect(lines()).toEqual([
+        `${LEFT_OUT} over the limit of 12: 2 ("${narrow[12]}", "${WIDE[0]}")`,
+      ]);
+    });
+
+    it("adds the ids to the sample's own variables when it names some", async () => {
+      getRuntimePackageMock.mockResolvedValue({
+        sample_request: { program_id: "la-tax", variables: ["own"] },
+        default_outputs: ["credit"],
+      });
+      await run([WIDE[1]]);
+      expect(variablesOf(0)).toEqual(["own", WIDE[1]]);
     });
 
     // The runtime can refuse a colon, and one refused output refuses the
     // whole calculation: the ids that ran before must still run.
-    const refuseOnce = () =>
+    const refuseOnce = (answer: { uncertified: true } | null) =>
       runCalculateMock.mockImplementationOnce(
         async (_request: unknown, onRefused?: () => void) => {
           onRefused?.();
-          return null;
+          return answer;
         }
       );
+    const REFUSED = "the run with them was refused";
 
-    it.each([
-      ["refused", refuseOnce],
-      ["uncertified", () => runCalculateMock.mockResolvedValueOnce({ uncertified: true })],
-    ])("falls back to the narrower ids when the wider ones are %s, and logs it", async (_, fail) => {
-      fail();
+    it.each([[null], [{ uncertified: true } as const]])(
+      "runs the narrower ids when the run with wider ones is refused (%j)",
+      async (answer) => {
+        refuseOnce(answer);
+        expect((await run([WIDE[1], NARROW])).status).toBe(200);
+        expect(runCalculateMock).toHaveBeenCalledTimes(2);
+        expect(variablesOf(1)).toEqual(["credit", NARROW]);
+        expect(lines()).toEqual([`${LEFT_OUT} ${REFUSED}: 1 ("${WIDE[1]}")`]);
+      }
+    );
+
+    it("logs both groups when the narrower ids are uncertified too", async () => {
+      refuseOnce({ uncertified: true });
+      refuseOnce({ uncertified: true });
       expect((await run([WIDE[1], NARROW])).status).toBe(200);
-      expect(runCalculateMock).toHaveBeenCalledTimes(2);
-      expect(variablesOf(1)).toEqual(["credit", NARROW]);
-      expect(warn).toHaveBeenCalledTimes(1);
-      const line = warn.mock.calls[0].join(" ");
-      expect(line).toContain("1 section rule ids dropped, refused by the API");
-      expect(line).toContain(WIDE[1]);
+      expect(runCalculateMock).toHaveBeenCalledTimes(3);
+      expect(runCalculateMock.mock.calls[2][0]).toEqual({ program_id: "la-tax" });
+      expect(lines()).toEqual([
+        `${LEFT_OUT} ${REFUSED}: 1 ("${WIDE[1]}")`,
+        `${LEFT_OUT} ${REFUSED}: 1 ("${NARROW}")`,
+      ]);
     });
 
-    it("runs the bare sample when only wider ids were sent and they are refused", async () => {
-      refuseOnce();
-      expect((await run([WIDE[1]])).status).toBe(200);
+    it("runs the bare sample once when only wider ids were sent and refused", async () => {
+      refuseOnce(null);
+      refuseOnce({ uncertified: true });
+      expect((await run([WIDE[1]])).status).toBe(422);
+      expect(runCalculateMock).toHaveBeenCalledTimes(2);
       expect(runCalculateMock.mock.calls[1][0]).toEqual({ program_id: "la-tax" });
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not try narrower ids again when they are refused as unknown", async () => {
+      refuseOnce(null);
+      expect((await run([NARROW])).status).toBe(502);
+      expect(runCalculateMock).toHaveBeenCalledTimes(1);
+      expect(warn).not.toHaveBeenCalled();
     });
 
     it("does not try again, or keep the answer, when the API fails", async () => {
@@ -243,12 +292,6 @@ describe("POST /api/axiom/runtime/run", () => {
       expect(runCalculateMock).toHaveBeenCalledTimes(1);
       expect((await run([WIDE[1], NARROW])).status).toBe(200);
       expect(variablesOf(1)).toEqual(["credit", NARROW, WIDE[1]]);
-    });
-
-    it("never lets a wider id take a narrower id's place under the cap", async () => {
-      const narrow = Array.from({ length: 12 }, (_, i) => `us:statutes/7/${i}#r`);
-      await run([...WIDE, ...narrow]);
-      expect(variablesOf(0)).toEqual(["credit", ...narrow]);
     });
   });
 });

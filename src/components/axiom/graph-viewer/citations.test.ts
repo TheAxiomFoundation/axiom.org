@@ -17,6 +17,25 @@ describe("a citation path that holds a colon", () => {
     expect(axiomAppUrl("us-la:statutes/47:297/4")).toBe("/us-la/statute/47:297/4");
     expect(humanizeCitation("us-la:statutes/47:297/4")).toBe("Louisiana Code § 47:297.4");
   });
+
+  it.each([
+    ["us-nj:statutes/54a:4-7", "54a:4-7(a), 54a:4-8(b)", "/us-nj/statute/54a:4-7/a"],
+    ["us-nj:statutes/54a:4-7", "54a:4-8(b), 54a:4-7(a), 54a:4-9(c)", "/us-nj/statute/54a:4-7/a"],
+    ["us-nj:statutes/54a:4-7", "N.J.S.A. 54A:4-7(a), 54A:4-8(b)", "/us-nj/statute/54a:4-7/a"],
+    ["us-nj:statutes/54a:4-7/a", "54a:4-7(a)(2), 54a:4-8(b)", "/us-nj/statute/54a:4-7/a/2"],
+    ["us-la:statutes/47:297/4", "47:297.4(A), 47:297.5(B)", "/us-la/statute/47:297/4/A"],
+    // The section number is matched whole: "4" alone also ends 47:32.4.
+    ["us-la:statutes/47:297/4", "47:32.4(B), 47:297.4(A)", "/us-la/statute/47:297/4/A"],
+    ["us-la:statutes/47:297/4", "us-la/statute/47:32/4(B), us-la/statute/47:297/4(A)", "/us-la/statute/47:297/4/A"],
+    ["us-la:statutes/47:297.4", "47:297.40(C), 47:297.4(A), 47:32(B)", "/us-la/statute/47:297.4/A"],
+    // No colon in the path: as before.
+    ["us-nj:statutes/54a/4-7", "54a:4-7(a), 54a:4-8(b)", "/us-nj/statute/54a/4-7/a"],
+    ["us:statutes/26/152", "26 USC 6013(d), 152(c)(1), 21(b)", "/us/statute/26/152/c/1"],
+    ["uk:regulations/uksi/2013/376/36", "reg. 36(1)(a), reg. 37(2)", "/uk/regulation/uksi/2013/376/36/1/a"],
+    ["uk-isle-of-wight:policies/ctr/2026/12", "para 12(3), para 13(4)", "/uk-isle-of-wight/policy/ctr/2026/12/3"],
+  ])("links %s cited as %s to its own subsection", (file, citation, href) => {
+    expect(axiomAppUrlForCitation(file, citation)).toBe(href);
+  });
 });
 
 describe("axiomAppUrlForCitation", () => {

@@ -47,6 +47,8 @@ it("links to the published file on GitHub, at the rule's line when it is unambig
 it("links a council's file and a path that holds a colon", () => {
  expect(encodingGitHubUrl("us-la:statutes/47:297/4", "us-la:statutes/47:297/4#credit")).toBe("https://github.com/TheAxiomFoundation/rulespec-us/blob/main/us-la/statutes/47:297/4.yaml");
  expect(encodingGitHubUrl("uk-isle-of-wight:policies/ctr/2026", "uk-isle-of-wight:policies/ctr/2026#cap")).toBe("https://github.com/TheAxiomFoundation/rulespec-uk/blob/main/uk-isle-of-wight/policies/ctr/2026.yaml");
+ expect(encodingGitHubUrl("us-nj:statutes/54a:4-7", "us-nj:statutes/54a:4-7#selected", content)).toBe("https://github.com/TheAxiomFoundation/rulespec-us/blob/main/us-nj/statutes/54a:4-7.yaml#L4");
+ expect(encodingGitHubUrl("usa", "usa#cap")).toBeNull();
 });
 it("rejects ambiguous, missing, file-only and malformed definitions", () => {
  expect(selectedMetadata(content,"us:statutes/1")).toBeNull();

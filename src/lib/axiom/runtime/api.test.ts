@@ -158,13 +158,14 @@ describe("runtime api client", () => {
   });
 
   it.each([
-    [422, "unknown_variable", 1],
-    [422, "uncertified_node", 0],
-    [429, "rate_limited", 0],
-    [502, "runtime_error", 1],
-    [502, undefined, 0],
-    [503, "runtime_error", 0],
-  ])("reports a %i %s as a refusal %i times", async (status, code, times) => {
+    [422, "unknown_variable", 1, null],
+    [422, "uncertified_node", 1, { uncertified: true }],
+    [429, "rate_limited", 0, null],
+    [502, "runtime_error", 1, null],
+    [502, "uncertified_node", 0, null],
+    [502, undefined, 0, null],
+    [503, "runtime_error", 0, null],
+  ])("reports a %i %s as a refusal %i times", async (status, code, times, answer) => {
     vi.stubEnv("AXIOM_RUNTIME_API_KEY", "k");
     vi.stubGlobal(
       "fetch",
@@ -173,7 +174,7 @@ describe("runtime api client", () => {
       )
     );
     const onRefused = vi.fn();
-    await runCalculate({}, onRefused);
+    expect(await runCalculate({}, onRefused)).toEqual(answer);
     expect(onRefused).toHaveBeenCalledTimes(times);
   });
 
