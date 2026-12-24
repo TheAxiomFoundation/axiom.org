@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { NextRequest } from "next/server";
 import { getRouteMatcher } from "next/dist/shared/lib/router/utils/route-matcher";
 import { getDynamicParam } from "next/dist/shared/lib/router/utils/get-dynamic-param";
@@ -502,6 +502,26 @@ describe("v2 browse page links", () => {
       await visit(child);
       // The row's citation path is one string, so the "/" in "a/b" parts it.
       expect(lastLookup()?.join("/"), child).toBe([...level, "101"].join("/"));
+    }
+  });
+
+  it.each([
+    ["a/b", "a%2Fb"],
+    ["a/..", "a%2F.."],
+  ])("lead from below the level %s back to it and those above", async (name, typed) => {
+    asContainer();
+    render(await visit(`/us/statute/${typed}/child?page=1`));
+    const level = ["us", "statute", name, "child"];
+    expect(lastLookup()).toEqual(level);
+
+    const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }))
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href")!);
+    expect(crumbs[0]).toBe("/axiom");
+    expect(crumbs).toHaveLength(level.length);
+    for (const [index, href] of crumbs.slice(1).entries()) {
+      await visit(href);
+      expect(lastLookup(), href).toEqual(level.slice(0, index + 1));
     }
   });
 

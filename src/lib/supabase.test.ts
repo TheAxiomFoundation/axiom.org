@@ -515,6 +515,8 @@ describe('supabase lib', () => {
     })
 
     it('escapes a quote in a path the client will quote', async () => {
+      const fetchMock = vi.fn().mockRejectedValue(new Error('no network'))
+      vi.stubGlobal('fetch', fetchMock)
       const inFn = vi.fn(() => ({ order: () => Promise.resolve({ data: [], error: null }) }))
       mockFrom.mockImplementation((table: string) =>
         table === 'current_provisions'
@@ -536,6 +538,9 @@ describe('supabase lib', () => {
         'file_path',
         expect.arrayContaining(['statutes/26/1\\",b.yaml', 'statutes/26.yaml'])
       )
+      vi.unstubAllGlobals()
+      // The matching run answers, so nothing falls back to GitHub.
+      expect(fetchMock).not.toHaveBeenCalled()
     })
 
     it('picks the most specific path when multiple matches exist', async () => {

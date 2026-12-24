@@ -94,6 +94,7 @@ describe("BrowseView", () => {
     [["us", "statute"], "a\\b", "/us/statute/a%5Cb"],
     [["us", "statute"], "5%20App", "/us/statute/5%2520App"],
     [["us", "statute"], "5 App ", "/us/statute/5 App%20"],
+    [["us", "statute"], "a\x1f", "/us/statute/a%1F"],
   ])("escapes what would cut or change the link from %j to %s", (segments, segment, href) => {
     expect(childHrefs(segments, segment)).toEqual([href, href]);
   });
@@ -102,12 +103,21 @@ describe("BrowseView", () => {
     render(
       <BrowseView
         data={makeData({
-          segments: ["us"],
+          segments: ["us", "a?b", "c"],
           breadcrumbs: [
             { label: "Axiom", href: "/" },
-            { label: "Part", href: "/us/regulation/a?b" },
-            { label: "Last", href: "/us/regulation/a?b/c" },
+            { label: "US", href: "/us" },
+            { label: "Part", href: "/us/a?b" },
+            { label: "Last", href: "/us/a?b/c" },
           ],
+        })}
+      />
+    );
+    render(
+      <BrowseView
+        data={makeData({
+          segments: ["us"],
+          breadcrumbs: [{ label: "Axiom", href: "/" }],
           encodedEntries: [
             {
               citationPath: "us/statute/26/a#b",
@@ -122,7 +132,7 @@ describe("BrowseView", () => {
     expect(screen.getByText("Axiom").closest("a")).toHaveAttribute("href", "/");
     expect(screen.getByText("Part").closest("a")).toHaveAttribute(
       "href",
-      "/us/regulation/a%3Fb"
+      "/us/a%3Fb"
     );
     expect(screen.getByText("Entry").closest("a")).toHaveAttribute(
       "href",
