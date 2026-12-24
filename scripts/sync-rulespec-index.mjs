@@ -15,8 +15,13 @@
  *   [GITHUB_TOKEN=...] \
  *   bun scripts/sync-rulespec-index.mjs
  *
- * Run on a schedule (cron / GitHub Action) or as a post-merge hook on
- * the rulespec-* repos.
+ * The GitHub workflow sync-rulespec-index.yml runs it every six hours and
+ * after merges. While that schedule is on, start it from the workflow, not
+ * by hand: the workflow's runs wait for each other, but a hand run beside
+ * one can drop a current rule or keep a removed one until the next sync.
+ * Rows are stamped with this computer's clock, and old rows are found by
+ * their stamp, so a clock that runs ahead keeps a removed rule until the
+ * real time passes its stamp.
  */
 
 import { createClient } from "../src/lib/supabase-client.ts";
@@ -319,7 +324,7 @@ for (let i = 0; i < rows.length; i += UPSERT_CHUNK_SIZE) {
 }
 console.log(`${upserted} rows upserted`);
 
-// Write each synced module's current rules, then remove the ones it no
+// Write every synced module's current rules, then remove the ones each no
 // longer has; modules that now cite nothing lose their old rows too.
 const ruleCitationRowsUpserted = await replaceRuleCitations(
   supabase,

@@ -31,14 +31,15 @@ export async function writeWithRetries(
 }
 
 /**
- * Replace each synced module's materialized rules: upsert a batch of
- * modules' current rows in payload-budgeted chunks, then delete the rows
- * of those modules this run did not write. In that order a reader never
- * finds a rule missing that is still in its file, and a run that dies part
- * way leaves old rows, not a hole, until the next one. The delete is batched
- * by module, so modules that now cite nothing also lose their old rows.
- * `startedAt` is the run's start; every row it writes is stamped later.
- * Resolves to the number of rows upserted.
+ * Replace each synced module's materialized rules: upsert every module's
+ * current rows in payload-budgeted chunks, and only then delete the rows of
+ * those modules this run did not write. No old row goes before the last new
+ * one is written, so a reader never finds a rule missing that is still in a
+ * file this run read, not even one that moved from one file to another. A
+ * run that stops part way leaves old rows beside new ones, not a hole, until
+ * the next one. The deletes are batched by module, so modules that now cite
+ * nothing also lose their old rows. `startedAt` is the run's start; no row
+ * it writes is stamped earlier. Resolves to the number of rows upserted.
  */
 export async function replaceRuleCitations(
   supabase,
@@ -53,13 +54,9 @@ export async function replaceRuleCitations(
 ) {
   let upserted = 0;
   for (let i = 0; i < indexedFiles.length; i += moduleChunkSize) {
-    const moduleChunk = indexedFiles.slice(i, i + moduleChunkSize);
-    const moduleCitationPaths = moduleChunk.map(
-      ({ fileRow }) => fileRow.citation_path,
-    );
-    const citationRows = moduleChunk.flatMap(
-      ({ ruleCitationRows }) => ruleCitationRows,
-    );
+    const citationRows = indexedFiles
+      .slice(i, i + moduleChunkSize)
+      .flatMap(({ ruleCitationRows }) => ruleCitationRows);
     for (const chunk of budgetedChunks(citationRows, rowChunkSize, chunkBudgetBytes)) {
       await write(
         `rule citation upsert at module chunk ${i}, row ${upserted}`,
@@ -70,6 +67,11 @@ export async function replaceRuleCitations(
       );
       upserted += chunk.length;
     }
+  }
+  for (let i = 0; i < indexedFiles.length; i += moduleChunkSize) {
+    const moduleCitationPaths = indexedFiles
+      .slice(i, i + moduleChunkSize)
+      .map(({ fileRow }) => fileRow.citation_path);
     await write(`rule citation cleanup at module chunk ${i}`, () =>
       supabase
         .from("rule_citations")
