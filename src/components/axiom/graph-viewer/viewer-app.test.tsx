@@ -775,6 +775,27 @@ it("sends a choice the visitor set back to its default", async () => {
   for (const request of requests) expect((request as { facts?: unknown }).facts).toEqual({ payment_amount: 1 });
 });
 
+it("sends a default picked for a name the catalog lists twice unchanged", async () => {
+  const [asked] = DISPUTE_CEASE_INPUTS as [string];
+  composedGraph = regF1006_38;
+  openLink(regF38, "dispute_collection_must_cease");
+  const slots = [...boolSlots(regF1006_38), ...boolSlots(regF1006_38).filter((slot) => slot.name === asked)];
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, inputs: slots });
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
+  const requests = stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run scenario" });
+  const run = within(screen.getByRole("region", { name: "Scenario workspace" }));
+  const select = run.getByRole("combobox", { name: new RegExp(`^${humanizeRuleName(asked)}`) });
+  fireEvent.change(select, { target: { value: "true" } });
+  fireEvent.change(select, { target: { value: "" } });
+  expect(run.getByText(/^1 input answered/)).toBeInTheDocument();
+  fireEvent.click(run.getByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("region", { name: "Result explanation" });
+  expect(requests.length).toBeGreaterThan(0);
+  for (const request of requests) expect((request as { facts?: unknown }).facts).toEqual({ [asked]: false });
+});
+
 it("leaves a choice unanswered when entities sharing its name have their own defaults", async () => {
   const [asked] = DISPUTE_CEASE_INPUTS as [string];
   composedGraph = regF1006_38;

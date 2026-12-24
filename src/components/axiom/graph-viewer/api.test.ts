@@ -165,4 +165,17 @@ describe("fetchInputMeta's default owners (#441)", () => {
     const { defaultEntities } = await fetchInputMeta(program);
     expect([...defaultEntities!]).toEqual([["rate", null], ["constructor", "Person"]]);
   });
+
+  it("keeps a repeated name clear only when entity, type and default agree", async () => {
+    const program = { jurisdiction: "us", programId: "made-up" } as Parameters<typeof fetchInputMeta>[0];
+    const slot = { name: "in_city", dtype: "bool", default: false };
+    const entityOf = async (entities: unknown[]) => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: { entities } } })));
+      return (await fetchInputMeta(program)).defaultEntities!.get("in_city");
+    };
+    expect(await entityOf([{ entity: "Household", inputs: [slot, slot, slot] }])).toBe("Household");
+    expect(await entityOf([{ entity: "Household", inputs: [slot, { ...slot, default: true }, slot] }])).toBeNull();
+    expect(await entityOf([{ entity: "Household", inputs: [slot, { ...slot, dtype: "integer" }] }])).toBeNull();
+    expect(await entityOf([{ entity: "Household", inputs: [slot] }, { entity: "Person", inputs: [slot] }])).toBeNull();
+  });
 });
