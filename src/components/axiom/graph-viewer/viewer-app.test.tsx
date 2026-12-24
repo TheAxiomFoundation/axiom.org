@@ -1071,8 +1071,13 @@ it("walks the list as a step of the page's own Back button", async () => {
 it("moves focus to the picked rule's heading", async () => {
   openTiedFile();
   render(<GraphViewerApp />);
+  // A browser ignores focus() inside an inert page; jsdom doesn't.
+  const inertAtFocus: boolean[] = [];
+  const focus = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) { inertAtFocus.push(this.closest("[inert]") !== null); });
   await pick(/^Dispute Collection Must Cease/);
-  await waitFor(() => expect(h1()).toHaveFocus());
+  await waitFor(() => expect(inertAtFocus).toEqual([false]));
+  expect(focus.mock.contexts).toEqual([h1()]);
+  focus.mockRestore();
   expect(h1()).toHaveTextContent("Dispute Collection Must Cease");
 });
 
