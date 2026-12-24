@@ -209,6 +209,8 @@ export interface InputMeta {
   defaults: Record<string, unknown>;
   /** A bare-name default can be shown only for the sole slot that wrote it. */
   defaultEntities?: ReadonlyMap<string, string | null>;
+  /** Inputs whose default must not be shown, such as those without one. */
+  unconfirmed?: Record<string, true>;
   options?: Record<string, number[]>;
   optionLabels?: Record<string, Record<number, string>>;
 }
@@ -224,11 +226,12 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
         package?: {
           entities?: Array<{
             entity: string;
-            inputs?: Array<{ name: string; dtype?: string; default?: unknown; choices?: Array<{ value: number; label: string }> }>;
+            inputs?: Array<{ name: string; dtype?: string; default?: unknown; required?: boolean; no_default?: boolean; choices?: Array<{ value: number; label: string }> }>;
           }>;
         };
       };
     };
+    const unconfirmed: Record<string, true> = {};
     const dtypes: Record<string, string> = {};
     const defaults: Record<string, unknown> = {};
     const defaultEntities = new Map<string, string | null>();
@@ -238,6 +241,7 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
       for (const input of entity.inputs ?? []) {
         dtypes[input.name] = input.dtype ?? "number";
         defaults[input.name] = input.default;
+        if (input.required || input.no_default) unconfirmed[input.name] = true;
         defaultEntities.set(input.name, defaultEntities.has(input.name) ? null : entity.entity);
         if (input.choices?.length) {
           options[input.name] = input.choices.map(choice => choice.value);
@@ -245,7 +249,7 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
         }
       }
     }
-    return { dtypes, defaults, defaultEntities, options, optionLabels };
+    return { dtypes, defaults, defaultEntities, unconfirmed, options, optionLabels };
   } catch {
     return { dtypes: {}, defaults: {} };
   }

@@ -94,9 +94,10 @@ export async function POST(request: Request) {
         }
       : detail.sample_request;
   let result = await runCalculate(request_);
-  if (result && "uncertified" in result && sectionRules.length > 0) {
-    // Certified serving refuses the WHOLE request when any explicit
-    // variable is uncertified — the section's rules may lag the
+  if (result && !("outputs" in result) && sectionRules.length > 0) {
+    // The runtime refuses the WHOLE request when any explicit variable
+    // is uncertified or reads an input the sample leaves out and the
+    // package gives no default — the section's rules may lag the
     // ledger while the sample itself still runs. Retry once without
     // them so the reader keeps its outputs, just unlit.
     result = await runCalculate(detail.sample_request);
@@ -104,7 +105,7 @@ export async function POST(request: Request) {
   if (result && "uncertified" in result) {
     return NextResponse.json({ error: "uncertified_program" }, { status: 422 });
   }
-  if (!result) {
+  if (!result || "missingInput" in result) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
   }
   const payload = {
