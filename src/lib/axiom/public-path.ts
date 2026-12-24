@@ -26,11 +26,13 @@ export function isSameOriginPath(path: string): boolean {
 /**
  * The link to a citation path, given as the segments the v2 page looks up.
  * Only the characters that would cut the path short or change it are
- * escaped: "%", "/", "?", "#" and a backslash. Every other character
- * stays as it is, so an ordinary citation path is its own link.
+ * escaped: "%", "/", "?", "#", a backslash, and what URL parsing drops
+ * (tabs, line breaks, and control characters or spaces at the end). Every
+ * other character stays as it is, so an ordinary citation path is its own
+ * link. A segment "." or ".." has no spelling a URL keeps.
  */
 export function citationHref(segments: string[]): string {
   return `/${segments
-    .map((segment) => segment.replace(/[%/?#\\]/g, encodeURIComponent))
+    .map((segment) => segment.replace(/[%/?#\\\x00-\x1f]| +$/g, encodeURIComponent))
     .join("/")}`;
 }
