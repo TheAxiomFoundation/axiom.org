@@ -67,6 +67,12 @@ export function filterStandaloneRules(
  * inspector name it, so a different tie-break splits the two.
  */
 export function composeRootOutput(graph: ProgramGraph): string | null {
+  return tiedRootOutputs(graph)[0] ?? null;
+}
+
+/** Every output whose closure is as large as composeRootOutput's pick,
+ *  in declaration order: one when a rule leads, more when they tie. */
+export function tiedRootOutputs(graph: ProgramGraph): LegalId[] {
   const byId = new Map(graph.rules.map((rule) => [rule.legalId, rule]));
   const candidates = (
     graph.terminalOutputs.length > 0
@@ -75,9 +81,9 @@ export function composeRootOutput(graph: ProgramGraph): string | null {
   ).filter((id) => byId.has(id));
   const pool =
     candidates.length > 0 ? candidates : graph.rules.map((r) => r.legalId);
-  let best: string | null = null;
+  let best: LegalId[] = [];
   let bestSize = -1;
-  for (const id of pool) {
+  for (const id of new Set(pool)) {
     const seen = new Set<string>();
     const stack = [id];
     while (stack.length > 0) {
@@ -89,10 +95,21 @@ export function composeRootOutput(graph: ProgramGraph): string | null {
     }
     if (seen.size > bestSize) {
       bestSize = seen.size;
-      best = id;
+      best = [id];
+    } else if (seen.size === bestSize) {
+      best.push(id);
     }
   }
   return best;
+}
+
+/** The tied rules a composed view asks its reader to choose from: none
+ *  when one rule leads, or when `named` holds a node of the graph. */
+export function rulesToChooseFrom(graph: ProgramGraph, named: readonly LegalId[]): LegalId[] {
+  const tied = tiedRootOutputs(graph);
+  if (tied.length < 2) return [];
+  const nodes = [...graph.rules, ...graph.inputs, ...graph.relations];
+  return nodes.some((node) => named.includes(node.legalId)) ? [] : tied;
 }
 
 /**

@@ -881,6 +881,7 @@ const openTiedFile = (query = "") => {
 const choice = () => screen.findByRole("region", { name: "Choose a rule" });
 const choiceNames = async () => within(await choice()).getAllByRole("button").map((button) => button.querySelector("strong")?.textContent);
 const canvasRoot = () => Object.keys(JSON.parse(screen.getByTestId("canvas-evidence").textContent!) as object)[0];
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 const goBack = () => act(async () => {
   const navigation = new Promise<void>((resolve) => { window.addEventListener("popstate", () => resolve(), { once: true }); });
   window.history.back();
@@ -900,7 +901,7 @@ it("lists a file's tied rules in its own order and presents none as chosen", asy
   expect(screen.queryByTestId("canvas-evidence")).not.toBeInTheDocument();
   expect(new URL(window.location.href).searchParams.has("selection")).toBe(false);
   expect(readRecentRules()).toEqual([]);
-  expect(screen.getByRole("button", { name: "Back to the corpus overview" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "← Overview" })).toBeInTheDocument();
 });
 
 it("treats a pick as if the link had named the rule", async () => {
@@ -947,7 +948,28 @@ it.each(["duplicative_dispute", "dispute_collection_must_cease"])("draws the pic
   // Run still asks only that rule's questions.
   fireEvent.click(await screen.findByRole("button", { name: "Run" }));
   expect(screen.getByText(/that feed/)).toHaveTextContent(humanizeRuleName(name));
+  // A run keeps the header on it too, not on the first rule listed.
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Relationships" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("button", { name: "Run again" });
+  await settle();
+  agree();
   expect(readRecentRules().map((item) => item.selection)).toEqual([`${regF38}#${name}`]);
+});
+
+it("returns to the list on browser Back from a Run link's pick, after a visit to Graph", async () => {
+  openTiedFile("&view=run");
+  stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  fireEvent.click(within(await choice()).getByRole("button", { name: /^Dispute Collection Must Cease/ }));
+  await screen.findByRole("button", { name: "Run scenario" });
+  fireEvent.click(graphTab());
+  await screen.findByTestId("canvas-evidence");
+  await goBack();
+  await goBack();
+  // By role, so the list is neither hidden nor inert.
+  expect(await choiceNames()).toEqual(tiedNames);
+  expect((await choice()).closest("[inert]")).toBeNull();
 });
 
 it("returns to the list on browser Back, with nothing of the last pick on it", async () => {
@@ -1290,7 +1312,6 @@ const sampleRow = () => inspectorRow("Sample");
 const answerPlaceholder = () => inspector()?.querySelector<HTMLInputElement>("input[type=number]")?.placeholder;
 const refusedRelation = () => Response.json({ error: "unknown_relation", message: "Relation payment_of_tax_unit is no longer declared." }, { status: 422 });
 
-const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 /** Makes a refused run ask for a catalog re-read that answers `inputs`, and waits for it. */
 async function reReadAnswering(inputs: RootInputSlot[]) {
   const reads = vi.mocked(fetchRootCatalog).mock.calls.length;

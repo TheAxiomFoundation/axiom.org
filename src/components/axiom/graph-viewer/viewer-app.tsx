@@ -10,6 +10,7 @@ import { isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule } fro
 import { ResultExplanation, hasReportableValue, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
+import { RuleChoice } from "./rule-choice";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   InputEditContext,
@@ -60,6 +61,8 @@ import {
   composeRootOutput,
   filterStandaloneRules,
   focusedComposeRule,
+  rulesToChooseFrom,
+  tiedRootOutputs,
 } from "./compose-filter";
 import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, runValueMaps, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, type RunPayload } from "./run-request";
 import { trackAxiomEvent } from "@/lib/analytics";
@@ -595,11 +598,27 @@ export function GraphViewerApp({
     inspected && "legalId" in inspected && inspected.legalId
       ? inspected.legalId
       : null;
+  // ?compose=us:regulations/47-cfr/54/403[#rule] renders a graph composed
+  // on demand from the encodings mirror — for law that is encoded but not
+  // yet inside any compiled program package. Choosing a program or
+  // country exits compose mode back to the package registry.
+  const [composeFocus, setComposeFocus] = useState<string | null>(() =>
+    initialParam("compose"),
+  );
+  // The workspace URL also records automatic selections. Keep the explicit
+  // choices on the history entry so going back can distinguish the two.
+  const [entrySelections, setEntrySelections] = useState(linkEntrySelections);
+  // Among tied rules the summit is only the first one listed: a view whose
+  // entry named one of them stays on that one when no card is open.
+  const namedTiedRule = useMemo(() => {
+    const tied = composeFocus && graph ? tiedRootOutputs(graph) : [];
+    return tied.length > 1 ? entrySelections.find((id) => tied.includes(id)) ?? null : null;
+  }, [composeFocus, graph, entrySelections]);
   // The rule the workspace shows: its heading, and the rule the Run form
   // and the Run view's result lead with.
   const workspaceSelectedId =
     graph && graph.rules.length > 0
-      ? inspectedLegalId || summitOutput || graph.terminalOutputs[0] || graph.rules[0]!.legalId
+      ? inspectedLegalId || namedTiedRule || summitOutput || graph.terminalOutputs[0] || graph.rules[0]!.legalId
       : null;
   const inspectedConsumers = useMemo(
     () => (inspectedLegalId ? consumersOf(inspectedLegalId) : []),
@@ -675,15 +694,8 @@ export function GraphViewerApp({
       .filter((rule) => rule.inputDeps.includes(intentInput.legalId))
       .slice(0, 8);
   }, [intentInput, graph]);
-  // ?compose=us:regulations/47-cfr/54/403[#rule] renders a graph composed
-  // on demand from the encodings mirror — for law that is encoded but not
-  // yet inside any compiled program package. Choosing a program or
-  // country exits compose mode back to the package registry.
   const [graphControlsSlot, setGraphControlsSlot] = useState<HTMLElement | null>(
     null,
-  );
-  const [composeFocus, setComposeFocus] = useState<string | null>(() =>
-    initialParam("compose"),
   );
   const inputMeta = useMemo(() => catalogInputSlots?.focus === composeFocus
     ? withRunCatalog(baseInputMeta, catalogInputSlots.slots)
@@ -695,6 +707,21 @@ export function GraphViewerApp({
   const composedGraphRef = useRef<ProgramGraph | null>(null);
   const openComposedGraph = useCallback((composed: ProgramGraph, focus: LegalId, selections: LegalId[]) => {
     const { graph: filteredGraph } = filterStandaloneRules(composed, focus, ...selections);
+    shownGraph.current = `compose:${focus}`;
+    setGraph(filteredGraph);
+    if (rulesToChooseFrom(filteredGraph, [focus, ...selections]).length > 0) {
+      // The reader picks first (RuleChoice): nothing opens, and Back from
+      // a pick leaves none of its view behind.
+      pendingFocusRef.current = null;
+      graphJustLoaded.current = false;
+      savedSelection.current = null;
+      setLensTrail([]);
+      setExplanationTrail([]);
+      setInspected(null);
+      setSelectedOutputs([]);
+      setWorkspaceView("map");
+      return;
+    }
     const rulesById = new Map(filteredGraph.rules.map((rule) => [rule.legalId, rule]));
     // Prefer outputs with a real computation to draw; fall back to
     // everything the focus file declares (a parameter-only section
@@ -715,13 +742,8 @@ export function GraphViewerApp({
       openingRuleRef.current = focused;
     }
     graphJustLoaded.current = true;
-    shownGraph.current = `compose:${focus}`;
-    setGraph(filteredGraph);
     setSelectedOutputs(focused ? [focused, ...ordered.filter((id) => id !== focused)] : ordered);
   }, []);
-  // The workspace URL also records automatic selections. Keep the explicit
-  // choices on the history entry so going back can distinguish the two.
-  const [entrySelections, setEntrySelections] = useState(linkEntrySelections);
   const entrySelectionsRef = useRef(entrySelections);
   entrySelectionsRef.current = entrySelections;
   useEffect(() => {
@@ -741,13 +763,30 @@ export function GraphViewerApp({
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, [composeFocus, entrySelections, openComposedGraph]);
+  const ruleChoices = useMemo(
+    () => (composeFocus && graph ? rulesToChooseFrom(graph, [composeFocus, ...entrySelections]) : []),
+    [composeFocus, graph, entrySelections],
+  );
+  // A pick is a history entry of its own, written as a link naming the
+  // rule: Back returns to the list, and the address opens the rule.
+  const chooseRule = (id: LegalId) => {
+    if (!composeFocus || !composedGraphRef.current) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("selection", id);
+    window.history.pushState({ ...window.history.state, axiomEntrySelections: [id] }, "", url.toString());
+    pendingFocusRef.current = id;
+    entrySelectionsRef.current = [id];
+    setEntrySelections([id]);
+    openComposedGraph(composedGraphRef.current, composeFocus, [id]);
+  };
+  const openRuleId = inspectedLegalId ?? namedTiedRule;
   const chosenRuleId =
-    composeFocus && inspectedLegalId && (
-      inspectedLegalId !== defaultComposeRule ||
-      inspectedLegalId === composeFocus ||
-      entrySelections.includes(inspectedLegalId)
+    composeFocus && openRuleId && (
+      openRuleId !== defaultComposeRule ||
+      openRuleId === composeFocus ||
+      entrySelections.includes(openRuleId)
     )
-      ? inspectedLegalId
+      ? openRuleId
       : null;
   // Run can narrow to the inputs connected to a chosen derived rule in a
   // composed view. Program views and automatic selections keep the full form.
@@ -2523,12 +2562,13 @@ export function GraphViewerApp({
     // But when a card is already open in the inspector the user is
     // mid-thought there — answering a question from the graph must
     // not yank the camera back to the summit.
-    if (summitOutput && !inspected) {
+    const landing = namedTiedRule ?? summitOutput;
+    if (landing && !inspected) {
       setFlyTarget((current) => ({
-        legalId: summitOutput,
+        legalId: landing,
         nonce: (current?.nonce ?? 0) + 1,
       }));
-      inspectRule(summitOutput);
+      inspectRule(landing);
     }
     const timer = window.setTimeout(() => setPlaneFresh(false), 2600);
     return () => window.clearTimeout(timer);
@@ -2729,7 +2769,7 @@ export function GraphViewerApp({
               row ABOVE the plane, flush with the plane's left edge —
               compose AND program views, every host (/axiom overlay,
               standalone /axiom/graph, /app). */}
-          {launcher === "closed" && (!graph || loading || graph.rules.length === 0) && (
+          {launcher === "closed" && (!graph || loading || graph.rules.length === 0 || ruleChoices.length > 0) && (
             <button
               type="button"
               className="back-to-overview"
@@ -2793,7 +2833,7 @@ export function GraphViewerApp({
               IN the flex line with the graph's controls rather than
               floating over the canvas beside it — one band, one
               baseline, one gap, no negative offsets to keep in sync. */}
-          {runResult && !running ? (
+          {ruleChoices.length > 0 ? null : runResult && !running ? (
             // A live run owns the row's end — the pill replaces the
             // Run button until the execution layer is dismissed.
             <div
@@ -2821,7 +2861,7 @@ export function GraphViewerApp({
             </button>
           ) : null}
         </div>
-        {graph && !loading && graph.rules.length > 0 && launcher === "closed" && (
+        {graph && !loading && graph.rules.length > 0 && launcher === "closed" && ruleChoices.length === 0 && (
           <RuleWorkspace
             explanationTrail={explanationTrail}
             onExplanationTrailChange={setExplanationTrail}
@@ -2961,6 +3001,13 @@ export function GraphViewerApp({
                 </div>
               );
             })()
+          ) : composeFocus && ruleChoices.length > 0 ? (
+            <RuleChoice
+              key={composeFocus}
+              file={fileLegalIdOf(composeFocus)}
+              rules={ruleChoices.map((id) => walkRuleById.get(id)!)}
+              onPick={chooseRule}
+            />
           ) : workspaceView !== "map" && !graphMounted ? null : spec && Object.keys(structureTraces).length > 0 ? (
             <InputEditContext.Provider value={inputEditCtx}>
             <InteractiveRuleGraph
@@ -2999,7 +3046,7 @@ export function GraphViewerApp({
         {/* One right-docked panel is the execution home: run results on
             top, the selected node's card below, sharing one scroll —
             nothing floats over the graph itself. */}
-        {((workspaceView === "run" && showRunResult) || (workspaceView === "map" && (runResult || inspected))) && (
+        {ruleChoices.length === 0 && ((workspaceView === "run" && showRunResult) || (workspaceView === "map" && (runResult || inspected))) && (
           <aside
             ref={execPanelRef}
             className="exec-panel"
