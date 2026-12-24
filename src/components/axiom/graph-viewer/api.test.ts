@@ -9,6 +9,7 @@ import {
   fetchProgramGraph,
   fetchRootCatalog,
   fetchRootInputs,
+  resultsStopBeforeBenefit,
   stopsBeforeBenefit,
   toLoadFailure,
 } from "./api";
@@ -62,6 +63,16 @@ describe("the rule behind the final benefit", () => {
     "says nothing for a package without that entry: %j", async (pkg) => {
       expect(stopsBeforeBenefit(graphOf("us:other#rent"), await benefitRule(pkg))).toBe(false);
     });
+  it("is in a run's results under each of its names, returned or traced", () => {
+    const run = (outputs: Record<string, number | null>, ...traced: string[]) => ({ outputs, trace: traced.map((variable) => ({ variable, value: 298 })) });
+    expect(resultsStopBeforeBenefit(run({ snap_net_income: 0 }, "snap_net_income"), benefit)).toBe(true);
+    expect(resultsStopBeforeBenefit(run({ snap_benefit_amount: null }), benefit)).toBe(true);
+    for (const name of ["snap_benefit_amount", "na_regular_month_allotment", benefit]) {
+      expect(resultsStopBeforeBenefit(run({ [name]: 0 }), benefit)).toBe(false);
+      expect(resultsStopBeforeBenefit(run({}, name), benefit)).toBe(false);
+    }
+    expect(resultsStopBeforeBenefit(run({}), undefined)).toBe(false);
+  });
 });
 
 describe("root input readiness", () => {

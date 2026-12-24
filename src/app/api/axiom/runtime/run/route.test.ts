@@ -139,6 +139,29 @@ describe("POST /api/axiom/runtime/run", () => {
     expect((await response.json()).error).toBe("uncertified_program");
   });
 
+  it("refuses Arizona's sample while it leaves the food plan amount to the package's placeholder", async () => {
+    const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
+    const serve = (facts: Record<string, number>) =>
+      getRuntimePackageMock.mockResolvedValue({
+        sample_request: { program_id: "snap", household: { facts } },
+        default_outputs: [],
+        entities: [{ entity: "Household", inputs: [{ name, default: 292 }] }],
+      });
+    const run = (jurisdiction: string) => POST(post({ jurisdiction, program_id: "snap" }));
+    runCalculateMock.mockResolvedValue({ outputs: { na_regular_month_allotment: 335 } });
+
+    serve({ household_size: 3 });
+    const refused = await run("us-az");
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({ error: "missing_input", inputs: [name] });
+    expect(runCalculateMock).not.toHaveBeenCalled();
+    // Another program's input of that name is its own affair.
+    expect((await run("us-ny")).status).toBe(200);
+    // The live sample states the amount for its three people.
+    serve({ household_size: 3, [name]: 768 });
+    expect((await run("us-az")).status).toBe(200);
+  });
+
   it("passes provenance through when the engine reports it", async () => {
     getRuntimePackageMock.mockResolvedValue({
       sample_request: { program_id: "co-snap" },

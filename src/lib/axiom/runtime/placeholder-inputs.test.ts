@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { outdatedReason, PLACEHOLDER_INPUTS, placeholderInputsOf } from "./placeholder-inputs";
+import { outdatedReason, PLACEHOLDER_INPUTS, placeholderInputsOf, sampleAnswers } from "./placeholder-inputs";
 
 const arizona = PLACEHOLDER_INPUTS[0]!;
 const pkg = (...inputs: Array<{ name: string; default?: unknown }>) => ({ entities: [{ inputs: [{ name: "rent", default: 0 }] }, { inputs }] });
@@ -17,6 +17,20 @@ describe("placeholderInputsOf", () => {
     expect(placeholderInputsOf(arizona, pkg({ name: arizona.name }))).toEqual([]);
     expect(placeholderInputsOf(arizona, pkg())).toEqual([]);
     expect(placeholderInputsOf(arizona, null)).toEqual([]);
+  });
+});
+
+describe("sampleAnswers", () => {
+  it.each([
+    ["a fact of the household", { household: { facts: { [arizona.name]: 768 } } }, true],
+    ["an answer on an entity", { household: { facts: {}, entities: { Household: { "household:1": { [arizona.name]: 768 } } } } }, true],
+    ["the placeholder filled in", { household: { entities: { Household: { "household:1": { [arizona.name]: 292 } } } } }, false],
+    ["no number", { household: { facts: { [arizona.name]: true } } }, false],
+    ["no mention", { household: { facts: { rent: 0 }, entities: { Household: { "household:1": {} } } } }, false],
+    ["no household", {}, false],
+    ["no sample", undefined, false],
+  ])("reads %s", (_, request, answered) => {
+    expect(sampleAnswers(request, arizona)).toBe(answered);
   });
 });
 

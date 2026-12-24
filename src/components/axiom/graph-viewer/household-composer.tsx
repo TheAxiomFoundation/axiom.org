@@ -78,7 +78,8 @@ export function HouseholdComposer({ fields, members, canAddPeople, running, onAd
   // all of them: no input it reads means nothing to lead with.
   const narrowing = focus && feedingCount > 0 && feedingCount < fields.length ? focus : null;
   const showAll = narrowing !== null && showAllFor === narrowing.id;
-  const shownFields = narrowing && !showAll ? fields.filter(feeds) : fields;
+  // A field with a hint is one the run waits for: never hidden.
+  const shownFields = narrowing && !showAll ? fields.filter(field => feeds(field) || field.hint) : fields;
   const byKind = new Map(collections.map(collection => [collection.entity, collection]));
   const hasPeople = fields.some(field => field.entity === "Person");
   type Entry = { id: string; label: string; entity: string; member: string | null; inputs: Field[]; onRemove?: () => void };

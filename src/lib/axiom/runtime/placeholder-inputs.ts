@@ -31,6 +31,9 @@ export const PLACEHOLDER_INPUTS: readonly PlaceholderInput[] = [
 
 type PackageInputs = { entities?: Array<{ inputs?: Array<{ name: string; default?: unknown }> }> };
 
+type Inputs = Record<string, unknown> | null;
+type SampleRequest = { household?: { facts?: Inputs; entities?: Record<string, Record<string, Inputs> | null> } };
+
 const inputsNamed = (pkg: PackageInputs | null | undefined, name: string) =>
   (pkg?.entities ?? []).flatMap((entity) => (entity.inputs ?? []).filter((input) => input.name === name));
 
@@ -43,6 +46,14 @@ export function placeholderInputsOf(
     entry.jurisdiction === program.jurisdiction &&
     entry.programId === program.programId &&
     inputsNamed(pkg, entry.name).some((input) => input.default != null));
+}
+
+/** Whether a package's sample request answers for the input itself, among its
+ *  facts or on an entity. The placeholder filled in there is no answer. */
+export function sampleAnswers(request: unknown, { name, placeholder }: PlaceholderInput): boolean {
+  const household = (request as SampleRequest | null | undefined)?.household;
+  return [household?.facts, ...Object.values(household?.entities ?? {}).flatMap((instances) => Object.values(instances ?? {}))]
+    .some((inputs) => inputs != null && Object.hasOwn(inputs, name) && typeof inputs[name] === "number" && inputs[name] !== placeholder);
 }
 
 /** Why an entry no longer fits its package, or null while it does. */

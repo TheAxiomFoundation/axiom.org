@@ -90,11 +90,18 @@ const DOC_TYPE_BLURBS: Readonly<Record<string, string>> = {
 };
 
 /** What one child of this level is, for count lines. */
-function childNoun(depth: number, sampleSegment: string | undefined): string {
+function childNoun(depth: number, sampleSegment: string | undefined, titles = false): string {
   if (sampleSegment?.startsWith("subpart")) return "subparts";
   if (depth === 1) return "collections";
-  if (depth === 2) return "titles";
+  if (depth === 2) return titles ? "titles" : "entries";
   return "sections";
+}
+
+/** Whether every row under a doc type is a Title, by its heading or number. */
+function listsTitles({ segments, nodes }: BrowsePageData): boolean {
+  const [jurisdiction, docType] = segments;
+  return nodes.every(({ label, segment }) =>
+    /^title\b/i.test(label) || topLevelLabel(jurisdiction, docType, segment) !== segment);
 }
 
 /** The numeral (or letter) that names a node in legal ordering:
@@ -354,7 +361,7 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
   const baseHref = citationHref(data.segments);
   const depth = data.segments.length;
   const isRoot = depth === 1;
-  const noun = childNoun(depth, data.nodes[0]?.segment);
+  const noun = childNoun(depth, data.nodes[0]?.segment, depth === 2 && listsTitles(data));
   const encodedCount = data.nodes.filter((n) => n.hasRuleSpec).length;
   const sourceCredit = sourceCreditForJurisdiction(data.segments[0]);
 
@@ -376,7 +383,7 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
         {data.nodes.length > 0 && !data.hasMore && data.page === 0 && (
           <p className="mt-3 font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-muted)]">
             {data.nodes.length}{" "}
-            {data.nodes.length === 1 ? noun.replace(/s$/, "") : noun}
+            {data.nodes.length === 1 ? noun.replace(/ies$/, "y").replace(/s$/, "") : noun}
             {encodedCount > 0 && (
               <>
                 {" "}· <span className="text-[var(--color-accent)]">∀</span>{" "}

@@ -47,6 +47,7 @@ import {
   fetchRootCatalog,
   fetchRootInputs,
   fetchInputMeta,
+  resultsStopBeforeBenefit,
   stopsBeforeBenefit,
   fetchProgramGraph,
   programKey,
@@ -1330,19 +1331,27 @@ export function GraphViewerApp({
         : []),
     ];
   }, [inputOutline, selectedLevers, runBrowseSearch, composeFocus]);
-  const scenarioFields = useMemo(
-    () =>
-      inputCatalog.map((input) => ({
-        name: input.name,
-        label: inputMeta.presentation?.[input.name]?.label ?? input.name,
-        category: inputMeta.presentation?.[input.name]?.category,
-        order: inputMeta.presentation?.[input.name]?.order,
-        hint: ownValue(inputMeta.placeholders, input.name) as string | undefined,
-        sample: input.sample,
-        entity: input.entity,
-      })),
-    [inputCatalog, inputMeta.presentation, inputMeta.placeholders],
-  );
+  // What a program's run waits for, by name, with what belongs there.
+  const placeholders = composeFocus ? undefined : inputMeta.placeholders;
+  const scenarioFields = useMemo(() => {
+    const catalogued = new Set(inputCatalog.map((input) => input.name));
+    return [
+      ...inputCatalog,
+      // The run waits for these answers even where no rule of the graph reads
+      // the input, so the form asks for them from the package's own list.
+      ...Object.keys(placeholders ?? {})
+        .filter((name) => !catalogued.has(name))
+        .map((name) => ({ name, sample: 0, entity: inputMeta.defaultEntities?.get(name) ?? null })),
+    ].map((input) => ({
+      name: input.name,
+      label: inputMeta.presentation?.[input.name]?.label ?? input.name,
+      category: inputMeta.presentation?.[input.name]?.category,
+      order: inputMeta.presentation?.[input.name]?.order,
+      hint: ownValue(placeholders, input.name) as string | undefined,
+      sample: input.sample,
+      entity: input.entity,
+    }));
+  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, placeholders]);
 
   const allScenarioFields = scenarioFields;
   useEffect(() => { setExplanationTrail([]); }, [composeFocus, selectedPackageKey]);
@@ -1385,7 +1394,7 @@ export function GraphViewerApp({
   }, [allScenarioFields]);
 
   // A program can start an input at a placeholder: no run goes out on it.
-  const unansweredPlaceholder = composeFocus ? null : unansweredPlaceholderMessage(inputMeta.placeholders, scenario);
+  const unansweredPlaceholder = unansweredPlaceholderMessage(placeholders, scenario);
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
@@ -3132,6 +3141,7 @@ export function GraphViewerApp({
               </button>
             </div>
             {fallbackNote}
+            {workspaceView === "run" && !composeFocus && resultsStopBeforeBenefit(runResult, baseInputMeta.benefitRule) && <p className="workspace-result-fallback" role="note">These results stop before the final benefit.</p>}
             {workspaceView !== "run" && graph && resultHeadline?.legalId && <EvidenceConflict graph={graph} run={runResult} id={resultHeadline.legalId} />}
             {workspaceView !== "run" && <div className="results-grid">
               {(() => {

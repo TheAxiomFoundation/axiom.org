@@ -1,6 +1,7 @@
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import type { RelationDecl } from "@/lib/axiom/runtime/relation-roles";
+import type { RunPayload } from "./run-request";
 import type {
   Country,
   LegalId,
@@ -217,7 +218,7 @@ export interface InputMeta {
   placeholders?: Record<string, string>;
   options?: Record<string, number[]>;
   optionLabels?: Record<string, Record<number, string>>;
-  /** The rule behind the benefit that Run shows: its legal id, or its bare
+  /** The rule behind the program's final benefit: its legal id, or its bare
    *  name where the package gives no id. */
   benefitRule?: string;
 }
@@ -243,6 +244,15 @@ export function stopsBeforeBenefit(graph: ProgramGraph, benefitRule: string | un
     ? rule.legalId === benefitRule
     : rule.legalId.split("#").pop() === benefitRule);
 }
+
+/** Whether a run's results leave out the final benefit. A run asks for the
+ *  program's default results and its graph's rules, which need not name it. */
+export function resultsStopBeforeBenefit(run: Pick<RunPayload, "outputs" | "trace">, benefitRule: string | undefined): boolean {
+  if (!benefitRule) return false;
+  const names = [BENEFIT_RESULT, benefitRule, benefitRule.split("#").pop()!];
+  return !names.some((name) => run.outputs[name] != null || run.trace.some(({ variable }) => variable === name));
+}
+
 export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
   const url = `${trimSlash(API_BASE)}/runtime/packages/${encodeURIComponent(
     program.jurisdiction,

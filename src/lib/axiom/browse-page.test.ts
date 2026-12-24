@@ -358,6 +358,13 @@ describe("getBrowsePageData", () => {
     expect(data.nodes[0]!.label).toBe(label);
   });
 
+  it("keeps the label of a section one level down, where no row is a volume", async () => {
+    const label = "26 U.S.C. § 32 Earned income";
+    loadTreeNodesMock.mockResolvedValue({ nodes: [orphan("32", label, "us/statute/26/32")], hasMore: false });
+    const data = (await getBrowsePageData(["us", "statute", "26"])) as BrowsePageData;
+    expect(data.nodes.map((row) => [row.segment, row.label])).toEqual([["32", label]]);
+  });
+
   it("keeps the word the stored data gives a chapter", async () => {
     loadTreeNodesMock.mockResolvedValue({
       nodes: [{ ...orphan("62", "Chapter 62 — Taxation of incomes", "us-ma/statute/62"), hasChildren: true }],

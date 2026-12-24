@@ -2613,6 +2613,42 @@ describe("an input the package starts at a placeholder", () => {
     expect(screen.queryByText(asked)).not.toBeInTheDocument();
   });
 
+  it("asks for it, on its own entity, where the program's graph lacks the input", async () => {
+    // As Arizona is served: 22 inputs in the graph, and the food plan amount
+    // only in the package's own list.
+    const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
+    const needed = "Answer this before you run: Thrifty Food Plan Amount For Budgetary Unit Size (the maximum monthly SNAP allotment for the household’s size).";
+    composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity: "Household" }] };
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-az", "snap")]);
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce({
+      dtypes: { payment_amount: "number", [name]: "integer" },
+      defaults: { payment_amount: 0, [name]: 292 },
+      defaultEntities: new Map([["payment_amount", "Household"], [name, "Household"]]),
+      unconfirmed: { [name]: true },
+      placeholders: { [name]: hint },
+    });
+    window.history.replaceState({}, "", "/app?program=us-az%2Fsnap&view=run");
+    const requests = stubCalculate(computed);
+    render(<GraphViewerApp />);
+    const household = within(await screen.findByRole("region", { name: "Household inputs" }));
+    expect(household.getAllByRole("spinbutton")).toHaveLength(2);
+    const field = household.getByRole<HTMLInputElement>("spinbutton", { name: /^Thrifty Food Plan Amount For Budgetary Unit Size/ });
+    expect(field).toHaveValue(null);
+    expect(field).toHaveAttribute("placeholder", "needed");
+    expect(field).toHaveAttribute("title", hint);
+    expect(document.body).not.toHaveTextContent("292");
+
+    await press("Run scenario");
+    expect((await screen.findAllByText(needed)).length).toBeGreaterThan(0);
+    expect(requests).toHaveLength(0);
+
+    fireEvent.change(field, { target: { value: "298" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    expect(requests[0]).toMatchObject({ jurisdiction: "us-az", values: { [name]: 298 } });
+    expect(screen.queryByText(needed)).not.toBeInTheDocument();
+  });
+
   it("asks again once the answer is taken out", async () => {
     const { requests, field } = await openForm();
     fireEvent.change(field, { target: { value: "298" } });
@@ -2638,12 +2674,30 @@ describe("a program graph without the final benefit rule", () => {
     await openSnap("us-ny:made/up#snap_benefit", view);
     expect(screen.getByText(line)).toBeInTheDocument();
   });
-  it("says nothing on the Run form, where the benefit is", async () => {
+  it("says nothing on the Run form", async () => {
     await openSnap("us-ny:made/up#snap_benefit", "run");
     expect(screen.queryByText(line)).not.toBeInTheDocument();
   });
   it.each([["has the rule", graph.rules[0]!.legalId], ["names no benefit rule", undefined]])("says nothing once the program %s", async (_, rule) => {
     await openSnap(rule, "map");
     expect(screen.queryByText(line)).not.toBeInTheDocument();
+  });
+
+  // A run's results can hold the benefit though the graph lacks its rule.
+  const benefit = "us-ny:made/up#snap_benefit";
+  it.each<[string, string | undefined, Record<string, number>, boolean]>([
+    ["leave the benefit out", benefit, { credit: 0 }, true],
+    ["hold it under its rule's name", benefit, { credit: 0, snap_benefit: 298 }, false],
+    ["hold it under the package's name for it", benefit, { credit: 0, snap_benefit_amount: 298 }, false],
+    ["hold it as a rule of the graph", graph.rules[0]!.legalId, { credit: 298 }, false],
+    ["come from a program that names no benefit rule", undefined, { credit: 0 }, false],
+  ])("tells on the Run view whether the results stop before the benefit: they %s", async (_, rule, outputs, stops) => {
+    const said = "These results stop before the final benefit.";
+    stubCalculate(() => Response.json({ outputs, trace: [] }));
+    await openSnap(rule, "run");
+    expect(screen.queryByText(said)).not.toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run scenario" })); });
+    await screen.findByText(/^In this run, unanswered facts/);
+    expect(screen.queryAllByText(said)).toHaveLength(stops ? 1 : 0);
   });
 });
