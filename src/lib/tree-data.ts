@@ -7,6 +7,7 @@ import {
 } from "@/lib/axiom/jurisdictions-seed";
 import { chapterlessSectionAlias } from "@/lib/axiom/citation-path-aliases";
 import { inListValue } from "@/lib/axiom/citation-path";
+import { topLevelLabel } from "@/lib/axiom/top-level-label";
 import { browseRootLevels } from "@/lib/axiom/browse-root-levels";
 
 export type NodeType =
@@ -556,11 +557,13 @@ function titleEntriesFromRootRows(
 
 function titleEntryToNode(
   entry: { segment: string; rule?: Rule },
+  jurisdiction: string,
+  docType: string,
   encodedPaths?: Set<string>
 ): TreeNode {
   return entry.rule
     ? ruleToSectionNode(entry.rule, encodedPaths)
-    : titleNode(entry.segment);
+    : titleNode(jurisdiction, docType, entry.segment);
 }
 
 function docTypeNode(segment: string): TreeNode {
@@ -587,7 +590,7 @@ export async function getTitleNodes(
 ): Promise<TreeNode[]> {
   const deterministicFallback = fallbackTitleSegments(jurisdiction, _docType);
   if (!encodedOnly && deterministicFallback.length > 0) {
-    return deterministicFallback.map((title) => titleNode(title));
+    return deterministicFallback.map((title) => titleNode(jurisdiction, _docType, title));
   }
 
   // When the encoded-only filter is on, derive the title list
@@ -605,18 +608,18 @@ export async function getTitleNodes(
     if (encoded.size === 0) return [];
     return Array.from(encoded)
       .sort(naturalCompare)
-      .map((title) => titleNode(title));
+      .map((title) => titleNode(jurisdiction, _docType, title));
   }
 
   const rootEntries = await fetchRootLevelEntries(jurisdiction, _docType);
   if (rootEntries.length > 0) {
-    return rootEntries.map((entry) => titleEntryToNode(entry, encodedPaths));
+    return rootEntries.map((entry) => titleEntryToNode(entry, jurisdiction, _docType, encodedPaths));
   }
 
   const prefixEntries = await fetchChildEntriesByCitationPrefix(
     `${jurisdiction}/${_docType}`
   );
-  return prefixEntries.map((entry) => titleEntryToNode(entry, encodedPaths));
+  return prefixEntries.map((entry) => titleEntryToNode(entry, jurisdiction, _docType, encodedPaths));
 }
 
 function fallbackTitleSegments(jurisdiction: string, docType: string): string[] {
@@ -629,10 +632,10 @@ function fallbackTitleSegments(jurisdiction: string, docType: string): string[] 
   return [];
 }
 
-function titleNode(title: string, childCount?: number): TreeNode {
+function titleNode(jurisdiction: string, docType: string, title: string, childCount?: number): TreeNode {
   return {
     segment: title,
-    label: `Title ${title}`,
+    label: /^\d/.test(title) ? topLevelLabel(jurisdiction, docType, title) : formatIdentifierSegmentLabel(title),
     hasChildren: true,
     ...(childCount !== undefined ? { childCount } : {}),
     nodeType: "title" as const,
@@ -1236,6 +1239,12 @@ function formatRuleSegmentLabel(
   previousSegment?: string,
   allSegments?: string[]
 ): string {
+  // One name for a volume, whatever format its jurisdiction uses below it.
+  if (ruleIndex === 1) {
+    const name = topLevelLabel(jurisdiction, allSegments?.[1] ?? "", segment);
+    if (name !== segment) return name;
+  }
+
   if (jurisdiction === "us-co") {
     if (ruleIndex === 0) {
       if (segment === "statute") return "Statutes";
@@ -1304,11 +1313,9 @@ function formatRuleSegmentLabel(
   }
 
   if (ruleIndex === 1) {
-    // Only numeric titles get the "Title N" prefix; identifier-style
-    // segments ("Rule 35", "he-w-700", "tax") already read as labels.
-    return isNumericDesignator(segment)
-      ? `Title ${segment}`
-      : formatIdentifierSegmentLabel(segment);
+    // Identifier-style segments ("Rule 35", "he-w-700", "tax") already
+    // read as labels.
+    return isNumericDesignator(segment) ? segment : formatIdentifierSegmentLabel(segment);
   }
 
   if (isRegulationLane) {

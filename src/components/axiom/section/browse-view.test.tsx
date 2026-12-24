@@ -263,12 +263,12 @@ describe("BrowseView", () => {
     render(
       <BrowseView
         data={makeData({
-          segments: ["us-xx"],
+          segments: ["us-de"],
           encodedEntries: [
-            entry("us-xx/regulation/26/1", "us-xx/regulation/26"),
-            entry("us-xx/statute/26/32", "us-xx/statute/26"),
+            entry("us-de/regulation/26/1", "us-de/regulation/26"),
+            entry("us-de/statute/26/32", "us-de/statute/26"),
             // Out of order on purpose: grouping is keyed, not adjacent.
-            entry("us-xx/regulation/26/2", "us-xx/regulation/26"),
+            entry("us-de/regulation/26/2", "us-de/regulation/26"),
           ],
         })}
       />
@@ -283,8 +283,20 @@ describe("BrowseView", () => {
     expect(groups[1]).toHaveTextContent(/^statuteTitle 26/);
     expect(screen.getByText("§ 32").closest("a")).toHaveAttribute(
       "href",
-      "/us-xx/statute/26/32"
+      "/us-de/statute/26/32"
     );
+  });
+
+  it.each([
+    ["us", "7", "Title 7"],
+    ["us-ma", "62", "62"],
+    ["us-co", "39", "Title 39"],
+  ])("names a volume stored without a heading as the law does: %s/statute/%s", (jurisdiction, segment, label) => {
+    const node = { segment, label: segment, hasChildren: true, nodeType: "title" as const };
+    render(<BrowseView data={makeData({ segments: [jurisdiction, "statute"], nodes: [node] })} />);
+    const link = screen.getByTestId("browse-list").querySelector("a")!;
+    expect(link).toHaveTextContent(label);
+    if (label === segment) expect(link).not.toHaveTextContent("Title");
   });
 
   it("cites UK and Canadian paths the way a reader would", () => {
