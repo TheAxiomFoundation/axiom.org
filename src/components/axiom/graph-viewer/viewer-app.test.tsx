@@ -2809,7 +2809,9 @@ it("keeps the second file's default when the first file's inputs read fails afte
   fireEvent.click(await screen.findByRole("button", { name: "Run" }));
   expect(await runButton()).toBeEnabled();
   await openAnother(secondFile, withSample(7.25));
-  await settle();
+  // The canvas exists once Graph has been opened.
+  openView("Graph");
+  await screen.findByTestId("canvas-defaults");
   const shown = { run: "4", relationships: "4", canvas: { payment_amount: 4 } };
   expect(await shownDefaults()).toEqual(shown);
   await act(async () => inputs.reject(new Error("inputs request failed")));
