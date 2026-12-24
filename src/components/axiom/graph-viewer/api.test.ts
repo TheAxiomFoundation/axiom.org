@@ -5,6 +5,7 @@ import {
   UNAVAILABLE_MESSAGE,
   fetchAllPrograms,
   fetchComposedGraph,
+  fetchInputMeta,
   fetchProgramGraph,
   fetchRootCatalog,
   fetchRootInputs,
@@ -141,5 +142,17 @@ describe("failed requests are typed, and never carry the response body", () => {
       message: "This could not be shown. Please try again.",
       reference: null,
     });
+  });
+});
+
+describe("fetchInputMeta's default owners (#441)", () => {
+  it("names the one entity that declares an input, and none for a shared name", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: { entities: [
+      { entity: "TaxUnit", inputs: [{ name: "rate", dtype: "decimal", default: 1 }] },
+      { entity: "Person", inputs: [{ name: "rate", dtype: "decimal", default: 2 }, { name: "constructor", dtype: "integer", default: 3 }] },
+    ] } } })));
+    const program = { jurisdiction: "us", programId: "made-up" } as Parameters<typeof fetchInputMeta>[0];
+    const { defaultEntities } = await fetchInputMeta(program);
+    expect([...defaultEntities!]).toEqual([["rate", null], ["constructor", "Person"]]);
   });
 });
