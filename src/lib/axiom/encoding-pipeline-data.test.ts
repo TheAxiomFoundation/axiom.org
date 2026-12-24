@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getPipelineAttempts } from "./encoding-pipeline-data";
 import { pipelineAttempt } from "@/test/pipeline-attempt";
+import { resetOpsLive } from "./ops-live";
 
 function jsonResponse(value: unknown, status = 200): Response {
   return { ok: status < 400, status, json: async () => value } as Response;
@@ -67,7 +68,11 @@ describe("getPipelineAttempts", () => {
     expect(failed.available).toBe(false);
     expect(failed.error).toMatch(/500/);
 
+    // A gateway error means the database did not answer: the next reads skip it.
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({}, 503)));
+    expect((await getPipelineAttempts()).error).toMatch(/^live database not reachable: Supabase returned 503/);
+    resetOpsLive();
     vi.stubGlobal("fetch", vi.fn(async () => { throw "offline"; }));
-    expect((await getPipelineAttempts()).error).toBe("offline");
+    expect((await getPipelineAttempts()).error).toBe("live database not reachable: offline for encodings.pipeline_attempts");
   });
 });

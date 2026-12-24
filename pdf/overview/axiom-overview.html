@@ -125,7 +125,7 @@
   <div class="masthead">
     <img src="axiom-full-w350-gradient.svg" class="logo" alt="Axiom Foundation">
     <div class="kicker">
-      Organization overview<br>October 2026
+      Organization overview<br>December 2026
     </div>
   </div>
 
@@ -136,14 +136,17 @@
   <h2>What we do</h2>
 
   <ol class="steps">
-    <li><strong>Encode &mdash; we turn the law into software.</strong> An encoder pipeline reads a statute and drafts its encoding in RuleSpec. Every value cites its authority, every clause carries its effective dates, and each decision is recorded alongside the source text.</li>
-    <li><strong>Verify &mdash; a deterministic gauntlet decides what ships.</strong> Every draft must compile and pass its test suite to merge, and oracles cross-check results against external engines &mdash; so the model that wrote the rules never grades its own work.</li>
+    <li><strong>Encode &mdash; we turn the law into software.</strong> An encoder pipeline reads a statute and drafts its encoding in RuleSpec. Every value cites its authority, every clause carries its effective dates, and each encoding the encoder applies has a signed manifest naming its source citation and model.</li>
+    <li><strong>Verify &mdash; a deterministic gauntlet decides what ships.</strong> A draft must compile and pass its tests to merge, unless its module sits on a public waiver list, which covered 23,735 of our 36,004 US rules on December 14, 2026 (rulespec-us 309e9d9). We publish comparisons with other calculators.</li>
     <li><strong>Publish &mdash; we put the whole chain in public.</strong> The Axiom App holds the source document, the encoding, the validation record, and the computation graph in one place, openly licensed &mdash; so a claim about what a rule computes is something you can check.</li>
   </ol>
 
-  <!-- Licences verified against the repos, not paraphrased: rulespec-* carry
-       CC BY 4.0, the engine / encoder / oracles carry MIT. -->
-  <p class="fineprint">Encodings are published under CC BY 4.0 and the code under MIT &mdash; free to use, modify, and redistribute, with attribution.</p>
+  <!-- Same claim as /overview (LICENSE_LINKS in overview-content.ts records
+       the check): rulespec-* carry CC0 1.0 since 2026-11-25, the engine /
+       encoder / oracles / site carry MIT. It names those four because each
+       rulespec repo's incidental tooling stays Apache-2.0. The MIT-conditions
+       clause on /overview doesn't fit this one line, so it stays on the page. -->
+  <p class="fineprint">We dedicate encodings to the public domain under CC0 1.0 and release the engine, encoder, oracles, and site under MIT.</p>
 
   <h2>What we enable</h2>
 
@@ -159,7 +162,7 @@
       </tr>
       <tr>
         <td>Research</td>
-        <td><strong>A citable, executable corpus of law</strong> &mdash; effective-dated encodings cross-checked against external engines, and a computation graph that is analyzable data.</td>
+        <td><strong>A citable, executable corpus of law</strong> &mdash; effective-dated encodings cross-checked against other calculators, and a computation graph that is analyzable data.</td>
       </tr>
       <tr>
         <td>Builders</td>

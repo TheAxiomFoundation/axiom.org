@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { Activity, ArrowDownToLine, ListOrdered } from "lucide-react";
+import { Activity, ChevronRight } from "lucide-react";
 import styles from "./ops-dashboard.module.css";
 import type {
   CorpusStatusArtifact,
@@ -13,28 +13,29 @@ import {
   corpusLookupPathsForCitation,
   corpusPathForDocumentKey,
   corpusPathsForCitation,
+  deepestLabelForCitation,
+  documentIdentifier,
   documentKeyFromCitation,
+  meaningfulLabelAt,
+  normalizeCitation,
   parseCitation,
+  sectionLabelForCitation,
   sectionWithinDocument,
 } from "@/lib/axiom/ops-citations";
+
+export { documentIdentifier };
 import {
   EXTRA_JURISDICTION_LABELS,
   JURISDICTIONS_SEED,
 } from "@/lib/axiom/jurisdictions-seed";
-import type { EncodingQueueSummary } from "@/lib/axiom/encoding-queues";
-import type { RecentCorpusScope } from "@/lib/corpus-status";
+import { ageLabel } from "@/lib/axiom/encoding-pipeline";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { opsHref, sharedOpsParams } from "@/lib/axiom/ops-href";
 import {
   composeGraphViewerUrl,
   graphFocusForCitationPath,
 } from "@/lib/axiom/runtime/graph-links";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import {
   Table,
   TableBody,
@@ -43,8 +44,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { OutageNote } from "@/components/unavailable/outage-note";
 
 const POLL_INTERVAL_MS = 30_000;
+const RETURN_REFRESH_GAP_MS = 5_000;
 const CLOCK_TICK_MS = 15_000;
 /** A running row whose heartbeat is older than this means the encoder died. */
 const STALE_HEARTBEAT_MS = 2 * 60 * 1000;
@@ -55,11 +58,57 @@ const LEDGER_DOCUMENT_LIMIT = 10;
 interface OpsDashboardProps {
   initialStatus: EncodingOpsStatus | null;
   encodingError: string | null;
-  queues: EncodingQueueSummary[];
-  recentScopes: RecentCorpusScope[];
-  /** The end-to-end pipeline section, rendered server-side by the page. */
-  pipeline?: ReactNode;
+  /** A ledger of every run, in place of the one built from encoder records. */
+  ledger?: ReactNode;
+  /** The open tab's body when it is not "now", rendered server-side by the page. */
+  panel?: ReactNode;
+  /** The open tab (?tab=line or programs); "now" otherwise. */
+  initialTab?: OpsTab;
+  /** The parameters every tab link carries (the jurisdiction scope, the window). */
+  shared?: Record<string, string>;
+  /**
+   * Dispatched runs that have not finished, from the pipeline index: the
+   * fleet box shows a run only once its encoder starts, so these say what
+   * waits for approval or is still in setup.
+   */
+  starting?: StartingRuns;
+  /** One meta line when the tab shows a saved copy because the database did not answer. */
+  dataNote?: string | null;
 }
+
+/** Unfinished dispatches as the pipeline index last read them. */
+export interface StartingRuns {
+  runs: Array<{
+    citation: string;
+    /** GitHub's run status: `waiting` holds for the signing approval, `queued` for a runner. */
+    status?: string;
+    dispatchedAt?: string;
+    dispatchedBy?: string | null;
+    runUrl?: string;
+  }>;
+  /** When the collector read them. */
+  collectedAt: string | null;
+}
+
+/**
+ * The three tabs: what runs now and next; where cases wait, fail or loop;
+ * and the programs the line works toward.
+ */
+export type OpsTab = "now" | "line" | "programs";
+
+export const OPS_TABS: OpsTab[] = ["now", "line", "programs"];
+
+const TAB_LABELS: Record<OpsTab, string> = {
+  now: "Running now",
+  line: "Pipeline",
+  programs: "Program coverage",
+};
+
+const TAB_HINTS: Record<OpsTab, string> = {
+  now: "What the encoders run now, and what is queued next",
+  line: "Where encodings wait, fail or loop, station by station",
+  programs: "How much of each program's law is encoded, and the waivers",
+};
 
 type LiveRunState = "running" | "stale" | "finished" | "expired";
 
@@ -211,17 +260,29 @@ export function groupRunsByDocument(
 export function OpsDashboard({
   initialStatus,
   encodingError,
-  queues,
-  recentScopes,
-  pipeline,
+  ledger,
+  panel,
+  initialTab = "now",
+  shared = {},
+  starting,
+  dataNote = null,
 }: OpsDashboardProps) {
+  const searchParams = useSearchParams();
   const [status, setStatus] = useState(initialStatus);
+  // One tab at a time, each its own page load: a tab reads only its own data.
+  const tab: OpsTab = OPS_TABS.includes(initialTab) ? initialTab : "now";
   const [nowMs, setNowMs] = useState<number | null>(null);
 
   useEffect(() => {
     setNowMs(Date.now());
+    // Only the "now" tab shows the fleet; the others need no poll.
+    if (tab !== "now") return;
     const clock = setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
-    const poll = setInterval(async () => {
+    // The server rendered this data just now; a quick first return to the
+    // tab does not need to fetch it again.
+    let lastRefreshMs = Date.now();
+    const refresh = async () => {
+      lastRefreshMs = Date.now();
       try {
         const response = await fetch("/api/ops/encoding");
         if (!response.ok) return;
@@ -231,12 +292,31 @@ export function OpsDashboard({
       } catch {
         // Keep showing the last good payload; the next poll retries.
       }
-    }, POLL_INTERVAL_MS);
+    };
+    // Every poll reads Supabase and asks the serving API about graph
+    // availability, so a tab left open in the background keeps spending
+    // both. Poll only while someone can see the page; on return, catch up
+    // at once (unless a refresh just happened) and restart the interval so
+    // the next scheduled poll does not follow straight after.
+    const schedule = () =>
+      setInterval(() => {
+        if (document.visibilityState === "hidden") return;
+        void refresh();
+      }, POLL_INTERVAL_MS);
+    let poll = schedule();
+    const onVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      clearInterval(poll);
+      poll = schedule();
+      if (Date.now() - lastRefreshMs >= RETURN_REFRESH_GAP_MS) void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       clearInterval(clock);
       clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [tab]);
 
   // Before the first client tick, measure "ago" against the payload's own
   // refresh stamp so server and client render identical text.
@@ -263,211 +343,131 @@ export function OpsDashboard({
           <h1 className="heading-section text-[var(--color-ink)]">
             Encoding operations
           </h1>
-          <p className="mt-3 max-w-[640px] text-sm md:text-base text-[var(--color-ink-secondary)]">
-            From source law to executable rules. Follow the fleet, explore
-            recent encodings, and see what’s next.
-          </p>
         </header>
 
+        <nav className={styles.tabs} aria-label="Operations">
+          {OPS_TABS.map((value) => (
+            // Soft navigation: only the tab's panel loads. The links read the
+            // live address, since the ledger's jurisdiction switch changes it in place.
+            <Link
+              key={value}
+              id={`ops-tab-${value}`}
+              href={opsHref(searchParams ? sharedOpsParams(Object.fromEntries(searchParams)) : shared, value)}
+              aria-current={tab === value ? "page" : undefined}
+              title={TAB_HINTS[value]}
+            >
+              {TAB_LABELS[value]}
+            </Link>
+          ))}
+        </nav>
+
+        {dataNote ? <p className={styles.dataNote}>{dataNote}</p> : null}
+
+        {tab === "now" ? (
+          <>
         <DocketBand
           status={status}
           error={encodingError}
           referenceMs={referenceMs}
           labels={labels}
+          starting={starting}
         />
 
-        <div
-          className={
-            queues.length || recentScopes.length
-              ? styles.workspace
-              : styles.ledgerOnly
-          }
-        >
-          <LatestEncodings
-            documents={documents}
-            referenceMs={referenceMs}
-            labels={labels}
-          />
-          {(queues.length > 0 || recentScopes.length > 0) && (
-            <aside className={styles.sidebar} aria-label="Corpus pipeline">
-              <QueuedWork queues={queues} />
-              <RecentlyIngested
-                scopes={recentScopes}
-                referenceMs={referenceMs}
-              />
-            </aside>
+        <div id="ops-panel-now" aria-labelledby="ops-tab-now" className={styles.ledgerOnly}>
+          {ledger ?? (
+            <LatestEncodings
+              documents={documents}
+              referenceMs={referenceMs}
+              labels={labels}
+            />
           )}
         </div>
-
-        {pipeline}
-      </div>
-    </div>
-  );
-}
-
-/* ── Recently ingested: what just entered the corpus ── */
-
-function RecentlyIngested({
-  scopes,
-  referenceMs,
-}: {
-  scopes: RecentCorpusScope[];
-  referenceMs: number;
-}) {
-  if (scopes.length === 0) return null;
-  return (
-    <Card className={styles.supportCard}>
-      <CardHeader className="border-b [.border-b]:pb-4">
-        <CardTitle>
-          <h2 className={styles.cardTitle}>
-            <ArrowDownToLine size={17} aria-hidden />
-            Recently ingested
-          </h2>
-        </CardTitle>
-        <CardDescription>
-          The newest additions to the signed corpus release.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <ul className="divide-y divide-border">
-          {scopes.map((scope) => (
-            <li
-              key={`${scope.jurisdiction}/${scope.document_class}/${scope.version}`}
-              className="flex items-baseline justify-between gap-4 py-2.5 first:pt-0 last:pb-0"
-            >
-              <div className="min-w-0">
-                <p className="text-sm text-foreground">
-                  <span className="font-medium">
-                    {JURISDICTION_NAMES[scope.jurisdiction] ??
-                      scope.jurisdiction}
-                  </span>{" "}
-                  <span className="text-muted-foreground">
-                    {pluralizeDocumentClass(scope.document_class)}
-                  </span>
-                </p>
-                <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-                  {scope.version}
-                </p>
-              </div>
-              <p className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
-                {scope.synced_at
-                  ? relativeTime(scope.synced_at, referenceMs)
-                  : "—"}
-              </p>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
-  );
-}
-
-function pluralizeDocumentClass(documentClass: string): string {
-  if (documentClass === "guidance" || documentClass === "rulemaking") {
-    return documentClass;
-  }
-  if (documentClass.endsWith("y")) return `${documentClass.slice(0, -1)}ies`;
-  return `${documentClass}s`;
-}
-
-/* ── Queued work: what the fleet will encode next ── */
-
-function QueuedWork({ queues }: { queues: EncodingQueueSummary[] }) {
-  if (queues.length === 0) return null;
-  const hasDispatcher = queues.some((queue) => queue.kind === "dispatcher");
-  return (
-    <Card className={styles.supportCard}>
-      <CardHeader className="border-b [.border-b]:pb-4">
-        <CardTitle>
-          <h2 className={styles.cardTitle}>
-            <ListOrdered size={17} aria-hidden />
-            Queued work
-          </h2>
-        </CardTitle>
-        <CardDescription>
-          Durable encoding queues awaiting dispatch.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-6">
-        {queues.map((queue) => (
-          <QueueRow
-            key={queue.queueId}
-            queue={queue}
-            superseded={hasDispatcher && queue.kind === "legacy"}
-          />
-        ))}
-      </CardContent>
-    </Card>
-  );
-}
-
-function QueueRow({
-  queue,
-  superseded = false,
-}: {
-  queue: EncodingQueueSummary;
-  superseded?: boolean;
-}) {
-  const dispositioned = queue.total - queue.pending;
-  const fraction = queue.total > 0 ? dispositioned / queue.total : 0;
-  const dispositionLine = Object.entries(queue.dispositionCounts)
-    .sort((a, b) => b[1] - a[1])
-    .map(([status, count]) => `${count.toLocaleString("en-US")} ${status}`)
-    .join(" · ");
-
-  return (
-    <div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h3 className="font-mono text-sm text-foreground break-all">
-          {queue.queueId}
-          {superseded && (
-            <span className="ml-2 font-sans text-xs text-muted-foreground">
-              earlier inventory, replaced by the dispatcher
-            </span>
-          )}
-        </h3>
-        <p className="text-xs tabular-nums text-muted-foreground">
-          {dispositioned.toLocaleString("en-US")} of{" "}
-          {queue.total.toLocaleString("en-US")} dispositioned
-          {queue.jurisdictionCount > 1 &&
-            ` · ${queue.jurisdictionCount} jurisdictions`}
-        </p>
-      </div>
-      {queue.description && (
-        <p className="mt-1 text-xs text-muted-foreground max-w-[72ch]">
-          {queue.description}
-        </p>
-      )}
-      <Progress
-        value={Math.max(fraction > 0 ? 1 : 0, Math.round(fraction * 100))}
-        aria-label={`${queue.queueId}: ${dispositioned} of ${queue.total} items dispositioned`}
-        className="mt-3"
-      />
-      <p className="mt-2 text-xs text-muted-foreground">
-        {dispositionLine || `${queue.pending.toLocaleString("en-US")} pending`}
-        {queue.pauseReason && (
-          <span className="text-[var(--color-warning)]">
-            {" "}
-            · paused — {queue.pauseReason.replace(/\.$/, "")}
-          </span>
+          </>
+        ) : (
+          <div id={`ops-panel-${tab}`} aria-labelledby={`ops-tab-${tab}`}>
+            {panel}
+          </div>
         )}
-      </p>
+      </div>
     </div>
   );
 }
 
 /* ── The docket: what's encoding right now ── */
 
+/** Where an unfinished dispatch waits, from GitHub's run status. */
+export const WAITING_STAGES: Record<string, string> = {
+  waiting: "Signing approval",
+  queued: "GitHub queue",
+};
+const STARTING_STAGE = "Setup or encoding";
+
+/**
+ * Unfinished dispatches the fleet box does not show yet: every one the
+ * index holds, less those whose citation an encoder is running now, longest
+ * waiting first.
+ */
+export function waitingRuns(
+  starting: StartingRuns | undefined,
+  running: Array<Pick<LiveEncodingRun, "citation">>,
+): Array<StartingRuns["runs"][number] & { stage: string }> {
+  if (!starting) return [];
+  const encoding = new Set(running.map((run) => normalizeCitation(run.citation)));
+  return starting.runs
+    .filter((run) => !encoding.has(normalizeCitation(run.citation)))
+    .map((run) => ({ ...run, stage: WAITING_STAGES[run.status ?? ""] ?? STARTING_STAGE }))
+    .sort((a, b) => (a.dispatchedAt ?? "").localeCompare(b.dispatchedAt ?? ""));
+}
+
+function WaitingList({
+  starting,
+  running,
+  referenceMs,
+}: {
+  starting?: StartingRuns;
+  running: Array<Pick<LiveEncodingRun, "citation">>;
+  referenceMs: number;
+}) {
+  const runs = waitingRuns(starting, running);
+  if (!runs.length) return null;
+  return (
+    <section aria-label="Waiting runs" className="mt-6 border-t border-[rgba(231,229,228,0.12)] pt-5">
+      <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--color-code-comment)]">
+        Waiting · {runs.length} run{runs.length === 1 ? "" : "s"}
+        {starting?.collectedAt ? ` · as of ${relativeTime(starting.collectedAt, referenceMs)}` : ""}
+      </p>
+      <ul className="mt-3 grid gap-2">
+        {runs.map((run, i) => (
+          <li key={`${run.citation}-${run.dispatchedAt ?? i}`} className={styles.waitingRow}>
+            <span className={styles.waitingStage}>{run.stage}</span>
+            <span className={styles.waitingAge}>{run.dispatchedAt ? ageLabel(run.dispatchedAt, referenceMs) : ""}</span>
+            {run.runUrl ? (
+              <a href={run.runUrl} target="_blank" rel="noreferrer" className={styles.waitingCitation}>
+                {run.citation}
+              </a>
+            ) : (
+              <span className={styles.waitingCitation}>{run.citation}</span>
+            )}
+            <span className={styles.waitingBy}>{run.dispatchedBy ? `by ${run.dispatchedBy}` : ""}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function DocketBand({
   status,
   error,
   referenceMs,
   labels,
+  starting,
 }: {
   status: EncodingOpsStatus | null;
   error: string | null;
   referenceMs: number;
   labels: Record<string, string>;
+  starting?: StartingRuns;
 }) {
   const liveRuns = status?.live_runs ?? [];
   const running = liveRuns.filter(
@@ -512,12 +512,20 @@ function DocketBand({
           <Activity size={15} aria-hidden />
           Fleet activity
         </span>
+        {/* The board reads only synced telemetry (live_encoding_runs, encoding_runs).
+            axiom-encode's `encode --no-sync` writes neither (cli.py at c8e2f8097:
+            LiveRunTelemetry enabled only when args.sync, and the encoding_runs
+            sync is called only then). A local batch reaches encoding_runs only
+            when its finished run folder is synced afterwards
+            (`python -m axiom_encode.local_run_sync`, data_source local_batch):
+            never while it runs. */}
+        <span>Synced runs only; a local --no-sync batch shows after its folder is synced, never while it runs.</span>
       </div>
       {status == null ? (
-        <p className="font-mono text-sm text-[var(--color-code-comment)]">
-          Encoding telemetry is unavailable{error ? ` — ${error}` : ""}. The
-          board recovers on the next refresh.
-        </p>
+        <OutageNote
+          className="font-mono text-sm text-[var(--color-code-comment)]"
+          error={error}
+        />
       ) : running.length > 0 ? (
         <>
           <DocketHeader
@@ -580,13 +588,13 @@ function DocketBand({
                 surface="dark"
               />
               <p className="mt-2 font-mono text-xs text-[var(--color-code-comment)]">
-                {newestLive.status === "failed" ? "in progress" : "completed"}
+                {liveOutcome(newestLive)}
               </p>
             </div>
           ) : lastRun?.citation ? (
             <div className="mt-5">
               <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--color-code-comment)]">
-                Last encode · {relativeTime(lastRun.timestamp, referenceMs)}
+                Last encode{lastRun.data_source === "local_batch" ? " (local batch)" : ""} · {relativeTime(lastRun.timestamp, referenceMs)}
               </p>
               <p className="mt-2 font-mono text-base md:text-xl leading-snug">
                 <Citation citation={lastRun.citation} surface="dark" />
@@ -607,6 +615,8 @@ function DocketBand({
           )}
         </>
       )}
+
+      <WaitingList starting={starting} running={running} referenceMs={referenceMs} />
 
       {stale.length > 0 && (
         <ul className="mt-6 space-y-4 border-t border-[rgba(231,229,228,0.12)] pt-5">
@@ -634,18 +644,28 @@ function DocketBand({
 function DocketHeader({
   dotClass,
   label,
+  note,
 }: {
   dotClass: string;
   label: string;
+  /** A line under the label: the runs not on the board yet. */
+  note?: string | null;
 }) {
   return (
-    <p className="flex items-center gap-2.5 font-mono text-xs uppercase tracking-wider">
-      <span
-        aria-hidden
-        className={`inline-block h-2 w-2 rounded-full ${dotClass}`}
-      />
-      {label}
-    </p>
+    <>
+      <p className="flex items-center gap-2.5 font-mono text-xs uppercase tracking-wider">
+        <span
+          aria-hidden
+          className={`inline-block h-2 w-2 rounded-full ${dotClass}`}
+        />
+        {label}
+      </p>
+      {note && (
+        <p className="mt-2 font-mono text-xs text-[var(--color-code-comment)]">
+          {note}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -683,6 +703,16 @@ function LiveRunEntry({
   );
 }
 
+/**
+ * How a finished live run ended: "completed", or "failed" (with its attempt
+ * count past the first). A failed run is over: the targeted dispatcher stops
+ * at its attempt budget, so nothing is still retrying it.
+ */
+function liveOutcome(run: LiveEncodingRun): string {
+  if (run.status !== "failed") return run.status === "completed" ? "completed" : run.status;
+  return run.attempt && run.attempt > 1 ? `failed after ${run.attempt} attempts` : "failed";
+}
+
 function FinishedRunEntry({
   run,
   referenceMs,
@@ -711,7 +741,7 @@ function FinishedRunEntry({
             : "text-[var(--color-code-comment)]"
         }`}
       >
-        {failed ? "in progress · last attempt" : "completed"}{" "}
+        {liveOutcome(run)}{" "}
         {relativeTime(run.finished_at ?? run.last_heartbeat_at, referenceMs)}
       </p>
     </li>
@@ -731,50 +761,6 @@ const JURISDICTION_NAMES: Record<string, string> = {
   dk: "Denmark",
   de: "Germany",
 };
-
-/**
- * The label at one lookup path, unless it merely echoes the path's own
- * designator ("105-153.7" labeled "105-153.7") — those add nothing, so the
- * caller keeps walking toward an ancestor with a real name.
- */
-function meaningfulLabelAt(
-  paths: string[],
-  index: number,
-  labels: Record<string, string>,
-): string | null {
-  const label = labels[paths[index]];
-  if (!label) return null;
-  const segment = paths[index].split("/").pop() ?? "";
-  return label.trim().toLowerCase() === segment.toLowerCase() ? null : label;
-}
-
-/** Deepest meaningfully-named node, the document itself included. */
-function deepestLabelForCitation(
-  citation: string | null,
-  labels: Record<string, string>,
-): string | null {
-  if (!citation) return null;
-  const paths = corpusLookupPathsForCitation(citation);
-  for (let i = paths.length - 1; i >= 0; i--) {
-    const label = meaningfulLabelAt(paths, i, labels);
-    if (label) return label;
-  }
-  return null;
-}
-
-/** Deepest meaningfully-named node below the document itself. */
-function sectionLabelForCitation(
-  citation: string | null,
-  labels: Record<string, string>,
-): string | null {
-  if (!citation) return null;
-  const paths = corpusLookupPathsForCitation(citation);
-  for (let i = paths.length - 1; i >= 1; i--) {
-    const label = meaningfulLabelAt(paths, i, labels);
-    if (label) return label;
-  }
-  return null;
-}
 
 function jurisdictionName(citation: string | null): string | null {
   if (!citation) return null;
@@ -1079,22 +1065,6 @@ function DocumentRows({
       ))}
     </>
   );
-}
-
-/** A readable identifier, never an invented title, while metadata is absent. */
-export function documentIdentifier(key: string): string {
-  const { scope, segments } = parseCitation(key);
-  if (!scope || segments.length < 2) return key;
-  return segments
-    .slice(1)
-    .map((segment) => {
-      // Preserve identifiers and their punctuation; only make short code tokens
-      // readable as acronyms. No jurisdiction- or document-specific names.
-      return segment.replace(/[a-z]+/gi, (token) =>
-        token.length <= 4 ? token.toUpperCase() : token,
-      );
-    })
-    .join(" · ");
 }
 
 /** Only the document's own metadata can supply its title. */

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RefreshingUnavailable } from "@/components/unavailable/refreshing-unavailable";
 import type { BrowsePageData, EncodedEntry } from "@/lib/axiom/browse-page";
 import { TrackView } from "@/components/axiom/track-view";
 import { baseDirection } from "@/lib/axiom/text-direction";
@@ -57,33 +58,17 @@ function Breadcrumbs({ data }: { data: BrowsePageData }) {
 /** Transient-failure state: the URL is valid; the navigation index
  *  didn't answer in time. Distinct from notFound so crawlers and
  *  users never see a valid level as nonexistent. */
-export function BrowseUnavailable({ path }: { path: string }) {
+export function BrowseUnavailable({
+  path,
+}: {
+  path: string;
+  /** No longer changes the screen (one wording everywhere); kept so
+   *  callers that pass it still compile. */
+  known?: boolean;
+}) {
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 pt-24 pb-16">
-      <div
-        data-testid="browse-unavailable"
-        className="rounded-md border border-[var(--color-rule)] bg-[var(--color-paper-elevated)] p-8 text-center"
-      >
-        <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-muted)]">
-          {path}
-        </p>
-        <p
-          className="mt-3 text-base text-[var(--color-ink)]"
-          style={{ fontFamily: "var(--f-serif)" }}
-        >
-          Navigation data is temporarily unavailable
-        </p>
-        <p className="mt-2 text-sm text-[var(--color-ink-muted)] leading-relaxed">
-          The index didn't answer in time — this level exists, the
-          backend hiccupped.
-        </p>
-        <a
-          href={`/${path}`}
-          className="mt-5 inline-block rounded border border-[var(--color-rule)] px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-secondary)] no-underline hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition-colors"
-        >
-          reload
-        </a>
-      </div>
+    <div data-testid="browse-unavailable" data-path={path}>
+      <RefreshingUnavailable subject={path} />
     </div>
   );
 }

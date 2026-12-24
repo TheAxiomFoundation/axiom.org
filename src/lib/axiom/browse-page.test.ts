@@ -53,6 +53,7 @@ function encodedCountRows(result: { data: unknown; error: unknown }) {
 }
 
 import {
+  browsePageHref,
   browseTitle,
   ENCODED_LIST_MAX,
   getBrowsePageData,
@@ -134,6 +135,306 @@ describe("getBrowsePageData", () => {
   it("reports backend failures as unavailable, not nonexistence", async () => {
     loadTreeNodesMock.mockRejectedValue(new Error("db down"));
     expect(await getBrowsePageData(["us"])).toBe("unavailable");
+  });
+
+  describe("past the last page", () => {
+    const section = (segment: string, prefix = "us/statute/26") => ({
+      segment,
+      label: `Section ${segment}`,
+      hasChildren: false,
+      nodeType: "section",
+      rule: { citation_path: `${prefix}/${segment}` },
+    });
+    // Ingestion plumbing the browse page never lists.
+    const plumbing = {
+      segment: "release-scope-us-statute-2026-05-10",
+      label: "release scope us statute 2026 05 10",
+      hasChildren: false,
+      nodeType: "section",
+      rule: { citation_path: "us/statute/26/release-scope-us-statute-2026-05-10" },
+    };
+    const listing = (nodes: object[]) => ({ nodes, hasMore: false });
+    const pastEnd = (lastPage: number) => ({ nodes: [], hasMore: false, lastPage });
+    /** The loader's answer for each page; any other page fails. */
+    const pages = (answers: Record<number, object>) =>
+      loadTreeNodesMock.mockImplementation(async ({ page }: { page: number }) => {
+        if (!(page in answers)) throw new Error(`page ${page} read`);
+        return answers[page];
+      });
+    const pagesRead = () =>
+      loadTreeNodesMock.mock.calls.map(([params]) => params.page);
+
+    it("hands a page past the end its last page, not an empty level", async () => {
+      pages({ 7: pastEnd(2), 2: listing([section("201")]) });
+
+      expect(await getBrowsePageData(["us", "statute", "26"], 7)).toEqual({
+        lastPage: 2,
+      });
+      expect(pagesRead()).toEqual([7, 2]);
+      // Nothing else is read for a page the route sends elsewhere.
+      expect(encodingsFromMock).not.toHaveBeenCalled();
+    });
+
+    it("steps back past a last page the browse filters empty", async () => {
+      // 101 children: page 1 holds only the 101st, and it is plumbing.
+      pages({ 2: pastEnd(1), 1: listing([plumbing]) });
+
+      expect(await getBrowsePageData(["us", "statute", "26"], 2)).toEqual({
+        lastPage: 0,
+      });
+      // Page 0 of a browse level always renders, so it needs no check.
+      expect(pagesRead()).toEqual([2, 1]);
+    });
+
+    it("stops at the nearest earlier page that lists a child", async () => {
+      pages({
+        5: pastEnd(3),
+        3: listing([plumbing]),
+        2: listing([]),
+        1: listing([section("101")]),
+      });
+
+      expect(await getBrowsePageData(["us", "statute", "26"], 5)).toEqual({
+        lastPage: 1,
+      });
+      expect(pagesRead()).toEqual([5, 3, 2, 1]);
+    });
+
+    it("checks three pages at most, then sends the reader to page 0", async () => {
+      // Page 5 is unread, so the redirect never names it.
+      pages({ 9: pastEnd(8), 8: listing([]), 7: listing([]), 6: listing([]) });
+
+      expect(await getBrowsePageData(["us", "statute", "26"], 9)).toEqual({
+        lastPage: 0,
+      });
+      expect(pagesRead()).toEqual([9, 8, 7, 6]);
+    });
+
+    it("leaves a page it cannot check to answer for itself", async () => {
+      pages({ 4: pastEnd(2) });
+
+      expect(await getBrowsePageData(["us", "statute", "26"], 4)).toEqual({
+        lastPage: 2,
+      });
+      expect(pagesRead()).toEqual([4, 2]);
+    });
+
+    it("follows a level that shrank again between reads", async () => {
+      pages({ 6: pastEnd(4), 4: pastEnd(1), 1: listing([section("101")]) });
+
+      expect(await getBrowsePageData(["us", "statute", "26"], 6)).toEqual({
+        lastPage: 1,
+      });
+      expect(pagesRead()).toEqual([6, 4, 1]);
+    });
+
+    describe("below title level", () => {
+      const part = ["us", "regulation", "7", "273"];
+
+      it("sends a container to a page 0 that lists a child", async () => {
+        pages({
+          3: pastEnd(0),
+          0: listing([section("1", "us/regulation/7/273")]),
+        });
+
+        expect(await getBrowsePageData(part, 3, { allowDeep: true })).toEqual({
+          lastPage: 0,
+        });
+        expect(pagesRead()).toEqual([3, 0]);
+      });
+
+      it("answers as page 0 does when page 0 lists nothing", async () => {
+        // The route then falls through to the reader, as it does at page 0.
+        pages({ 3: pastEnd(0), 0: listing([plumbing]) });
+
+        const data = await getBrowsePageData(part, 3, { allowDeep: true });
+        expect(data).toMatchObject({ nodes: [], page: 0 });
+        expect(data).not.toHaveProperty("lastPage");
+      });
+
+      it("sends a container to the last page that lists a child", async () => {
+        const child = section("201", "us/regulation/7/273");
+        pages({ 4: pastEnd(2), 2: listing([child]) });
+
+        expect(await getBrowsePageData(part, 4, { allowDeep: true })).toEqual({
+          lastPage: 2,
+        });
+        expect(pagesRead()).toEqual([4, 2]);
+      });
+
+      it("checks page 0 once more when three later pages list nothing", async () => {
+        // 501 children whose pages 1 to 5 hold only rows the browse drops.
+        pages({
+          6: pastEnd(5),
+          5: listing([]),
+          4: listing([plumbing]),
+          3: listing([]),
+          0: listing([section("1", "us/regulation/7/273")]),
+        });
+
+        expect(await getBrowsePageData(part, 6, { allowDeep: true })).toEqual({
+          lastPage: 0,
+        });
+        expect(pagesRead()).toEqual([6, 5, 4, 3, 0]);
+      });
+
+      it("answers as page 0 does when that check of page 0 lists nothing", async () => {
+        pages({
+          6: pastEnd(5),
+          5: listing([]),
+          4: listing([]),
+          3: listing([]),
+          0: listing([plumbing]),
+        });
+
+        const data = await getBrowsePageData(part, 6, { allowDeep: true });
+        expect(data).toMatchObject({ nodes: [], page: 0 });
+        expect(data).not.toHaveProperty("lastPage");
+        expect(pagesRead()).toEqual([6, 5, 4, 3, 0]);
+      });
+    });
+  });
+
+  // #132: the served US regulation scopes are targeted slices (7 CFR 273,
+  // 42 CFR 435, ...) without Title rows, so the navigation index lists
+  // their orphans at the doc-type root.
+  const orphan = (segment: string, label: string, citationPath: string) => ({
+    segment,
+    label,
+    hasChildren: false,
+    nodeType: "section",
+    hasRuleSpec: true,
+    rule: { citation_path: citationPath },
+  });
+
+  it("lists Titles, not orphaned fragments or release-scope slugs, at /us/regulation", async () => {
+    loadTreeNodesMock.mockResolvedValue({
+      nodes: [
+        orphan("a", "a", "us/regulation/7/273/2/a"),
+        orphan("b", "b", "us/regulation/7/273/2/b"),
+        orphan("435", "Part 435 — Eligibility in the States", "us/regulation/42/435"),
+        orphan(
+          "release-scope-us-regulation-2026-05-10-snap-7-cfr-273",
+          "release scope us regulation 2026 05 10 snap 7 cfr 273",
+          "us/regulation/release-scope-us-regulation-2026-05-10-snap-7-cfr-273",
+        ),
+        {
+          segment: "release-scope-us-regulation-2026-06-03-cms-2454-ifc-42-cfr-conforming-amendments",
+          label: "release scope us regulation 2026 06 03 cms 2454 ifc 42 cfr conforming amendments",
+          hasChildren: true,
+          nodeType: "container",
+        },
+      ],
+      hasMore: false,
+    });
+    const data = await getBrowsePageData(["us", "regulation"]);
+    expect(
+      (data as BrowsePageData).nodes.map((node) => [node.segment, node.label]),
+    ).toEqual([
+      ["7", "Title 7"],
+      ["42", "Title 42"],
+    ]);
+  });
+
+  it("folds every orphan into exactly its Title (property)", async () => {
+    const fc = (await import("fast-check")).default;
+    const title = fc.constantFrom("7", "20", "26", "42", "45");
+    const tail = fc.array(fc.constantFrom("273", "435", "2", "a", "b", "subpart-c"), {
+      minLength: 1,
+      maxLength: 4,
+    });
+    await fc.assert(
+      fc.asyncProperty(fc.array(fc.tuple(title, tail), { minLength: 1, maxLength: 12 }), async (rows) => {
+        loadTreeNodesMock.mockResolvedValue({
+          nodes: rows.map(([t, rest]) =>
+            orphan(rest.at(-1)!, rest.at(-1)!, ["us", "regulation", t, ...rest].join("/")),
+          ),
+          hasMore: false,
+        });
+        const data = (await getBrowsePageData(["us", "regulation"])) as BrowsePageData;
+        const titles = [...new Set(rows.map(([t]) => t))].sort((a, b) => Number(a) - Number(b));
+        expect(data.nodes.map((node) => node.segment)).toEqual(titles);
+        expect(data.nodes.map((node) => node.label)).toEqual(titles.map((t) => `Title ${t}`));
+      }),
+      { seed: 132, numRuns: 60 },
+    );
+  });
+
+  it("orders every numeric segment at the doc-type root numerically, listed or folded", async () => {
+    // Once a Title row is ingested it is a listed row, not a folded one;
+    // the list must still read 7, 42, 45. Other segments follow in the
+    // index's order.
+    loadTreeNodesMock.mockResolvedValue({
+      nodes: [
+        {
+          segment: "42",
+          label: "Title 42 — Public Health",
+          hasChildren: true,
+          nodeType: "title",
+          rule: { citation_path: "us/regulation/42" },
+        },
+        { segment: "cms", label: "CMS", hasChildren: true, nodeType: "container" },
+        orphan("a", "a", "us/regulation/7/273/2/a"),
+        { segment: "5a", label: "5A", hasChildren: true, nodeType: "container" },
+        orphan("b", "b", "us/regulation/45/164/b"),
+      ],
+      hasMore: false,
+    });
+    const data = (await getBrowsePageData(["us", "regulation"])) as BrowsePageData;
+    expect(data.nodes.map((node) => node.segment)).toEqual(["7", "42", "45", "cms", "5a"]);
+  });
+
+  it("orders numeric segments numerically whatever the index order (property)", async () => {
+    const fc = (await import("fast-check")).default;
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uniqueArray(fc.integer({ min: 1, max: 60 }), { minLength: 1, maxLength: 10 }),
+        fc.uniqueArray(fc.constantFrom("cms", "5a", "irs", "subpart-c"), { maxLength: 4 }),
+        fc.array(fc.boolean(), { minLength: 10, maxLength: 10 }),
+        async (titles, others, listed) => {
+          const nodes = titles.map((t, i) =>
+            listed[i]
+              ? {
+                  segment: String(t),
+                  label: `Title ${t}`,
+                  hasChildren: true,
+                  nodeType: "title",
+                  rule: { citation_path: `us/regulation/${t}` },
+                }
+              : orphan("a", "a", `us/regulation/${t}/1/a`),
+          );
+          const shuffled = [...others.map((o) => ({ segment: o, label: o, hasChildren: true, nodeType: "container" })), ...nodes].reverse();
+          loadTreeNodesMock.mockResolvedValue({ nodes: shuffled, hasMore: false });
+          const data = (await getBrowsePageData(["us", "regulation"])) as BrowsePageData;
+          const segs = data.nodes.map((node) => node.segment);
+          const numeric = segs.filter((seg) => /^\d+$/.test(seg));
+          expect(numeric).toEqual([...titles].sort((a, b) => a - b).map(String));
+          expect(segs.slice(0, numeric.length)).toEqual(numeric);
+          // Non-numeric rows keep their relative order from the index.
+          const rest = segs.slice(numeric.length);
+          expect(rest).toEqual(shuffled.map((n) => n.segment).filter((seg) => others.includes(seg)));
+        },
+      ),
+      { seed: 393, numRuns: 60 },
+    );
+  });
+
+  it("keeps the index's own label on a Title row it does list", async () => {
+    loadTreeNodesMock.mockResolvedValue({
+      nodes: [
+        {
+          segment: "7",
+          label: "Title 7 — Agriculture",
+          hasChildren: true,
+          nodeType: "title",
+          rule: { citation_path: "us/regulation/7" },
+        },
+        orphan("a", "a", "us/regulation/7/273/2/a"),
+      ],
+      hasMore: false,
+    });
+    const data = (await getBrowsePageData(["us", "regulation"])) as BrowsePageData;
+    expect(data.nodes.map((node) => [node.segment, node.label])).toEqual([["7", "Title 7 — Agriculture"]]);
   });
 
   it("counts encoded files per child segment from the mirror", async () => {
@@ -420,6 +721,49 @@ describe("getBrowsePageData", () => {
     expect(corpusFromMock).not.toHaveBeenCalled();
     // Refused before the query, not after it.
     expect(encodingsFromMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("browsePageHref", () => {
+  it("names another page of the path the request named", () => {
+    expect(browsePageHref("/us/statute/26", 2, { embed: "1", page: "9" })).toBe(
+      "/us/statute/26?embed=1&page=2"
+    );
+    expect(browsePageHref("/us/statute/26", 0, { page: "9" })).toBe(
+      "/us/statute/26"
+    );
+    // Spellings Next would decode or clean up stay as the request had them.
+    expect(browsePageHref("/us/statute/_NEXTSEP__NEXTSEP_26", 0)).toBe(
+      "/us/statute/_NEXTSEP__NEXTSEP_26"
+    );
+    expect(browsePageHref("/us/regulation/7/a%252Fb", 1)).toBe(
+      "/us/regulation/7/a%252Fb?page=1"
+    );
+  });
+
+  it.each([
+    [null],
+    [""],
+    ["us/statute/26"],
+    ["//evil.example"],
+    ["//evil.example/us/statute/26"],
+    ["/\\evil.example"],
+    ["/\\/evil.example"],
+    ["https://evil.example/us/statute/26"],
+    ["javascript:alert(1)"],
+    ["https:/evil.example"],
+    ["/us//26"],
+    ["/us/statute/26/../27"],
+    ["/us/statute/./26"],
+    ["/us/statute/%2E%2E/27"],
+    ["/us/statute/26?page=0"],
+    ["/us/statute/26#top"],
+    ["/us/stat ute/26"],
+    ["/us/statute/\t/evil.example"],
+    ["/\n/evil.example"],
+    ["/us/statute/" + String.fromCodePoint(0xe9)],
+  ])("names no page of %j, which could leave this site or the level", (path) => {
+    expect(browsePageHref(path, 1)).toBeNull();
   });
 });
 

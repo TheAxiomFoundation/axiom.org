@@ -1,5 +1,6 @@
 import { fileLegalIdOf } from "./citations";
 import type { LegalId, ProgramGraph } from "./types";
+import type { CalculateProvenance } from "@/lib/axiom/runtime/api";
 
 /**
  * The calculate request for a run: compose mode speaks the
@@ -12,6 +13,17 @@ import type { LegalId, ProgramGraph } from "./types";
  * each additional member travels as `people.person_N` with their own
  * Person-level answers. Omitted entirely for the single-filer case,
  * so an upstream that predates the shape sees an unchanged request.
+ *
+ * `relations` carries explicit relation roles (relation legal id →
+ * member ids, or linked instance keys for a unit–instance relation) for
+ * scopes whose catalog asks for them; omitted otherwise.
+ *
+ * `instances` carries the scenario's per-request instances (kind → key →
+ * answers, e.g. payments) for scopes that allocate them; every kind
+ * travels, an empty object included, since `{}` is the answer "none".
+ *
+ * `period` is the month the run computes ("YYYY-MM"), compose mode only.
+ * Omitted, the runtime uses its own default month.
  */
 export function buildRunRequestBody(
   composeFocus: string | null,
@@ -19,12 +31,19 @@ export function buildRunRequestBody(
   scenario: Record<string, number | boolean>,
   variables: string[],
   people?: Record<string, Record<string, number | boolean>>,
+  relations?: Record<string, string[]>,
+  instances?: Record<string, Record<string, Record<string, number | boolean>>>,
+  period?: string | null,
 ): Record<string, unknown> {
   if (composeFocus) {
     return {
       root: fileLegalIdOf(composeFocus),
       facts: scenario,
       ...(people && Object.keys(people).length > 0 ? { people } : {}),
+      // Explicit roles travel whole — an empty list is an answer.
+      ...(relations ? { relations } : {}),
+      ...(instances && Object.keys(instances).length > 0 ? { instances } : {}),
+      ...(period ? { period } : {}),
       variables,
     };
   }
@@ -44,10 +63,14 @@ export function buildRunRequestBody(
  */
 export function scenarioKey(
   scenario: Record<string, number | boolean>,
+  period?: string | null,
 ): string {
-  return JSON.stringify(
+  const key = JSON.stringify(
     Object.entries(scenario).sort(([a], [b]) => a.localeCompare(b)),
   );
+  // A different month is a different question: changing it marks the
+  // results stale exactly like editing a value.
+  return period ? `${key}@${period}` : key;
 }
 
 /**
@@ -75,18 +98,94 @@ export interface RunPayload {
     value: unknown;
     instances?: Array<{ entity_id: string; value: unknown }>;
   }>;
+  provenance?: Pick<CalculateProvenance, "certificates"> | null;
 }
 
 /**
  * Fold a follow-up batch's trace into the primary run. The primary
  * wins every overlap — both batches evaluate the same facts, so an
- * overlap only ever repeats a value the primary already holds.
+ * overlap only ever repeats a value the primary already holds. Keep
+ * each output's certificates from the same batch as its value.
  */
-export function mergeRunBatches<T extends RunPayload>(primary: T, extra: RunPayload): T {
+export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayload {
   const traced = new Set(primary.trace.map((entry) => entry.variable));
+  const provenance = primary.provenance ?? extra.provenance;
   return {
     ...primary,
     outputs: { ...extra.outputs, ...primary.outputs },
     trace: [...primary.trace, ...extra.trace.filter((entry) => !traced.has(entry.variable))],
+    ...(provenance && {
+      provenance: {
+        ...primary.provenance,
+        certificates: [
+          ...(primary.provenance?.certificates ?? [])
+            .filter(({ variable }) => Object.hasOwn(primary.outputs, variable)),
+          ...(extra.provenance?.certificates ?? [])
+            .filter(({ variable }) => Object.hasOwn(extra.outputs, variable) && !Object.hasOwn(primary.outputs, variable)),
+        ],
+      },
+    }),
   };
+}
+
+/**
+ * The values a run lit, by legal id and by bare name. A per-instance rule
+ * (two people, two payments) shows one member's exact value, or every
+ * member's joined ("1000 · 400", "✓ · ✗"); its null scalar output never
+ * overwrites that, since null only means "no single value". Scalar outputs
+ * fill in everything else.
+ */
+export function runValueMaps(run: Pick<RunPayload, "outputs" | "trace">): {
+  valueByFragment: Map<string, unknown>;
+  valueByLegalId: Map<string, unknown>;
+} {
+  const valueByFragment = new Map<string, unknown>();
+  const valueByLegalId = new Map<string, unknown>();
+  const record = (variable: string, value: unknown) => {
+    if (variable.includes("#")) valueByLegalId.set(variable, value);
+    else valueByFragment.set(variable, value);
+  };
+  for (const entry of run.trace) {
+    const instanceValues = (entry.instances ?? []).map((item) => item.value);
+    const value =
+      entry.value ??
+      (instanceValues.length === 1
+        ? instanceValues[0]
+        : instanceValues.length > 1
+          ? instanceValues
+              .map((item) => (typeof item === "boolean" ? (item ? "✓" : "✗") : String(item ?? "—")))
+              .join(" · ")
+          : entry.value);
+    record(entry.variable, value);
+  }
+  for (const [name, value] of Object.entries(run.outputs)) {
+    if (value === null && (valueByLegalId.get(name) ?? valueByFragment.get(name)) !== undefined) continue;
+    record(name, value);
+  }
+  return { valueByFragment, valueByLegalId };
+}
+
+/** Refusals that describe the household as entered (members, roles), not
+ *  the scope: they surface as a run error and leave Run available. */
+const USER_FIXABLE_REFUSALS = new Set([
+  "invalid_household",
+  "relation_roles_required",
+  "unknown_member",
+  "unknown_relation",
+  "unknown_instance_kind",
+  "unknown_instance",
+]);
+
+/**
+ * How the run panel treats a compose-mode 422 by its error code:
+ * - "user_fixable": an error message, Run stays (editing can fix it);
+ * - "retry": runtime_error, usually one poisoned trace name that chunk
+ *   probing can shed;
+ * - "scope_blocked": the scope itself cannot run here (compile_failed,
+ *   closure_incomplete, relationships_unsupported, anonymous refusals).
+ */
+export function classifyRunRefusal(code: string | undefined): "user_fixable" | "retry" | "scope_blocked" {
+  if (code && USER_FIXABLE_REFUSALS.has(code)) return "user_fixable";
+  if (code === "runtime_error") return "retry";
+  return "scope_blocked";
 }

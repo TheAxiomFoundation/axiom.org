@@ -1,5 +1,23 @@
 import { availableGraphCitations } from "@/lib/axiom/ops-graph-availability";
 import { corpusLookupPathsForCitation } from "@/lib/axiom/ops-citations";
+import { ownLevelName } from "@/lib/axiom/jurisdiction-names";
+import { NAVIGATION_NODES_VIEW } from "@/lib/axiom/navigation-index/table";
+import { CAPACITY_HEARTBEAT_WINDOW_MS } from "@/lib/ingest-capacity";
+import { supabaseHeaders } from "@/lib/supabase-headers";
+import {
+  DB_UNREACHABLE,
+  dbSkipped,
+  isUnreachableStatus,
+  markDbUnreachable,
+  noteDbAnswered,
+  noteDbTimeout,
+  OPS_DB_TIMEOUT_MS,
+} from "@/lib/axiom/ops-live";
+
+/** The database answered with an error (a missing table, a bad query). */
+class SupabaseAnswered extends Error {}
+/** The database did not answer; the message starts with DB_UNREACHABLE. */
+class SupabaseUnreachable extends Error {}
 
 const STATUS_REVALIDATE_SECONDS = 300;
 
@@ -113,11 +131,25 @@ async function readEncodingStatusFromSupabase(
   }
 
   const fetchOptions: SupabaseFetchOptions = { fresh: options.fresh };
-  const liveWindowStart = new Date(
-    Date.now() - LIVE_RUN_WINDOW_HOURS * 60 * 60 * 1000
-  ).toISOString();
+  const now = Date.now();
+  const liveWindowStart = new Date(now - LIVE_RUN_WINDOW_HOURS * 60 * 60 * 1000).toISOString();
+  const capacityStart = new Date(now - CAPACITY_HEARTBEAT_WINDOW_MS).toISOString();
+  // Older installations may have no live table. Keep either read usable
+  // when the other fails.
+  const readLive = (query: Record<string, string>) =>
+    readSupabaseRows<LiveEncodingRun>(
+      config,
+      "encodings",
+      "live_encoding_runs",
+      {
+        select:
+          "id,citation,status,started_at,last_heartbeat_at,finished_at,phase,attempt,backend,model,encoder_version,run_id,runner",
+        ...query,
+      },
+      fetchOptions
+    ).catch(() => []);
 
-  const [latestRuns, liveRuns] = await Promise.all([
+  const [latestRuns, history, active] = await Promise.all([
     readSupabaseRows<EncodingStatusRun>(
       config,
       "encodings",
@@ -130,22 +162,33 @@ async function readEncodingStatusFromSupabase(
       },
       fetchOptions
     ),
-    // Live-run presence is written by newer encoders only; a missing table or
-    // read failure must not take down the rest of the encoding status.
-    readSupabaseRows<LiveEncodingRun>(
-      config,
-      "encodings",
-      "live_encoding_runs",
-      {
-        select:
-          "id,citation,status,started_at,last_heartbeat_at,finished_at,phase,attempt,backend,model,encoder_version,run_id,runner",
-        last_heartbeat_at: `gte.${liveWindowStart}`,
-        order: "started_at.desc",
-        limit: "200",
-      },
-      fetchOptions
-    ).catch(() => [] as LiveEncodingRun[]),
+    readLive({
+      last_heartbeat_at: `gte.${liveWindowStart}`,
+      order: "started_at.desc",
+      limit: "200",
+    }),
+    // Newer starts can push a still-running encoder out of recent history.
+    readLive({
+      status: "eq.running",
+      last_heartbeat_at: `gte.${capacityStart}`,
+      order: "last_heartbeat_at.desc",
+      limit: "500",
+    }),
   ]);
+  const byId = new Map(history.map((run) => [run.id, run]));
+  for (const run of active) {
+    const prior = byId.get(run.id);
+    // A finish in history wins if the two reads straddle that write.
+    if (
+      !prior ||
+      (prior.status === "running" && Date.parse(run.last_heartbeat_at) > Date.parse(prior.last_heartbeat_at))
+    ) {
+      byId.set(run.id, run);
+    }
+  }
+  const liveRuns = [...byId.values()].sort(
+    (a, b) => Date.parse(b.started_at) - Date.parse(a.started_at)
+  );
 
   const [citationMetadata, graphCitations] = await Promise.all([
     readCitationMetadata(
@@ -175,37 +218,152 @@ export interface RecentCorpusScope {
   jurisdiction: string;
   document_class: string;
   version: string;
-  synced_at: string | null;
 }
 
-const RECENT_SCOPE_LIMIT = 8;
+/** Rows per read (the REST API returns at most 1,000), and reads at most. */
+const RECENT_SCOPE_PAGES = 5;
+const RECENT_SCOPE_PAGE = 1000;
+/** Ingest days each place shows. */
+const RECENT_PLACE_DAYS = 3;
 
 /**
- * The most recently synced scopes of the active corpus release — the ops
- * dashboard's "recently ingested" feed. Scope versions are the ingest
- * batches themselves (e.g. `2026-08-04-dk-full-parity-tier1`). Best-effort:
- * failures return an empty list.
+ * The ingest batches of the active corpus release — the ops dashboard's
+ * "recently ingested" feed, newest first. Scope versions are the ingest
+ * batches themselves and start with their ingest date (e.g.
+ * `2026-08-04-dk-full-parity-tier1`), so the feed orders by version: an
+ * activation re-syncs every scope whose release it changes, so a scope's
+ * `synced_at` says when the release moved, not when it was ingested.
+ * Versions without a leading date are left out. Reads every page, up to
+ * RECENT_SCOPE_PAGES of them, so each place has its newest days.
+ * Best-effort: failures return an empty list.
  */
 export async function getRecentCorpusScopes(): Promise<RecentCorpusScope[]> {
   const config = getSupabaseRestConfig();
   if (!config) return [];
   try {
-    return await readSupabaseRows<RecentCorpusScope>(
-      config,
-      "corpus",
-      "current_release_scopes",
-      {
-        select: "jurisdiction,document_class,version,synced_at",
-        order: "synced_at.desc.nullslast",
-        limit: String(RECENT_SCOPE_LIMIT),
-      }
-    );
+    const scopes: RecentCorpusScope[] = [];
+    for (let page = 0; page < RECENT_SCOPE_PAGES; page++) {
+      const rows = await readSupabaseRows<RecentCorpusScope>(
+        config,
+        "corpus",
+        "current_release_scopes",
+        {
+          select: "jurisdiction,document_class,version",
+          version: "match.^[0-9]{4}-[0-9]{2}-[0-9]{2}-",
+          order: "version.desc,jurisdiction.asc,document_class.asc",
+          limit: String(RECENT_SCOPE_PAGE),
+          offset: String(page * RECENT_SCOPE_PAGE),
+        }
+      );
+      scopes.push(...rows);
+      if (rows.length < RECENT_SCOPE_PAGE) break;
+    }
+    return scopes;
   } catch {
     return [];
   }
 }
 
+export interface RecentIngestDay {
+  /** YYYY-MM-DD. */
+  day: string;
+  /** By version, numbers in numeric order (title 8 before title 20). */
+  scopes: RecentCorpusScope[];
+}
+
+export interface RecentIngestPlace {
+  /** A US state (`us-co`), the US federal level (`us`), or a country (`uk`). */
+  place: string;
+  /** Its newest ingest days, newest first. */
+  days: RecentIngestDay[];
+}
+
+/** The ingest date a scope version starts with. */
+export function versionDate(version: string): string | null {
+  return /^(\d{4}-\d{2}-\d{2})-/.exec(version)?.[1] ?? null;
+}
+
+/**
+ * The place a scope is listed under: a US state and the US federal level
+ * are each their own place; elsewhere the country is (`uk-wakefield` is
+ * under `uk`, `be-bru` under `be`).
+ */
+export function ingestPlace(jurisdiction: string): string {
+  const parts = jurisdiction.split("-");
+  return parts[0] === "us" ? parts.slice(0, 2).join("-") : parts[0];
+}
+
+/**
+ * Recent scopes by place, then by ingest day: the place ingested most
+ * recently first (US Federal first on a tie, then by name), each with its
+ * newest `dayLimit` days. A wave ingests dozens of places on one day,
+ * which a flat list would show as one long run of rows.
+ */
+export function groupRecentScopes(
+  scopes: RecentCorpusScope[],
+  dayLimit = RECENT_PLACE_DAYS,
+): RecentIngestPlace[] {
+  const places = new Map<string, Map<string, RecentCorpusScope[]>>();
+  for (const scope of scopes) {
+    const day = versionDate(scope.version);
+    if (!day) continue;
+    const place = ingestPlace(scope.jurisdiction);
+    const days = places.get(place) ?? new Map<string, RecentCorpusScope[]>();
+    days.set(day, [...(days.get(day) ?? []), scope]);
+    places.set(place, days);
+  }
+  return [...places.entries()]
+    .map(([place, days]) => {
+      const sorted = [...days.entries()]
+        .sort(([a], [b]) => b.localeCompare(a))
+        .map(([day, dayScopes]) => ({
+          day,
+          scopes: [...dayScopes].sort((a, b) =>
+            a.version.localeCompare(b.version, "en", { numeric: true }),
+          ),
+        }));
+      return { place, days: sorted.slice(0, dayLimit) };
+    })
+    .sort(
+      (a, b) =>
+        b.days[0].day.localeCompare(a.days[0].day) ||
+        Number(b.place === "us") - Number(a.place === "us") ||
+        ownLevelName(a.place).localeCompare(ownLevelName(b.place)),
+    );
+}
+
 const CITATION_LABEL_LOOKUP_LIMIT = 200;
+/** Citations per batched lookup: their ancestor paths stay under the lookup limit. */
+const CITATION_METADATA_BATCH = 25;
+
+export interface CitationMetadata {
+  labels: Record<string, string>;
+  documentPaths: Record<string, string>;
+}
+
+/**
+ * Names and source documents for any number of citations (the /ops
+ * ledger's), read in batches so a whole jurisdiction fits the lookup
+ * limit. Empty where Supabase is not configured or a batch fails.
+ */
+export async function getCitationMetadata(citations: string[]): Promise<CitationMetadata> {
+  const config = getSupabaseRestConfig();
+  if (!config) return { labels: {}, documentPaths: {} };
+  const unique = [...new Set(citations)];
+  const batches: string[][] = [];
+  for (let i = 0; i < unique.length; i += CITATION_METADATA_BATCH) {
+    batches.push(unique.slice(i, i + CITATION_METADATA_BATCH));
+  }
+  const results = await Promise.all(
+    batches.map((batch) =>
+      readCitationMetadata(config, batch, {}).catch(() => ({ labels: {}, documentPaths: {} }))
+    )
+  );
+  return {
+    labels: Object.assign({}, ...results.map((result) => result.labels)),
+    documentPaths: Object.assign({}, ...results.map((result) => result.documentPaths)),
+  };
+}
 
 /**
  * Resolve human-readable labels for run citations from corpus navigation
@@ -239,11 +397,11 @@ async function readCitationMetadata(
   const rows = await readSupabaseRows<{ path: string; label: string | null }>(
     config,
     "corpus",
-    "navigation_nodes",
+    NAVIGATION_NODES_VIEW,
     {
       select: "path,label",
-      // navigation_nodes.path is the indexed lookup column (citation_path
-      // is not indexed and times out on filtered reads).
+      // Filter on path, the indexed lookup key that matches this query as
+      // written: one IN list of paths that can span jurisdictions.
       path: `in.(${list.map((p) => `"${p}"`).join(",")})`,
       limit: String(CITATION_LABEL_LOOKUP_LIMIT),
     },
@@ -274,7 +432,8 @@ async function readCitationMetadata(
     options,
   ).catch(() => []);
 
-  const roots = new Set<string>();
+  // Parentless provisions, and whether each has a heading of its own.
+  const roots = new Map<string, boolean>();
   const provisionLabels = new Set<string>();
   for (const row of provisions) {
     if (!row.citation_path) continue;
@@ -283,23 +442,39 @@ async function readCitationMetadata(
       labels[row.citation_path] = heading;
       provisionLabels.add(row.citation_path);
     }
-    if (row.parent_id === null) roots.add(row.citation_path);
+    if (row.parent_id === null) roots.set(row.citation_path, (roots.get(row.citation_path) ?? false) || !!heading);
   }
   const documentPaths: Record<string, string> = {};
   for (const citation of citations) {
     if (!citation) continue;
     const leaf = corpusLookupPathsForCitation(citation).at(-1);
     if (!leaf) continue;
-    const root = [...roots]
-      .filter((path) => leaf === path || leaf.startsWith(`${path}/`))
-      .sort((a, b) => b.length - a.length)[0];
+    const root = documentRootFor(leaf, roots);
     if (root) documentPaths[citation] = root;
   }
   return { labels, documentPaths };
 }
 
+/**
+ * The source document a corpus path sits in: the shallowest parentless node
+ * at or above it (on a "/" boundary) that has a heading of its own, else the
+ * shallowest parentless one. The corpus leaves some sections without a parent
+ * (`us/statute/26/32` beside `us/statute/26`), so the deepest would split one
+ * code into a document per section; a parentless node without a heading is a
+ * stray part (`us/regulation/42/435/603/b`), or a folder of documents that
+ * have their own (`us-az/manual/des/faa5`).
+ */
+export function documentRootFor(leaf: string, roots: Map<string, boolean>): string | null {
+  const above = [...roots]
+    .filter(([path]) => leaf === path || leaf.startsWith(`${path}/`))
+    .sort(([a], [b]) => a.length - b.length);
+  return (above.find(([, headed]) => headed) ?? above[0])?.[0] ?? null;
+}
+
 export interface SupabaseFetchOptions {
   fresh?: boolean;
+  /** How long to wait for an answer; default OPS_DB_TIMEOUT_MS (the /ops page reads). */
+  timeoutMs?: number;
 }
 
 function supabaseCacheOptions(options: SupabaseFetchOptions): RequestInit {
@@ -315,16 +490,52 @@ export async function readSupabaseRows<T>(
   query: Record<string, string>,
   options: SupabaseFetchOptions = {}
 ): Promise<T[]> {
-  const response = await fetch(supabaseRestUrl(config, table, query), {
-    headers: supabaseRestHeaders(config, schema),
-    ...supabaseCacheOptions(options),
-  } as RequestInit);
+  // After the database did not answer, fail at once for a while instead of
+  // waiting again (ops-live.ts).
+  if (dbSkipped()) {
+    throw new Error(`${DB_UNREACHABLE}: ${schema}.${table} not read`);
+  }
+  const timeoutMs = options.timeoutMs ?? OPS_DB_TIMEOUT_MS;
+  // Only a no-store read proves the database answered: a cached read may be
+  // a Data Cache hit (patch-fetch gives no reliable mark), and a hit between
+  // two timeouts must not reset their count.
+  const answered = !!options.fresh;
+  let value: unknown;
+  try {
+    const response = await fetch(supabaseRestUrl(config, table, query), {
+      headers: supabaseRestHeaders(config, schema),
+      ...supabaseCacheOptions(options),
+      signal: AbortSignal.timeout(timeoutMs),
+    } as RequestInit);
 
-  if (!response.ok) {
-    throw new Error(`Supabase returned ${response.status} for ${schema}.${table}`);
+    if (!response.ok) {
+      const text = `Supabase returned ${response.status} for ${schema}.${table}`;
+      if (isUnreachableStatus(response.status)) {
+        markDbUnreachable();
+        throw new SupabaseUnreachable(`${DB_UNREACHABLE}: ${text}`);
+      }
+      if (answered) noteDbAnswered();
+      throw new SupabaseAnswered(text);
+    }
+    if (answered) noteDbAnswered();
+    value = await response.json().catch((error: unknown) => {
+      // An answer that is not JSON is an answer, not an outage.
+      if (error instanceof SyntaxError) throw new SupabaseAnswered(errorMessage(error));
+      throw error;
+    });
+  } catch (error) {
+    if (error instanceof SupabaseAnswered || error instanceof SupabaseUnreachable) throw error;
+    // No answer: the timeout, a network error, or a body cut off. One slow
+    // read alone does not skip the database; two in a row, or a network
+    // error, do.
+    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    if (timedOut) noteDbTimeout();
+    else markDbUnreachable();
+    throw new SupabaseUnreachable(
+      `${DB_UNREACHABLE}: ${timedOut ? `no answer within ${timeoutMs / 1000} s` : errorMessage(error)} for ${schema}.${table}`
+    );
   }
 
-  const value = await response.json();
   if (!Array.isArray(value)) {
     throw new Error(`Supabase returned a non-array payload for ${schema}.${table}`);
   }
@@ -348,8 +559,7 @@ function supabaseRestHeaders(
   schema: string
 ): Record<string, string> {
   return {
-    apikey: config.anonKey,
-    Authorization: `Bearer ${config.anonKey}`,
+    ...supabaseHeaders(config.anonKey),
     "Accept-Profile": schema,
   };
 }
@@ -385,5 +595,6 @@ function redactSensitiveError(message: string): string {
       "AWS4-HMAC-SHA256 Credential=[redacted]"
     )
     .replace(/Signature=[0-9a-f]+/gi, "Signature=[redacted]")
-    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/g, "Bearer [redacted]");
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/g, "Bearer [redacted]")
+    .replace(/\bsb_[A-Za-z0-9._~+/=-]+/g, "[redacted]");
 }

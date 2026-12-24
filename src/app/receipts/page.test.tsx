@@ -38,5 +38,14 @@ describe("receipts evidence page", () => {
     );
     expect(hrefs).toContain("https://github.com/TheAxiomFoundation/rulespec-us");
     expect(hrefs).toContain("https://github.com/TheAxiomFoundation/axiom-oracles");
+    // The certification row links the live ledger itself, not a claim
+    // about it (empty since issue: ledger bootstrap-empty).
+    expect(hrefs).toContain("/api/axiom/certified");
+    expect(screen.getByText(/That ledger is empty/)).toBeInTheDocument();
+    expect(screen.queryByText(/certifies itself|grants it by hand|not granted/)).not.toBeInTheDocument();
+    // Each ledger entry carries an evidence mode, computed or attested.
+    // Neither means a person signed it, so the row must not say so.
+    expect(screen.getByText(/records its evidence mode, computed or attested/)).toBeInTheDocument();
+    expect(screen.queryByText(/human signature|human-signed|signed by a/i)).not.toBeInTheDocument();
   });
 });

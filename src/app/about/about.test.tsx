@@ -46,6 +46,15 @@ describe('AboutPage', () => {
     expect(screen.getByText(/founding team is Max Ghenis/i)).toBeInTheDocument()
   })
 
+  // Each date starts its own line after the count.
+  it('derives the how-we-verify counts and keeps its sentence spacing', () => {
+    const { container } = render(<AboutPage />)
+    const text = container.textContent ?? ''
+    expect(text).toContain('In December 2026, our coverage map tied 14,308 of our 36,004 US rules to a program that a live comparison exercises, though a comparison of a program does not check each of its rules.')
+    expect(text).toContain('SNAP quality-control cases from six states')
+    expect(text).toContain("leaves eligibility untested. Runs of September 23, 2026, on rulespec-us f43dec5 and USDA's FY 2024 QC file. Open isn't enough")
+  })
+
   it('links to the team page', () => {
     render(<AboutPage />)
     expect(screen.getByText(/meet the team/i).closest('a')).toHaveAttribute('href', '/team')

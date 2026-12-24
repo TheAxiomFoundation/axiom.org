@@ -1,0 +1,209 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { AnswerControl, censusInputMeta, inspectorInputValue, withdrawMovedDefaults, withRuntimeInputs } from "./viewer-app";
+
+// viewer-app pulls in the canvas and library views; jsdom renders neither.
+vi.mock("./InteractiveRuleGraph", async () => {
+  const { createContext } = await import("react");
+  return { InputEditContext: createContext(null), initialCollapse: () => new Set(), InteractiveRuleGraph: () => null };
+});
+vi.mock("./inspector-mini-graph", () => ({ InspectorMiniGraph: () => null }));
+vi.mock("./corpus-library", () => ({ CorpusLibrary: () => null }));
+vi.mock("@/lib/analytics", () => ({ trackAxiomEvent: vi.fn() }));
+
+afterEach(cleanup);
+
+// Part of 42 USC 1396a(xx)'s registry: the runtime catalog presumes 1 for
+// the minimum wage and the national unemployment rate, and 0 for income.
+// These tests render AnswerControl alone; viewer-app.test.tsx renders the
+// inspector around it.
+const meta = {
+  defaultEntities: new Map([
+    ["applicable_minimum_wage_hourly_rate", "Person"],
+    ["national_unemployment_rate", "Person"],
+    ["monthly_income", "Person"],
+  ]),
+  dtypes: {
+    applicable_minimum_wage_hourly_rate: "number",
+    national_unemployment_rate: "number",
+    monthly_income: "number",
+  },
+  defaults: {
+    applicable_minimum_wage_hourly_rate: 1,
+    national_unemployment_rate: 1,
+    monthly_income: 0,
+  },
+};
+
+const field = (name: string, placeholder = "answer…", value?: number) => {
+  render(<AnswerControl entity="Person" name={name} value={value} meta={meta} onChange={vi.fn()} placeholder={placeholder} />);
+  return screen.getByRole("spinbutton") as HTMLInputElement;
+};
+
+it("names a nonzero presumed number in the blank field", () => {
+  const input = field("applicable_minimum_wage_hourly_rate");
+  expect(input.value).toBe("");
+  expect(input.placeholder).toBe("default — 1");
+});
+
+it("keeps the caller's placeholder when the default is zero", () => {
+  expect(field("monthly_income", "e.g. 1200").placeholder).toBe("e.g. 1200");
+});
+
+it("shows the answer, not the default, once the user enters one", () => {
+  const input = field("national_unemployment_rate", "answer…", 0.04);
+  expect(input.value).toBe("0.04");
+});
+
+it("leaves plain-default fields to show the default as their value", () => {
+  render(
+    <AnswerControl
+      entity="Person"
+      name="applicable_minimum_wage_hourly_rate"
+      value={undefined}
+      meta={meta}
+      onChange={vi.fn()}
+      placeholder="e.g. 7.25"
+      plainDefaults
+    />,
+  );
+  const input = screen.getByRole("spinbutton") as HTMLInputElement;
+  expect(input.value).toBe("1");
+  expect(input.placeholder).toBe("e.g. 7.25");
+});
+
+// The inspector's "Default" row sits directly above this field. Once the
+// runtime catalog has replaced the compose census sample, the row must name
+// the same default the placeholder does, or it reads "Default 0" over
+// "default — 1".
+it("names the runtime default in the inspector row, not the census sample", () => {
+  expect(inspectorInputValue("applicable_minimum_wage_hourly_rate", "Person", 0, meta)).toEqual({ label: "Default", value: 1 });
+  expect(inspectorInputValue("monthly_income", "Person", 1200, meta)).toEqual({ label: "Default", value: 0 });
+});
+
+it("falls back to the census sample when no default is known", () => {
+  expect(inspectorInputValue("county_unemployment_rate", "Person", 0.05, meta)).toEqual({ label: "Sample", value: 0.05 });
+  expect(inspectorInputValue("county_unemployment_rate", "Person", undefined, { defaults: { county_unemployment_rate: null } })).toBeUndefined();
+});
+
+// A composed view seeds its registry from the law file's sample values.
+// Until the runtime catalog supplies a default, or when it fails to load,
+// the field must not call that sample the default.
+it("names no default while the value is only a census sample", () => {
+  const seeded = censusInputMeta([
+    { name: "applicable_minimum_wage_hourly_rate", sample: 7.25 },
+    { name: "national_unemployment_rate", sample: 0.04 },
+    { name: "reporting_period", sample: 5 },
+  ]);
+  const placeholder = (current: typeof seeded, name: string) => {
+    cleanup();
+    render(<AnswerControl entity="Person" name={name} value={undefined} meta={current} onChange={vi.fn()} placeholder="answer…" />);
+    return (screen.getByRole("spinbutton") as HTMLInputElement).placeholder;
+  };
+  expect(placeholder(seeded, "applicable_minimum_wage_hourly_rate")).toBe("answer…");
+
+  const loaded = withRuntimeInputs(seeded, [
+    { name: "applicable_minimum_wage_hourly_rate", dtype: "decimal", default: 1, entity: "Person" },
+    { name: "reporting_period", dtype: "text", default: 5, entity: "Person" },
+  ] as Parameters<typeof withRuntimeInputs>[1]);
+  expect(placeholder(loaded, "applicable_minimum_wage_hourly_rate")).toBe("default — 1");
+  // The catalog says nothing usable about these two, so they keep a sample.
+  expect(placeholder(loaded, "national_unemployment_rate")).toBe("answer…");
+  expect(placeholder(loaded, "reporting_period")).toBe("answer…");
+  // The merge leaves the registry it was given untouched.
+  expect(placeholder(seeded, "applicable_minimum_wage_hourly_rate")).toBe("answer…");
+  expect(seeded.defaults.applicable_minimum_wage_hourly_rate).toBe(7.25);
+});
+
+// The registry is keyed by bare name and keeps the first node's sample, so
+// a second node of that name must show its own until a default is known.
+it("shows each node its own sample until a runtime default is known", () => {
+  const seeded = censusInputMeta([{ name: "rate", sample: 7.25 }, { name: "rate", sample: 11 }]);
+  expect(inspectorInputValue("rate", "Person", 11, seeded)).toEqual({ label: "Sample", value: 11 });
+  const loaded = withRuntimeInputs(seeded, [{ name: "rate", dtype: "decimal", default: 1, entity: "Person" }]);
+  expect(inspectorInputValue("rate", "Person", 11, loaded)).toEqual({ label: "Default", value: 1 });
+});
+
+// A second catalog read preserves the applied default. It withdraws the
+// hint from a blank non-plain number field when the reads disagree.
+const slot = (name: string, value: unknown, dtype = "decimal", entity = "Person") => ({ name, dtype, default: value, entity }) as Parameters<typeof withRuntimeInputs>[1][number];
+
+it("keeps the defaults a second catalog read agrees with", () => {
+  const applied = [slot("rate", 1), slot("flag", "yes", "bool")];
+  const loaded = withRuntimeInputs(censusInputMeta([{ name: "rate", sample: 7.25 }]), applied);
+  // Settled values compare: "yes" and true run as the same answer.
+  const checked = withdrawMovedDefaults(loaded, applied, [slot("rate", "1"), slot("flag", true, "bool")]);
+  expect(checked).toBe(loaded);
+  expect(inspectorInputValue("rate", "Person", 7.25, checked)).toEqual({ label: "Default", value: 1 });
+});
+
+it("withdraws a default whose value, type or presence a second read disagrees with", () => {
+  const applied = [slot("rate", 1), slot("wage", 2), slot("gone", 3), slot("flag", false, "bool")];
+  const loaded = withRuntimeInputs(censusInputMeta([]), applied);
+  const checked = withdrawMovedDefaults(loaded, applied, [slot("rate", 2), slot("wage", 2), slot("flag", 0), slot("new", 4)]);
+  expect(checked.unconfirmed).toEqual({ rate: true, gone: true, flag: true, new: true });
+  // The registry itself stays as the applied read set it.
+  expect(checked.defaults).toEqual(loaded.defaults);
+  expect(checked.dtypes).toEqual(loaded.dtypes);
+  expect(inspectorInputValue("rate", "Person", 7.25, checked)).toEqual({ label: "Sample", value: 7.25 });
+  expect(inspectorInputValue("wage", "Person", 7.25, checked)).toEqual({ label: "Default", value: 2 });
+  render(<AnswerControl entity="Person" name="rate" value={undefined} meta={checked} onChange={vi.fn()} placeholder="answer…" />);
+  expect((screen.getByRole("spinbutton") as HTMLInputElement).placeholder).toBe("answer…");
+});
+
+it("withdraws defaults after a successful empty read and keeps them when no answer arrives", () => {
+  const applied = [slot("rate", 1)];
+  const seeded = censusInputMeta([{ name: "rate", sample: 7.25 }]);
+  const loaded = withRuntimeInputs(seeded, applied);
+  expect(withdrawMovedDefaults(loaded, applied, undefined)).toBe(loaded);
+  const checked = withdrawMovedDefaults(loaded, applied, []);
+  expect(checked.unconfirmed).toEqual({ rate: true });
+  expect(checked.defaults).toBe(loaded.defaults);
+  expect(inspectorInputValue("rate", "Person", 7.25, checked)).toEqual({ label: "Sample", value: 7.25 });
+  expect(withRuntimeInputs(seeded, [])).toBe(seeded);
+});
+
+it("withdraws Person rate when its numeric default changes behind unchanged TaxUnit text", () => {
+  const companion = slot("rate", "x", "text", "TaxUnit");
+  const applied = [slot("rate", 1), companion];
+  const loaded = withRuntimeInputs(censusInputMeta([]), applied);
+  const control = (meta: typeof loaded) => <AnswerControl entity="Person" name="rate" value={undefined} meta={meta} onChange={vi.fn()} placeholder="answer…" />;
+  const view = render(control(loaded));
+  expect(screen.getByRole("spinbutton")).toHaveAttribute("placeholder", "default — 1");
+
+  const checked = withdrawMovedDefaults(loaded, applied, [slot("rate", 2), companion]);
+  view.rerender(control(checked));
+  expect(screen.getByRole("spinbutton")).toHaveAttribute("placeholder", "answer…");
+  expect(checked.defaults.rate).toBe(1);
+});
+
+it.each([
+  { change: "moves a slot to another entity", applied: [slot("rate", 1)], checked: [slot("rate", 1, "decimal", "TaxUnit")] },
+  { change: "loses a same-name slot", applied: [slot("rate", "x", "text", "TaxUnit"), slot("rate", 1)], checked: [slot("rate", 1)] },
+  {
+    change: "changes a shared slot's number type",
+    applied: [slot("rate", 1), slot("rate", "x", "text", "TaxUnit")],
+    checked: [slot("rate", 1, "integer"), slot("rate", "x", "text", "TaxUnit")],
+  },
+])("withdraws a registry name when the catalog $change", ({ applied, checked }) => {
+  const loaded = withRuntimeInputs(censusInputMeta([]), applied);
+  expect(withdrawMovedDefaults(loaded, applied, checked).unconfirmed).toEqual({ rate: true });
+});
+
+// The registry's records are plain objects: an input named after an
+// Object.prototype member must read only its own entries.
+it("reads an input named after an Object.prototype member by its own entries", () => {
+  const loaded = withRuntimeInputs(censusInputMeta([]), [slot("constructor", 1)]);
+  expect(inspectorInputValue("constructor", "Person", 11, loaded)).toEqual({ label: "Default", value: 1 });
+  expect(inspectorInputValue("toString", "Person", 5, censusInputMeta([]))).toEqual({ label: "Sample", value: 5 });
+  expect(inspectorInputValue("toString", "Person", 5, { defaults: {} })).toEqual({ label: "Sample", value: 5 });
+  const seeded = censusInputMeta([{ name: "constructor", sample: 2 }]);
+  expect(Object.hasOwn(seeded.dtypes, "constructor")).toBe(true);
+  expect(seeded.unconfirmed).toEqual({ constructor: true });
+  expect(inspectorInputValue("constructor", "Person", 2, seeded)).toEqual({ label: "Sample", value: 2 });
+  render(<AnswerControl entity="Person" name="constructor" value={undefined} meta={loaded} onChange={vi.fn()} placeholder="answer…" />);
+  expect((screen.getByRole("spinbutton") as HTMLInputElement).placeholder).toBe("default — 1");
+  cleanup();
+  render(<AnswerControl entity="Person" name="toString" value={undefined} meta={{ dtypes: { toString: "number" }, defaults: {}, options: {} }} onChange={vi.fn()} placeholder="answer…" />);
+  expect((screen.getByRole("spinbutton") as HTMLInputElement).placeholder).toBe("answer…");
+});

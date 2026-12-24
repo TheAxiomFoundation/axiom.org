@@ -1,26 +1,36 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { headers } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+import { cache, Suspense } from "react";
 import {
   buildLegislationJsonLd,
-  getAxiomRuleMetadata,
+  metadataForResolution,
+  unresolvedMetadata,
 } from "@/lib/axiom/metadata";
+import { JsonLd } from "@/components/json-ld";
+import { DEFAULT_SHARE_IMAGE, SITE_NAME } from "@/lib/share";
 import {
   getSectionPageDataFromResolution,
-  resolveSection,
+  structuralFocus,
   type SectionResolution,
 } from "@/lib/axiom/section-page";
+import {
+  CACHED_SECTION_READS,
+  cachedBrowsePageData,
+  cachedResolveSection,
+} from "@/lib/axiom/corpus-page-reads";
 import { SectionReader } from "@/components/axiom/section/section-reader";
 import { SectionSkeleton } from "@/components/axiom/section/section-skeleton";
 import {
+  browsePageHref,
   browseTitle,
-  getBrowsePageData,
   MAX_BROWSE_SEGMENTS,
 } from "@/lib/axiom/browse-page";
 import {
   BrowseView,
   BrowseUnavailable,
 } from "@/components/axiom/section/browse-view";
+import { PUBLIC_PATH_HEADER } from "@/lib/axiom/public-path";
 
 /**
  * v2 section reader — the first server-rendered surface of the app
@@ -46,6 +56,20 @@ interface PageProps {
   searchParams?: Promise<{ page?: string; embed?: string; rule?: string }>;
 }
 
+/** The reader's resolution of a path, once per request: React cache
+ *  memoizes by argument, so the decoded segments are keyed as a string.
+ *  Across requests the Data Cache keeps it (corpus-page-reads.ts). */
+const resolveSectionOnce = cache((key: string) =>
+  cachedResolveSection(JSON.parse(key) as string[]),
+);
+const resolveDecoded = (decoded: string[]) =>
+  resolveSectionOnce(JSON.stringify(decoded));
+
+/** Metadata for what the reader renders; a focused subsection keeps its
+ *  own URL only when it is a structural one the reader links to. */
+const readerMetadata = (resolution: SectionResolution) =>
+  metadataForResolution({ ...resolution, focusAnchor: structuralFocus(resolution) });
+
 function decodeSegments(segments: string[]): string[] {
   return segments.map((segment) => {
     try {
@@ -67,11 +91,27 @@ export async function generateMetadata({
       robots: { index: false, follow: true },
     };
   }
-  const meta = await getAxiomRuleMetadata(decoded);
+  // Metadata describes what the reader renders, so canonical and og:url
+  // name the resolved section, never an unmatched suffix of the request.
+  const { value: resolution } = await resolveDecoded(decoded);
+  const meta = resolution
+    ? readerMetadata(resolution)
+    : unresolvedMetadata(decoded.join("/"));
   return {
     title: meta.title,
     description: meta.description,
     alternates: { canonical: meta.canonicalUrl },
+    // Without its own openGraph the page inherits the root layout's,
+    // whose relative og:url echoes the request path, suffix and all.
+    // This restates the brand card, as the v1 page does.
+    openGraph: {
+      title: meta.title,
+      description: meta.description,
+      url: meta.canonicalUrl,
+      type: "article",
+      siteName: SITE_NAME,
+      images: [DEFAULT_SHARE_IMAGE],
+    },
     // Launch flip: the whole /axiom subtree is noindexed until the
     // Jul 28 reveal (see src/app/axiom/layout.tsx).
     robots: { index: false, follow: true },
@@ -80,29 +120,22 @@ export async function generateMetadata({
 
 async function SectionBody({
   resolution,
-  decoded,
   highlightRule,
 }: {
   resolution: SectionResolution;
-  decoded: string[];
   highlightRule: string | null;
 }) {
-  const [data, meta] = await Promise.all([
-    getSectionPageDataFromResolution(resolution),
-    getAxiomRuleMetadata(decoded),
-  ]);
+  const data = await getSectionPageDataFromResolution(
+    resolution,
+    CACHED_SECTION_READS,
+  );
   if (!data) notFound();
 
-  const jsonLd = buildLegislationJsonLd(meta);
+  const jsonLd = buildLegislationJsonLd(readerMetadata(resolution));
 
   return (
     <>
-      {jsonLd && (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-        />
-      )}
+      {jsonLd && <JsonLd data={jsonLd} />}
       <SectionReader data={data} highlightRule={highlightRule} />
     </>
   );
@@ -127,39 +160,59 @@ export default async function SectionPage({
   const rawPage = Number(query?.page ?? "0");
   const page =
     Number.isInteger(rawPage) && rawPage > 0 ? Math.min(rawPage, 50) : 0;
+  // A page past the last child (a stale or hand-typed link) goes to an
+  // earlier page that lists a child, or to page 0 (getBrowsePageData),
+  // rather than an empty list. The link names the path
+  // the browser asked for, which the proxy hands over: Next decodes each
+  // segment and drops a leading "_NEXTSEP_" from it, so a link rebuilt from
+  // segments can name another path. With no usable path the page answers
+  // 404 rather than redirect.
+  const toLastPage = async (lastPage: number): Promise<never> => {
+    const path = (await headers()).get(PUBLIC_PATH_HEADER);
+    const href = browsePageHref(path, lastPage, query);
+    if (!href) notFound();
+    redirect(href);
+  };
 
   // Browse depth (jurisdiction / doc type / title) renders the list
   // view; section depth and deeper renders the reader.
   if (decoded.length <= MAX_BROWSE_SEGMENTS) {
-    const browse = await getBrowsePageData(decoded, page);
+    const browse = await cachedBrowsePageData(decoded, page);
     if (browse === "unavailable") {
       // Transient backend failure — render a retryable notice, never
       // a 404 for a valid URL.
       return shell(<BrowseUnavailable path={decoded.join("/")} />);
     }
     if (!browse) notFound();
+    if ("lastPage" in browse) return toLastPage(browse.lastPage);
     return shell(<BrowseView data={browse} />);
   }
 
-  const resolution = await resolveSection(decoded);
+  const { value: resolution, degraded } = await resolveDecoded(decoded);
 
   // Container paths (a CFR part, a statute chapter) — bodyless roots
   // whose subtrees blow the reader cap — divert to the browse view
   // when the navigation index can list children here. Sections stay
   // readers; see SectionResolution.containerCandidate.
   if (!resolution || resolution.containerCandidate) {
-    const browse = await getBrowsePageData(decoded, page, {
+    const browse = await cachedBrowsePageData(decoded, page, {
       allowDeep: true,
     }).catch(() => null);
-    if (browse && browse !== "unavailable" && browse.nodes.length > 0) {
-      return shell(<BrowseView data={browse} />);
+    if (browse && browse !== "unavailable") {
+      if ("lastPage" in browse) return toLastPage(browse.lastPage);
+      if (browse.nodes.length > 0) return shell(<BrowseView data={browse} />);
     }
+  }
+  // No provision found while the database did not answer: the path may
+  // exist, so say the data is unavailable rather than answer 404.
+  if (!resolution && degraded) {
+    return shell(<BrowseUnavailable path={decoded.join("/")} />);
   }
   if (!resolution) notFound();
 
   return shell(
     <Suspense fallback={<SectionSkeleton />}>
-      <SectionBody resolution={resolution} decoded={decoded} highlightRule={highlightRule} />
+      <SectionBody resolution={resolution} highlightRule={highlightRule} />
     </Suspense>,
   );
 }

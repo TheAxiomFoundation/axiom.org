@@ -8,6 +8,11 @@
  * scoped coverage language, no funder or government partner names, no
  * API or compiler date promises, no stat without its scope and date.
  */
+import {
+  formatCount,
+  RULE_COVERAGE,
+  VALIDATION_WAIVERS,
+} from "@/lib/verification-evidence";
 
 export const OVERVIEW_PDF_PATH = "/Axiom-Foundation-Overview.pdf";
 export const CONTACT_EMAIL = "hello@axiom.org";
@@ -36,6 +41,7 @@ export const WHAT_WE_DO_INTRO =
 
 export interface DoCard {
   n: string;
+  asOf?: string;
   /** Step name — mirrors the amber numbered steps in the PDF. */
   label: string;
   title: string;
@@ -48,14 +54,17 @@ export const WHAT_WE_DO: readonly DoCard[] = [
     label: "Encode",
     title: "We turn the law into software",
     body:
-      "An encoder pipeline reads a statute and drafts its encoding in RuleSpec, the Axiom Foundation's format for computable law. Every value cites its authority, every clause carries its effective dates, and the pipeline records each encoding decision alongside the source text it came from.",
+      "An encoder pipeline reads a statute and drafts its encoding in RuleSpec, the Axiom Foundation's format for computable law. Every value cites its authority, every clause carries its effective dates, and each time the encoder applies an encoding it leaves a signed manifest naming the source citation and the model.",
   },
   {
     n: "2",
     label: "Verify",
+    asOf: VALIDATION_WAIVERS.asOf,
     title: "A deterministic gauntlet decides what ships",
+    // The waiver list holds most US rules, so the count stays with the claim.
+    // The tie to PolicyEngine is worded as on /about.
     body:
-      "Each draft encoding must compile and pass its test suite before it merges. Oracles cross-check results against external engines and datasets — PolicyEngine, TAXSIM, and program quality-control data — so the model that wrote the rules never grades its own work.",
+      `A draft encoding must compile and pass its test suite before it merges, unless its module sits on a public waiver list. On ${VALIDATION_WAIVERS.date}, that list covered ${formatCount(VALIDATION_WAIVERS.rules)} of our ${formatCount(RULE_COVERAGE.totalRules)} US rules. We compare encodings with other calculators and datasets, including PolicyEngine, TAXSIM, and program quality-control data, and publish the results. Max Ghenis is CEO of both Axiom and PolicyEngine, which he co-founded, and our TAXSIM runs use the TAXSIM executable that PolicyEngine packages.`,
   },
   {
     n: "3",
@@ -67,13 +76,18 @@ export const WHAT_WE_DO: readonly DoCard[] = [
 ] as const;
 
 /**
- * Licence URLs for the fine-print line under "What we do". The split is real
- * and verified against the repos — the `rulespec-*` jurisdiction repos carry
- * CC BY 4.0, while the engine, encoder, oracles, and this site carry
- * MIT. The PDF states the same thing; keep them in step.
+ * Licence URLs for the fine-print line under "What we do". The split is real.
+ * On 2026-11-25 Max had the `rulespec-*` jurisdiction repos relicensed from
+ * CC BY 4.0 to the CC0 1.0 public domain dedication, which covers their
+ * encodings, tests, parameter values, and provenance metadata; their
+ * incidental tooling stays Apache-2.0 under LICENSE-CODE. GitHub's licence
+ * field shows MIT for the engine (axiom-rules-engine), the encoder
+ * (axiom-encode), the oracles (axiom-oracles), and this site. Check a repo
+ * with `gh api repos/TheAxiomFoundation/<repo> --jq .license.spdx_id` before
+ * changing this. The PDF states the same thing; keep them in step.
  */
 export const LICENSE_LINKS = {
-  encodings: "https://creativecommons.org/licenses/by/4.0/",
+  encodings: "https://creativecommons.org/publicdomain/zero/1.0/",
   code: "https://opensource.org/license/mit",
 } as const;
 

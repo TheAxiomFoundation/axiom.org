@@ -13,6 +13,7 @@ import {
   type EncodingStatusRun,
   type LiveEncodingRun,
 } from "./corpus-status";
+import { resetOpsLive } from "@/lib/axiom/ops-live";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -49,6 +50,7 @@ const scenario = fc
     runs: fc.array(runRow, { maxLength: 10 }),
     live: fc.array(liveRow, { maxLength: 5 }),
     liveFails: fc.boolean(),
+    activeFails: fc.boolean(),
     navFails: fc.boolean(),
     provisionsFails: fc.boolean(),
   })
@@ -87,17 +89,81 @@ const scenario = fc
 type Scenario = typeof scenario extends fc.Arbitrary<infer T> ? T : never;
 
 describe("getEncodingStatus properties", () => {
+  it("keeps an older active run and the new start when abandoned starts fill history", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+    const now = Date.parse("2026-12-16T12:00:00.000Z");
+    const ago = (ms: number) => new Date(now - ms).toISOString();
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+    try {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.integer({ min: 199, max: 300 }),
+          fc.integer({ min: 0, max: 600_000 }),
+          fc.boolean(),
+          async (abandoned, age, historyAvailable) => {
+            const run = (id: string, minutes: number, heartbeat = minutes * 60_000) => ({
+              id,
+              status: "running",
+              started_at: ago(minutes * 60_000),
+              last_heartbeat_at: ago(heartbeat),
+            });
+            const rows = [
+              run("active", 20, age),
+              ...Array.from({ length: abandoned }, (_, i) => run(`stalled-${i}`, 11)),
+              run("new", historyAvailable ? 0 : 1),
+            ];
+            const reads: URLSearchParams[] = [];
+            vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+              const url = new URL(String(input));
+              if (!url.pathname.endsWith("/live_encoding_runs")) return json([]);
+              const query = url.searchParams;
+              reads.push(query);
+              const since = query.get("last_heartbeat_at")!.slice("gte.".length);
+              const history = query.get("order") === "started_at.desc";
+              if (history && !historyAvailable) return json([], 404);
+              const by = history ? "started_at" : "last_heartbeat_at";
+              return json(
+                rows
+                  .filter((row) => row.last_heartbeat_at >= since)
+                  .sort((a, b) => b[by].localeCompare(a[by]))
+                  .slice(0, Number(query.get("limit")))
+              );
+            });
+
+            const result = await getEncodingStatus();
+            const ids = result.value!.live_runs.map((row) => row.id);
+            expect(ids[0]).toBe("new");
+            expect(ids.at(-1)).toBe("active");
+            expect(ids).toHaveLength(historyAvailable ? 201 : 2);
+            expect(new Set(ids).size).toBe(ids.length);
+            const active = reads.find((query) => query.get("status") === "eq.running");
+            expect(active?.get("last_heartbeat_at")).toBe(`gte.${ago(600_000)}`);
+            expect(active?.get("order")).toBe("last_heartbeat_at.desc");
+            expect(active?.get("limit")).toBe("500");
+          }
+        ),
+        { examples: [[199, 0, true], [199, 600_000, true], [199, 0, false]], endOnFailure: true }
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("returns what /ops reads, resolved from only the rows it asked for", async () => {
     await fc.assert(
       fc.asyncProperty(scenario, async (s) => {
+        resetOpsLive();
         const { fetchMock, requested } = stubSupabase(s);
         graph.citations = new Set(s.graph);
 
         const status = await getEncodingStatus();
 
         const runs = runRows(s);
-        // A failed live read contributes no rows, so no citations either.
-        const live = s.base.liveFails ? [] : liveRows(s);
+        // If history fails, the running rows can still come from the second read.
+        const live = liveRows(s).filter(
+          (run) => !s.base.liveFails || (!s.base.activeFails && run.status === "running")
+        );
         const citations = [...runs.map((r) => r.citation), ...live.map((r) => r.citation)];
         const expectedLookups = new Set(
           citations.flatMap((value) =>
@@ -125,19 +191,19 @@ describe("getEncodingStatus properties", () => {
             graph_available: run.citation != null && graph.citations.has(run.citation),
           }))
         );
-        // Live rows pass through, and a failed live read is an empty list.
+        // Each live row appears once, even when both reads include it.
         expect(value.live_runs).toEqual(live);
 
-        // One read per table; label reads only when a citation parses.
+        // History and active runs are separate reads. Look up only parsed citations.
         const tables = fetchMock.mock.calls.map(([input]) =>
           new URL(String(input)).pathname.replace("/rest/v1/", "")
         );
-        const lookups = expectedLookups.size > 0 ? ["current_provisions", "navigation_nodes"] : [];
+        const lookups = expectedLookups.size > 0 ? ["current_navigation_nodes", "current_provisions"] : [];
         expect(tables.sort()).toEqual(
-          ["encoding_runs", "live_encoding_runs", ...lookups].sort()
+          ["encoding_runs", "live_encoding_runs", "live_encoding_runs", ...lookups].sort()
         );
         if (expectedLookups.size > 0) {
-          expect(requested.navigation_nodes).toEqual(expectedLookups);
+          expect(requested.current_navigation_nodes).toEqual(expectedLookups);
           expect(requested.current_provisions).toEqual(expectedLookups);
         }
 
@@ -164,11 +230,12 @@ describe("getEncodingStatus properties", () => {
         }
         expect(value.citation_labels).toEqual(expectedLabels);
 
-        // Document root: the longest parentless provision that is the
-        // citation's leaf or an ancestor of it on a "/" boundary.
-        const roots = provisions
-          .filter((row) => row.parent_id === null)
-          .map((row) => row.citation_path!);
+        // Document root: the shortest parentless provision with a heading of
+        // its own that is the citation's leaf or an ancestor of it on a "/"
+        // boundary, else the shortest parentless one.
+        const parentless = provisions.filter((row) => row.parent_id === null);
+        const roots = parentless.map((row) => row.citation_path!);
+        const headedRoots = new Set(parentless.filter((row) => row.heading?.trim()).map((row) => row.citation_path!));
         const expectedRoots: Record<string, string> = {};
         for (const value of citations) {
           if (!value) continue;
@@ -176,7 +243,8 @@ describe("getEncodingStatus properties", () => {
           if (!leaf) continue;
           const matches = roots.filter((root) => leaf === root || leaf.startsWith(`${root}/`));
           if (matches.length === 0) continue;
-          expectedRoots[value] = matches.reduce((a, b) => (b.length > a.length ? b : a));
+          const headed = matches.filter((root) => headedRoots.has(root));
+          expectedRoots[value] = (headed.length ? headed : matches).reduce((a, b) => (b.length < a.length ? b : a));
         }
         expect(value.citation_document_paths).toEqual(expectedRoots);
       })
@@ -189,6 +257,7 @@ describe("getEncodingStatus properties", () => {
         scenario,
         fc.constantFrom<500 | 503 | "non-array">(500, 503, "non-array"),
         async (s, failure) => {
+          resetOpsLive();
           stubSupabase(s, failure);
 
           const status = await getEncodingStatus();
@@ -256,7 +325,7 @@ function stubSupabase(s: Scenario, runsFailure?: 500 | 503 | "non-array") {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input));
     const table = url.pathname.replace("/rest/v1/", "");
-    const filter = url.searchParams.get(table === "navigation_nodes" ? "path" : "citation_path");
+    const filter = url.searchParams.get(table === "current_navigation_nodes" ? "path" : "citation_path");
     const inList = new Set([...(filter ?? "").matchAll(/"([^"]*)"/g)].map((m) => m[1]));
     if (filter) requested[table] = inList;
 
@@ -265,17 +334,30 @@ function stubSupabase(s: Scenario, runsFailure?: 500 | 503 | "non-array") {
       if (runsFailure) return json({ message: "down" }, runsFailure);
       return json(runRows(s));
     }
+    // One table's read failing (a 500: PostgREST answering about that query).
+    // A gateway error (503, 522) means the database is down and skips the rest.
     if (table === "live_encoding_runs") {
-      return s.base.liveFails ? json({ message: "down" }, 503) : json(liveRows(s));
+      if (url.searchParams.get("status") === "eq.running") {
+        return s.base.activeFails
+          ? json({ message: "missing" }, 404)
+          : json(liveRows(s).filter((run) => run.status === "running"));
+      }
+      if (s.base.liveFails) return json({ message: "failed" }, 500);
+      // Simulate a heartbeat between the two successful reads.
+      return json(liveRows(s).map((row) =>
+        !s.base.activeFails && row.status === "running"
+          ? { ...row, last_heartbeat_at: "2026-09-29T00:00:30.000Z" }
+          : row
+      ));
     }
-    if (table === "navigation_nodes") {
+    if (table === "current_navigation_nodes") {
       return s.base.navFails
-        ? json({ message: "down" }, 503)
+        ? json({ message: "failed" }, 500)
         : json(s.nav.filter((row) => inList.has(row.path)));
     }
     if (table === "current_provisions") {
       return s.base.provisionsFails
-        ? json({ message: "down" }, 503)
+        ? json({ message: "failed" }, 500)
         : json(
             s.provisions.filter(
               (row) => row.citation_path != null && inList.has(row.citation_path)

@@ -1,13 +1,30 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { DemoThumb } from "@/components/landing/demo-thumb";
+import { AsOf } from "@/components/as-of";
 import { Reveal, RevealGroup, RevealItem } from "@/components/landing/reveal";
+import {
+  countWord,
+  RULE_COVERAGE,
+  ruleCoverageClause,
+  snapQcAsOf,
+  snapQcTotals,
+  SOUTHMOD_FACTS,
+} from "@/lib/verification-evidence";
 
 export const metadata: Metadata = {
   title: "About — Axiom Foundation",
   description:
     "The Axiom Foundation publishes open, machine-readable encodings of the world's rules, starting with tax and benefit policy — cited, time-aware, and executable.",
 };
+
+// Each clause is backed by a generated file; see src/lib/verification-evidence.ts.
+const HOW_WE_VERIFY = [
+  "The calculators include PolicyEngine, TAXSIM, UKMOD, EUROMOD, UNU-WIDER's SOUTHMOD, and Statistics Canada's SPSD/M.",
+  "Max Ghenis is CEO of both Axiom and PolicyEngine, which he co-founded, and our TAXSIM runs use the TAXSIM executable that PolicyEngine packages.",
+  `SOUTHMOD's licence bars giving its models to anyone else, so we run them ${SOUTHMOD_FACTS.caveats.manualRuns.marker}, on synthetic households (the bundle has ${SOUTHMOD_FACTS.caveats.syntheticHouseholds.marker} at all), and none of the rules they check went through our ${SOUTHMOD_FACTS.caveats.notEncoderOutput.marker}.`,
+  `We also replay USDA's SNAP quality-control cases from ${countWord(snapQcTotals().states)} states to check our benefit arithmetic; the file keeps only eligible households, so the replay leaves eligibility untested.`,
+].join(" ");
 
 const BUILD = [
   {
@@ -25,14 +42,18 @@ const BUILD = [
   {
     n: "03",
     title: "The Encoder",
-    desc: "An AI-assisted pipeline that reads source law, drafts encodings subsection by subsection, and logs every decision with its provenance.",
+    // `axiom-encode encode` takes one citation and drafts that provision's
+    // encoding from its full text (cli.py run_model_eval(citations=[...]);
+    // harness/evals.py resolve_corpus_source_unit). A signed apply manifest is
+    // what it records; see src/components/landing/encoder-section.tsx.
+    desc: "An AI-assisted pipeline that reads a cited provision of source law, drafts its encoding, and leaves a signed manifest naming the source citation and the model for each encoding it applies.",
     // Held back for now — the /encoder page link returns later.
     href: null,
   },
   {
     n: "04",
     title: "Validation",
-    desc: "The harness that runs every encoding against engines we don't control — and publishes the comparison so anyone can re-run it.",
+    desc: "The open-source harness that runs test cases through our encodings and another calculator or dataset, and publishes the results.",
     href: "/validation",
   },
 ];
@@ -170,10 +191,11 @@ export default function AboutPage() {
 
         <ProseBand label="How we verify">
           <p className="m-0 font-body text-[1.05rem] text-[var(--color-ink-secondary)] leading-relaxed text-pretty">
-            We cross-check every encoding against independent engines and
-            datasets: PolicyEngine, TAXSIM, UKMOD, EUROMOD, SOUTHMOD, the PSL
-            Tax-Calculator, and SNAP quality-control data. Open isn&apos;t
-            enough &mdash; the point is that{" "}
+            We compare encodings with other calculators and datasets and publish the results. {ruleCoverageClause()}.
+            <AsOf>{RULE_COVERAGE.asOf}</AsOf>
+            {HOW_WE_VERIFY}{" "}
+            <AsOf>{snapQcAsOf("all")}</AsOf>{" "}
+            Open isn&apos;t enough &mdash; the point is that{" "}
             <span className="serif-italic text-[var(--color-ink)]">
               you can check our work
             </span>
@@ -188,6 +210,11 @@ export default function AboutPage() {
           </Link>
         </ProseBand>
 
+        {/*
+          Public: every rulespec-* repo, axiom-corpus, axiom-encode,
+          axiom-rules-engine and axiom-oracles. Not all of the code is public
+          (axiom-api, the hosted runtime, is private), so this names what is.
+        */}
         <ProseBand label="How we're organized">
           <p className="m-0 font-body text-[1.05rem] text-[var(--color-ink-secondary)] leading-relaxed text-pretty">
             The Axiom Foundation is a fiscally sponsored project of the{" "}
@@ -199,7 +226,9 @@ export default function AboutPage() {
             >
               PSL Foundation
             </a>
-            . Our code, our data, and our encoding decisions are public.
+            , which also sponsors PolicyEngine. Our encodings and source corpus
+            are public, and so is the code for the encoder, the rules engine
+            and the comparison harness.
           </p>
           <a
             href="https://github.com/TheAxiomFoundation"

@@ -1,10 +1,22 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
+import fc from "fast-check";
+import { filterStandaloneRules } from "./compose-filter";
 import { inputAwareEvidence, recordedEvidence, relevantInputs, resultReason, resultBlockers, ResultExplanation, type ExplanationRun } from "./result-explanation";
 import type { ProgramGraph, RuleNode } from "./types";
 const rule = (legalId: string): RuleNode => ({ legalId, name: legalId.split("#").at(-1)!, fileLegalId: "law", kind: "derived", entity: null, dtype: null, period: null, unit: null, source: null, ruleDeps: [], inputDeps: [], relationDeps: [] });
 const graph: ProgramGraph = { rules: [{...rule("law#result"), ruleDeps:["law#condition","law#missing"], formula:"if condition: 5 else: 0"},rule("law#condition")], inputs:[],relations:[],ownOutputs:[],terminalOutputs:[] };
 const run: ExplanationRun = { outputs:{result:0},trace:[{variable:"condition",value:false}] };
+it("keeps submitted instance answers keyed by entity and instance, including zero and false", () => {
+ const data: ProgramGraph = { ...graph, inputs: [{ legalId: "law#input.amount", name: "input.amount", entity: "Payment", fileLegalId: "law" }] };
+ fc.assert(fc.property(fc.array(fc.oneof(fc.integer(), fc.boolean()), { maxLength: 12 }), answers => {
+  const instances = Object.fromEntries(answers.map((amount, index) => [`payment_${index + 1}`, { amount }]));
+  const expected = Object.fromEntries(answers.map((amount, index) => [`payment_${index + 1}`, amount]));
+  const submitted = { ...run, submittedFacts: { amount: 999 }, submittedInstances: { Payment: instances, Other: { other_1: { amount: 888 } } } };
+  expect(recordedEvidence(data, submitted, "law#input.amount")).toEqual({ value: expected, origin: "Submitted input" });
+  expect(inputAwareEvidence(data, submitted, "law#input.amount", { amount: 777 })).toEqual(expected);
+ }), { seed: 318, numRuns: 50, examples: [[[0, false]]] });
+});
 describe("execution evidence", () => {
  it("preserves false and zero", () => {
   expect(recordedEvidence(graph,run,"law#result")?.value).toBe(0);
@@ -12,6 +24,35 @@ describe("execution evidence", () => {
  });
  it("does not guess between duplicate fragments", () => {
   expect(recordedEvidence({...graph,rules:[...graph.rules,rule("other#condition")]},run,"law#condition")).toBeUndefined();
+ });
+ it("preserves evidence ownership when standalone namesakes are hidden", () => {
+  const selected = "law#duplicate";
+  fc.assert(fc.property(fc.integer({ min: 1, max: 8 }), fc.oneof(fc.boolean(), fc.integer()), (hiddenCount, value) => {
+   const namesakes = Array.from({ length: hiddenCount }, (_, index) => `other${index}#duplicate`);
+   const unfiltered = { ...graph, rules: [...graph.rules, rule(selected), ...namesakes.map(rule)] };
+   const filtered = filterStandaloneRules(unfiltered, selected);
+   expect(filtered.hiddenCount).toBe(hiddenCount);
+
+   const bare = { outputs: { duplicate: value }, trace: [{ variable: "duplicate", value }] };
+   const certified = (legalId: string) => ({
+    ...bare,
+    provenance: { certificates: [{ variable: "duplicate", legal_id: legalId, certificate_id: "cert", claim: "computed" }] },
+   });
+   expect(recordedEvidence(filtered.graph, bare, selected)).toBeUndefined();
+   expect(recordedEvidence(filtered.graph, certified(namesakes[0]!), selected)).toBeUndefined();
+   expect(recordedEvidence(filtered.graph, certified(selected), selected)).toEqual({ value, origin: "Returned result" });
+   expect(recordedEvidence(filtered.graph, { ...bare, outputs: { [selected]: value } }, selected)).toEqual({ value, origin: "Returned result" });
+   expect(recordedEvidence(filtered.graph, { ...bare, trace: [{ variable: selected, value }] }, selected)).toEqual({ value, origin: "Recorded by engine" });
+  }), { seed: 435, numRuns: 25, examples: [[1, false], [3, 0]] });
+ });
+ it("uses a reportable scalar trace when the output is null and preserves reportable outputs", () => {
+  fc.assert(fc.property(fc.oneof(fc.boolean(), fc.integer(), fc.string()), (value) => {
+   const id = "law#condition";
+   const trace = [{ variable: id, value }];
+   expect(recordedEvidence(graph, { outputs: { condition: null }, trace }, id)).toEqual({ value, origin: "Recorded by engine" });
+   expect(recordedEvidence(graph, { outputs: { [id]: null }, trace }, id)).toEqual({ value, origin: "Recorded by engine" });
+   expect(recordedEvidence(graph, { outputs: { condition: 0 }, trace }, id)).toEqual({ value: 0, origin: "Returned result" });
+  }), { seed: 435, numRuns: 25, examples: [[false], [0], [""]] });
  });
  it("keeps entity identities attached to values", () => {
   expect(recordedEvidence(graph,{...run,trace:[{variable:"condition",value:null,instances:[{entity_id:"person1",value:false},{entity_id:"person2",value:true}]}]},"law#condition")?.value).toEqual({person1:false,person2:true});
@@ -47,6 +88,29 @@ describe("explanation navigation", () => {
   expect(screen.queryByRole("region", {name:"Calculation trace"})).not.toBeInTheDocument();
  });
 
+ it("defaults to the first reportable instance and honors a manual selection", () => {
+  fc.assert(fc.property(fc.integer({ min: 1, max: 8 }), fc.oneof(fc.integer(), fc.boolean()), (missing, value) => {
+   const instances = [
+    ...Array.from({ length: missing }, (_, index) => ({ entity_id: `person_${index + 1}`, value: null })),
+    { entity_id: "reported_person", value },
+    { entity_id: "another_person", value: 42 },
+   ];
+   const trace = [{ variable: "condition", value: null, instances }];
+   const { unmount } = render(<ResultExplanation graph={graph} run={{ outputs: {}, trace }} rootId="law#condition" stale={false} onRead={vi.fn()} />);
+   try {
+    const picker = screen.getByRole("combobox", { name: "Selected Entity" });
+    const summary = screen.getByRole("heading", { level: 3 });
+    expect(picker).toHaveValue("reported_person");
+    const formatted = typeof value === "boolean" ? (value ? "True" : "False") : String(value);
+    expect(summary).toHaveTextContent(new RegExp(`^Condition\\s*${formatted}$`));
+    fireEvent.change(picker, { target: { value: "person_1" } });
+    expect(picker).toHaveValue("person_1");
+    expect(summary).toHaveTextContent("Not reported");
+   } finally {
+    unmount();
+   }
+  }), { seed: 435, numRuns: 12, examples: [[1, 0], [2, false]] });
+ });
 });
 
 

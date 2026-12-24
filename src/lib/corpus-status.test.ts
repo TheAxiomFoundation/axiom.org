@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  documentRootFor,
   getEncodingStatus,
   getRecentCorpusScopes,
+  groupRecentScopes,
+  ingestPlace,
+  readSupabaseRows,
+  versionDate,
   supabaseRestUrl,
   type SupabaseRestConfig,
 } from "./corpus-status";
+import { resetOpsLive } from "@/lib/axiom/ops-live";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -17,6 +23,25 @@ function stubSupabaseEnv() {
 }
 
 describe("corpus status helpers", () => {
+  it("sends project key headers on status reads", async () => {
+    for (const anonKey of ["header.payload.sig", "sb_publishable_test"]) {
+      const fetchMock = vi.fn<typeof fetch>(async () => new Response("[]"));
+      vi.stubGlobal("fetch", fetchMock);
+      await readSupabaseRows({ url: "https://db.example", anonKey }, "encodings", "encoding_runs", {});
+      expect(fetchMock.mock.calls[0][1]?.headers).toEqual({
+        apikey: anonKey,
+        ...(anonKey === "header.payload.sig" && { Authorization: `Bearer ${anonKey}` }),
+        "Accept-Profile": "encodings",
+      });
+    }
+  });
+
+  it("redacts publishable keys without a bearer prefix", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("apikey: sb_publishable_test")));
+    const config = { url: "https://db.example", anonKey: "sb_publishable_test" };
+    await expect(readSupabaseRows(config, "encodings", "encoding_runs", {})).rejects.toThrow("apikey: [redacted]");
+  });
+
   it("builds schema REST URLs for Supabase status reads", () => {
     const config: SupabaseRestConfig = {
       url: "https://example.supabase.co",
@@ -35,6 +60,33 @@ describe("corpus status helpers", () => {
     expect(
       supabaseRestUrl({ ...config, url: "https://example.supabase.co/" }, "encoding_runs", {})
     ).toBe("https://example.supabase.co/rest/v1/encoding_runs");
+  });
+});
+
+describe("documentRootFor", () => {
+  it("takes the shallowest parentless node with a heading of its own above a path", () => {
+    // The corpus leaves IRC sections without a parent beside the code itself.
+    const irc = new Map([
+      ["us/statute/26", true],
+      ["us/statute/26/32", true],
+    ]);
+    expect(documentRootFor("us/statute/26/32", irc)).toBe("us/statute/26");
+    expect(documentRootFor("us/statute/26/63/c/6", irc)).toBe("us/statute/26");
+    // A stray headless part is not its own document.
+    expect(
+      documentRootFor("us/regulation/42/435/603/b", new Map([["us/regulation/42/435", true], ["us/regulation/42/435/603/b", false]]))
+    ).toBe("us/regulation/42/435");
+    // A headless folder of documents gives way to the document under it that has a heading.
+    const faa5 = new Map([
+      ["us-az/manual/des/faa5", false],
+      ["us-az/manual/des/faa5/na-categorical-eligibility", true],
+    ]);
+    expect(documentRootFor("us-az/manual/des/faa5/na-categorical-eligibility/block-3", faa5)).toBe(
+      "us-az/manual/des/faa5/na-categorical-eligibility"
+    );
+    expect(documentRootFor("us-az/manual/des/faa5", faa5)).toBe("us-az/manual/des/faa5");
+    // Only on a "/" boundary, and nothing when no node is above it.
+    expect(documentRootFor("us/statute/261/1", irc)).toBeNull();
   });
 });
 
@@ -63,10 +115,11 @@ describe("getEncodingStatus", () => {
       .map((url) => url.pathname.replace("/rest/v1/", ""))
       .sort();
     expect(supabaseTables).toEqual([
+      "current_navigation_nodes",
       "current_provisions",
       "encoding_runs",
       "live_encoding_runs",
-      "navigation_nodes",
+      "live_encoding_runs",
     ]);
     expect(status.value?.latest_runs.map((run) => run.id)).toEqual([
       "enc-1",
@@ -75,6 +128,7 @@ describe("getEncodingStatus", () => {
     // Live runs surface, and their citations resolve labels via the
     // provisions-heading fallback (the navigation node's label is blank).
     expect(status.value?.live_runs).toHaveLength(1);
+    expect(status.value?.live_runs[0]?.status).toBe("failed");
     expect(status.value?.live_runs[0]?.runner?.reported_via).toBe(
       "public_ingest"
     );
@@ -140,7 +194,7 @@ describe("getEncodingStatus", () => {
       "fetch",
       vi.fn((input: RequestInfo | URL) => {
         const url = new URL(input.toString());
-        if (/\/(live_encoding_runs|navigation_nodes|current_provisions)$/.test(url.pathname)) {
+        if (/\/(live_encoding_runs|current_navigation_nodes|current_provisions)$/.test(url.pathname)) {
           return Promise.resolve(jsonResponse({ message: "down" }, { status: 503 }));
         }
         if (
@@ -228,8 +282,11 @@ describe("getEncodingStatus", () => {
     expect(status.error).not.toContain("access-key");
     expect(status.error).not.toContain("abc123");
 
+    resetOpsLive();
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject("Bearer thrown-string-token")));
-    expect((await getEncodingStatus()).error).toBe("Bearer [redacted]");
+    const thrown = (await getEncodingStatus()).error;
+    expect(thrown).toContain("Bearer [redacted]");
+    expect(thrown).not.toContain("thrown-string-token");
   });
 });
 
@@ -287,7 +344,7 @@ function mockSupabaseFetch(input: RequestInfo | URL) {
       );
     }
 
-    if (url.pathname.endsWith("/navigation_nodes")) {
+    if (url.pathname.endsWith("/current_navigation_nodes")) {
       return Promise.resolve(
         jsonResponse([
           { path: "us-ms/statute/27-7-5", label: "   " },
@@ -297,6 +354,15 @@ function mockSupabaseFetch(input: RequestInfo | URL) {
     }
 
     if (url.pathname.endsWith("/live_encoding_runs")) {
+      // The two reads straddle a finish. Preserve the terminal state.
+      if (url.searchParams.has("status")) {
+        return Promise.resolve(jsonResponse([{
+          id: "live-1",
+          status: "running",
+          started_at: "2026-05-03T12:30:00.000Z",
+          last_heartbeat_at: "2026-05-03T12:30:59.000Z",
+        }]));
+      }
       return Promise.resolve(
         jsonResponse([
           {
@@ -381,3 +447,62 @@ function jsonResponse(value: unknown, options: { status?: number } = {}) {
     headers,
   });
 }
+
+describe("groupRecentScopes", () => {
+  const scope = (jurisdiction: string, document_class: string, version: string) => ({
+    jurisdiction,
+    document_class,
+    version,
+  });
+
+  it("makes one entry per place, newest place first, with its days newest first", () => {
+    const places = groupRecentScopes([
+      scope("us-co", "regulation", "2026-10-12-w7-state-benefits-regulation-co"),
+      scope("us", "statute", "2026-10-12-w7-federal-usc-closure-title-26"),
+      scope("us", "form", "2026-10-06-w6-federal-irs-forms"),
+      scope("us-co", "statute", "2026-09-15-co-statutes"),
+      scope("uk-wakefield", "policy", "2026-09-05-uk-councils-wakefield"),
+      scope("uk-leeds", "policy", "2026-09-05-uk-councils-leeds"),
+      scope("be-bru", "statute", "2026-07-10-be-regions"),
+    ]);
+    expect(
+      places.map((p) => [p.place, p.days.map((d) => [d.day, d.scopes.length])]),
+    ).toEqual([
+      ["us", [["2026-10-12", 1], ["2026-10-06", 1]]],
+      ["us-co", [["2026-10-12", 1], ["2026-09-15", 1]]],
+      ["uk", [["2026-09-05", 2]]],
+      ["be", [["2026-07-10", 1]]],
+    ]);
+    expect(places[2].days[0].scopes.map((s) => s.jurisdiction)).toEqual(["uk-leeds", "uk-wakefield"]);
+    const [federal] = groupRecentScopes([
+      scope("us", "statute", "2026-10-12-w7-usc-title-26"),
+      scope("us", "statute", "2026-10-12-w7-usc-title-8"),
+    ]);
+    expect(federal.days[0].scopes.map((s) => s.version)).toEqual([
+      "2026-10-12-w7-usc-title-8",
+      "2026-10-12-w7-usc-title-26",
+    ]);
+  });
+
+  it("keeps each place's newest days and skips versions without a date", () => {
+    const [place] = groupRecentScopes(
+      [
+        scope("us", "form", "2026-10-12-a"),
+        scope("us-ky", "form", "2026-740-es"),
+        scope("us", "form", "2026-10-11-b"),
+        scope("us", "form", "2026-10-10-c"),
+      ],
+      2,
+    );
+    expect(place.days.map((d) => d.day)).toEqual(["2026-10-12", "2026-10-11"]);
+    expect(versionDate("2026-740-es")).toBeNull();
+    expect(versionDate("2026-10-12-w7-x")).toBe("2026-10-12");
+    expect(["us", "us-co", "us-co-denver", "uk-wakefield", "dk"].map(ingestPlace)).toEqual([
+      "us",
+      "us-co",
+      "us-co",
+      "uk",
+      "dk",
+    ]);
+  });
+});

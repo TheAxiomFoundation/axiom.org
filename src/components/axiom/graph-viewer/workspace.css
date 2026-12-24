@@ -101,6 +101,7 @@ body:has(.has-workspace) .nav-bar { display: none; }
 .graph-viewer-root.has-workspace .scenario-field input, .graph-viewer-root.has-workspace .scenario-field select { min-height: 40px; }
 .graph-viewer-root.has-workspace .run-actions { max-width: 360px; margin: 20px 0; }
 .workspace-stale { padding: 14px 0; color: var(--color-accent); font-size: 14px; }
+.workspace-result-fallback { margin: 0 0 12px; font-size: 13px; line-height: 1.45; color: var(--color-ink-secondary); }
 @media (max-width: 900px) {
   .graph-viewer-root.has-workspace .viewer-panel { padding: 16px; }
   .workspace-neighborhood { gap: 24px; grid-template-columns: minmax(0, 1fr) minmax(160px, .8fr) minmax(0, 1fr); }
@@ -169,6 +170,10 @@ body:has(.has-workspace) .nav-bar { display: none; }
 .graph-viewer-root.has-workspace .workspace-run .run-actions { max-width: none; display: flex; justify-content: space-between; align-items: center; gap: 20px; border-top: 1px solid var(--color-rule); padding-top: 16px; }
 .graph-viewer-root.has-workspace .workspace-run .run-button { width: auto; min-width: 180px; }
 .run-assumptions { margin: 0; font-size: 12px; color: var(--color-ink-secondary); }
+.run-period { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--color-ink-secondary); }
+.run-period-label { font-weight: 600; color: var(--color-ink); }
+.run-period-input { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--color-rule); border-radius: 4px; background: var(--color-paper); color: var(--color-ink); }
+.run-period-hint { font-size: 11px; }
 .graph-viewer-root.has-workspace[data-workspace-view="run"] .results-panel { margin-top: 16px; }
 @media (max-width: 760px) {
   .workspace-neighborhood { grid-template-columns: 1fr; gap: 24px; }
@@ -298,7 +303,11 @@ body:has(.has-workspace) .nav-bar { display: none; }
 .workspace-source-loading { display:flex; align-items:center; gap:10px; }
 .workspace-source-loading svg { flex:none; color:var(--color-accent); animation:workspace-source-spin 1s linear infinite; }
 @keyframes workspace-source-spin { to { transform:rotate(360deg); } }
-@media(prefers-reduced-motion:reduce) { .workspace-source-loading svg { animation:none; } }
+.workspace-run-checking { display:flex; align-items:center; gap:10px; color:var(--color-ink-secondary); }
+.workspace-run-checking svg { flex:none; color:var(--color-accent); animation:workspace-source-spin 1s linear infinite; }
+.workspace-subject .workspace-run-checking,
+.workspace-subject .workspace-run-unanswered { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--color-ink-secondary); }
+@media(prefers-reduced-motion:reduce) { .workspace-source-loading svg, .workspace-run-checking svg { animation:none; } }
 
 /* A compact application header, followed directly by workspace navigation. */
 .graph-viewer-root.has-workspace .viewer-panel { padding-top:0; }
@@ -513,6 +522,10 @@ body:has(.has-workspace) .nav-bar { display: none; }
 .household-input-section > h4 { margin: 0 0 12px; font-size: 13px; color: var(--color-accent); }
 .household-entity-inputs input[type=search] { width: 270px; max-width: 100%; min-width: 0; }
 .household-clear-search { border: 0; background: none; color: var(--color-accent); cursor: pointer; font: inherit; font-size: 12px; }
+/* The selected rule's inputs: a one-line note and the way to the rest. */
+.household-focus-note { margin: -6px 0 18px; font-size: 13px; line-height: 1.5; color: var(--color-ink-secondary); }
+.household-focus-note strong { color: var(--color-ink); font-weight: 600; }
+.household-focus-toggle { border: 0; background: none; padding: 0; color: var(--color-accent); cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 @media(max-width:760px) { .household-entity-inputs header { flex-wrap: wrap; } .household-entity-inputs input[type=search] { flex: 1; } }
 
 .workspace-anchor .relationship-result { padding: 16px; margin: -8px 0 20px; border: 1px solid var(--color-rule); border-radius: 6px; background: var(--color-paper); }
@@ -669,3 +682,32 @@ body:has(.has-workspace) .nav-bar { display: none; }
 .parameter-table tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--color-accent); }
 .parameter-table td small { margin-left: 8px; font-size: 11px; font-weight: 400; color: var(--color-accent); }
 .parameter-table-note { margin: 6px 0 0; font-size: 12px; color: var(--color-ink-secondary); }
+/* Relationship roles: one row per declared Person–unit relation, one checkbox per person. */
+.relation-roles header { display: block; margin-bottom: 12px; }
+.relation-roles header p { margin: 4px 0 0; font-size: 12px; color: var(--color-ink-secondary); }
+.relation-roles table { width: 100%; border-collapse: collapse; font-size: 13px; display: block; overflow-x: auto; }
+.relation-roles th, .relation-roles td { padding: 10px 8px; border-bottom: 1px solid var(--color-rule); text-align: center; vertical-align: top; }
+.relation-roles th[scope=row] { text-align: left; font-weight: 500; min-width: 220px; }
+.relation-roles-source, .relation-roles-description { display: block; margin-top: 2px; font-size: 11px; font-weight: 400; color: var(--color-ink-secondary); }
+.relation-roles-quick { white-space: nowrap; }
+.relation-roles-quick button { margin-left: 4px; padding: 3px 8px; border: 1px solid var(--color-rule); border-radius: 4px; background: var(--color-paper-elevated); font: inherit; font-size: 11px; }
+
+/* Unit–instance relations (payments of the tax unit): one row per tuple. */
+.relation-tuples { margin-top: 20px; }
+.relation-tuples header { display: block; margin-bottom: 12px; }
+.relation-tuples header p { margin: 4px 0 0; font-size: 12px; color: var(--color-ink-secondary); }
+.relation-tuples-relation { padding: 12px 0; border-top: 1px solid var(--color-rule); }
+.relation-tuples-relation h4 { margin: 0; font-size: 13px; font-weight: 500; }
+.relation-tuples table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; display: block; overflow-x: auto; }
+.relation-tuples th, .relation-tuples td { padding: 8px; border-bottom: 1px solid var(--color-rule); text-align: left; }
+.relation-tuples select { font: inherit; font-size: 13px; }
+.relation-tuples-slot { font-size: 11px; font-weight: 400; color: var(--color-ink-secondary); }
+.relation-tuples-empty { color: var(--color-ink-secondary); font-size: 12px; }
+.relation-tuples-actions { margin-top: 8px; }
+.relation-tuples-actions button:first-child { margin-left: 0; }
+.household-empty { margin: 0 0 4px; padding: 0 10px; font-size: 12px; color: var(--color-ink-secondary); }
+
+/* A scope that cannot run says why, where the Run tab would be. */
+.workspace-run-unavailable { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 0; padding: 8px 12px; border: 1px solid var(--color-rule); border-radius: 6px; color: var(--color-ink-muted); font-size: 13px; line-height: 1.5; }
+.workspace-run-unavailable svg { flex-shrink: 0; margin-top: 3px; }
+.workspace-run-unavailable strong { color: var(--color-ink); font-weight: 600; }

@@ -1,4 +1,4 @@
-import { render, screen, cleanup } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OpsDashboard } from "./ops-dashboard";
 import type {
@@ -6,7 +6,6 @@ import type {
   EncodingStatusRun,
   LiveEncodingRun,
 } from "@/lib/corpus-status";
-import type { EncodingQueueSummary } from "@/lib/axiom/encoding-queues";
 
 const NOW = Date.parse("2026-08-11T12:00:00Z");
 
@@ -56,27 +55,6 @@ function status(overrides: Partial<EncodingOpsStatus>): EncodingOpsStatus {
   };
 }
 
-const QUEUE: EncodingQueueSummary = {
-  queueId: "us-snap-all-states-2026-07",
-  kind: "legacy",
-  description: "All-state SNAP inventory.",
-  pauseReason: "Awaiting a green tip.",
-  total: 17784,
-  pending: 17780,
-  dispositionCounts: { completed: 3, dispatched: 1 },
-  jurisdictionCount: 51,
-  blockedNote: null,
-  attention: [],
-  notStarted: {},
-};
-
-const SCOPE = {
-  jurisdiction: "dk",
-  document_class: "statute",
-  version: "2026-08-04-dk-full-parity-tier1",
-  synced_at: "2026-08-08T00:00:00Z",
-};
-
 describe("OpsDashboard", () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval"] });
@@ -98,13 +76,78 @@ describe("OpsDashboard", () => {
           },
         })}
         encodingError={null}
-        queues={[]}
-        recentScopes={[]}
       />,
     );
     expect(screen.getByText(/Encoding now — 1 machine/i)).toBeInTheDocument();
     expect(screen.getByText(/Mississippi — Rate of tax/)).toBeInTheDocument();
     expect(screen.getByText(/in progress · started/)).toBeInTheDocument();
+  });
+
+  it("lists the runs that wait for the signing approval or a runner, longest first", () => {
+    render(
+      <OpsDashboard
+        initialStatus={status({})}
+        encodingError={null}
+        starting={{
+          collectedAt: "2026-08-11T11:50:00Z",
+          runs: [
+            { citation: "ca/policy/x", status: "waiting", dispatchedAt: "2026-08-08T12:00:00Z", dispatchedBy: "MaxGhenis", runUrl: "https://github.com/r/1" },
+            { citation: "us/b", status: "in_progress", dispatchedAt: "2026-08-11T11:00:00Z", dispatchedBy: "PavelMakarchuk" },
+          ],
+        }}
+      />,
+    );
+    const waiting = screen.getByRole("region", { name: "Waiting runs" });
+    expect(waiting.textContent).toContain("Waiting · 2 runs · as of 10m ago");
+    const rows = within(waiting).getAllByRole("listitem");
+    expect(rows[0].textContent).toContain("Signing approval");
+    expect(rows[0].textContent).toContain("3d");
+    expect(rows[0].textContent).toContain("by MaxGhenis");
+    expect(within(rows[0]).getByRole("link", { name: "ca/policy/x" }).getAttribute("href")).toBe("https://github.com/r/1");
+    expect(rows[1].textContent).toContain("Setup or encoding");
+  });
+
+  it("shows a ledger the page passes in place of the one from encoder records", () => {
+    const props = {
+      initialStatus: status({}),
+      encodingError: null,
+    };
+    render(<OpsDashboard {...props} />);
+    expect(screen.getByRole("heading", { name: "Latest encodings" })).toBeInTheDocument();
+    cleanup();
+    render(<OpsDashboard {...props} ledger={<section aria-label="Every run" />} />);
+    expect(screen.queryByRole("heading", { name: "Latest encodings" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Every run" })).toBeInTheDocument();
+  });
+
+  it("shows three tabs as links and one tab's body at a time", () => {
+    const props = {
+      initialStatus: status({}),
+      encodingError: null,
+      ledger: <section aria-label="Every run" />,
+      panel: <section aria-label="The encoding line" />,
+    };
+    render(<OpsDashboard {...props} />);
+    const tabs = screen.getByRole("navigation", { name: "Operations" });
+    expect(within(tabs).getAllByRole("link").map((t) => [t.textContent, t.getAttribute("href")])).toEqual([
+      ["Running now", "/ops"],
+      ["Pipeline", "/ops?tab=line"],
+      ["Program coverage", "/ops?tab=programs"],
+    ]);
+    expect(within(tabs).getByRole("link", { name: "Running now" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("region", { name: "Every run" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "The encoding line" })).not.toBeInTheDocument();
+    cleanup();
+    // The scope and the window travel with every tab link.
+    render(<OpsDashboard {...props} initialTab="line" shared={{ j: "us", window: "7" }} />);
+    expect(within(screen.getByRole("navigation", { name: "Operations" })).getAllByRole("link").map((t) => t.getAttribute("href"))).toEqual([
+      "/ops?j=us&window=7",
+      "/ops?tab=line&j=us&window=7",
+      "/ops?tab=programs&j=us&window=7",
+    ]);
+    expect(screen.getByRole("region", { name: "The encoding line" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Every run" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Live encoding activity" })).not.toBeInTheDocument();
   });
 
   it("shows stalled runs when the heartbeat dies", () => {
@@ -114,8 +157,6 @@ describe("OpsDashboard", () => {
           live_runs: [liveRun({ last_heartbeat_at: "2026-08-11T11:30:00Z" })],
         })}
         encodingError={null}
-        queues={[]}
-        recentScopes={[]}
       />,
     );
     expect(screen.getByText(/stalled · last heartbeat/)).toBeInTheDocument();
@@ -128,6 +169,7 @@ describe("OpsDashboard", () => {
           live_runs: [
             liveRun({
               status: "failed",
+              attempt: 4,
               finished_at: "2026-08-11T11:40:00Z",
             }),
             liveRun({
@@ -138,14 +180,13 @@ describe("OpsDashboard", () => {
           ],
         })}
         encodingError={null}
-        queues={[]}
-        recentScopes={[]}
       />,
     );
     expect(
       screen.getByText(/Recently active — 2 runs finished in the last hour/i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/in progress · last attempt/)).toBeInTheDocument();
+    expect(screen.getByText(/^failed after 4 attempts 20m ago/)).toBeInTheDocument();
+    expect(screen.queryByText(/in progress/)).not.toBeInTheDocument();
     expect(screen.getByText(/completed 15m ago/)).toBeInTheDocument();
   });
 
@@ -163,27 +204,74 @@ describe("OpsDashboard", () => {
           ],
         })}
         encodingError={null}
-        queues={[]}
-        recentScopes={[]}
       />,
     );
     expect(
       screen.getByText(/Idle — no machines encoding/i),
     ).toBeInTheDocument();
+    // The board reads synced telemetry only, and says so.
+    expect(
+      within(screen.getByRole("region", { name: "Live encoding activity" })).getByText(
+        "Synced runs only; a local --no-sync batch shows after its folder is synced, never while it runs.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Last encode/i)).toBeInTheDocument();
+    expect(within(screen.getByText(/Last encode/i).parentElement!).getByText("completed")).toBeInTheDocument();
+
+    // A failed last encode is over, not "in progress".
+    cleanup();
+    render(
+      <OpsDashboard
+        initialStatus={status({
+          live_runs: [
+            liveRun({
+              status: "failed",
+              attempt: 4,
+              started_at: "2026-08-11T08:00:00Z",
+              last_heartbeat_at: "2026-08-11T08:05:00Z",
+              finished_at: "2026-08-11T08:05:00Z",
+            }),
+          ],
+        })}
+        encodingError={null}
+      />,
+    );
+    expect(screen.getByText(/Idle — no machines encoding/i)).toBeInTheDocument();
+    const lastEncode = screen.getByText(/Last encode/i).parentElement!;
+    expect(within(lastEncode).getByText("failed after 4 attempts")).toBeInTheDocument();
+    expect(within(lastEncode).queryByText(/in progress/)).not.toBeInTheDocument();
 
     cleanup();
     render(
       <OpsDashboard
         initialStatus={null}
-        encodingError="supabase down"
-        queues={[]}
-        recentScopes={[]}
+        encodingError="Supabase returned 522 for encodings.encoding_runs"
       />,
     );
-    expect(
-      screen.getByText(/Encoding telemetry is unavailable — supabase down/),
-    ).toBeInTheDocument();
+    // A calm line and the status for support; never the raw error text.
+    const note = screen.getByTestId("outage-note");
+    expect(note).toHaveTextContent(
+      "We’re doing some maintenance. Please try again in a few minutes.",
+    );
+    // The status for support stays off screen, in a data attribute.
+    expect(note).toHaveAttribute("data-reference", "HTTP 522");
+    expect(note).not.toHaveTextContent(/Reference|522/);
+    expect(document.body.textContent).not.toMatch(/Supabase returned|encodings\.encoding_runs/);
+  });
+
+  it("says when the last encode is a synced local batch run", () => {
+    render(
+      <OpsDashboard
+        initialStatus={status({ latest_runs: [run({ id: "local-745d8f2a-356f2642", data_source: "local_batch" })] })}
+        encodingError={null}
+      />,
+    );
+    expect(screen.getByText(/Last encode \(local batch\) ·/)).toBeInTheDocument();
+
+    cleanup();
+    render(<OpsDashboard initialStatus={status({ latest_runs: [run({ id: "hosted" })] })} encodingError={null} />);
+    expect(screen.getByText(/Last encode ·/)).toBeInTheDocument();
+    expect(screen.queryByText(/local batch\)/)).not.toBeInTheDocument();
   });
 
   it("renders the ledger table grouped by document with statuses and links", () => {
@@ -214,8 +302,6 @@ describe("OpsDashboard", () => {
           },
         })}
         encodingError={null}
-        queues={[]}
-        recentScopes={[]}
       />,
     );
     // Document bands: jurisdiction — name, path right-aligned.
@@ -268,8 +354,6 @@ describe("OpsDashboard", () => {
           },
         })}
         encodingError={null}
-        queues={[]}
-        recentScopes={[]}
       />,
     );
     const table = screen.getByRole("table");
@@ -300,8 +384,6 @@ describe("OpsDashboard", () => {
           },
         })}
         encodingError={null}
-        queues={[]}
-        recentScopes={[]}
       />,
     );
     expect(screen.getByText("Rev. Proc. 2025-32")).toBeInTheDocument();
@@ -333,8 +415,6 @@ describe("OpsDashboard", () => {
           },
         })}
         encodingError={null}
-        queues={[]}
-        recentScopes={[]}
       />,
     );
     expect(screen.getByText("First official title")).toBeInTheDocument();
@@ -352,8 +432,6 @@ describe("OpsDashboard", () => {
           latest_runs: [run({ citation: "de:statutes/bgb/1" })],
         })}
         encodingError={null}
-        queues={[]}
-        recentScopes={[]}
       />,
     );
     expect(screen.getByText("BGB")).toHaveAttribute(
@@ -371,85 +449,85 @@ describe("OpsDashboard", () => {
       <OpsDashboard
         initialStatus={status({})}
         encodingError={null}
-        queues={[]}
-        recentScopes={[]}
       />,
     );
     expect(screen.getByText(/No encodings recorded yet/)).toBeInTheDocument();
   });
 
-  it("renders queues with progress, dispositions, and pause reasons", () => {
-    render(
-      <OpsDashboard
-        initialStatus={status({})}
-        encodingError={null}
-        queues={[QUEUE]}
-        recentScopes={[]}
-      />,
-    );
-    expect(screen.getByText("Queued work")).toBeInTheDocument();
-    expect(screen.getByText("us-snap-all-states-2026-07")).toBeInTheDocument();
-    expect(
-      screen.getByText(/4 of 17,784 dispositioned · 51 jurisdictions/),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/3 completed · 1 dispatched/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/paused — Awaiting a green tip/),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/replaced by the dispatcher/)).not.toBeInTheDocument();
+  it("polls only while the page is visible, and catches up on return", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval", "clearInterval"] });
+    let visibility: DocumentVisibilityState = "visible";
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ value: status({}) }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const setVisibility = (next: DocumentVisibilityState) => {
+      visibility = next;
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    try {
+      const { unmount } = render(
+        <OpsDashboard
+          initialStatus={status({})}
+          encodingError={null}
+        />,
+      );
+      vi.advanceTimersByTime(30_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Hidden for ten minutes and a bit (returning mid-interval): no polls.
+      setVisibility("hidden");
+      vi.advanceTimersByTime(10 * 60_000 + 15_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      // Back: one catch-up refresh, and the interval restarts from here, so
+      // the next poll is a full interval later rather than moments after.
+      setVisibility("visible");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenLastCalledWith("/api/ops/encoding");
+      vi.advanceTimersByTime(29_000);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(1_000);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+
+      // Flicking away and back within seconds does not refresh again.
+      vi.advanceTimersByTime(2_000);
+      setVisibility("hidden");
+      setVisibility("visible");
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+
+      // Hiding the tab, whenever it happens, never fetches.
+      vi.advanceTimersByTime(20_000);
+      setVisibility("hidden");
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      setVisibility("visible");
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+
+      // After unmount, neither the interval nor the listener fires.
+      unmount();
+      setVisibility("hidden");
+      vi.advanceTimersByTime(60_000);
+      setVisibility("visible");
+      vi.advanceTimersByTime(60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    } finally {
+      delete (document as { visibilityState?: unknown }).visibilityState;
+    }
   });
 
-  it("marks earlier inventories as replaced once a dispatcher queue exists", () => {
-    render(
-      <OpsDashboard
-        initialStatus={status({})}
-        encodingError={null}
-        queues={[
-          { ...QUEUE, queueId: "us-snap-or-ut-pilot", kind: "dispatcher", pauseReason: null },
-          QUEUE,
-        ]}
-        recentScopes={[]}
-      />,
-    );
-    expect(screen.getAllByText(/earlier inventory, replaced by the dispatcher/)).toHaveLength(1);
-  });
-
-  it("renders recently ingested scopes with jurisdiction names", () => {
-    render(
-      <OpsDashboard
-        initialStatus={status({})}
-        encodingError={null}
-        queues={[]}
-        recentScopes={[SCOPE]}
-      />,
-    );
-    expect(screen.getByText("Recently ingested")).toBeInTheDocument();
-    expect(screen.getByText("Denmark")).toBeInTheDocument();
-    expect(screen.getByText("statutes")).toBeInTheDocument();
-    expect(
-      screen.getByText("2026-08-04-dk-full-parity-tier1"),
-    ).toBeInTheDocument();
-  });
-
-  it("names Israel from the jurisdictions seed, not a dashboard-local entry", () => {
-    // JURISDICTION_NAMES spreads JURISDICTIONS_SEED, so seeding "il"
-    // labels the ops surfaces too — no second copy to drift.
-    render(
-      <OpsDashboard
-        initialStatus={status({})}
-        encodingError={null}
-        queues={[]}
-        recentScopes={[
-          {
-            jurisdiction: "il",
-            document_class: "statute",
-            version: "2026-09-06-il-pilot",
-            synced_at: "2026-09-06T00:00:00Z",
-          },
-        ]}
-      />,
-    );
-    expect(screen.getByText("Israel")).toBeInTheDocument();
-    expect(screen.queryByText("il")).not.toBeInTheDocument();
+  it("shows one meta line under the tabs when the page shows a saved copy", () => {
+    const props = { initialStatus: status({}), encodingError: null };
+    render(<OpsDashboard {...props} />);
+    expect(screen.queryByText(/Showing the last saved data/)).not.toBeInTheDocument();
+    cleanup();
+    const note = "We’re doing some maintenance. Showing the last saved data, from Dec 7, 14:05 UTC.";
+    render(<OpsDashboard {...props} initialTab="programs" panel={<p>bundles</p>} dataNote={note} />);
+    expect(screen.getAllByText(note)).toHaveLength(1);
+    expect(screen.getByText("bundles")).toBeInTheDocument();
   });
 });

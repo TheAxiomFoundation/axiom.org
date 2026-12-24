@@ -1,4 +1,5 @@
-import { compositionReadiness } from "@/lib/axiom/runtime/composition-readiness";
+import { compositionScope } from "@/lib/axiom/runtime/composition-readiness";
+import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import { beforeEach, expect, it, vi } from 'vitest';
 import { GET } from './route';
 import { runtimeProxyGet } from '@/lib/axiom/runtime/api';
@@ -22,16 +23,82 @@ it('preserves declared metadata without inventing choices for inferred values', 
  const inferred = {name:'filing_status',entity:'TaxUnit',dtype:'integer',default:0,values:[0,1,2]};
  vi.mocked(runtimeProxyGet).mockResolvedValue({status:200,body:{status:'ok',data:{inputs:[declared,inferred]}}});
  const response = await GET(request());
- const inputs = (await response.json()).data.inputs;
+ const data = (await response.json()).data;
+ const inputs = data.inputs;
  expect(inputs).toEqual([declared,inferred]);
+ expect(data).toMatchObject({relations:[], relation_membership:'convention'});
  expect(inputs[1].choices).toBeUndefined();
 });
 
-vi.mock("@/lib/axiom/runtime/composition-readiness", () => ({compositionReadiness:vi.fn().mockResolvedValue("ready")}));
+vi.mock("@/lib/axiom/runtime/composition-readiness", () => ({compositionScope:vi.fn().mockResolvedValue({readiness:"ready",relations:[]})}));
 it('does not advertise Run for unsupported relationship scopes', async () => {
  vi.mocked(runtimeProxyGet).mockResolvedValue({status:200,body:{status:'ok',data:{inputs:[]}}});
- vi.mocked(compositionReadiness).mockResolvedValueOnce('relationships_unsupported');
+ vi.mocked(compositionScope).mockResolvedValueOnce({readiness:'relationships_unsupported',relations:[]});
  const response = await GET(request());
  expect(response.status).toBe(422);
  expect(response.headers.get('cache-control')).toBe('no-store');
+});
+
+const roles = (file: string, name: string) => describeRelation({name, kind:'data_relation', data_relation:{arity:2, arguments:['TaxUnit','Person']}}, file);
+const EITC = [roles('us:statutes/26/32','qualifying_child_of_tax_unit'), roles('us:statutes/26/151','exemption_individual_of_tax_unit')];
+it('offers Run for a several-relation scope only when the runtime accepts explicit roles', async () => {
+ vi.mocked(compositionScope).mockResolvedValue({readiness:'roles_required',relations:EITC});
+ vi.mocked(runtimeProxyGet).mockResolvedValueOnce({status:200,body:{status:'ok',data:{inputs:[]}}});
+ const older = await GET(request());
+ expect(older.status).toBe(422);
+ const refusal = (await older.json()).error;
+ expect(refusal.code).toBe('relationships_unsupported');
+ expect(refusal.message).toMatch(/cannot take them yet/);
+ const runtimeRelations = EITC.map(relation => ({name:relation.relationId, slot_entities:['TaxUnit','Person'], tuple:['household:1','person:1:{index}'], explicit:true}));
+ vi.mocked(runtimeProxyGet).mockResolvedValueOnce({status:200,body:{status:'ok',data:{inputs:[],relation_membership:['convention','explicit'],relations:runtimeRelations.slice(1)}}});
+ const mismatched = await GET(request());
+ expect(mismatched.status).toBe(422);
+ expect((await mismatched.json()).error.message).toMatch(/do not match/);
+ vi.mocked(runtimeProxyGet).mockResolvedValueOnce({status:200,body:{status:'ok',data:{inputs:[],relation_membership:['convention','explicit'],relations:runtimeRelations}}});
+ const newer = await GET(request());
+ expect(newer.status).toBe(200);
+ const data = (await newer.json()).data;
+ expect(data.relation_membership).toBe('explicit');
+ expect(data.relations.map((relation: {legalId: string}) => relation.legalId)).toEqual(['us:statutes/26/32#qualifying_child_of_tax_unit','us:statutes/26/151#exemption_individual_of_tax_unit']);
+ vi.mocked(compositionScope).mockResolvedValue({readiness:'ready',relations:[]});
+});
+it('answers 503 when the closure evidence is unavailable', async () => {
+ vi.mocked(runtimeProxyGet).mockResolvedValue({status:200,body:{status:'ok',data:{inputs:[]}}});
+ vi.mocked(compositionScope).mockResolvedValueOnce({readiness:'unavailable',relations:[]});
+ const response = await GET(request());
+ expect(response.status).toBe(503);
+ expect(response.headers.get('cache-control')).toBe('no-store');
+});
+
+const S22 = [
+ describeRelation({name:'taxpayer_or_spouse_of_tax_unit', kind:'data_relation', data_relation:{arity:2, arguments:['TaxUnit','Person']}}, 'us:statutes/26/22'),
+ describeRelation({name:'section_22_payment_of_tax_unit', kind:'data_relation', data_relation:{arity:2, arguments:['TaxUnit','Payment']}}, 'us:statutes/26/22'),
+];
+const s22Runtime = {
+ inputs:[{name:'payment_amount',entity:'Payment'}],
+ relation_membership:['convention','explicit'],
+ relations:[
+  {name:'us:statutes/26/22#relation.taxpayer_or_spouse_of_tax_unit', slot_entities:['TaxUnit','Person'], tuple:['household:1','person:1:{index}'], explicit:true},
+  {name:'us:statutes/26/22#relation.section_22_payment_of_tax_unit', slot_entities:['TaxUnit','Payment'], tuple:['household:1','payment:1:{index}'], explicit:true},
+ ],
+};
+it('offers Run for 26 USC 22 only when the runtime allocates payments per request', async () => {
+ vi.mocked(compositionScope).mockResolvedValue({readiness:'roles_required',relations:S22});
+ // A runtime with explicit membership (#267) but no per-request instances.
+ vi.mocked(runtimeProxyGet).mockResolvedValueOnce({status:200,body:{status:'ok',data:{...s22Runtime, relations:[s22Runtime.relations[0], {...s22Runtime.relations[1], tuple:['person:1:{index}','household:1'], explicit:false}]}}});
+ const older = await GET(request());
+ expect(older.status).toBe(422);
+ expect((await older.json()).error.message).toMatch(/cannot allocate them yet/);
+ // Allocated, but with an id template the Plane does not expect.
+ vi.mocked(runtimeProxyGet).mockResolvedValueOnce({status:200,body:{status:'ok',data:{...s22Runtime, instance_kinds:[{entity:'Payment',id_template:'pay:{index}'}]}}});
+ const odd = await GET(request());
+ expect(odd.status).toBe(422);
+ expect((await odd.json()).error.message).toMatch(/do not match/);
+ vi.mocked(runtimeProxyGet).mockResolvedValueOnce({status:200,body:{status:'ok',data:{...s22Runtime, instance_kinds:[{entity:'Payment',id_template:'payment:1:{index}'}]}}});
+ const newer = await GET(request());
+ expect(newer.status).toBe(200);
+ const data = (await newer.json()).data;
+ expect(data.relation_membership).toBe('explicit');
+ expect(data.instance_kinds).toEqual([{entity:'Payment',id_template:'payment:1:{index}'}]);
+ expect(data.relations.find((relation: {name: string}) => relation.name === 'section_22_payment_of_tax_unit')).toMatchObject({instanceEntity:'Payment', instanceSlot:1, unitEntity:'TaxUnit'});
 });

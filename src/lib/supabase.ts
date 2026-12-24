@@ -1,5 +1,6 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient } from './supabase-client'
 import { getLandingJurisdictions } from '@/lib/axiom/landing-jurisdictions'
+import { NAVIGATION_NODES_VIEW } from '@/lib/axiom/navigation-index/table'
 import {
   isAppReadableJurisdiction,
   ruleSpecRawFileUrlForLocation,
@@ -22,10 +23,28 @@ const baseAuthOptions = {
   detectSessionInUrl: false,
   persistSession: false,
 }
+/* v8 ignore stop */
 
+type ReadFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+
+// The server installs a fetch that adds a timeout and outage handling to
+// the corpus pages' reads (src/lib/axiom/corpus-read.ts). Everywhere else
+// (the browser, a server module that never loads corpus-read) reads use
+// fetch as before.
+let serverReadFetch: ReadFetch | null = null
+
+export function setServerReadFetch(readFetch: ReadFetch | null): void {
+  serverReadFetch = readFetch
+}
+
+export const clientFetch: ReadFetch = (input, init) =>
+  (serverReadFetch ?? fetch)(input, init)
+
+/* v8 ignore start -- env-dependent module initialization */
 function createAxiomClient(storageKey: string, schema?: string) {
   const options = {
     auth: { ...baseAuthOptions, storageKey },
+    global: { fetch: clientFetch },
     ...(schema ? { db: { schema } } : {}),
   }
 
@@ -874,7 +893,7 @@ async function getNavigationJurisdictionCounts(
   const rows = await Promise.all(
     jurisdictions.map(async (jurisdiction) => {
       const { count, error } = await supabaseCorpus
-        .from('navigation_nodes')
+        .from(NAVIGATION_NODES_VIEW)
         .select('id', { count: 'exact', head: true })
         .eq('jurisdiction', jurisdiction)
 

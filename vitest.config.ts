@@ -71,6 +71,23 @@ export default defineConfig({
         // verify real behaviour. The work is decorative / animation.
         'src/components/landing/citation-network-3d.tsx',
         'src/components/landing/citation-network.worker.ts',
+        // The journey (encoder section): three.js scenes, their WebGL
+        // director, the scroll driver and canvas typesetting. jsdom has no
+        // WebGL, canvas text metrics or scroll geometry, so none of it can
+        // run here; it is checked in real Chrome (headless renders, frame-
+        // time and first-visit measurements). Its data stays covered: the
+        // timeline and captions (captions.ts), the pacing table, the end
+        // cards (journey-digital/data.ts), checked by landing tests.
+        'src/components/landing/style-frames/**',
+        'src/components/landing/journey-lamplight/director.ts',
+        'src/components/landing/journey-lamplight/beats.ts',
+        'src/components/landing/journey-lamplight/journey-lamplight.tsx',
+        // the live journey's scroll driver (Lenis, ScrollTrigger, layout
+        // reads); its layout and clock (journey-live/layout.ts) stay covered
+        'src/components/landing/journey-live/journey-live.tsx',
+        // the earlier canvas prototype, shown only on a dev preview page
+        'src/components/landing/journey-digital/journey-digital.tsx',
+        'src/components/landing/journey-digital/field.ts',
         // Background-options preview is a developer-only design sandbox.
         'src/app/preview/**',
         // App-rebuild route wrappers: thin server/client boundaries whose
@@ -94,6 +111,14 @@ export default defineConfig({
         'src/components/axiom/corpus-field.tsx',
         'src/components/axiom/graph-viewer/viewer-app.tsx',
         'src/components/axiom/graph-viewer/InteractiveRuleGraph.tsx',
+        // /ops/flow's React Flow canvases: node and edge views measured by
+        // the DOM (ResizeObserver, SVG path geometry, SMIL particles). Their
+        // layout is pure and covered (flow-layout.ts); the views are checked
+        // in real Chrome against live data.
+        'src/components/ops/flow/canvas-shell.tsx',
+        'src/components/ops/flow/pipeline-canvas.tsx',
+        'src/components/ops/flow/level-canvases.tsx',
+        'src/app/ops/flow/page.tsx', // thin server route wrapper
         'src/components/axiom/graph-viewer/mini-graph.tsx',
         'src/components/axiom/graph-viewer/api.ts',
         'src/components/axiom/graph-viewer/formula.ts',

@@ -1,11 +1,16 @@
 "use client";
 import { NodeMetadata } from "./node-metadata";
 
-import { HouseholdComposer } from "./household-composer";
-import { ResultExplanation, inputAwareEvidence, recordedTableRow } from "./result-explanation";
+import { HouseholdComposer, type InputFocus } from "./household-composer";
+import { inputsFeeding } from "./feeding-inputs";
+import { ConventionNote, RelationRoles } from "./relation-roles";
+import { RelationTuples } from "./relation-tuples";
+import { flattenRoles, instanceKindsOf, kindStem, MAX_KIND_INSTANCES, reconcileRoles, rolesForRun, type InstanceAnswers, type RelationDecl, type RoleMembership } from "@/lib/axiom/runtime/relation-roles";
+import { isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule } from "@/lib/axiom/runtime/run-period";
+import { ResultExplanation, hasReportableValue, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   InputEditContext,
   InteractiveRuleGraph,
@@ -38,19 +43,25 @@ import {
   displayNameForProgram,
   fetchAllPrograms,
   fetchComposedGraph,
+  fetchRootCatalog,
   fetchRootInputs,
   fetchInputMeta,
   fetchProgramGraph,
   programKey,
   programRefFromSummary,
+  toLoadFailure,
+  type LoadFailure,
+  type InputMeta as RuntimeInputMeta,
+  type RootInputSlot,
 } from "./api";
+import { LoadFailureNotice } from "./load-failure";
 import type { Country, DashboardSpec, LegalId, ParameterRule, ProgramGraph, ProgramRef, ProgramSummary, RuleNode, TraceNode } from "./types";
 import {
   composeRootOutput,
   filterStandaloneRules,
   focusedComposeRule,
 } from "./compose-filter";
-import { buildRunRequestBody, mergeRunBatches, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, type RunPayload } from "./run-request";
+import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, runValueMaps, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, type RunPayload } from "./run-request";
 import { trackAxiomEvent } from "@/lib/analytics";
 import {
   DEFAULT_LAUNCHER_MODE,
@@ -58,6 +69,9 @@ import {
 } from "./launcher-mode";
 import { loadCorpusModules } from "@/lib/axiom/corpus-live";
 import type { CorpusModule } from "@/lib/axiom/corpus-field";
+
+/** Why a run waits: the Month field holds part of a month. */
+const RUN_PERIOD_INCOMPLETE = "Type a whole month as YYYY-MM in the Month field to run.";
 
 export function GraphViewerApp({
   onBackToOverview,
@@ -89,7 +103,9 @@ export function GraphViewerApp({
   const [graph, setGraph] = useState<ProgramGraph | null>(null);
   const [selectedOutputs, setSelectedOutputs] = useState<LegalId[]>([]);
   const surveyRef = useRef(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadFailure | null>(null);
+  // Retries made since the last successful load; paces the Retry button.
+  const [retryAttempt, setRetryAttempt] = useState(0);
   const [programsLoading, setProgramsLoading] = useState(true);
   const [loading, setLoading] = useState(false);
   const [outputSearch, setOutputSearch] = useState("");
@@ -108,12 +124,85 @@ export function GraphViewerApp({
   const [memberScenario, setMemberScenario] = useState<
     Record<string, Record<string, number | boolean>>
   >({});
+  // Relation roles, keyed by the declaring rule's legal id: who belongs
+  // to each Person–unit relation the composed scope declares. Kept across
+  // roots (the §151 relations recur under §32, §63(c), §25B); only the
+  // current closure's relations ever travel.
+  const [relationRoles, setRelationRoles] = useState<RoleMembership>({});
+  // Per-request instances (payments, …) by entity kind, in scenario order:
+  // `{ Payment: ["payment_1", "payment_2"] }`. Each key's answers live in
+  // memberScenario beside the people's; a run sends only the kinds the
+  // current scope allocates (household.instances, axiom-api#268).
+  const [instanceItems, setInstanceItems] = useState<Record<string, string[]>>({});
+  // The current root's relation catalog: "explicit" scopes must state
+  // roles; "convention" scopes bind everyone to their one relation.
+  const [rootRelations, setRootRelations] = useState<{
+    relations: RelationDecl[];
+    mode: "explicit" | "convention";
+  }>({ relations: [], mode: "convention" });
+  // The per-request kinds the current scope allocates, and the scenario's
+  // instances of each (only those kinds travel in a run).
+  const scopeInstanceKinds = useMemo(
+    () => (rootRelations.mode === "explicit" ? instanceKindsOf(rootRelations.relations) : []),
+    [rootRelations],
+  );
+  const scopeInstanceKeys = useMemo(
+    () => Object.fromEntries(scopeInstanceKinds.map((kind) => [kind, instanceItems[kind] ?? []])) as Record<string, string[]>,
+    [scopeInstanceKinds, instanceItems],
+  );
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   // Post-run edits mark the sheet stale until the NEXT explicit run
   // (edits never fire the engine by themselves).
   const [resultsStale, setResultsStale] = useState(false);
   const ranScenarioKey = useRef<string | null>(null);
+  // The month a composed run computes ("YYYY-MM"), from `period=` in the
+  // URL or the run panel's month field. Null leaves the runtime's own
+  // default month, which predates rules that take effect later.
+  const [runPeriod, setRunPeriod] = useState<string | null>(() => parseRunPeriod(initialParam("period")));
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if ((url.searchParams.get("period") ?? null) === runPeriod) return;
+    if (runPeriod) url.searchParams.set("period", runPeriod);
+    else url.searchParams.delete("period");
+    window.history.replaceState(window.history.state, "", url.toString());
+  }, [runPeriod]);
+  // The month field's own text. A browser that renders type="month" as a
+  // plain text box passes each keystroke ("2027-0") through onChange; only
+  // a whole month (or a blank field) becomes the run's month, and the text
+  // follows the run's month only when that changes from elsewhere.
+  const [runPeriodText, setRunPeriodText] = useState<string>(() => parseRunPeriod(initialParam("period")) ?? "");
+  useEffect(() => {
+    setRunPeriodText((text) => (parseRunPeriod(text) === runPeriod ? text : (runPeriod ?? "")));
+  }, [runPeriod]);
+  // Chromium's month picker reports a partly filled field as value "" with
+  // validity.badInput: an unfinished entry, not a clear.
+  const [runPeriodPartial, setRunPeriodPartial] = useState(false);
+  const runPeriodTextIncomplete = runPeriodPartial || (runPeriodText.trim() !== "" && parseRunPeriod(runPeriodText) === null);
+  const readRunPeriodField = (field: HTMLInputElement) => {
+    const text = field.value;
+    const partial = field.validity?.badInput === true;
+    setRunPeriodText(text);
+    setRunPeriodPartial(partial);
+    const month = parseRunPeriod(text);
+    if (!partial && (month || text.trim() === "")) setRunPeriod(month);
+  };
+  // A picker that mounts again (after a tab switch) has lost its partial
+  // segments: the stale flag would mark the blank field invalid and hold
+  // Run. The field shows the run's month again instead. While the field is
+  // away the flag stands, so Relationships still waits for a whole month.
+  const runPeriodNow = useRef({ period: runPeriod, partial: runPeriodPartial });
+  runPeriodNow.current = { period: runPeriod, partial: runPeriodPartial };
+  const runPeriodFieldRef = useCallback((field: HTMLInputElement | null) => {
+    if (!field || !runPeriodNow.current.partial) return;
+    setRunPeriodPartial(false);
+    setRunPeriodText(runPeriodNow.current.period ?? "");
+  }, []);
+  // The guard's message clears once the field holds a whole month or none.
+  useEffect(() => {
+    if (!runPeriodTextIncomplete) setRunError((current) => (current === RUN_PERIOD_INCOMPLETE ? null : current));
+  }, [runPeriodTextIncomplete]);
   const [inspected, setInspected] = useState<IrgNodeData | null>(null);
   // The inspector shares the exec panel's scroll with the results
   // section — bring it into view when a node is picked, or its card
@@ -251,22 +340,14 @@ export function GraphViewerApp({
   }, [lensFocusId, inspected]);
   const [editingRunInputs, setEditingRunInputs] = useState(false);
   const [explanationTrail, setExplanationTrail] = useState<string[]>([]);
-  const [runResult, setRunResult] = useState<{
+  const [runResult, setRunResult] = useState<(RunPayload & {
     submittedFacts?: Record<string, unknown>;
+    submittedInstances?: InstanceAnswers;
     submittedPersonIds?: Record<string, string>;
-    outputs: Record<string, number | string | boolean | null>;
-    trace: Array<{
-      variable: string;
-      value: unknown;
-      instances?: Array<{ entity_id: string; value: unknown }>;
-    }>;
-    // Certified-serving provenance — the ledger and vintage the
-    // numbers were computed under, when the engine reports them.
-    provenance?: {
-      ledger_id: string;
-      vintage: { engine_release: string };
-    } | null;
-  } | null>(null);
+    /** The relation roles this run used, so a stale result is explained by
+     *  the roles that produced it, not the ones being edited. */
+    submittedRoles?: RoleMembership;
+  }) | null>(null);
   // A fresh run leads with its results — snap the shared panel back to
   // the top even when a node card was open below.
   useEffect(() => {
@@ -313,16 +394,26 @@ export function GraphViewerApp({
   // The runtime's input registry: every settable input, its dtype
   // and default — the single source of truth for answer controls.
   // `options` and labels come from explicit enum metadata.
-  const [inputMeta, setInputMeta] = useState<{
-    dtypes: Record<string, string>;
-    defaults: Record<string, unknown>;
-    options?: Record<string, number[]>;
-    optionLabels?: Record<string, Record<number, string>>;
-    presentation?: Record<string, { category?: string; order?: number; label?: string }>;
-  }>({ dtypes: {}, defaults: {} });
+  const [baseInputMeta, setBaseInputMeta] = useState<InputMeta>({ dtypes: {}, defaults: {} });
+  const [catalogInputSlots, setCatalogInputSlots] = useState<{ focus: string; slots: RootInputSlot[] } | null>(null);
+  // Whose graph is on screen: a package key, `compose:<focus>`, or null.
+  const shownGraph = useRef<string | null>(null);
+  // A composed scope's catalog reads: the slots that wrote its defaults,
+  // and the latest readiness read's inputs, which can only withdraw them.
+  const rootReads = useRef<RootReads | null>(null);
   // Bumped by Retry buttons — re-fires the program load effect after
   // a transient graph/registry failure.
   const [reloadNonce, setReloadNonce] = useState(0);
+  // Re-reads the root catalog alone (not the graph) when the server's
+  // relation set has moved under a roles run.
+  const [catalogNonce, setCatalogNonce] = useState(0);
+  // Bumped by the load-failure Retry: re-reads the composed graph. Kept
+  // apart from reloadNonce, which "Retry loading inputs" also bumps while a
+  // graph is on screen.
+  const [composeReloadNonce, setComposeReloadNonce] = useState(0);
+  // The corrective run error a catalog re-read answers (a relation set that
+  // moved), so a re-read that finds Run unavailable clears only that one.
+  const correctiveRunErrorRef = useRef<string | null>(null);
 
   const lastRunRequest = useRef<Record<string, unknown> | null>(null);
   // The results sheet's quick-adjust strip pages through answered
@@ -475,6 +566,24 @@ export function GraphViewerApp({
         : null,
     [graph],
   );
+  // Relations the summit's dependency closure reads: compose links a
+  // relation reference as a rule dependency on its declaring node.
+  const summitRelations = useMemo(() => {
+    const found = new Set<string>();
+    if (!summitOutput) return found;
+    const seen = new Set<string>();
+    const stack = [summitOutput];
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      if (seen.has(current)) continue;
+      seen.add(current);
+      const rule = walkRuleById.get(current);
+      if (!rule) continue;
+      if (rule.kind === "relation") found.add(current);
+      stack.push(...rule.ruleDeps, ...(rule.relationDeps ?? []));
+    }
+    return found;
+  }, [summitOutput, walkRuleById]);
   const consumersOf = (legalId: string) =>
     (graph?.rules ?? []).filter(
       (rule) =>
@@ -485,6 +594,12 @@ export function GraphViewerApp({
   const inspectedLegalId =
     inspected && "legalId" in inspected && inspected.legalId
       ? inspected.legalId
+      : null;
+  // The rule the workspace shows: its heading, and the rule the Run form
+  // and the Run view's result lead with.
+  const workspaceSelectedId =
+    graph && graph.rules.length > 0
+      ? inspectedLegalId || summitOutput || graph.terminalOutputs[0] || graph.rules[0]!.legalId
       : null;
   const inspectedConsumers = useMemo(
     () => (inspectedLegalId ? consumersOf(inspectedLegalId) : []),
@@ -570,18 +685,102 @@ export function GraphViewerApp({
   const [composeFocus, setComposeFocus] = useState<string | null>(() =>
     initialParam("compose"),
   );
+  const inputMeta = useMemo(() => catalogInputSlots?.focus === composeFocus
+    ? withRunCatalog(baseInputMeta, catalogInputSlots.slots)
+    : baseInputMeta, [baseInputMeta, catalogInputSlots, composeFocus]);
+  // Compose can open on an own output when the graph lists no terminals.
+  const defaultComposeRule = useMemo(() => composeFocus && graph
+    ? summitOutput ?? composeRootOutput(graph)
+    : null, [composeFocus, graph, summitOutput]);
+  const composedGraphRef = useRef<ProgramGraph | null>(null);
+  const openComposedGraph = useCallback((composed: ProgramGraph, focus: LegalId, selections: LegalId[]) => {
+    const { graph: filteredGraph } = filterStandaloneRules(composed, focus, ...selections);
+    const rulesById = new Map(filteredGraph.rules.map((rule) => [rule.legalId, rule]));
+    // Prefer outputs with a real computation to draw; fall back to
+    // everything the focus file declares (a parameter-only section
+    // still renders its nodes).
+    const own = filteredGraph.ownOutputs.filter((id) => rulesById.has(id));
+    const derived = own.filter((id) => {
+      const rule = rulesById.get(id);
+      return rule?.kind === "derived" && rule.formula?.trim();
+    });
+    // Root-first: the terminal root with the largest closure leads the
+    // selection, and the opening flight lands on it.
+    const root = composeRootOutput(filteredGraph);
+    const picked = (derived.length > 0 ? derived : own).slice(0, 24);
+    const ordered = root ? [root, ...picked.filter((id) => id !== root)] : picked;
+    const focused = focusedComposeRule(filteredGraph, pendingFocusRef.current);
+    if (focused) {
+      pendingFocusRef.current = null;
+      openingRuleRef.current = focused;
+    }
+    graphJustLoaded.current = true;
+    shownGraph.current = `compose:${focus}`;
+    setGraph(filteredGraph);
+    setSelectedOutputs(focused ? [focused, ...ordered.filter((id) => id !== focused)] : ordered);
+  }, []);
+  // The workspace URL also records automatic selections. Keep the explicit
+  // choices on the history entry so going back can distinguish the two.
+  const [entrySelections, setEntrySelections] = useState(linkEntrySelections);
+  const entrySelectionsRef = useRef(entrySelections);
+  entrySelectionsRef.current = entrySelections;
+  useEffect(() => {
+    if (!composeFocus) return;
+    window.history.replaceState({ ...window.history.state, axiomEntrySelections: entrySelections }, "");
+    const restore = () => {
+      if (initialParam("compose") !== composeFocus) return;
+      const restored: LegalId[] = window.history.state?.axiomEntrySelections ?? linkEntrySelections();
+      if (restored.length === entrySelections.length && restored.every((id, i) => id === entrySelections[i])) return;
+      pendingFocusRef.current = initialParam("selection") ?? initialParam("focus");
+      entrySelectionsRef.current = restored;
+      setEntrySelections(restored);
+      // The historical selection can retain a standalone rule that the
+      // current entry hid. Re-filter the loaded scope and keep its catalog.
+      if (composedGraphRef.current) openComposedGraph(composedGraphRef.current, composeFocus, restored);
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [composeFocus, entrySelections, openComposedGraph]);
+  const chosenRuleId =
+    composeFocus && inspectedLegalId && (
+      inspectedLegalId !== defaultComposeRule ||
+      inspectedLegalId === composeFocus ||
+      entrySelections.includes(inspectedLegalId)
+    )
+      ? inspectedLegalId
+      : null;
+  // Run can narrow to the inputs connected to a chosen derived rule in a
+  // composed view. Program views and automatic selections keep the full form.
+  const inputFocus = useMemo<InputFocus | null>(() => {
+    if (!graph || !chosenRuleId) return null;
+    const names = inputsFeeding(graph, chosenRuleId);
+    const rule = walkRuleById.get(chosenRuleId);
+    if (!names || !rule) return null;
+    return { id: chosenRuleId, label: humanizeRuleName(rule.name), names };
+  }, [graph, chosenRuleId, walkRuleById]);
   const [composedFiles, setComposedFiles] = useState<LegalId[]>([]);
   const [composedTruncated, setComposedTruncated] = useState(false);
-  // Run-by-root is available after the runtime compiles the input
-  // catalog. The source graph stays browseable if compilation fails.
-  // null = checking the catalog.
+  // A successful input catalog enables Run. A refusal leaves the graph
+  // browseable. Null means the runtime has yet to confirm either outcome.
   const [composeRunReady, setComposeRunReady] = useState<boolean | null>(
     null,
+  );
+  // Pending and unanswered checks have their own messages and keep Run open.
+  const [runCheckFailed, setRunCheckFailed] = useState(false);
+  const [runCatalogPending, setRunCatalogPending] = useState(() =>
+    Boolean(initialParam("compose")),
   );
   // 422 refusal for the composed root (compile_failed /
   // closure_incomplete): the API's own message, surfaced as a styled
   // state in the run panel — never a silent failure.
   const [runBlocked, setRunBlocked] = useState<string | null>(null);
+  // A different month asks a different question: a refusal at the old
+  // month no longer stands.
+  useEffect(() => {
+    setRunBlocked(null);
+  }, [runPeriod]);
+  // The capability probe's refusal, in the gate's or runtime's own words.
+  const [runUnavailableReason, setRunUnavailableReason] = useState<string | null>(null);
 
   // Load the full program registry once; countries and the per-country program
   // list are derived from it, so a newly compiled program appears here with no
@@ -601,7 +800,7 @@ export function GraphViewerApp({
           );
       })
       .catch((err) => {
-        if (!cancelled) setError(String(err));
+        if (!cancelled) setError(reportLoadFailure(err));
       })
       .finally(() => {
         if (!cancelled) setProgramsLoading(false);
@@ -641,10 +840,13 @@ export function GraphViewerApp({
     pendingFocusRef.current = null;
     setProgram(null);
     setGraph(null);
+    composedGraphRef.current = null;
+    shownGraph.current = null;
     setSelectedOutputs([]);
     setComposedFiles([]);
     setComposedTruncated(false);
     setReadyGraphKey(null);
+    setEntrySelections(recent ? [recent.selection] : []);
     setComposeFocus(target);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -674,12 +876,17 @@ export function GraphViewerApp({
     pendingFocusRef.current = null;
     setProgram(null);
     setGraph(null);
+    composedGraphRef.current = null;
+    shownGraph.current = null;
     setSelectedOutputs([]);
+    setEntrySelections([]);
     setComposeFocus(null);
     setComposedFiles([]);
     setComposedTruncated(false);
     setComposeRunReady(null);
     setRunBlocked(null);
+    setRunPeriodText("");
+    setRunPeriodPartial(false);
     setRunResult(null);
     setRunError(null);
     setRunPanelOpen(false);
@@ -687,8 +894,11 @@ export function GraphViewerApp({
     setLensTrail([]);
     setInspected(null);
     setError(null);
+    // The run month belongs to composed runs; the overview has none.
+    setRunPeriod(null);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
+      url.searchParams.delete("period");
       url.searchParams.delete("compose");
       url.searchParams.delete("program");
       url.searchParams.delete("focus");
@@ -723,6 +933,8 @@ export function GraphViewerApp({
     };
   }, [composeFocus]);
   const effectiveProgram = program ?? composedProgram;
+  const selectedPackageKey = program ? programKey(program) : null;
+  const packageGraphReady = selectedPackageKey !== null && shownGraph.current === selectedPackageKey;
   const trackNodeOpened = (kind: string) =>
     trackAxiomEvent("axiom_graph_node_opened", {
       node_kind: kind,
@@ -1063,8 +1275,9 @@ export function GraphViewerApp({
   );
 
   const allScenarioFields = scenarioFields;
-  useEffect(() => { setExplanationTrail([]); }, [composeFocus, program?.programId]);
+  useEffect(() => { setExplanationTrail([]); }, [composeFocus, selectedPackageKey]);
 
+  const programResetKey = selectedPackageKey ?? composedProgram?.programId;
   useEffect(() => {
     // A program switch is a clean slate: every piece of state that
     // names rules or inputs of the OLD program must go — a lingering
@@ -1078,14 +1291,16 @@ export function GraphViewerApp({
     setScenario({});
     setExtraMembers([]);
     setMemberScenario({});
+    setRelationRoles({});
+    setInstanceItems({});
     setResultsStale(false);
     ranScenarioKey.current = null;
-    setInputMeta({ dtypes: {}, defaults: {} });
+    setBaseInputMeta({ dtypes: {}, defaults: {} });
     setLensTrail([]);
     savedSelection.current = null;
     restoreFoldedRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveProgram?.programId]);
+  }, [programResetKey]);
 
   useEffect(() => {
     // No presets: only values the user actually typed survive a
@@ -1101,20 +1316,41 @@ export function GraphViewerApp({
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
-    // Compose mode runs only after input-catalog compilation succeeds.
-    if (composeFocus && composeRunReady !== true) return;
+    // Package execution needs the selected package's graph. Composed
+    // execution needs successful input-catalog compilation.
+    if (composeFocus ? composeRunReady !== true : !packageGraphReady) return;
+    // A Month field mid-entry names no month yet: a run now would compute
+    // the last whole month, which the field no longer shows. Every Run
+    // button lands here, Relationships' included.
+    if (composeFocus && runPeriodTextIncomplete) {
+      setRunError(RUN_PERIOD_INCOMPLETE);
+      return;
+    }
     // Executing a run outgrows the tour — end it rather than talking
     // over the results.
     window.dispatchEvent(new Event("axiom:tour-end"));
     setRunning(true);
     setRunError(null);
-    // An explicit run consumes the pending edits: the stale flag
-    // clears and the edit tracker syncs to what this run computes.
-    setResultsStale(false);
-    ranScenarioKey.current = scenarioKey({
+    const runRoles =
+      composeFocus && rootRelations.mode === "explicit"
+        ? rolesForRun(rootRelations.relations, relationRoles, ["person_1", ...extraMembers], scopeInstanceKeys)
+        : undefined;
+    // Every kind the scope allocates travels, `{}` when the scenario has
+    // none of it: the runtime then never stands flat facts in for one.
+    const runInstances = composeFocus && scopeInstanceKinds.length > 0
+      ? Object.fromEntries(scopeInstanceKinds.map((kind) => [
+          kind,
+          Object.fromEntries((scopeInstanceKeys[kind] ?? []).map((key) => [key, { ...memberScenario[key] }])),
+        ]))
+      : undefined;
+    // What this run computes. The edit tracker syncs to it, and the stale
+    // flag clears, only when its result lands: a failed run leaves the
+    // results on screen answering the question they answered.
+    const runKey = scenarioKey({
       ...scenario,
-      ...flattenMemberAnswers(extraMembers, memberScenario),
-    });
+      ...flattenMemberAnswers([...extraMembers, ...Object.values(scopeInstanceKeys).flat()], memberScenario),
+      ...flattenRoles(runRoles ?? {}),
+    }, composeFocus ? runPeriod : null);
     try {
       // Trace the selected outputs plus their reachable rules so the
       // execution lights intermediate nodes, not just the results.
@@ -1152,8 +1388,40 @@ export function GraphViewerApp({
           scenario,
           variables,
           composeFocus ? people : undefined,
+          runRoles,
+          runInstances,
+          composeFocus ? runPeriod : null,
         );
+      // The last traced request's refusal for a rule with no version at
+      // the run's month (recovery sheds the rule it names), and whether
+      // any request so far refused that way.
+      const refusal: { coverage: string | null; seen: boolean } = { coverage: null, seen: false };
+      // The root's own outputs. The request's root drops a focus's "#rule"
+      // fragment, so for a focus on one rule `variables: []` asks for every
+      // derived rule the file owns, helpers included: the rule's bare name
+      // (the trace's form) asks for the root alone. A file focus's default
+      // outputs are its root.
+      const focusRule = composeFocus?.includes("#") ? byId.get(composeFocus) : undefined;
+      const rootVariables = focusRule?.kind === "derived" ? [focusRule.legalId.split("#").pop() ?? focusRule.legalId] : [];
+      // A request for exactly these names computes exactly the root,
+      // whichever step sends it: it is the root check.
+      const asksForRoot = (variables: string[]) =>
+        variables.length === rootVariables.length && variables.every((name, index) => name === rootVariables[index]);
+      // The root check's answer once it computed. After a month refusal
+      // recovery reuses it rather than asking again (a 429 on a repeat
+      // would discard it); a run with no month refusal sends what it did.
+      let rootAnswer: Response | null = null;
+      // The request each answer came from, so the request on record is the
+      // one whose answer is shown.
+      const askedFor = new WeakMap<Response, string[]>();
       const attempt = async (variables: string[]) => {
+        refusal.coverage = null;
+        const root = asksForRoot(variables);
+        if (root && rootAnswer && refusal.seen) {
+          const reused = rootAnswer.clone();
+          askedFor.set(reused, variables);
+          return reused;
+        }
         const response = await fetch("/api/axiom/runtime/calculate", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -1167,6 +1435,11 @@ export function GraphViewerApp({
         // upstream predates the `people` shape — keep the affordance
         // and say what to change.
         if (composeFocus && response.status === 404) {
+          if (runRoles) {
+            throw new Error(
+              "This deployment doesn't accept relationship roles yet, so this scope can't run here.",
+            );
+          }
           if (extraMembers.length > 0) {
             throw new Error(
               "This deployment doesn't accept per-member answers yet — remove the added household members to run.",
@@ -1176,6 +1449,18 @@ export function GraphViewerApp({
           throw new Error(
             "Running composed views isn't available on this deployment yet.",
           );
+        }
+        // The route could not reach what it needs (the runtime's relation
+        // catalog, or the runtime itself): probing chunks would only repeat
+        // the same upstream reads. Stop with the route's own words.
+        if (composeFocus && response.status === 503) {
+          let payload: { message?: string | null } = {};
+          try {
+            payload = await response.clone().json();
+          } catch {
+            // No body: the generic message below.
+          }
+          throw new Error(payload.message ?? "The runtime is unavailable right now. Try again shortly.");
         }
         // Rate limited: more requests only dig deeper — stop the whole
         // run (including chunk probing) with an honest message.
@@ -1200,7 +1485,36 @@ export function GraphViewerApp({
             // shed — return non-ok instead of blocking the whole run.
             // If even the bare run refuses, the caller styles the
             // blocked state from this same payload.
-            if (payload.error !== "runtime_error") {
+            // A rule with no version at the run's month. A traced request
+            // (or a rule focus's file outputs) also asks for rules in
+            // branches the root skips, so its refusal goes to recovery. The
+            // root check speaks for the root: its refusal is a run error the
+            // user fixes with the Month field (Run and the field stay), not
+            // a blocked scope.
+            if (payload.error === "runtime_error" && isRunPeriodCoverageRefusal(payload.message)) {
+              if (!root) {
+                refusal.coverage = payload.message ?? null;
+                refusal.seen = true;
+                return response;
+              }
+              throw new Error(
+                `${(payload.message ?? "").replace(/\.$/, "")}. Set the Month field to a month the rule covers and run again.`,
+              );
+            }
+            // A refusal the user can fix by editing the household or its
+            // roles is a run error, not a blocked scope: Run stays.
+            if (classifyRunRefusal(payload.error) === "user_fixable") {
+              // The server's relation set moved since the grid loaded:
+              // re-read the catalog so the grid shows the relations a run
+              // must answer (answers for relations still declared are kept).
+              const message = payload.message ?? "The runtime refused this scenario as entered.";
+              if (payload.error === "relation_roles_required" || payload.error === "unknown_relation") {
+                correctiveRunErrorRef.current = message;
+                setCatalogNonce((n) => n + 1);
+              }
+              throw new Error(message);
+            }
+            if (classifyRunRefusal(payload.error) === "scope_blocked") {
               const blocked = new Error(
                 payload.message ??
                   "the engine declined this computation without a message.",
@@ -1221,6 +1535,8 @@ export function GraphViewerApp({
             }`,
           );
         }
+        if (root && response.ok) rootAnswer = response.clone();
+        askedFor.set(response, variables);
         return response;
       };
       // The runtime resolves variables by bare rule name (legalId
@@ -1245,43 +1561,13 @@ export function GraphViewerApp({
       // the primary run.
       const overflowNames = allNames.slice(TRACE_BATCH_SIZE, 2 * TRACE_BATCH_SIZE);
       const tryVariables = async (variables: string[]) => {
-        lastRunRequest.current = requestBody(variables);
         const result = await attempt(variables);
         return result.ok ? result : null;
       };
-      // One bad name fails the WHOLE trace. Try everything; on
-      // failure, probe chunks under a bounded request budget and keep
-      // the good ones — so the middle of the graph still lights up
-      // instead of collapsing to outputs-only.
-      let response = await tryVariables(bareNames);
-      if (!response && bareNames.length > 0) {
-        const good: string[] = [];
-        let probes = 0;
-        const probe = async (chunk: string[], depth: number) => {
-          if (chunk.length === 0 || probes >= 9) return;
-          probes += 1;
-          const result = await attempt(chunk);
-          if (result.ok) {
-            good.push(...chunk);
-            return;
-          }
-          // One halving pass, then drop the poisoned few.
-          if (depth >= 1 || chunk.length === 1) return;
-          const mid = Math.ceil(chunk.length / 2);
-          await probe(chunk.slice(0, mid), depth + 1);
-          await probe(chunk.slice(mid), depth + 1);
-        };
-        const size = Math.ceil(bareNames.length / 4);
-        for (let i = 0; i < bareNames.length; i += size) {
-          await probe(bareNames.slice(i, i + size), 0);
-        }
-        response = await tryVariables(good);
-      }
-      if (!response) {
-        // Even outputs-only failed: the package itself can't run.
-        lastRunRequest.current = requestBody([]);
-        const bare = await attempt([]);
+      // An untraced request answers or the run stops.
+      const untraced = async (bare: Response) => {
         if (!bare.ok) {
+          // Even outputs-only failed: the package itself can't run.
           if (bare.status === 422) {
             // A runtime_error refusal that survived even the bare run:
             // subtree-level after all — style it as the blocked state.
@@ -1304,14 +1590,74 @@ export function GraphViewerApp({
               : `run failed (${bare.status})`,
           );
         }
-        response = bare;
-      }
-      let data = (await response.json()) as RunPayload & {
-        provenance?: {
-          ledger_id: string;
-          vintage: { engine_release: string };
-        } | null;
+        return bare;
       };
+      // The root check, sent only after a month refusal: whether the root
+      // itself computes at the run's month (it throws the run error if not).
+      const runRootOutputs = async () => untraced(await attempt(rootVariables));
+      // The outputs-only request: the root file's default outputs, no trace.
+      // For a rule focus a month refusal there can be a helper's: the root
+      // check decides.
+      const runOutputsOnly = async () => {
+        const bare = await attempt([]);
+        if (!bare.ok && refusal.coverage) return runRootOutputs();
+        return untraced(bare);
+      };
+      // One bad name fails the WHOLE trace. Try everything; on
+      // failure, probe chunks under a bounded request budget and keep
+      // the good ones — so the middle of the graph still lights up
+      // instead of collapsing to outputs-only.
+      let response = await tryVariables(bareNames);
+      let names = bareNames;
+      let outputsOnly: Response | null = null;
+      let probes = 0;
+      if (!response && refusal.coverage) {
+        // A traced rule has no version at the run's month. Only the root
+        // check says whether the root computes at it (it throws the run
+        // error if not); if the root does, drop each rule a refusal names,
+        // within the probe budget, before probing chunks.
+        let named = runPeriodCoverageRule(refusal.coverage);
+        outputsOnly = await runRootOutputs();
+        while (!response && named && probes < 9) {
+          const rule = named.split("#").pop() ?? named;
+          if (!names.includes(rule)) break;
+          names = names.filter((name) => name !== rule);
+          if (names.length === 0) break;
+          probes += 1;
+          response = await tryVariables(names);
+          named = response ? null : runPeriodCoverageRule(refusal.coverage);
+        }
+      }
+      if (!response && names.length > 0) {
+        const good: string[] = [];
+        const probe = async (chunk: string[], depth: number) => {
+          if (chunk.length === 0 || probes >= 9) return;
+          probes += 1;
+          const result = await attempt(chunk);
+          if (result.ok) {
+            good.push(...chunk);
+            return;
+          }
+          // One halving pass, then drop the poisoned few.
+          if (depth >= 1 || chunk.length === 1) return;
+          const mid = Math.ceil(chunk.length / 2);
+          await probe(chunk.slice(0, mid), depth + 1);
+          await probe(chunk.slice(mid), depth + 1);
+        };
+        const size = Math.ceil(names.length / 4);
+        for (let i = 0; i < names.length; i += size) {
+          await probe(names.slice(i, i + size), 0);
+        }
+        // Only chunks that traced cleanly earn a traced request. With none,
+        // the untraced answer below stands, asked once.
+        if (good.length > 0) response = await tryVariables(good);
+      }
+      // A probe refused for the month too: no trace stands for the run
+      // until the root itself computes at it.
+      if (refusal.seen && !outputsOnly) outputsOnly = await runRootOutputs();
+      if (!response) response = outputsOnly ?? (await runOutputsOnly());
+      lastRunRequest.current = requestBody(askedFor.get(response) ?? []);
+      let data = (await response.json()) as RunPayload;
       if (overflowNames.length > 0) {
         try {
           const extra = await attempt(overflowNames);
@@ -1320,7 +1666,21 @@ export function GraphViewerApp({
           // Rate limited or refused: the primary batch stands alone.
         }
       }
-      setRunResult({ ...data, submittedFacts: { ...scenario }, submittedPersonIds: Object.fromEntries(["person_1", ...extraMembers].map((id, index) => [id, `person:1:${index + 1}`])) });
+      // Scenario key → engine instance id: people by household order, and
+      // per-request instances (payments) as the runtime echoed them.
+      const allocatedIds = Object.values(
+        ((data as { allocated_instances?: unknown }).allocated_instances ?? {}) as Record<string, Record<string, string>>,
+      ).flatMap((byKey) => (byKey && typeof byKey === "object" ? Object.entries(byKey) : []))
+        .filter((entry): entry is [string, string] => typeof entry[1] === "string");
+      ranScenarioKey.current = runKey;
+      setResultsStale(false);
+      setRunResult({
+        ...data,
+        submittedFacts: { ...scenario },
+        submittedInstances: runInstances,
+        submittedPersonIds: Object.fromEntries([...["person_1", ...extraMembers].map((id, index) => [id, `person:1:${index + 1}`]), ...allocatedIds]),
+        ...(runRoles ? { submittedRoles: runRoles } : {}),
+      });
       setEditingRunInputs(false);
       trackRun("ok");
     } catch (err) {
@@ -1450,14 +1810,27 @@ export function GraphViewerApp({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    void fetchInputMeta(program).then((meta) => {
-      if (!cancelled) setInputMeta(meta);
+    // A package's metadata applies at once unless another package's
+    // graph is on screen. Then it waits for its own graph, which replaces
+    // that package's registry, so nodes on screen never carry another
+    // package's defaults.
+    const owner = programKey(program);
+    let meta: InputMeta | null = null;
+    void fetchInputMeta(program).then((result) => {
+      if (cancelled) return;
+      meta = result;
+      if (shownGraph.current === null || shownGraph.current === owner) setBaseInputMeta(result);
     });
     fetchProgramGraph(program)
       .then((nextGraph) => {
         if (cancelled) return;
         graphJustLoaded.current = true;
+        // The package on screen keeps its registry while retry metadata is
+        // pending. A resolved response replaces it, even with empty maps.
+        if (shownGraph.current !== owner) setBaseInputMeta(meta ?? { dtypes: {}, defaults: {} });
+        shownGraph.current = owner;
         setGraph(nextGraph);
+        setRetryAttempt(0);
         if (surveyPendingRef.current || !pendingFocusRef.current) {
           // The survey IS the default view: first render shows the
           // whole law (deep links with ?focus keep their scoped view).
@@ -1508,7 +1881,7 @@ export function GraphViewerApp({
         });
       })
       .catch((err) => {
-        if (!cancelled) setError(String(err));
+        if (!cancelled) setError(reportLoadFailure(err));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -1522,132 +1895,89 @@ export function GraphViewerApp({
   // Compose mode: fetch the on-demand graph for the focus legal id. The
   // server narrows ownOutputs to the focus rule when a #fragment is given.
   useEffect(() => {
-    setComposeRunReady(null);
-    setRunBlocked(null);
     if (!composeFocus) return;
+    const reads: RootReads = { requests: 0, latestSuccess: 0 };
+    rootReads.current = reads;
     let cancelled = false;
     setLoading(true);
     setError(null);
     fetchComposedGraph(composeFocus)
       .then((composed) => {
         if (cancelled) return;
-        // Standalone-definition filter: rules nothing feeds and
-        // nothing consumes are wallpaper on a composed canvas — hide
-        // them. The count no longer announces itself on the canvas.
-        const { graph: filteredGraph } = filterStandaloneRules(composed.graph);
-        setGraph(filteredGraph);
+        composedGraphRef.current = composed.graph;
+        openComposedGraph(composed.graph, composeFocus, entrySelectionsRef.current);
+        setRetryAttempt(0);
         setComposedFiles(composed.files);
         setComposedTruncated(composed.truncated);
         // No package registry backs a composed view; the graph's own
         // input census (name + sample) is the best available registry
         // for the run panel's controls.
-        const dtypes: Record<string, string> = {};
-        const defaults: Record<string, unknown> = {};
-        for (const input of filteredGraph.inputs) {
-          if (input.name in dtypes) continue;
-          // Until runtime metadata arrives, use only the sample's actual type.
-          dtypes[input.name] = typeof input.sample === "boolean" ? "bool" : "number";
-          defaults[input.name] = input.sample;
-        }
-        setInputMeta({ dtypes, defaults });
+        setBaseInputMeta(censusInputMeta(composed.graph.inputs));
         // Runtime metadata supplies input types, choices and presentation.
+        // The independent readiness read starts earlier and either can finish first.
         fetchRootInputs(fileLegalIdOf(composeFocus))
           .then((slots) => {
             if (cancelled) return;
-            if (slots.length === 0) return;
-            setInputMeta((current) => {
-              const merged = {
-                dtypes: { ...current.dtypes },
-                defaults: { ...current.defaults },
-                options: { ...current.options },
-                optionLabels: { ...current.optionLabels },
-                presentation: { ...current.presentation },
-              };
-              for (const slot of slots) {
-                merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
-                if (slot.dtype === "bool") {
-                  merged.dtypes[slot.name] = "bool";
-                  merged.defaults[slot.name] = Boolean(slot.default);
-                } else if (slot.dtype === "integer" || slot.dtype === "decimal") {
-                  merged.dtypes[slot.name] =
-                    slot.dtype === "integer" ? "integer" : "number";
-                  merged.defaults[slot.name] = Number(slot.default) || 0;
-                  // Only explicit metadata defines the full set of choices.
-                  delete merged.options[slot.name];
-                  delete merged.optionLabels[slot.name];
-                  if (slot.choices?.length) {
-                    merged.options[slot.name] = slot.choices.map(choice => choice.value);
-                    merged.optionLabels[slot.name] = Object.fromEntries(slot.choices.map(choice => [choice.value, choice.label]));
-                  }
-                }
-                // text/date slots can't travel the run wire (facts are
-                // number|boolean) — leave their heuristic controls be.
-              }
-              return merged;
-            });
+            reads.applied = slots;
+            const checked = reads.checked;
+            setBaseInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, slots), slots, checked));
           })
           .catch(() => { /* The independent readiness probe controls Run. */ });
-        const rulesById = new Map(
-          filteredGraph.rules.map((rule) => [rule.legalId, rule]),
-        );
-        // Prefer outputs with a real computation to draw; fall back to
-        // everything the focus file declares (a parameter-only section
-        // still renders its nodes).
-        const own = filteredGraph.ownOutputs.filter((id) => rulesById.has(id));
-        const derived = own.filter((id) => {
-          const rule = rulesById.get(id);
-          return rule?.kind === "derived" && rule.formula?.trim();
-        });
-        // Root-first: the terminal root with the largest closure
-        // (computed here, never trusted from array order) leads the
-        // selection, and the opening flight lands on it.
-        const root = composeRootOutput(filteredGraph);
-        const picked = (derived.length > 0 ? derived : own).slice(0, 24);
-        const ordered = root
-          ? [root, ...picked.filter((id) => id !== root)]
-          : picked;
-        // ?focus=us:statutes/26/24/d#refundable_ctc beside ?compose=
-        // names the rule the reader came for: lead the selection with
-        // it and land the opening flight there, not on the subtree's
-        // summit (often a sibling — the non-refundable credit that
-        // consumes the refundable one).
-        const focused = focusedComposeRule(
-          filteredGraph,
-          pendingFocusRef.current,
-        );
-        if (focused) {
-          pendingFocusRef.current = null;
-          openingRuleRef.current = focused;
-        }
-        graphJustLoaded.current = true;
-        setSelectedOutputs(
-          focused
-            ? [focused, ...ordered.filter((id) => id !== focused)]
-            : ordered,
-        );
       })
       .catch((err) => {
-        if (!cancelled) setError(String(err));
+        if (!cancelled) setError(reportLoadFailure(err));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
+      rootReads.current = null;
     };
-  }, [composeFocus]);
+    // composeReloadNonce: the failure notice's Retry. Without it Retry
+    // cleared the notice and fetched nothing.
+  }, [composeFocus, composeReloadNonce, openComposedGraph]);
 
   // Compilation capability is independent of whether an empty household can
   // produce a result. The input catalog compiles without executing a scenario.
+  const catalogFocusRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    setComposeRunReady(null);
+    // A new scope starts clean; a re-read of the same scope (retry, or the
+    // relation set moving on the server) keeps what the user stated.
+    const focusChanged = catalogFocusRef.current !== composeFocus;
+    catalogFocusRef.current = composeFocus;
     setRunBlocked(null);
-    if (!composeFocus) return;
+    setRunUnavailableReason(null);
+    setRunCatalogPending(Boolean(composeFocus));
+    setRunCheckFailed(false);
+    if (focusChanged) {
+      setComposeRunReady(null);
+      setCatalogInputSlots(null);
+      setRootRelations({ relations: [], mode: "convention" });
+      // Every scope starts with no roles stated (relation-roles.tsx).
+      setRelationRoles({});
+    }
+    const reads = rootReads.current;
+    if (!composeFocus || !reads) return;
     let cancelled = false;
     const root = fileLegalIdOf(composeFocus);
-    fetchRootInputs(root)
-      .then(() => {
+    const request = ++reads.requests;
+    fetchRootCatalog(root)
+      .then((catalog) => {
+        // A same-scope retry can supersede relation and readiness updates.
+        // Only a newer successful catalog can supersede default confirmation.
+        if (rootReads.current === reads && request > reads.latestSuccess) {
+          reads.latestSuccess = request;
+          reads.checked = catalog.inputs;
+          const applied = reads.applied;
+          if (applied !== undefined) {
+            setBaseInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
+          }
+        }
         if (cancelled) return;
+        setCatalogInputSlots({ focus: composeFocus, slots: catalog.inputs });
+        setRootRelations({ relations: catalog.relations, mode: catalog.relationMembership });
+        if (!focusChanged) setRelationRoles((current) => reconcileRoles(current, catalog.relations));
         rememberRunCapability(root, true);
         setComposeRunReady(true);
       })
@@ -1655,22 +1985,36 @@ export function GraphViewerApp({
         if (!cancelled && error instanceof Error && error.name === "RunUnavailableError") {
           rememberRunCapability(root, false);
           setComposeRunReady(false);
+          setRunUnavailableReason(error.message);
+          // Run is gone: the corrective run error that asked for this
+          // re-read no longer applies, so "Run unavailable" stands alone. A
+          // newer error (another run, the partial-month guard) stays.
+          const corrective = correctiveRunErrorRef.current;
+          correctiveRunErrorRef.current = null;
+          if (corrective !== null) setRunError((current) => (current === corrective ? null : current));
           return;
         }
         // Unavailability is not evidence that the encoding cannot execute.
         // Leave it unknown so a transient outage does not poison the cache.
-        if (!cancelled) setComposeRunReady(null);
+        if (!cancelled) {
+          setComposeRunReady(null);
+          setRunCheckFailed(true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setRunCatalogPending(false);
       });
     return () => { cancelled = true; };
-  }, [composeFocus, reloadNonce]);
-  // The run affordance exists in compose mode only once the probe
-  // confirms the API can execute a composed root.
-  const runAffordanceReady = !runBlocked && (!composeFocus || composeRunReady === true);
+  }, [composeFocus, reloadNonce, catalogNonce]);
+  const runAffordanceReady = !runBlocked && (composeFocus ? composeRunReady === true : packageGraphReady);
+  // Keep a linked Run open through a catalog check or a retryable failure.
+  const runChecking = Boolean(composeFocus) && !runBlocked && composeRunReady !== false && runCatalogPending;
+  const runCheckUnanswered = Boolean(composeFocus) && !runBlocked && composeRunReady === null && runCheckFailed && !runCatalogPending;
   useEffect(() => {
-    if (workspaceView === "run" && (runBlocked || (composeFocus && composeRunReady === false))) {
+    if (workspaceView === "run" && (runBlocked || (composeFocus ? composeRunReady === false : Boolean(error) && !packageGraphReady))) {
       setWorkspaceView("map");
     }
-  }, [workspaceView, runBlocked, composeFocus, composeRunReady]);
+  }, [workspaceView, runBlocked, composeFocus, composeRunReady, error, packageGraphReady]);
 
   const outputRules = useMemo(
     () => rankOutputRules(graph, { includeLeaves: composeFocus != null }),
@@ -1770,6 +2114,13 @@ export function GraphViewerApp({
     () => inputCatalog.filter((input) => input.entity === "Person"),
     [inputCatalog],
   );
+  // Inputs of a per-request kind (payments): answered per instance in the
+  // household composer, never on a canvas card, whose flat answer the
+  // runtime would not route to any instance.
+  const instanceCatalog = useMemo(
+    () => inputCatalog.filter((input) => input.entity && scopeInstanceKinds.includes(input.entity)),
+    [inputCatalog, scopeInstanceKinds],
+  );
   const inputEditValues = useMemo(() => {
     // Every registry input is genuinely settable (grafted onto its
     // owning entity server-side) — so every one gets a live field.
@@ -1777,6 +2128,7 @@ export function GraphViewerApp({
     const values: Record<string, number | boolean> = {};
     if (!runModeActive) return values;
     for (const input of inputCatalog) {
+      if (input.entity && scopeInstanceKinds.includes(input.entity)) continue;
       const fromScenario = scenario[input.name];
       if (
         typeof fromScenario === "number" ||
@@ -1790,10 +2142,16 @@ export function GraphViewerApp({
       }
     }
     return values;
-  }, [inputCatalog, scenario, runModeActive]);
+  }, [inputCatalog, scenario, runModeActive, scopeInstanceKinds]);
   const inputEditCtx = useMemo(
     () => ({
-      answered: new Set(Object.keys(scenario)),
+      answered: new Set([
+        ...Object.keys(scenario),
+        // A per-request input is answered once any instance answers it.
+        ...instanceCatalog
+          .filter((input) => (scopeInstanceKeys[input.entity!] ?? []).some((key) => memberScenario[key]?.[input.name] !== undefined))
+          .map((input) => input.name),
+      ]),
       values: inputEditValues,
       // Registry defaults, so an unanswered card can say WHICH value
       // held for the run — the default applies whether or not the
@@ -1807,20 +2165,29 @@ export function GraphViewerApp({
       // Person-level cards show every member's answer (read-only
       // beyond Person 1 — the inspector and run panel edit members).
       memberValues:
-        extraMembers.length > 0
-          ? Object.fromEntries(
-              personCatalog
-                .map((input) => [
-                  input.name,
-                  [
-                    { label: "P1", value: scenario[input.name] ?? null },
-                    ...extraMembers.map((member) => ({
-                      label: `P${member.split("_")[1] ?? "?"}`,
-                      value: memberScenario[member]?.[input.name] ?? null,
-                    })),
-                  ],
-                ]),
-            )
+        extraMembers.length > 0 || instanceCatalog.length > 0
+          ? Object.fromEntries([
+              ...(extraMembers.length > 0
+                ? personCatalog.map((input) => [
+                    input.name,
+                    [
+                      { label: "P1", value: scenario[input.name] ?? null },
+                      ...extraMembers.map((member) => ({
+                        label: `P${member.split("_")[1] ?? "?"}`,
+                        value: memberScenario[member]?.[input.name] ?? null,
+                      })),
+                    ],
+                  ] as const)
+                : []),
+              // Each payment's own answer, labelled by the instance.
+              ...instanceCatalog.map((input) => [
+                input.name,
+                (scopeInstanceKeys[input.entity!] ?? []).map((key) => ({
+                  label: humanize(key),
+                  value: memberScenario[key]?.[input.name] ?? null,
+                })),
+              ] as const),
+            ])
           : undefined,
       onChange: (name: string, value: number | boolean) =>
         setScenario((current) => {
@@ -1832,7 +2199,7 @@ export function GraphViewerApp({
           return { ...current, [name]: value };
         }),
     }),
-    [inputEditValues, scenario, inputMeta, personCatalog, extraMembers, memberScenario],
+    [inputEditValues, scenario, inputMeta, personCatalog, extraMembers, memberScenario, instanceCatalog, scopeInstanceKeys],
   );
 
   const structureTraces = useMemo(
@@ -1877,9 +2244,16 @@ export function GraphViewerApp({
     }
     return byFragment;
   }, [graph]);
+  type ResultCandidate = { name: string; legalId: string | null; size: number };
+  const compareResultCandidates = useCallback((a: ResultCandidate, b: ResultCandidate) => {
+    // Graph ranks its in-scope summit first, then other visible rules,
+    // then the rest. A lens can change which outputs are in scope.
+    const priority = (id: string | null) => id && inScopeIds.has(id) ? (id === summitOutput ? 0 : 1) : 2;
+    return priority(a.legalId) - priority(b.legalId) || b.size - a.size || a.name.localeCompare(b.name);
+  }, [inScopeIds, summitOutput]);
   const resultHeadline = useMemo(() => {
     if (!runResult) return null;
-    const ranked = Object.keys(runResult.outputs)
+    return Object.keys(runResult.outputs)
       .filter((name) => !name.includes(":"))
       .map((name) => {
         const rule = ruleByFragment.get(name);
@@ -1889,19 +2263,29 @@ export function GraphViewerApp({
           size: rule ? closureSizeOf(rule.legalId) : 0,
         };
       })
-      .sort((a, b) => b.size - a.size || a.name.localeCompare(b.name));
-    // A lens narrows the question: answer the graph on screen. If the
-    // run computed nothing inside it, the whole-run summit still beats
-    // an empty panel. The summit leads when it's in scope: parallel
-    // rules tie on closure size (NYC's per-filing-status taxes), and the
-    // name order above would headline a sibling the canvas doesn't draw.
-    const inScope = (entry: (typeof ranked)[number]) =>
-      Boolean(entry.legalId && inScopeIds.has(entry.legalId));
-    const onCanvas =
-      ranked.find((entry) => entry.legalId === summitOutput && inScope(entry)) ??
-      ranked.find(inScope);
-    return onCanvas ?? ranked[0] ?? null;
-  }, [runResult, ruleByFragment, closureSizeOf, inScopeIds, summitOutput]);
+      .sort(compareResultCandidates)[0] ?? null;
+  }, [runResult, ruleByFragment, closureSizeOf, compareResultCandidates]);
+
+  // Run leads with a reportable value attributed to the chosen derived rule.
+  // It can fall back to another attributed output using the Graph ranking.
+  const runExplanation = useMemo(() => {
+    if (!runResult || !graph) return null;
+    const selected = chosenRuleId ? walkRuleById.get(chosenRuleId) : undefined;
+    if (selected?.kind !== "derived") return { rootId: resultHeadline?.legalId ?? null, unreported: null };
+    const { outputs, trace } = runResult;
+    const isReportable = (id: string) => hasReportableValue(recordedEvidence(graph, runResult, id)?.value);
+    if (isReportable(selected.legalId)) {
+      return { rootId: selected.legalId, unreported: null };
+    }
+    const resultKeys = new Set([...Object.keys(outputs), ...trace.map(({ variable }) => variable)]);
+    const [headline] = graph.rules.flatMap(({ legalId }) => {
+      const name = legalId.split("#").at(-1)!;
+      if ((!resultKeys.has(legalId) && !resultKeys.has(name)) || !isReportable(legalId)) return [];
+      return [{ name, legalId, size: closureSizeOf(legalId) }];
+    }).sort(compareResultCandidates);
+    return { rootId: headline?.legalId ?? null, unreported: selected };
+  }, [runResult, graph, chosenRuleId, walkRuleById, resultHeadline, closureSizeOf, compareResultCandidates]);
+  const runExplanationRootId = runExplanation?.rootId ?? null;
 
   // Take me there — wherever "there" is: in-scope results fly in
   // place; out-of-scope results leave the lens and re-root on the
@@ -2033,15 +2417,20 @@ export function GraphViewerApp({
   useEffect(() => {
     const key = scenarioKey({
       ...debouncedScenario,
-      ...flattenMemberAnswers(extraMembers, memberScenario),
-    });
+      ...flattenMemberAnswers([...extraMembers, ...Object.values(scopeInstanceKeys).flat()], memberScenario),
+      ...flattenRoles(
+        composeFocus && rootRelations.mode === "explicit"
+          ? rolesForRun(rootRelations.relations, relationRoles, ["person_1", ...extraMembers], scopeInstanceKeys)
+          : {},
+      ),
+    }, composeFocus ? runPeriod : null);
     if (ranScenarioKey.current === null) return; // nothing ran yet
     setResultsStale(runResult !== null && key !== ranScenarioKey.current);
-  }, [debouncedScenario, extraMembers, memberScenario, runResult]);
+  }, [debouncedScenario, extraMembers, memberScenario, runResult, relationRoles, rootRelations, composeFocus, scopeInstanceKeys, runPeriod]);
 
   // Execution overlay: clone the structural traces and light them
   // with the run's computed values (rules by durable id or bare
-  // fragment) and the scenario's input values.
+  // fragment) and its submitted input values.
   const liveTraces = useMemo(() => {
     if (!runResult)
       return {
@@ -2049,37 +2438,20 @@ export function GraphViewerApp({
         executed: new Set<string>(),
         valueOf: () => undefined as unknown,
       };
-    const valueByFragment = new Map<string, unknown>();
-    const valueByLegalId = new Map<string, unknown>();
-    const record = (variable: string, value: unknown) => {
-      if (variable.includes("#")) valueByLegalId.set(variable, value);
-      else valueByFragment.set(variable, value);
-    };
-    for (const entry of runResult.trace) {
-      // Entity-scoped rules arrive per instance: one member shows its
-      // exact value; several show each member's, joined.
-      const instanceValues = (entry.instances ?? []).map(
-        (item) => item.value,
-      );
-      const value =
-        entry.value ??
-        (instanceValues.length === 1
-          ? instanceValues[0]
-          : instanceValues.length > 1
-            ? instanceValues
-                .map((item) =>
-                  typeof item === "boolean"
-                    ? item
-                      ? "✓"
-                      : "✗"
-                    : String(item ?? "—"),
-                )
-                .join(" · ")
-            : entry.value);
-      record(entry.variable, value);
-    }
-    for (const [name, value] of Object.entries(runResult.outputs)) {
-      record(name, value);
+    const { valueByFragment, valueByLegalId } = runValueMaps(runResult);
+    // The canvas and Relationships resolve the same immutable run evidence.
+    // Draft edits may mark it stale, but cannot change a previous result.
+    const inputValues = new Map<string, unknown>();
+    const submittedInputs = new Set<string>();
+    if (graph) for (const input of graph.inputs) {
+      const evidence = recordedEvidence(graph, runResult, input.legalId);
+      if (evidence?.value === undefined || evidence.value === null) continue;
+      const answers = typeof evidence.value === "object" ? Object.values(evidence.value) : null;
+      if (answers?.length === 0) continue;
+      inputValues.set(input.legalId, answers
+        ? answers.map((answer) => (typeof answer === "boolean" ? (answer ? "✓" : "✗") : String(answer ?? "—"))).join(" · ")
+        : evidence.value);
+      if (evidence.origin === "Submitted input") submittedInputs.add(input.legalId);
     }
     const executed = new Set<string>();
     const seen = new Map<TraceNode, TraceNode>();
@@ -2089,14 +2461,14 @@ export function GraphViewerApp({
       const fragment = node.legalId.split("#").pop() ?? "";
       const ranValue =
         valueByLegalId.get(node.legalId) ?? valueByFragment.get(fragment);
-      const scenarioValue =
+      const inputValue =
         node.dtype === "input"
-          ? debouncedScenario[fragment.replace(/^input\./, "")]
+          ? inputValues.get(node.legalId)
           : undefined;
-      if (ranValue !== undefined || scenarioValue !== undefined) {
+      if (ranValue !== undefined || inputValue !== undefined) {
         executed.add(node.legalId);
       }
-      let value: unknown = ranValue ?? scenarioValue;
+      let value: unknown = ranValue ?? inputValue;
       // The engine traces no parameters: a table shows the row the
       // run's recorded index picked.
       if (value === undefined && node.ruleKind === "parameter" && graph) {
@@ -2108,7 +2480,7 @@ export function GraphViewerApp({
           value === undefined ? node.value : (value as TraceNode["value"]),
         inputSource:
           node.dtype === "input" &&
-          fragment.replace(/^input\./, "") in scenario
+          submittedInputs.has(node.legalId)
             ? "user"
             : node.inputSource,
       };
@@ -2118,14 +2490,14 @@ export function GraphViewerApp({
     };
     // Point lookup for anything that isn't a canvas card — the
     // inspector's mini graph asks by legal id and gets the same value
-    // the canvas box would show, scenario answers included.
+    // the canvas box would show, submitted answers included.
     const valueOf = (legalId: string): unknown => {
       const fragment = legalId.split("#").pop() ?? "";
       const ran =
         valueByLegalId.get(legalId) ?? valueByFragment.get(fragment);
       if (ran !== undefined) return ran;
       if (fragment.startsWith("input.")) {
-        return debouncedScenario[fragment.replace(/^input\./, "")];
+        return inputValues.get(legalId);
       }
       return undefined;
     };
@@ -2139,7 +2511,7 @@ export function GraphViewerApp({
       executed,
       valueOf,
     };
-  }, [structureTraces, runResult, debouncedScenario, graph]);
+  }, [structureTraces, runResult, graph]);
 
   useEffect(() => {
     if (!runResult) return;
@@ -2200,14 +2572,57 @@ export function GraphViewerApp({
 
   // One scenario flow, two homes: the launcher's middle screen and
   // the sidebar panel render the same staged UI.
+  const answeredCount = Object.keys(scenario).length + Object.values(memberScenario).reduce((count, answers) => count + Object.keys(answers).length, 0);
   const scenarioFlowUI = (() => {
     return (
       <>
         <HouseholdComposer
           fields={allScenarioFields}
+          focus={inputFocus}
           members={extraMembers}
           canAddPeople={Boolean(composeFocus)}
           running={running}
+          relationships={!composeFocus ? undefined : rootRelations.mode === "explicit"
+            ? <>
+                <RelationRoles
+                  relations={rootRelations.relations.filter(relation => !relation.instanceEntity)}
+                  members={extraMembers}
+                  roles={relationRoles}
+                  running={running}
+                  onChange={(relation, ids) => setRelationRoles(current => ({ ...current, [relation]: ids }))}
+                  inUse={summitRelations}
+                  usedBy={summitOutput ? humanize(summitOutput.split("#").pop() ?? summitOutput) : undefined}
+                />
+                <RelationTuples
+                  relations={rootRelations.relations}
+                  instances={scopeInstanceKeys}
+                  roles={relationRoles}
+                  running={running}
+                  onChange={(relation, keys) => setRelationRoles(current => ({ ...current, [relation]: keys }))}
+                />
+              </>
+            : rootRelations.relations.length === 1 ? <ConventionNote relation={rootRelations.relations[0]} /> : undefined}
+          collections={composeFocus ? scopeInstanceKinds.map(kind => ({
+            entity: kind,
+            items: scopeInstanceKeys[kind] ?? [],
+            max: MAX_KIND_INSTANCES,
+            onAdd: () => setInstanceItems(current => {
+              const used = new Set(current[kind] ?? []);
+              for (let index = 1; index <= MAX_KIND_INSTANCES; index++) {
+                const key = `${kindStem(kind)}_${index}`;
+                if (!used.has(key)) return { ...current, [kind]: [...(current[kind] ?? []), key] };
+              }
+              return current;
+            }),
+            onRemove: (key: string) => {
+              setInstanceItems(current => ({ ...current, [kind]: (current[kind] ?? []).filter(id => id !== key) }));
+              setRelationRoles(current => Object.fromEntries(Object.entries(current).map(([relation, ids]) => [relation, ids.filter(id => id !== key)])));
+              setMemberScenario(current => {
+                const { [key]: removed, ...rest } = current;
+                return rest;
+              });
+            },
+          })) : []}
           onAddPerson={() => setExtraMembers(current => {
             const used = new Set(current);
             for (let index = 2; index <= 12; index++) if (!used.has(`person_${index}`)) return [...current, `person_${index}`];
@@ -2215,6 +2630,7 @@ export function GraphViewerApp({
           })}
           onRemovePerson={member => {
             setExtraMembers(current => current.filter(id => id !== member));
+            setRelationRoles(current => Object.fromEntries(Object.entries(current).map(([relation, ids]) => [relation, ids.filter(id => id !== member)])));
             setMemberScenario(current => {
               const { [member]: removed, ...rest } = current;
               return rest;
@@ -2240,11 +2656,37 @@ export function GraphViewerApp({
         />
         {inputCatalog.length === 0 && (graph?.inputs.length ?? 0) > 0 && <button type="button" className="status-retry" onClick={() => setReloadNonce(n => n + 1)}>Retry loading inputs</button>}
         <div className="run-actions">
-          <p className="run-assumptions">{Object.keys(scenario).length + Object.values(memberScenario).reduce((count, answers) => count + Object.keys(answers).length, 0)} household inputs answered · unanswered inputs use engine defaults</p>
+          <p className="run-assumptions">{answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · unanswered inputs use engine defaults</p>
+          {composeFocus && (
+            <div className="run-period">
+              <label htmlFor="run-period-input" className="run-period-label">Month</label>
+              <input
+                ref={runPeriodFieldRef}
+                id="run-period-input"
+                type="month"
+                className="run-period-input"
+                value={runPeriodText}
+                placeholder="YYYY-MM"
+                aria-describedby="run-period-hint"
+                aria-invalid={runPeriodTextIncomplete || undefined}
+                // Locked while a run is in flight, like the household's
+                // answers: a late result or refusal for the month it asked
+                // about must not land on a month chosen after it left.
+                disabled={running}
+                onChange={(event) => readRunPeriodField(event.currentTarget)}
+                // Emptying a partly filled native field leaves its value ""
+                // unchanged, so React fires no change: read every input
+                // and the field's state on leaving it.
+                onInput={(event) => readRunPeriodField(event.currentTarget)}
+                onBlur={(event) => readRunPeriodField(event.currentTarget)}
+              />
+              <span id="run-period-hint" className="run-period-hint">{runPeriodTextIncomplete ? "type a whole month as YYYY-MM to run" : runPeriod ? "the month this run computes" : "blank runs the runtime's default month"}</span>
+            </div>
+          )}
           <button
             type="button"
             className="run-button"
-            disabled={running}
+            disabled={running || (composeFocus !== null && runPeriodTextIncomplete)}
             onClick={() => launchRun()}
           >
             {running ? "Running…" : "Run scenario"}
@@ -2255,13 +2697,15 @@ export function GraphViewerApp({
     );
   })();
 
-  const graphKey = composeFocus ?? (program ? programKey(program) : "workspace");
+  const graphKey = composeFocus ?? selectedPackageKey ?? "workspace";
+  const defaultsMatchScope = shownGraph.current === (composeFocus ? `compose:${composeFocus}` : graphKey);
+  const showRunResult = Boolean(runResult && !editingRunInputs);
   const openingWorkspace = launcher !== "open" && !error && (
     (!graph && (programsLoading || Boolean(composeFocus))) || loading || (workspaceView === "map" && spec && Object.keys(structureTraces).length > 0 && readyGraphKey !== graphKey)
   );
 
   return (
-    <div className="graph-viewer-root has-workspace" data-workspace-view={workspaceView} data-run-stage={runResult && !editingRunInputs ? "result" : "inputs"} data-graph-mounted={graphMounted}>
+    <div className="graph-viewer-root has-workspace" data-workspace-view={workspaceView} data-run-stage={showRunResult ? "result" : "inputs"} data-graph-mounted={graphMounted}>
     <CorpusLibrary
       modules={corpusModules}
       active={launcher === "open"}
@@ -2371,7 +2815,7 @@ export function GraphViewerApp({
               disabled={running}
               onClick={() => setWorkspaceView("run")}
               aria-expanded={runPanelOpen}
-              title="Answer the household's questions and execute the law"
+              title="Answer the scenario's questions and execute the law"
             >
               {running ? "Running…" : "Run a scenario"}
             </button>
@@ -2385,7 +2829,7 @@ export function GraphViewerApp({
             key={composeFocus ?? (program ? programKey(program) : "workspace")}
             graph={graph}
             rootTarget={composeFocus ? fileLegalIdOf(composeFocus) : undefined}
-            selectedId={(inspected && "legalId" in inspected && inspected.legalId) || summitOutput || graph.terminalOutputs[0] || graph.rules[0]!.legalId}
+            selectedId={workspaceSelectedId ?? graph.rules[0]!.legalId}
             onSelect={(id) => {
               if (walkRuleById.has(id)) inspectRule(id);
               else if (walkInputById.has(id)) inspectInput(id);
@@ -2395,7 +2839,7 @@ export function GraphViewerApp({
             onViewChange={(view) => {
               if (view === workspaceView) return;
               if (view === "map") {
-                const target = (inspected && "legalId" in inspected && inspected.legalId) || summitOutput || graph.terminalOutputs[0] || graph.rules[0]!.legalId;
+                const target = workspaceSelectedId ?? graph.rules[0]!.legalId;
                 flyTo(target, true);
               }
               setWorkspaceView(view);
@@ -2404,16 +2848,24 @@ export function GraphViewerApp({
             scopeLabel={composeFocus ? humanizeCitation(fileLegalIdOf(composeFocus)) : effectiveProgram?.displayName ?? "Program"}
             truncated={composedTruncated}
             runReady={runAffordanceReady}
+            runChecking={runChecking}
+            runCheckFailed={runCheckUnanswered}
+            onRetryRunCheck={() => setCatalogNonce((n) => n + 1)}
+            runUnavailableReason={runBlocked ?? runUnavailableReason}
             onRun={() => void runScenario()}
+            runError={runError}
             running={running}
             members={extraMembers}
+            roles={composeFocus ? (runResult?.submittedRoles ?? (rootRelations.mode === "explicit" ? rolesForRun(rootRelations.relations, relationRoles, ["person_1", ...extraMembers], scopeInstanceKeys) : undefined)) : undefined}
             run={runResult}
             renderInput={(id, selectedMember) => {
               const input = graph.inputs.find(item => item.legalId === id);
               if (!input || !(input.name in inputMeta.dtypes)) return null;
               const name = input.name;
               const fallback = inputMeta.defaults[name];
-              const members = selectedMember !== undefined ? [selectedMember] : input.entity === "Person" ? [null, ...extraMembers] : [null];
+              const instanceKind = input.entity && scopeInstanceKinds.includes(input.entity) ? input.entity : null;
+              const members = selectedMember !== undefined ? [selectedMember] : input.entity === "Person" ? [null, ...extraMembers] : instanceKind ? scopeInstanceKeys[instanceKind] ?? [] : [null];
+              if (members.length === 0) return <p className="run-hint">No {humanize(kindStem(instanceKind ?? "item"))} instances in this scenario yet. Add one on the Run tab.</p>;
               return <div className="relationship-inputs">{members.map(member => {
                 const draft = member ? memberScenario[member]?.[name] : scenario[name];
                 const effective = draft ?? fallback;
@@ -2439,6 +2891,7 @@ export function GraphViewerApp({
             graphControls={<div className="graph-controls-slot" ref={setGraphControlsSlot} />}
             valueOf={(id) => graph ? inputAwareEvidence(graph, runResult, id, inputMeta.defaults) : undefined}
             hasRun={Boolean(runResult)}
+            showRunResult={showRunResult}
             stale={resultsStale}
           />
         )}
@@ -2456,8 +2909,10 @@ export function GraphViewerApp({
             </div>
           )}
           {/* A failed run must be visible even with the panel closed —
-              otherwise silence reads as success. */}
-          {runError && !runPanelOpen && !running && (
+              otherwise silence reads as success. Outside Graph this stage
+              is hidden (and inert once visited): Relationships and Run
+              show the error themselves. */}
+          {runError && workspaceView === "map" && !runPanelOpen && !running && (
             <div
               className="run-error run-error-floating"
               role="alert"
@@ -2468,19 +2923,16 @@ export function GraphViewerApp({
             </div>
           )}
           {error && (
-            <div className="status error">
-              {error}
-              <button
-                type="button"
-                className="status-retry"
-                onClick={() => {
-                  setError(null);
-                  setReloadNonce((n) => n + 1);
-                }}
-              >
-                Retry
-              </button>
-            </div>
+            <LoadFailureNotice
+              failure={error}
+              attempt={retryAttempt}
+              onRetry={() => {
+                setRetryAttempt((n) => n + 1);
+                setError(null);
+                setReloadNonce((n) => n + 1);
+                setComposeReloadNonce((n) => n + 1);
+              }}
+            />
           )}
 
           {loading ? (
@@ -2497,13 +2949,13 @@ export function GraphViewerApp({
                     (item) => programKey(item) === programKey(program),
                   )
                 : null;
-              const awaiting = summary?.outputCount ?? summary?.inputCount;
+              const awaiting = summary?.outputCount;
               return (
                 <div className="empty-state" role="status">
                   Nothing certified yet for this program
                   {awaiting != null && (
                     <>
-                      <br />— {awaiting} nodes await the certification sweep
+                      <br />— {awaiting} outputs are not in the certified ledger yet
                     </>
                   )}
                 </div>
@@ -2539,7 +2991,7 @@ export function GraphViewerApp({
               selectedOutputIds={selectedSet}
             />
             </InputEditContext.Provider>
-          ) : (
+          ) : error ? null : (
             <div className="empty-state">Select at least one output to render its computation graph.</div>
           )}
         </div>
@@ -2547,7 +2999,7 @@ export function GraphViewerApp({
         {/* One right-docked panel is the execution home: run results on
             top, the selected node's card below, sharing one scroll —
             nothing floats over the graph itself. */}
-        {((workspaceView === "run" && runResult && !editingRunInputs) || (workspaceView === "map" && (runResult || inspected))) && (
+        {((workspaceView === "run" && showRunResult) || (workspaceView === "map" && (runResult || inspected))) && (
           <aside
             ref={execPanelRef}
             className="exec-panel"
@@ -2594,12 +3046,13 @@ export function GraphViewerApp({
                 );
               })()}
             </div>}
-            {workspaceView === "run" && graph && resultHeadline?.legalId && <>
-              {<ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={resultHeadline.legalId} graph={graph} run={runResult} rootId={resultHeadline.legalId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {
+            {workspaceView === "run" && graph && <>
+              {runExplanation?.unreported && <p className="workspace-result-fallback" role="note">This run reported no value for <strong>{humanizeRuleName(runExplanation.unreported.name)}</strong>{runExplanationRootId && <>, so this shows <strong>{humanizeRuleName(walkRuleById.get(runExplanationRootId)?.name ?? runExplanationRootId)}</strong></>}.</p>}
+              {runExplanationRootId ? <ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={runExplanationRootId} graph={graph} run={runResult} rootId={runExplanationRootId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {
                 inspectRule(id); setWorkspaceView("structure"); setRunPanelOpen(false);
               }} onGraph={(id) => {
                 inspectRule(id); setWorkspaceView("map"); flyTo(id, true);
-              }} onRead={(id) => { inspectRule(id); setWorkspaceView("read"); }} />}
+              }} onRead={(id) => { inspectRule(id); setWorkspaceView("read"); }} /> : <button className="workspace-button" onClick={() => setEditingRunInputs(true)}>Edit inputs</button>}
             </>}
             {workspaceView !== "run" && <div className="results-adjust" aria-label="Adjust and run again">
               {(() => {
@@ -2617,6 +3070,7 @@ export function GraphViewerApp({
                       name,
                       label: name,
                       sample: inputMeta.defaults[name] ?? 0,
+                      entity: null,
                     },
                 );
                 const perPage = 6;
@@ -2664,8 +3118,9 @@ export function GraphViewerApp({
                   </span>
                   <AnswerControl
                     name={field.name}
+                    entity={defaultsMatchScope ? field.entity : null}
                     value={scenario[field.name]}
-                    meta={inputMeta}
+                    meta={baseInputMeta}
                     selectClassName="results-adjust-select"
                     placeholder={`e.g. ${field.sample}`}
                     onChange={(next) =>
@@ -2720,7 +3175,7 @@ export function GraphViewerApp({
                 <button
                   type="button"
                   className={`results-rerun ${resultsStale ? "is-stale" : ""}`}
-                  disabled={running}
+                  disabled={running || (!composeFocus && !packageGraphReady)}
                   onClick={() => void runScenario()}
                 >
                   {running ? "Running…" : "Run again"}
@@ -2930,16 +3385,25 @@ export function GraphViewerApp({
                   </dd>
                 </>
               ) : null}
-              {input && input.sample !== undefined && input.sample !== null ? (
-                <>
-                  <dt>Default</dt>
-                  <dd className="node-inspector-mono">
-                    {typeof input.sample === "object"
-                      ? JSON.stringify(input.sample)
-                      : String(input.sample)}
-                  </dd>
-                </>
-              ) : null}
+              {(() => {
+                if (!input) return null;
+                const shown = inspectorInputValue(
+                  input.name,
+                  defaultsMatchScope ? input.entity : null,
+                  input.sample,
+                  baseInputMeta,
+                );
+                return shown ? (
+                  <>
+                    <dt>{shown.label}</dt>
+                    <dd className="node-inspector-mono">
+                      {typeof shown.value === "object"
+                        ? JSON.stringify(shown.value)
+                        : String(shown.value)}
+                    </dd>
+                  </>
+                ) : null;
+              })()}
               {input && input.name in inputEditValues ? (
                 <>
                   <dt>Your answer</dt>
@@ -2958,12 +3422,13 @@ export function GraphViewerApp({
                             </span>
                             <AnswerControl
                               name={input.name}
+                              entity={defaultsMatchScope ? input.entity : null}
                               value={
                                 member
                                   ? memberScenario[member]?.[input.name]
                                   : scenario[input.name]
                               }
-                              meta={inputMeta}
+                              meta={baseInputMeta}
                               selectClassName="node-inspector-answer"
                               inputClassName="node-inspector-answer"
                               placeholder="answer…"
@@ -3002,8 +3467,9 @@ export function GraphViewerApp({
                     ) : (
                       <AnswerControl
                         name={input.name}
+                        entity={defaultsMatchScope ? input.entity : null}
                         value={scenario[input.name]}
-                        meta={inputMeta}
+                        meta={baseInputMeta}
                         selectClassName="node-inspector-answer"
                         inputClassName="node-inspector-answer"
                         placeholder="answer…"
@@ -3151,7 +3617,7 @@ export function GraphViewerApp({
               <button
                 type="button"
                 className="node-inspector-lens"
-                disabled={running}
+                disabled={running || (!composeFocus && !packageGraphReady)}
                 onClick={() => void runScenario()}
               >
                 {running ? "Running…" : "Run with these values"}
@@ -3298,6 +3764,14 @@ function buildStructureTraces(
       .filter((legalId) => rulesById.has(legalId))
       .map((legalId) => [legalId, nodeFor(legalId)]),
   );
+}
+
+/** The visitor-facing form of a failed load. The original error goes to
+ *  the console, where support can read the status, code and request id. */
+function reportLoadFailure(error: unknown): LoadFailure {
+  const failure = toLoadFailure(error);
+  console.warn("[axiom] load failed", failure.reference ?? "", error);
+  return failure;
 }
 
 function traceDtype(dtype: string | null): TraceNode["dtype"] {
@@ -3503,16 +3977,189 @@ function InputOutlineBranch({
 }
 
 /**
+ * The input registry. `unconfirmed` marks census samples and defaults
+ * withdrawn after conflicting catalog reads.
+ */
+type InputMeta = RuntimeInputMeta & {
+  unconfirmed?: Record<string, true>;
+  presentation?: Record<string, { category?: string; order?: number; label?: string }>;
+};
+
+/** Own keys only: an input may be named `constructor`. */
+function ownValue(record: Record<string, unknown> | undefined, key: string): unknown {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+/** A composed view's registry before the runtime catalog loads. */
+export function censusInputMeta(
+  inputs: { name: string; sample?: unknown }[],
+): InputMeta {
+  const dtypes: Record<string, string> = {};
+  const defaults: Record<string, unknown> = {};
+  const unconfirmed: Record<string, true> = {};
+  for (const input of inputs) {
+    if (Object.hasOwn(dtypes, input.name)) continue;
+    // Until runtime metadata arrives, use only the sample's actual type.
+    dtypes[input.name] = typeof input.sample === "boolean" ? "bool" : "number";
+    defaults[input.name] = input.sample;
+    unconfirmed[input.name] = true;
+  }
+  return { dtypes, defaults, unconfirmed };
+}
+
+/** Settle the catalog defaults the same way for applying and comparing them. */
+function settledRootDefault(slot: RootInputSlot): RootInputSlot["default"] {
+  if (slot.dtype === "bool") return Boolean(slot.default);
+  if (slot.dtype === "integer" || slot.dtype === "decimal") return Number(slot.default) || 0;
+  return slot.default;
+}
+
+/** The registry once the runtime catalog's slots replace census samples. */
+export function withRuntimeInputs(
+  current: InputMeta,
+  slots: RootInputSlot[],
+): InputMeta {
+  if (slots.length === 0) return current;
+  const defaultEntities = new Map<string, string | null>();
+  const merged = {
+    dtypes: { ...current.dtypes },
+    defaults: { ...current.defaults },
+    defaultEntities,
+    unconfirmed: { ...current.unconfirmed },
+    options: { ...current.options },
+    optionLabels: { ...current.optionLabels },
+    presentation: { ...current.presentation },
+  };
+  for (const slot of slots) {
+    merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
+    const numeric = slot.dtype === "integer" || slot.dtype === "decimal";
+    // Text/date slots can't travel the run wire (facts are number|boolean).
+    if (slot.dtype !== "bool" && !numeric) continue;
+    defaultEntities.set(slot.name, defaultEntities.has(slot.name) ? null : slot.entity);
+    merged.defaults[slot.name] = settledRootDefault(slot);
+    delete merged.unconfirmed[slot.name];
+    if (slot.dtype === "bool") {
+      merged.dtypes[slot.name] = "bool";
+    } else {
+      merged.dtypes[slot.name] =
+        slot.dtype === "integer" ? "integer" : "number";
+      // Only explicit metadata defines the full set of choices.
+      delete merged.options[slot.name];
+      delete merged.optionLabels[slot.name];
+      if (slot.choices?.length) {
+        merged.options[slot.name] = slot.choices.map(choice => choice.value);
+        merged.optionLabels[slot.name] = Object.fromEntries(slot.choices.map(choice => [choice.value, choice.label]));
+      }
+    }
+  }
+  return merged;
+}
+
+/**
+ * Run uses the ready catalog's types and choices. An unchanged control
+ * keeps its applied default while a moved default is unconfirmed.
+ */
+function withRunCatalog(applied: InputMeta, slots: RootInputSlot[]): InputMeta {
+  const checked = withRuntimeInputs(applied, slots);
+  for (const { name } of slots) {
+    if (!applied.defaultEntities?.has(name) || checked.dtypes[name] !== applied.dtypes[name]) continue;
+    const before = applied.options?.[name] ?? [];
+    const after = checked.options?.[name] ?? [];
+    if (before.length === after.length && before.every((option, index) => option === after[index])) {
+      checked.defaults[name] = applied.defaults[name];
+    }
+  }
+  return checked;
+}
+
+function rootSlotsByName(slots: RootInputSlot[]): Map<string, RootInputSlot[]> {
+  const groups = new Map<string, RootInputSlot[]>();
+  for (const slot of slots) {
+    const group = groups.get(slot.name);
+    if (group) group.push(slot);
+    else groups.set(slot.name, [slot]);
+  }
+  return groups;
+}
+
+/**
+ * Marks names unconfirmed when the two catalog reads differ. A successful
+ * empty read withdraws every applied name. The inspector falls back to its
+ * node sample and blank non-plain number fields lose the hint. Selects and
+ * plain fields still use the applied registry.
+ */
+export function withdrawMovedDefaults(
+  current: InputMeta,
+  applied: RootInputSlot[],
+  checked: RootInputSlot[] | undefined,
+): InputMeta {
+  if (checked === undefined) return current;
+  const before = rootSlotsByName(applied);
+  const after = rootSlotsByName(checked);
+  const moved = [...new Set([...before.keys(), ...after.keys()])].filter((name) => {
+    const appliedSlots = before.get(name);
+    const checkedSlots = after.get(name);
+    if (!appliedSlots || !checkedSlots || appliedSlots.length !== checkedSlots.length) return true;
+    // Preserve same-name order because the last slot that writes a default wins.
+    return appliedSlots.some((slot, index) => {
+      const latest = checkedSlots[index];
+      return slot.entity !== latest.entity || slot.dtype !== latest.dtype ||
+        settledRootDefault(slot) !== settledRootDefault(latest);
+    });
+  });
+  if (moved.length === 0) return current;
+  const unconfirmed = { ...current.unconfirmed };
+  for (const name of moved) unconfirmed[name] = true;
+  return { ...current, unconfirmed };
+}
+
+/** The applied slots and latest successful readiness read for one scope visit. */
+type RootReads = {
+  requests: number;
+  latestSuccess: number;
+  applied?: RootInputSlot[];
+  checked?: RootInputSlot[];
+};
+
+type DefaultMeta = Pick<InputMeta, "defaults" | "defaultEntities" | "unconfirmed">;
+
+/** The runtime default named by the inspector and blank numeric hint. */
+function confirmedInputDefault(
+  name: string,
+  entity: string | null | undefined,
+  meta: DefaultMeta,
+): unknown {
+  if (entity == null || meta.defaultEntities?.get(name) !== entity ||
+    ownValue(meta.unconfirmed, name) === true) return undefined;
+  return ownValue(meta.defaults, name);
+}
+
+/** An unconfirmed input can still show its own graph sample. */
+export function inspectorInputValue(
+  name: string,
+  entity: string | null | undefined,
+  sample: unknown,
+  meta: DefaultMeta,
+) {
+  const confirmed = confirmedInputDefault(name, entity, meta);
+  if (confirmed != null) return { label: "Default", value: confirmed };
+  if (sample != null) return { label: "Sample", value: sample };
+  return undefined;
+}
+
+/**
  * The one control for answering a scenario input, typed by the input
- * registry: bools are a three-way select (default — X / true / false)
- * so the registry default stays visible and an explicit false is
- * distinguishable from "unanswered"; closed domains are selects over
- * the statute's own values; everything else is a number field.
+ * registry: bools are a two-option select, the default (named) and its
+ * opposite; closed domains are selects over the statute's own values;
+ * everything else is a number field. A blank non-plain number field
+ * names a finite, nonzero, confirmed default in its placeholder.
+ * A plain number field uses its numeric default when unanswered.
  * `undefined` from onChange means "back to the default" — the caller
  * removes the entry from the scenario.
  */
-function AnswerControl({
+export function AnswerControl({
   name,
+  entity,
   value,
   meta,
   onChange,
@@ -3522,22 +4169,18 @@ function AnswerControl({
   plainDefaults = false,
 }: {
   name: string;
+  entity?: string | null;
   value: number | boolean | undefined;
-  meta: {
-    dtypes: Record<string, string>;
-    defaults: Record<string, unknown>;
-    options?: Record<string, number[]>;
-    optionLabels?: Record<string, Record<number, string>>;
-    presentation?: Record<string, { category?: string; order?: number; label?: string }>;
-  };
+  meta: InputMeta;
   onChange: (value: number | boolean | undefined) => void;
   selectClassName?: string;
   inputClassName?: string;
   placeholder?: string;
   plainDefaults?: boolean;
 }) {
-  const dtype = meta.dtypes[name];
-  const fallback = meta.defaults[name];
+  // Own keys only, as in `ownValue`: an input may be named `constructor`.
+  const dtype = ownValue(meta.dtypes, name);
+  const fallback = ownValue(meta.defaults, name);
   if (dtype === "bool") {
     // Two options only: the default (named) and its opposite — a
     // separate "false" when the default IS false would be the same
@@ -3561,7 +4204,8 @@ function AnswerControl({
       </select>
     );
   }
-  const domain = meta.options?.[name];
+  const domain = ownValue(meta.options, name) as number[] | undefined;
+  const labels = ownValue(meta.optionLabels, name) as Record<number, string> | undefined;
   if (domain) {
     // Same rule for closed domains: the default's own entry folds into
     // the "default" option instead of appearing twice.
@@ -3580,23 +4224,31 @@ function AnswerControl({
           )
         }
       >
-        <option value="">{plainDefaults ? (meta.optionLabels?.[name]?.[presumed] ?? String(presumed)) : `default — ${(meta.optionLabels?.[name]?.[presumed] ?? String(presumed))}`}</option>
+        <option value="">{plainDefaults ? (labels?.[presumed] ?? String(presumed)) : `default — ${(labels?.[presumed] ?? String(presumed))}`}</option>
         {domain
           .filter((option) => option !== presumed)
           .map((option) => (
             <option key={option} value={String(option)}>
-              {(meta.optionLabels?.[name]?.[option] ?? String(option))}
+              {(labels?.[option] ?? String(option))}
             </option>
           ))}
       </select>
     );
   }
+  // The runtime can presume 1 for a rate or wage multiplied inside a
+  // comparison. A blank non-plain field names a finite, nonzero,
+  // confirmed default and otherwise keeps the caller's placeholder.
+  const confirmed = confirmedInputDefault(name, entity, meta);
+  const presumedNumber =
+    typeof confirmed === "number" && Number.isFinite(confirmed) && confirmed !== 0
+      ? confirmed
+      : null;
   return (
     <input
       type="number"
       className={inputClassName}
       step={dtype === "integer" ? 1 : "any"}
-      placeholder={placeholder}
+      placeholder={presumedNumber !== null && !plainDefaults ? `default — ${presumedNumber}` : placeholder}
       value={typeof value === "number" ? String(value) : plainDefaults && typeof fallback === "number" ? String(fallback) : ""}
       onChange={(event) =>
         onChange(
@@ -3672,12 +4324,17 @@ function initialParam(name: string): string | null {
   return value && value.trim().length > 0 ? value.trim() : null;
 }
 
+function linkEntrySelections(): LegalId[] {
+  return [initialParam("selection"), initialParam("focus")].filter((id) => id !== null);
+}
+
 function syncCountryToUrl(country: Country) {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
   if (country === "us") url.searchParams.delete("country");
   else url.searchParams.set("country", country);
-  window.history.replaceState({}, "", url.toString());
+  const axiomEntrySelections: LegalId[] | undefined = window.history.state?.axiomEntrySelections;
+  window.history.replaceState(axiomEntrySelections ? { axiomEntrySelections } : {}, "", url.toString());
 }
 
 

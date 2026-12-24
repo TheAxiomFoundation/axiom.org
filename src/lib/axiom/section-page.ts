@@ -11,7 +11,9 @@ import {
   buildBreadcrumbs,
   type BreadcrumbItem,
 } from "@/lib/tree-data";
+import { enDashCitationSegments } from "@/lib/axiom/citation-path";
 import { getProvisionByCitationPath } from "@/lib/axiom/navigation-index/read";
+import { NAVIGATION_NODES_VIEW } from "@/lib/axiom/navigation-index/table";
 import type { NavigationNodeRow } from "@/lib/axiom/navigation-index/types";
 import { parseRuleSpec } from "@/lib/axiom/rulespec/doc";
 import { isGatedJurisdiction } from "@/lib/axiom/rulespec/index-visibility";
@@ -19,7 +21,10 @@ import {
   getProvisionCoverage,
   type ProvisionProgramCoverage,
 } from "@/lib/axiom/runtime/coverage";
-import { listParityCases } from "@/lib/axiom/runtime/api";
+import {
+  listParityCases,
+  type ParityCaseSummary,
+} from "@/lib/axiom/runtime/api";
 import {
   getSectionEncoding,
   type SectionEncoding,
@@ -112,10 +117,12 @@ export interface SectionPageData {
   programs: ProvisionProgramCoverage[];
   /** Rule name → repo file path (the file half of its legal ID). */
   ruleFiles: Record<string, string>;
-  /** Modules with materialized rules grounded in this provision. */
+  /** Modules with materialized rules that cite this provision. */
   citedByFiles: SectionEncoding["citedByFiles"];
-  /** Citing rules not shown because the reverse lookup is bounded. */
+  /** Citing rules (or, from the fallback, modules) not shown because the
+   *  reverse lookup is bounded. */
   citedByOverflow: number;
+  citedByOverflowUnit: SectionEncoding["citedByOverflowUnit"];
   /**
    * Set when the requested path was deeper than the ingested corpus
    * row (e.g. …/26/32/a on a section-granular corpus): the section
@@ -134,17 +141,221 @@ export interface SectionPageData {
    */
   encodedCoverage: { encodedUnits: number; totalUnits: number } | null;
   /**
-   * Oracle verification for the section's covering programs.
-   * Only external-oracle comparisons earn "verified" — golden
-   * expectations alone are self-graded (executable, not verified).
+   * External comparisons declared by the parity cases of the first
+   * covering program that has any, with their latest published
+   * results (see `listParityCases`).
    */
-  parity: {
-    oracle: string;
+  externalComparisons: DeclaredExternalComparisons | null;
+}
+
+/** A match observed longer ago than this no longer counts. The API
+ *  measures each comparison daily; a result this old means the
+ *  measurements stopped reaching the deployment. */
+export const EXTERNAL_MATCH_MAX_AGE_DAYS = 7;
+
+/** How far ahead of this server's clock a result may be dated and still
+ *  count. The timestamp comes from the hosted API, not from this clock,
+ *  so five minutes of tolerance absorbs skew between the two. A result
+ *  dated further ahead is not a current one: without this bound it
+ *  would count from now until seven days after whatever date it
+ *  carries. The chip shows that timestamp's date, so the date can lead
+ *  this server's clock by up to the tolerance. */
+export const EXTERNAL_MATCH_CLOCK_SKEW_MS = 5 * 60_000;
+
+/** An RFC 3339 date-time (section 5.6), which always names its UTC
+ *  offset. axiom-api's OpenAPI schema declares `observed_at` as
+ *  `format: date-time`. */
+const RFC3339_DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:[Zz]|([+-])(\d{2}):(\d{2}))$/;
+
+/**
+ * The instant an RFC 3339 date-time names: its whole milliseconds since
+ * the epoch, and whether it lies strictly after them (a nonzero digit
+ * past the third fractional one). Null for anything else, so nothing
+ * here depends on how leniently `Date.parse` reads a string:
+ * - no UTC offset, which `Date.parse` reads in this server's timezone,
+ *   so the result would count or not depending on where the page
+ *   renders;
+ * - a field out of range (February 30th, hour 24, offset +24:00), which
+ *   `Date.parse` rolls over into another instant;
+ * - a leap second (:60), which `Date.parse` rejects anyway;
+ * - any other text, including text after a valid date-time.
+ */
+export function rfc3339Instant(value: string): { ms: number; later: boolean } | null {
+  const fields = RFC3339_DATE_TIME.exec(value);
+  if (!fields) return null;
+  const [year, month, day, hour, minute, second] = fields.slice(1, 7).map(Number);
+  const fraction = fields[7] ?? "";
+  const [sign, offsetHour, offsetMinute] = [fields[8], Number(fields[9] ?? 0), Number(fields[10] ?? 0)];
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  if (offsetHour > 23 || offsetMinute > 59) return null;
+  // setUTCFullYear, unlike Date.UTC, keeps years 0-99 as written, and
+  // rolls an out-of-range month or day over, which the check below sees.
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    return null;
+  }
+  date.setUTCHours(hour, minute, second, Number(fraction.slice(0, 3).padEnd(3, "0")));
+  const offset = (sign === "-" ? -1 : 1) * (offsetHour * 60 + offsetMinute) * 60_000;
+  return { ms: date.getTime() - offset, later: /[1-9]/.test(fraction.slice(3)) };
+}
+
+export interface ExternalResultCounts {
+  match: number;
+  known_difference: number;
+  diff: number;
+  errored: number;
+  /** No result; a result whose timestamp is missing or is not a valid
+   *  RFC 3339 date-time (see rfc3339Instant); or a result outside the
+   *  freshness window: older than EXTERNAL_MATCH_MAX_AGE_DAYS, or dated
+   *  more than EXTERNAL_MATCH_CLOCK_SKEW_MS ahead of now. */
+  none: number;
+}
+
+export interface DeclaredExternalComparisons {
+  programId: string;
+  jurisdiction: string;
+  /** One entry per engine, in first-declared order. */
+  engines: Array<{
+    engine: string;
+    /** Parity cases of this program that declare this engine. */
     caseCount: number;
-    programId: string;
-    jurisdiction: string;
     caseDescriptions: string[];
-  } | null;
+    /** Cases whose every comparison with this engine has a current
+     *  `match` result. Never more than caseCount. */
+    matchingCaseCount: number;
+    /** The oldest observation behind those matches (ISO), or null. */
+    matchingAsOf: string | null;
+    /** The engine versions those matches reported. */
+    matchingEngineVersions: string[];
+    /** This engine's declared comparisons by current result status. */
+    resultCounts: ExternalResultCounts;
+  }>;
+}
+
+/**
+ * Whether a published result still counts: it has a status, its
+ * timestamp is a valid RFC 3339 date-time, and the instant it names
+ * lies within [now - EXTERNAL_MATCH_MAX_AGE_DAYS,
+ * now + EXTERNAL_MATCH_CLOCK_SKEW_MS], both ends included, to the
+ * last fractional digit.
+ */
+function currentResult(
+  result: ParityCaseSummary["comparisonResults"][number],
+  now: Date,
+): result is ParityCaseSummary["comparisonResults"][number] & {
+  status: NonNullable<ParityCaseSummary["comparisonResults"][number]["status"]>;
+  observedAt: string;
+} {
+  if (!result.status || !result.observedAt) return false;
+  const observed = rfc3339Instant(result.observedAt);
+  if (!observed) return false;
+  // 0 <= age <= the maximum, with the lower bound relaxed by the
+  // clock-skew tolerance. A result dated further ahead than that is
+  // not fresh, so it shows no chip. The instant is observed.ms, or a
+  // fraction of a millisecond after it when observed.later: that can
+  // only push it past the newest edge, never before the oldest.
+  const oldest = now.getTime() - EXTERNAL_MATCH_MAX_AGE_DAYS * 86_400_000;
+  const newest = now.getTime() + EXTERNAL_MATCH_CLOCK_SKEW_MS;
+  return (
+    observed.ms >= oldest &&
+    (observed.ms < newest || (observed.ms === newest && !observed.later))
+  );
+}
+
+/**
+ * The first covering program (in coverage order) with a parity case
+ * that declares an external comparison, grouped by engine so each
+ * engine's case count covers only the cases that name it. A case
+ * counts as matching an engine only when every comparison it declares
+ * with that engine has a current `match` result.
+ */
+export function declaredExternalComparisons(
+  programs: ReadonlyArray<Pick<ProvisionProgramCoverage, "programId" | "jurisdiction">>,
+  parityCases: ReadonlyArray<ParityCaseSummary>,
+  now: Date = new Date(),
+): DeclaredExternalComparisons | null {
+  for (const program of programs) {
+    const byEngine = new Map<string, ParityCaseSummary[]>();
+    for (const item of parityCases) {
+      if (
+        item.jurisdiction !== program.jurisdiction ||
+        item.program_id !== program.programId
+      ) {
+        continue;
+      }
+      for (const engine of new Set(item.comparisonEngines)) {
+        const cases = byEngine.get(engine) ?? [];
+        cases.push(item);
+        byEngine.set(engine, cases);
+      }
+    }
+    if (byEngine.size > 0) {
+      return {
+        programId: program.programId,
+        jurisdiction: program.jurisdiction,
+        engines: Array.from(byEngine, ([engine, cases]) => {
+          const resultCounts: ExternalResultCounts = {
+            match: 0,
+            known_difference: 0,
+            diff: 0,
+            errored: 0,
+            none: 0,
+          };
+          const matched: Array<{ observedAt: string; engineVersion: string | null }> = [];
+          let matchingCaseCount = 0;
+          for (const item of cases) {
+            const results = (item.comparisonResults ?? []).filter(
+              (result) => result.engine === engine,
+            );
+            for (const result of results) {
+              resultCounts[currentResult(result, now) ? result.status! : "none"] += 1;
+            }
+            if (
+              results.length > 0 &&
+              results.every(
+                (result) => currentResult(result, now) && result.status === "match",
+              )
+            ) {
+              matchingCaseCount += 1;
+              matched.push(
+                ...results.map((result) => ({
+                  observedAt: result.observedAt!,
+                  engineVersion: result.engineVersion,
+                })),
+              );
+            }
+          }
+          // Every matched timestamp passed currentResult, so it parses.
+          const instant = (observedAt: string) => rfc3339Instant(observedAt)!.ms;
+          const oldest = matched.reduce<string | null>(
+            (current, entry) =>
+              current === null || instant(entry.observedAt) < instant(current)
+                ? entry.observedAt
+                : current,
+            null,
+          );
+          return {
+            engine,
+            caseCount: cases.length,
+            caseDescriptions: cases.map((item) => item.description).filter(Boolean),
+            matchingCaseCount,
+            matchingAsOf: oldest,
+            matchingEngineVersions: Array.from(
+              new Set(
+                matched
+                  .map((entry) => entry.engineVersion)
+                  .filter((version): version is string => Boolean(version)),
+              ),
+            ),
+            resultCounts,
+          };
+        }),
+      };
+    }
+  }
+  return null;
 }
 
 /**
@@ -553,7 +764,7 @@ async function getNeighbor(
   direction: "prev" | "next",
 ): Promise<SectionNeighbor | null> {
   let query = supabaseCorpus
-    .from("navigation_nodes")
+    .from(NAVIGATION_NODES_VIEW)
     .select("path, citation_path, label, sort_key")
     .eq("jurisdiction", node.jurisdiction)
     .eq("doc_type", node.doc_type)
@@ -587,7 +798,7 @@ async function getNavigationNode(
 ): Promise<NavigationNodeRow | null> {
   const result = await withTimeout(
     supabaseCorpus
-      .from("navigation_nodes")
+      .from(NAVIGATION_NODES_VIEW)
       .select("*")
       .eq("path", path)
       .maybeSingle(),
@@ -640,22 +851,8 @@ function anchorExistsUnder(
   anchor: string,
   subtree: { provisions: Rule[] },
 ): boolean {
-  const found = subtree.provisions.some((rule) => {
-    const relative = subtreeAnchor(
-      citationPath,
-      (rule.citation_path as string) ?? "",
-    );
-    return relative === anchor || relative.startsWith(`${anchor}-`);
-  });
-  if (found) return true;
+  if (anchorIsStructural(root, citationPath, anchor, subtree)) return true;
   if (subtree.provisions.length === 0 && root.body) {
-    if (
-      splitBodyIntoSubsections(root.body).chunks.some(
-        (chunk) => chunk.anchor === anchor,
-      )
-    ) {
-      return true;
-    }
     // Some single-row sections run their subsection markers inline
     // ("(a) Month of application—(1) …", 7 CFR 273.10) where the
     // chunker finds no line-anchored boundaries. A literal "(e)"
@@ -666,6 +863,55 @@ function anchorExistsUnder(
     return new RegExp(`\\(${escapeRegExp(anchor)}\\)`).test(root.body);
   }
   return false;
+}
+
+/** Whether a subtree row or a line-anchored body chunk carries the
+ *  anchor: a subsection the reader renders as its own block, not just a
+ *  marker matched in running text. */
+function anchorIsStructural(
+  root: Rule,
+  citationPath: string,
+  anchor: string,
+  subtree: { provisions: Rule[] },
+): boolean {
+  const found = subtree.provisions.some((rule) => {
+    const relative = subtreeAnchor(
+      citationPath,
+      (rule.citation_path as string) ?? "",
+    );
+    return relative === anchor || relative.startsWith(`${anchor}-`);
+  });
+  if (found) return true;
+  return (
+    subtree.provisions.length === 0 &&
+    !!root.body &&
+    splitBodyIntoSubsections(root.body).chunks.some(
+      (chunk) => chunk.anchor === anchor,
+    )
+  );
+}
+
+/**
+ * The resolution's focus anchor when it names a structural subsection
+ * (one with a row or a body chunk of its own, as the reader's cite links
+ * use), else null. A focus matched only inline in body text is left out.
+ */
+export function structuralFocus(
+  resolution: Pick<
+    SectionResolution,
+    "root" | "citationPath" | "focusAnchor" | "prefetchedSubtree"
+  >,
+): string | null {
+  const { root, citationPath, focusAnchor, prefetchedSubtree } = resolution;
+  if (!focusAnchor) return null;
+  return anchorIsStructural(
+    root,
+    citationPath,
+    focusAnchor,
+    prefetchedSubtree ?? { provisions: [] },
+  )
+    ? focusAnchor
+    : null;
 }
 
 /**
@@ -837,12 +1083,7 @@ export async function resolveSection(
     // (us/statute/42/1396u–1) but every human types a hyphen. Retry
     // with hyphens swapped in the rule segments (never the
     // jurisdiction slug) before giving up.
-    const dashPath = [
-      slug,
-      ...ruleSegments.map((segment, index) =>
-        index === 0 ? segment : segment.replace(/-/g, "–"),
-      ),
-    ].join("/");
+    const dashPath = enDashCitationSegments([slug, ...ruleSegments]).join("/");
     if (dashPath !== requestedPath) {
       root = await getProvisionByCitationPath(dashPath).catch(() => null);
       if (root) {
@@ -1094,6 +1335,7 @@ async function getSectionEncodingAcrossPaths(
       ruleFiles: {},
       citedByFiles: [],
       citedByOverflow: 0,
+      citedByOverflowUnit: "rules" as const,
     }));
     if (hasEncodingContent(section)) return section;
     first = first ?? section;
@@ -1106,34 +1348,82 @@ async function getSectionEncodingAcrossPaths(
       ruleFiles: {},
       citedByFiles: [],
       citedByOverflow: 0,
+      citedByOverflowUnit: "rules" as const,
     }
   );
 }
 
+/** The section page's corpus reads: provision text, references, and its
+ *  place in the navigation index. */
+export interface SectionCorpusReads {
+  subtree: { provisions: Rule[]; truncated: boolean };
+  rootRefs: RuleReference[];
+  node: NavigationNodeRow | null;
+  prev: SectionNeighbor | null;
+  next: SectionNeighbor | null;
+}
+
+export async function getSectionCorpusReads(
+  resolution: Pick<SectionResolution, "citationPath" | "prefetchedSubtree">,
+): Promise<SectionCorpusReads> {
+  const { citationPath, prefetchedSubtree } = resolution;
+  const [subtree, rootRefs, node] = await Promise.all([
+    prefetchedSubtree ?? getSubtreeProvisions(citationPath),
+    getRuleReferences(citationPath).catch(() => [] as RuleReference[]),
+    getNavigationNode(citationPath),
+  ]);
+  const [prev, next] = node
+    ? await Promise.all([getNeighbor(node, "prev"), getNeighbor(node, "next")])
+    : [null, null];
+  return { subtree, rootRefs, node, prev, next };
+}
+
+/** The section page's read of the encodings mirror. */
+export function getSectionEncodingReads(
+  resolution: Pick<SectionResolution, "root" | "citationPath" | "requestedPath">,
+): Promise<SectionEncoding> {
+  return getSectionEncodingAcrossPaths(resolution.root.id, resolution).catch(
+    () => ({
+      encoding: null,
+      encodingRootPath: null,
+      fileAnchors: {},
+      ruleFiles: {},
+      citedByFiles: [],
+      citedByOverflow: 0,
+      citedByOverflowUnit: "rules" as const,
+    }),
+  );
+}
+
+/** Where the section page's database reads come from. The route passes
+ *  cached reads (corpus-page-reads.ts); the default reads directly. */
+export interface SectionReadSources {
+  corpus: (resolution: SectionResolution) => Promise<SectionCorpusReads>;
+  encoding: (resolution: SectionResolution) => Promise<SectionEncoding>;
+}
+
+const DIRECT_SECTION_READS: SectionReadSources = {
+  corpus: getSectionCorpusReads,
+  encoding: getSectionEncodingReads,
+};
+
 export async function getSectionPageDataFromResolution(
   resolution: SectionResolution,
+  reads: SectionReadSources = DIRECT_SECTION_READS,
 ): Promise<SectionPageData | null> {
-  const { citationPath, focusAnchor, prefetchedSubtree } = resolution;
+  const { citationPath, focusAnchor } = resolution;
   let root = resolution.root;
 
-  const [subtree, rootRefs, node, sectionEncoding, programs, parityCases] =
+  const [corpusReads, sectionEncoding, programs, parityCases] =
     await Promise.all([
-      prefetchedSubtree ?? getSubtreeProvisions(citationPath),
-      getRuleReferences(citationPath).catch(() => [] as RuleReference[]),
-      getNavigationNode(citationPath),
-      getSectionEncodingAcrossPaths(root.id, resolution).catch(() => ({
-        encoding: null,
-        encodingRootPath: null,
-        fileAnchors: {},
-        ruleFiles: {},
-        citedByFiles: [],
-        citedByOverflow: 0,
-      })),
+      reads.corpus(resolution),
+      reads.encoding(resolution),
       getProvisionCoverage(citationPath).catch(
         () => [] as ProvisionProgramCoverage[],
       ),
       listParityCases().catch(() => []),
     ]);
+  const { subtree, rootRefs, prev, next } = corpusReads;
   const encoding = sectionEncoding.encoding;
 
   const refBody = root.body;
@@ -1157,10 +1447,6 @@ export async function getSectionPageDataFromResolution(
       body: [last.rule.body, split.flush].filter(Boolean).join("\n\n"),
     };
   }
-
-  const [prev, next] = node
-    ? await Promise.all([getNeighbor(node, "prev"), getNeighbor(node, "next")])
-    : [null, null];
 
   // Corpus rows are the preferred structure source; body parsing is
   // the fallback for section-granular corpora (the common case).
@@ -1219,28 +1505,6 @@ export async function getSectionPageDataFromResolution(
         }
       : null;
 
-  // Oracle verification: the first covering program with an
-  // external-oracle parity comparison.
-  let parity: SectionPageData["parity"] = null;
-  for (const program of programs) {
-    const cases = parityCases.filter(
-      (item) =>
-        item.jurisdiction === program.jurisdiction &&
-        item.program_id === program.programId &&
-        item.oracles.length > 0,
-    );
-    if (cases.length > 0) {
-      parity = {
-        oracle: cases[0].oracles[0],
-        caseCount: cases.length,
-        programId: program.programId,
-        jurisdiction: program.jurisdiction,
-        caseDescriptions: cases.map((item) => item.description),
-      };
-      break;
-    }
-  }
-
   return {
     citationPath,
     root,
@@ -1257,12 +1521,13 @@ export async function getSectionPageDataFromResolution(
     ruleFiles: sectionEncoding.ruleFiles,
     citedByFiles: sectionEncoding.citedByFiles,
     citedByOverflow: sectionEncoding.citedByOverflow,
+    citedByOverflowUnit: sectionEncoding.citedByOverflowUnit,
     focusAnchor,
     prev,
     next,
     truncated: subtree.truncated,
     encodedCoverage,
-    parity,
+    externalComparisons: declaredExternalComparisons(programs, parityCases),
   };
 }
 

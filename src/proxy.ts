@@ -1,4 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, userAgent, type NextFetchEvent } from "next/server";
+import { PUBLIC_PATH_HEADER } from "@/lib/axiom/public-path";
+import { outageHtmlResponse } from "@/lib/outage-html";
+import { corpusLooksDown } from "@/lib/outage-probe";
 
 const SITE_HOST = "axiom.org";
 const APP_HOST = "app.axiom-foundation.org";
@@ -51,20 +54,18 @@ function stripAxiomPrefix(pathname: string): string {
 // The app's own routes that are not citation paths and are public at
 // their bare path on every host -- the encoded-rules index links to
 // /encoded/<citation> -- rewritten to their /axiom mount like citation
-// paths are. /ops is not among them: on the marketing host /ops is the
-// marketing page, so the app's ops dashboard stays at /axiom/ops.
+// paths are. /ops is not among them: it is a site page, served at /ops.
 const APP_BARE_ROUTE_RE = /^\/(?:encoded|search)(?:\/|$)/;
 
 // The one public URL on the canonical host for a path that reached the
 // app under its old host, its /axiom mount or a trailing-slash alias:
-// the root and the graph are /app, the ops dashboard is /axiom/ops, and
-// everything else -- a citation path, an index link, a marketing page --
+// the root and the graph are /app, the ops dashboard is /ops (its old
+// /axiom/ops mount redirects there), and everything else -- a citation path, an index link, a marketing page --
 // is the bare path itself.
 function canonicalSitePath(pathname: string): string {
   const trimmed = pathname.replace(/\/+$/, "") || "/";
   const bare = isInternalAxiomPath(trimmed) ? stripAxiomPrefix(trimmed) : trimmed;
   if (bare === "/" || bare === "/graph" || bare === "/app") return "/app";
-  if (bare === "/ops") return "/axiom/ops";
   return bare;
 }
 
@@ -101,7 +102,21 @@ function isInternalAxiomPath(pathname: string): boolean {
   return pathname === "/axiom" || pathname.startsWith("/axiom/");
 }
 
-export function proxy(request: NextRequest) {
+// Every rewrite hands the page the path the browser asked for, in a
+// request header set here over any copy the request brought: a page under
+// the /axiom mount can then name that same path again (the v2 page's
+// redirect to another page of a browse level). The request's other
+// headers reach the page unchanged.
+function rewrite(
+  request: NextRequest,
+  target: Parameters<typeof NextResponse.rewrite>[0]
+) {
+  const headers = new Headers(request.headers);
+  headers.set(PUBLIC_PATH_HEADER, request.nextUrl.pathname);
+  return NextResponse.rewrite(target, { request: { headers } });
+}
+
+export function proxy(request: NextRequest, event?: NextFetchEvent) {
   const host = cleanHost(request);
   const { pathname } = request.nextUrl;
 
@@ -187,7 +202,7 @@ export function proxy(request: NextRequest) {
   if (pathname === "/app") {
     const target = request.nextUrl.clone();
     target.pathname = "/axiom/graph";
-    return NextResponse.rewrite(target);
+    return rewrite(request, target);
   }
 
   // Jurisdiction-rooted paths resolve on every host — localhost,
@@ -196,9 +211,24 @@ export function proxy(request: NextRequest) {
   // subdomain-clean bare paths; without this rewrite they 404
   // anywhere the APP_HOST branch above doesn't apply.
   if (APP_ROOT_PREFIX_RE.test(pathname)) {
+    // A crawler asking for a law page while the corpus database is down
+    // gets a real 503 with Retry-After, so the page is neither indexed as
+    // an error nor dropped. The page itself cannot answer 503 (its loading
+    // skeleton commits 200 first). Visitors still get the page, which
+    // shows the unavailable screen or what the cache still has.
+    if (
+      request.method === "GET" &&
+      userAgent(request).isBot &&
+      corpusLooksDown(Date.now(), (work) => event?.waitUntil(work))
+    ) {
+      return outageHtmlResponse({
+        status: 503,
+        retryHref: pathname,
+      });
+    }
     const target = request.nextUrl.clone();
     target.pathname = appPagePath(pathname);
-    return NextResponse.rewrite(target);
+    return rewrite(request, target);
   }
 
   // The app's bare public routes (the encoded-rules index and search)
@@ -206,7 +236,7 @@ export function proxy(request: NextRequest) {
   if (APP_BARE_ROUTE_RE.test(pathname)) {
     const target = request.nextUrl.clone();
     target.pathname = `/axiom${pathname}`;
-    return NextResponse.rewrite(target);
+    return rewrite(request, target);
   }
 
   return NextResponse.next();

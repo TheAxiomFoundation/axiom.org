@@ -25,7 +25,8 @@ describe("proxy", () => {
       ["/graph", "https://axiom.org/app"],
       ["/graph/?x=1", "https://axiom.org/app?x=1"],
       ["/axiom/graph/", "https://axiom.org/app"],
-      ["/ops", "https://axiom.org/axiom/ops"],
+      ["/ops", "https://axiom.org/ops"],
+      ["/axiom/ops?tab=line", "https://axiom.org/ops?tab=line"],
     ] as const) {
       const response = proxy(
         request(`https://app.axiom-foundation.org${path}`, "app.axiom-foundation.org")
@@ -83,9 +84,10 @@ describe("proxy", () => {
     }
   });
 
-  it("serves the ops dashboard under its /axiom mount in place", () => {
-    const response = proxy(request("https://axiom.org/axiom/ops", "axiom.org"));
-    expect(response.headers.get("x-middleware-next")).toBe("1");
+  it("redirects the ops dashboard's old /axiom mount to /ops, with its query", () => {
+    const response = proxy(request("https://axiom.org/axiom/ops?tab=output", "axiom.org"));
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe("https://axiom.org/ops?tab=output");
   });
 
   it("routes the encoded-rules index links and search at their bare path on every host", () => {
@@ -174,13 +176,13 @@ describe("proxy", () => {
     expect(response.headers.get("location")).toBe("https://axiom.org/app");
   });
 
-  it("redirects the ops dashboard on the old host to its /axiom mount", () => {
+  it("redirects the ops dashboard on the old host to /ops", () => {
     const response = proxy(
       request("https://app.axiom-foundation.org/ops", "app.axiom-foundation.org")
     );
 
     expect(response.status).toBe(308);
-    expect(response.headers.get("location")).toBe("https://axiom.org/axiom/ops");
+    expect(response.headers.get("location")).toBe("https://axiom.org/ops");
   });
 
   it("rewrites jurisdiction paths on localhost into the Axiom app route", () => {
@@ -360,5 +362,39 @@ describe("proxy", () => {
     const response = proxy(request("https://axiom.org/receipt/api/", "axiom.org"));
 
     expect(response.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("hands every rewrite the path the browser asked for, over any copy it sent", () => {
+    // The v2 page names this path again when it redirects to another page
+    // of a browse level, so the value has to come from here.
+    for (const [path, expected] of [
+      ["/us/statute/26?page=1", "/us/statute/26"],
+      ["/us/statute/_NEXTSEP__NEXTSEP_26", "/us/statute/_NEXTSEP__NEXTSEP_26"],
+      ["/us/regulation/7/a%252Fb", "/us/regulation/7/a%252Fb"],
+      ["/ca/statute/act/1", "/ca/statute/act/1"],
+      ["/app", "/app"],
+      ["/encoded/il", "/encoded/il"],
+    ] as const) {
+      const response = proxy(
+        new NextRequest(`https://axiom.org${path}`, {
+          headers: {
+            host: "axiom.org",
+            cookie: "a=1",
+            "x-axiom-public-path": "//evil.example",
+          },
+        })
+      );
+      expect(response.headers.get("x-middleware-rewrite"), path).not.toBeNull();
+      const listed = response.headers.get("x-middleware-override-headers") ?? "";
+      expect(listed.split(","), path).toEqual(
+        expect.arrayContaining(["x-axiom-public-path", "cookie", "host"])
+      );
+      expect(
+        response.headers.get("x-middleware-request-x-axiom-public-path"),
+        path
+      ).toBe(expected);
+      // The rest of the request's headers reach the page unchanged.
+      expect(response.headers.get("x-middleware-request-cookie"), path).toBe("a=1");
+    }
   });
 });

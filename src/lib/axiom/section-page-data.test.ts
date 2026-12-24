@@ -1,5 +1,14 @@
+import fc from "fast-check";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import type { Rule } from "@/lib/supabase";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { SectionReader } from "@/components/axiom/section/section-reader";
+import type { Rule, RuleEncodingData } from "@/lib/supabase";
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => null,
+  useRouter: () => ({ push: vi.fn() }),
+}));
 
 /**
  * Integration-shaped tests for getSectionPageData: the Supabase
@@ -55,10 +64,22 @@ vi.mock("@/lib/tree-data", () => ({
 }));
 
 import {
+  getSectionCorpusReads,
+  getSectionEncodingReads,
   getSectionPageData,
+  getSectionPageDataFromResolution,
   resolveSection,
   rulespecSourceCitationPath,
+  structuralFocus,
 } from "./section-page";
+import { _resetRuntimeApiCache } from "@/lib/axiom/runtime/api";
+import {
+  AXIOM_APP_URL,
+  buildLegislationJsonLd,
+  metadataForResolution,
+} from "./metadata";
+import { serializeJsonLd } from "@/lib/json-ld";
+import { hostileString } from "@/test/hostile-strings";
 
 
 // A synthetic gated ("xg") family: with every real family public, the
@@ -186,7 +207,7 @@ describe("getSectionPageData", () => {
     getRuleEncodingMock.mockResolvedValue({ rulespec_content: YAML });
     queueTables({
       current_provisions: [{ data: [], error: null }], // empty subtree
-      navigation_nodes: [
+      current_navigation_nodes: [
         { data: NAV_NODE, error: null }, // current node
         { data: [{ path: "us/statute/26/31", citation_path: "us/statute/26/31", label: "§ 31" }], error: null }, // prev
         { data: [{ path: "us/statute/26/33", citation_path: null, label: "§ 33" }], error: null }, // next
@@ -226,7 +247,7 @@ describe("getSectionPageData", () => {
           error: null,
         },
       ],
-      navigation_nodes: [{ data: null, error: null }],
+      current_navigation_nodes: [{ data: null, error: null }],
     });
 
     const data = await getSectionPageData(["us", "statute", "26", "32"]);
@@ -243,7 +264,7 @@ describe("getSectionPageData", () => {
     );
     queueTables({
       current_provisions: [{ data: [], error: null }],
-      navigation_nodes: [{ data: null, error: null }],
+      current_navigation_nodes: [{ data: null, error: null }],
     });
 
     const data = await getSectionPageData(["us", "statute", "26", "32", "a", "1"]);
@@ -260,7 +281,7 @@ describe("getSectionPageData", () => {
     );
     queueTables({
       current_provisions: [{ data: [], error: null }],
-      navigation_nodes: [{ data: null, error: null }],
+      current_navigation_nodes: [{ data: null, error: null }],
     });
 
     // The fixture body only has subsections (a) and (b) — "z" is not
@@ -280,7 +301,7 @@ describe("getSectionPageData", () => {
     );
     queueTables({
       current_provisions: [{ data: [], error: null }],
-      navigation_nodes: [{ data: null, error: null }],
+      current_navigation_nodes: [{ data: null, error: null }],
     });
 
     const data = await getSectionPageData(["us", "statute", "26", "2011"]);
@@ -300,13 +321,47 @@ describe("getSectionPageData", () => {
         { data: [], error: null }, // hyphen subtree probe: empty
         { data: [], error: null }, // post-resolve subtree fetch
       ],
-      navigation_nodes: [{ data: null, error: null }],
+      current_navigation_nodes: [{ data: null, error: null }],
     });
 
     const data = await getSectionPageData(["us", "statute", "42", "1396u-1"]);
     expect(data).not.toBeNull();
     expect(data!.citationPath).toBe("us/statute/42/1396u–1");
   });
+
+  it.each([
+    ["us-mt", "statute", "15-1-1"],
+    // No served document type has a hyphen today; this pins that one keeps it.
+    ["us-mt", "court-rules", "15-1-1"],
+  ])(
+    "retries with en dashes after the document type only: %s/%s/%s",
+    async (slug, docType, section) => {
+      const stored = `${slug}/${docType}/${section.replace(/-/g, "–")}`;
+      getProvisionByCitationPathMock.mockImplementation((path: string) =>
+        Promise.resolve(path === stored ? rule(path) : null)
+      );
+      queueTables({
+        current_provisions: [
+          { data: [], error: null }, // hyphen subtree probe: empty
+          { data: [], error: null }, // post-resolve subtree fetch
+        ],
+        current_navigation_nodes: [{ data: null, error: null }],
+      });
+
+      const resolution = await resolveSection([slug, docType, section]);
+      expect(resolution).not.toBeNull();
+      expect(resolution!.citationPath).toBe(stored);
+      const looked = getProvisionByCitationPathMock.mock.calls.map(
+        ([path]) => path as string
+      );
+      expect(looked).toContain(stored);
+      for (const path of looked) {
+        const [lookedSlug, lookedDocType] = path.split("/");
+        expect(lookedSlug).toBe(slug);
+        expect(lookedDocType).toBe(docType);
+      }
+    }
+  );
 
   it("returns null when nothing at, below, or above the path is ingested", async () => {
     getProvisionByCitationPathMock.mockResolvedValue(null);
@@ -330,7 +385,7 @@ describe("getSectionPageData", () => {
           error: null,
         },
       ],
-      navigation_nodes: [
+      current_navigation_nodes: [
         {
           data: {
             jurisdiction: "us",
@@ -372,7 +427,7 @@ describe("getSectionPageData", () => {
     getRuleEncodingMock.mockRejectedValue(new Error("encoding down"));
     queueTables({
       current_provisions: [{ data: null, error: { message: "boom" } }],
-      navigation_nodes: [{ data: null, error: { message: "boom" } }],
+      current_navigation_nodes: [{ data: null, error: { message: "boom" } }],
     });
 
     const data = await getSectionPageData(["us", "statute", "26", "32"]);
@@ -381,6 +436,117 @@ describe("getSectionPageData", () => {
     expect(data!.encoding).toBeNull();
     expect(data!.prev).toBeNull();
     expect(data!.next).toBeNull();
+  });
+
+  it.each([
+    { status: "match", observedAt: "2026-10-03T12:00:00.000Z", showsChip: true },
+    { status: "known_difference", observedAt: "2026-10-03T12:00:00.000Z", showsChip: false },
+    { status: "diff", observedAt: "2026-10-03T12:00:00.000Z", showsChip: false },
+    { status: "match", observedAt: "2026-09-26T12:00:00.000Z", showsChip: false },
+    // Dated ahead of the clock (set below to 08:00:00.000Z): hidden,
+    // except within the five-minute clock-skew tolerance.
+    { status: "match", observedAt: "2099-10-08T12:00:00.000Z", showsChip: false },
+    { status: "match", observedAt: "2026-10-04T08:05:00.000Z", showsChip: true },
+    { status: "match", observedAt: "2026-10-04T08:05:00.001Z", showsChip: false },
+    // No UTC offset: hidden whatever the server's timezone.
+    { status: "match", observedAt: "2026-10-04T07:30:00", showsChip: false },
+    { status: "match", observedAt: "2026-10-04T09:30:00+02:00", showsChip: true },
+    { status: null, observedAt: null, showsChip: false },
+  ])("reads latest $status results observed $observedAt without running parity; chip visibility is $showsChip", async ({ status, observedAt, showsChip }) => {
+    // d1020: published fresh matches may show a chip; d875's hiding
+    // behavior remains for missing, stale, future-dated, and nonmatching
+    // results.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-04T08:00:00.000Z"));
+    vi.stubEnv("AXIOM_RUNTIME_API_KEY", "test-key");
+    _resetRuntimeApiCache();
+    const envelope = (data: unknown) => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "ok", data }),
+    });
+    const requested: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requested.push(url);
+        if (url.includes("/runtime/packages/us-co/co-snap/graph")) {
+          return envelope({ graph: { rules: [{
+            legalId: "us-co:regulations/10-ccr/4.410/a#rule_a",
+            fileLegalId: "us-co:regulations/10-ccr/4.410/a",
+            name: "rule_a",
+          }] } });
+        }
+        if (url.includes("/runtime/packages")) {
+          return envelope({ packages: [{
+            program_id: "co-snap", jurisdiction: "us-co", mode: "compiled", status: "ready",
+          }] });
+        }
+        if (url.includes("/parity/cases")) {
+          return envelope({
+            cases: [
+              {
+                id: "co-snap-us-co-family-1",
+                program_id: "co-snap",
+                jurisdiction: "us-co",
+                external_comparisons: [
+                  {
+                    id: "co-snap-policyengine-current",
+                    engine: "policyengine",
+                    latest_result: status ? { status, observed_at: observedAt } : null,
+                  },
+                ],
+              },
+            ],
+          });
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      }),
+    );
+    try {
+      getProvisionByCitationPathMock.mockResolvedValue(rule("us-co/regulation/10-ccr/4.410", {
+        jurisdiction: "us-co", doc_type: "regulation",
+      }));
+      getRuleEncodingMock.mockResolvedValue({
+        encoding_run_id: "test-run",
+        citation: "10 CCR 4.410",
+        session_id: null,
+        file_path: "regulations/10-ccr/4.410.yaml",
+        rulespec_content: YAML,
+        final_scores: null,
+        iterations: null,
+        total_duration_ms: null,
+        agent_type: null,
+        agent_model: null,
+        data_source: null,
+        has_issues: null,
+        note: null,
+        timestamp: null,
+        encoder_version: null,
+      } satisfies RuleEncodingData);
+      queueTables({
+        current_provisions: [{ data: [], error: null }],
+        current_navigation_nodes: [{ data: null, error: null }],
+      });
+
+      const data = await getSectionPageData(["us-co", "regulation", "10-ccr", "4.410"]);
+      expect(data).not.toBeNull();
+      // The runtime is live for this page: coverage asked it for packages.
+      expect(requested.some((url) => url.includes("/runtime/packages"))).toBe(true);
+      expect(requested.filter((url) => url.includes("/parity/cases"))).toHaveLength(1);
+      expect(requested.filter((url) => url.includes("/parity/run"))).toEqual([]);
+      expect(data).not.toHaveProperty("parity");
+      expect(data!.externalComparisons?.engines[0].matchingCaseCount).toBe(showsChip ? 1 : 0);
+      const html = renderToStaticMarkup(createElement(SectionReader, { data: data! }));
+      expect(html.includes("Matches PolicyEngine")).toBe(showsChip);
+      expect(html).not.toContain("PolicyEngine comparison");
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      _resetRuntimeApiCache();
+    }
   });
 });
 
@@ -713,5 +879,168 @@ describe("rulespecSourceCitationPath", () => {
       ])
     ).toBeNull();
     expect(encodingsFromMock).not.toHaveBeenCalled();
+  });
+});
+
+// The reader's own resolution drives its canonical, og:url and JSON-LD
+// (metadataForResolution). These run the real resolveSection over the
+// mocked data layer, for the path shapes where a plain prefix walk would
+// land on an ancestor (security review 2026-10-22, PR #354 review).
+describe("reader metadata follows the resolution", () => {
+  const url = (path: string) => `${AXIOM_APP_URL}/${path}`;
+  const urlsOf = (resolution: NonNullable<Awaited<ReturnType<typeof resolveSection>>>) => {
+    // As the v2 page does: only a structural focus keeps its own URL.
+    const meta = metadataForResolution({ ...resolution, focusAnchor: structuralFocus(resolution) });
+    const json = buildLegislationJsonLd(meta) as Record<string, unknown>;
+    return { canonical: meta.canonicalUrl, jsonLd: json.url, block: serializeJsonLd(json) };
+  };
+
+  it("names a synthesized section, not the bodyless title above it", async () => {
+    getProvisionByCitationPathMock.mockImplementation((path: string) =>
+      Promise.resolve(path === "us/statute/42" ? rule(path, { body: null }) : null)
+    );
+    queueTables({
+      current_provisions: [
+        { data: [rule("us/statute/42/1396a/a"), rule("us/statute/42/1396a/e/15")], error: null },
+      ],
+      current_navigation_nodes: [{ data: { ...NAV_NODE, path: "us/statute/42/1396a", label: "§ 1396a" }, error: null }],
+    });
+    const resolution = await resolveSection(["us", "statute", "42", "1396a"]);
+    expect(resolution?.synthetic).toBe(true);
+    expect(urlsOf(resolution!)).toMatchObject({
+      canonical: url("us/statute/42/1396a"),
+      jsonLd: url("us/statute/42/1396a"),
+    });
+  });
+
+  it("names the en-dash section a hyphen-typed URL resolves to", async () => {
+    getProvisionByCitationPathMock.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "us/statute/42/1396u\u20131"
+          ? rule(path)
+          : path === "us/statute/42"
+            ? rule(path, { body: null })
+            : null
+      )
+    );
+    queueTables({ current_provisions: [{ data: [], error: null }] });
+    const resolution = await resolveSection(["us", "statute", "42", "1396u-1"]);
+    expect(resolution?.citationPath).toBe("us/statute/42/1396u\u20131");
+    expect(urlsOf(resolution!).canonical).toBe(url("us/statute/42/1396u%E2%80%931"));
+  });
+
+  it("keeps a body-chunk subsection's own URL, but not a phrase matched in running text", async () => {
+    // One row, no subtree: (a) and (b) are line-anchored chunks; "(see
+    // section 32)" only matches the inline-marker fallback.
+    const body = "(a) First subsection text (see section 32).\n\n(b) Second subsection text.";
+    getProvisionByCitationPathMock.mockImplementation((path: string) =>
+      Promise.resolve(path === "us/statute/26/32" ? rule(path, { body }) : null)
+    );
+    fromMock.mockImplementation(() => chain({ data: [], error: null }));
+
+    const chunk = await resolveSection(["us", "statute", "26", "32", "a"]);
+    expect(chunk?.focusAnchor).toBe("a");
+    expect(urlsOf(chunk!).canonical).toBe(url("us/statute/26/32/a"));
+    expect(urlsOf(chunk!).jsonLd).toBe(url("us/statute/26/32"));
+
+    const phrase = await resolveSection(["us", "statute", "26", "32", "see section 32"]);
+    expect(phrase?.focusAnchor).toBe("see section 32");
+    expect(urlsOf(phrase!).canonical).toBe(url("us/statute/26/32"));
+  });
+
+  it("keeps the reader's spelling for a joined-segment section stored at browse depth", async () => {
+    // Iowa stores 422.12C as one segment; /us-ia/statute/422.12C would
+    // route to the browse view, so the split request is the reader URL.
+    getProvisionByCitationPathMock.mockImplementation((path: string) =>
+      Promise.resolve(path === "us-ia/statute/422.12C" ? rule(path, { jurisdiction: "us-ia" }) : null)
+    );
+    fromMock.mockImplementation(() => chain({ data: [], error: null }));
+    const resolution = await resolveSection(["us-ia", "statute", "422", "12C"]);
+    expect(resolution?.citationPath).toBe("us-ia/statute/422.12C");
+    expect(urlsOf(resolution!)).toMatchObject({
+      canonical: url("us-ia/statute/422/12C"),
+      jsonLd: url("us-ia/statute/422.12C"),
+    });
+  });
+
+  it("for any suffix below a body-bearing section, names only the section and never spells </script", async () => {
+    getProvisionByCitationPathMock.mockImplementation((path: string) =>
+      Promise.resolve(path === "us/statute/26/32" ? rule(path) : null)
+    );
+    // Every subtree probe and navigation lookup finds nothing.
+    fromMock.mockImplementation(() => chain({ data: [], error: null }));
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(hostileString, { minLength: 1, maxLength: 3 }),
+        async (suffix) => {
+          const resolution = await resolveSection(["us", "statute", "26", "32", ...suffix]);
+          expect(resolution?.citationPath).toBe("us/statute/26/32");
+          const { canonical, jsonLd, block } = urlsOf(resolution!);
+          expect(canonical).toBe(url("us/statute/26/32"));
+          expect(jsonLd).toBe(url("us/statute/26/32"));
+          expect(block).not.toMatch(/<\/script/i);
+        }
+      ),
+      { numRuns: 100 }
+    );
+  });
+});
+
+describe("getSectionPageDataFromResolution read sources", () => {
+  const queueSection = () =>
+    queueTables({
+      current_provisions: [{ data: [], error: null }],
+      current_navigation_nodes: [
+        { data: NAV_NODE, error: null },
+        { data: [{ path: "us/statute/26/31", citation_path: "us/statute/26/31", label: "§ 31" }], error: null },
+        { data: [{ path: "us/statute/26/33", citation_path: null, label: "§ 33" }], error: null },
+      ],
+    });
+
+  it("builds the same page from reads kept in the Data Cache, without querying", async () => {
+    getProvisionByCitationPathMock.mockResolvedValue(rule("us/statute/26/32"));
+    getRuleEncodingMock.mockResolvedValue({ rulespec_content: YAML });
+    getRuleReferencesMock.mockResolvedValue([
+      {
+        direction: "outgoing",
+        citation_text: "section 21",
+        pattern_kind: "usc_section",
+        confidence: 1,
+        start_offset: 0,
+        end_offset: 10,
+        other_citation_path: "us/statute/26/21",
+        other_provision_id: null,
+        other_heading: null,
+        target_resolved: true,
+      },
+    ]);
+    const resolution = (await resolveSection(["us", "statute", "26", "32"]))!;
+
+    queueSection();
+    const direct = await getSectionPageDataFromResolution(resolution);
+
+    queueSection();
+    // The Data Cache stores JSON: the page must not need anything JSON drops.
+    const stored = JSON.parse(
+      JSON.stringify({
+        corpus: await getSectionCorpusReads(resolution),
+        encoding: await getSectionEncodingReads(resolution),
+      })
+    );
+    fromMock.mockReset();
+    encodingsFromMock.mockReset();
+    getRuleReferencesMock.mockReset();
+    getRuleEncodingMock.mockReset();
+
+    const cached = await getSectionPageDataFromResolution(resolution, {
+      corpus: async () => stored.corpus,
+      encoding: async () => stored.encoding,
+    });
+    expect(cached).toEqual(direct);
+    expect(cached!.prev?.citationPath).toBe("us/statute/26/31");
+    expect(fromMock).not.toHaveBeenCalled();
+    expect(encodingsFromMock).not.toHaveBeenCalled();
+    expect(getRuleReferencesMock).not.toHaveBeenCalled();
+    expect(getRuleEncodingMock).not.toHaveBeenCalled();
   });
 });

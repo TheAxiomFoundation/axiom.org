@@ -37,6 +37,10 @@
  *                        failing job's log is read for what it printed.
  *                        Each lookup costs 2-3 GitHub requests, and the Actions
  *                        token's 1,000/hour is shared with the index sync.
+ *   --merge-test-lookups N  default-branch merges whose merge commit's check
+ *                        runs to read per pass (default 40): when the module's
+ *                        validation shard first finished on main. Read until
+ *                        found, newest merge first.
  *   --check-error-lookups N  failing PR jobs whose log to read per pass
  *                        (default 60): what the check printed before failing.
  *                        One request each, read once per job.
@@ -45,6 +49,12 @@
  * package version (pyproject.toml, read from raw.githubusercontent.com once
  * per commit), so success can be compared across encoder releases.
  *
+ * A manifest PR merged into a side branch reaches main through that branch's
+ * own PR (head = the side branch, base = the default branch), read once per
+ * branch each pass. Once it merged, the attempt counts as merged into main at
+ * its merge commit, which the index, tests and oracle stages then match; while
+ * it is open, the attempt waits for it.
+ *
  * The compile sweep is an artifact of the private axiom-api repo, so reading
  * it takes AXIOM_API_ARTIFACTS_TOKEN (a token with actions:read there). Without
  * it the compile stage stays unchecked and everything else still collects.
@@ -52,33 +62,67 @@
  * After writing, a merge into a default branch that no sync has picked up
  * dispatches sync-rulespec-index.yml, so the index follows merges instead of
  * waiting for its 6-hour cron.
+ *
+ * Beyond the dispatches, two kinds of rows follow every other encoding (their
+ * ids say which, see attemptSource):
+ *   - pr:<repo>#<n>:<module path>: a module file a PR merged into a rulespec-*
+ *     repo's default branch outside the pipeline (no dispatch stands for the
+ *     PR), from 2026-07-22. Each pass lists the PRs merged since a day before
+ *     the previous pass (one GraphQL request per ten repos and page) and reads
+ *     the files of the new ones only; older PRs are carried in their rows.
+ *   - dep:<encoder record id>: a module the encoder wrote inside another
+ *     citation's run (a source or a dependent module), on that run.
+ * Both go through the same joins after the merge as a dispatch's PR, and a
+ * pass removes the rows of either kind it no longer produces.
  */
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from "../src/lib/supabase-client.ts";
 import yaml from "js-yaml";
 import {
   activeWaivers,
+  pendingOracleModules,
   buildAttempts,
+  carrierFileLookups,
+  carrierIndex,
+  carrierPrFor,
   checkErrorFromLog,
   checkErrorLookups,
   containmentQueries,
   containsKey,
+  errorRule,
   failureLookups,
+  hostedEncoderRows,
+  mergeValidationKey,
+  mergeValidationLookups,
   needsLogRead,
+  needsStepRead,
   oldestUnsyncedMerge,
   oracleVerdicts,
+  outsideFileLookups,
+  outsideListingSince,
+  outsideModules,
+  moduleSourceLookups,
+  moduleSourceOf,
   parseDiagnostics,
   parseRunJobs,
+  DISPATCH_RECORD_JOB_RE,
+  stepChecks,
   parseVersion,
   prCitation,
+  prGate,
   runDetailLookups,
+  sideBranchLookups,
+  syncWindowStart,
   versionLookups,
+  viaPrFor,
 } from "../src/lib/axiom/encoding-pipeline-collect.ts";
+import { attemptSource } from "../src/lib/axiom/encoding-pipeline.ts";
 import { GITHUB_ORG, githubHeaders } from "./lib/rulespec-discovery.mjs";
+import { resolveOracleDataRef } from "./lib/oracle-data-ref.mjs";
 
 const ENCODE_REPO = "axiom-encode";
 const ENCODE_WORKFLOW = "targeted-signed-reencode.yml";
@@ -94,6 +138,7 @@ const outPath = argValue("--out");
 const lookupLimit = Number(argValue("--failure-lookups") ?? 60);
 const runDetailLimit = Number(argValue("--run-detail-lookups") ?? 80);
 const checkErrorLimit = Number(argValue("--check-error-lookups") ?? 60);
+const mergeTestLimit = Number(argValue("--merge-test-lookups") ?? 40);
 const dryRun = Boolean(outPath);
 
 function argValue(name) {
@@ -123,8 +168,12 @@ const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
 
+/** GitHub API requests this pass, REST and GraphQL, for the log. */
+const requestCounts = { rest: 0, graphql: 0 };
+
 async function github(url, init = {}) {
   for (let attempt = 1; ; attempt++) {
+    requestCounts[url === "graphql" ? "graphql" : "rest"] += 1;
     const res = await fetch(url.startsWith("http") ? url : `https://api.github.com/${url}`, {
       ...init,
       headers: { ...githubHeaders, ...(init.headers ?? {}) },
@@ -183,23 +232,72 @@ async function readAll(table, select, build = (query) => query) {
 }
 
 const ENCODER_COLUMNS =
-  "id,timestamp,citation,status:outcome->>status,apply_error:outcome->>apply_error,note,generation_attempt_count,estimated_cost_usd";
+  "id,timestamp,citation,status:outcome->>status,apply_error:outcome->>apply_error,note,generation_attempt_count,estimated_cost_usd,iterations,loop_timing:outcome->encode_loop_timing,file_path,encoder_version,data_source";
 
 /** Encoder records, with their Actions run id once axiom-encode's migration 008 adds it. */
 async function readEncoderRuns(since) {
   const read = (columns) =>
     readAll("encoding_runs", columns, (query) => query.gte("timestamp", since).order("timestamp"));
+  // Local batch records belong to no dispatch (see hostedEncoderRows).
   try {
-    return await read(`${ENCODER_COLUMNS},github_run_id`);
+    return hostedEncoderRows(await read(`${ENCODER_COLUMNS},github_run_id`));
   } catch (error) {
     if (!/github_run_id/.test(error.message)) throw error;
-    return read(ENCODER_COLUMNS);
+    return hostedEncoderRows(await read(ENCODER_COLUMNS));
+  }
+}
+
+const LIVE_COLUMNS =
+  "id,citation,status,phase,started_at,github_run_id:runner->>github_run_id,github_run_attempt:runner->>github_run_attempt,reported_via:runner->>reported_via";
+
+/**
+ * The encoder's live rows that name an Actions run (axiom-encode #1750 on),
+ * with how each ended once the outcome columns exist. Null when the table
+ * cannot be read: each attempt then keeps what an earlier pass stored.
+ */
+async function readLiveRuns(since) {
+  const read = (columns) =>
+    readAll("live_encoding_runs", columns, (query) =>
+      query.gte("started_at", since).not("runner->>github_run_id", "is", null).order("started_at").order("id"),
+    );
+  try {
+    try {
+      return await read(`${LIVE_COLUMNS},outcome_status,error_rule`);
+    } catch (error) {
+      if (!/outcome_status|error_rule/.test(error.message)) throw error;
+      console.log("live run outcome columns not read yet (migration not applied)");
+      return await read(LIVE_COLUMNS);
+    }
+  } catch (error) {
+    console.warn(`live encoder rows unavailable: ${error.message}`);
+    return null;
   }
 }
 
 const ORACLE_CARRIED = ["oracle_status", "oracle_report", "oracle_engine", "oracle_checked_at"];
 const RUN_CARRIED = ["encode_started_at", "cancel_stage", "jobs_checked_at"];
 const VERSION_CARRIED = ["encoder_sha", "encoder_version", "pr_check_error", "pr_check_job_id"];
+const TIME_CARRIED = [
+  "setup_seconds",
+  "encode_seconds",
+  "publish_seconds",
+  "steps_read_at",
+  "indexed_at",
+  "tests_first_at",
+];
+const FIRST_TESTS_CARRIED = ["tests_first_started_at", "tests_first_status"];
+// Added by the 2026-10-14 side-branch migration: the merge commit a side
+// branch's own PR reached main at, and the first tests run's page there.
+const SIDE_CARRIED = ["pr_via_merge_commit", "tests_first_run_url"];
+// Added by the 2026-11-11 PR-gate migration: whether a run that passed was
+// asked to open a PR (read once from its jobs).
+const GATE_CARRIED = ["pr_requested"];
+// Added by the 2026-11-11 dispatch-record migration: what a dispatch asked
+// for, read once from the run's "Record dispatch" job.
+const DISPATCH_CARRIED = ["dispatch_record"];
+// Added by the 2026-11-12 terminal-outcome migration: how the encode of a
+// run with no encoder record ended, from the encoder's live row for the run.
+const EXIT_CARRIED = ["encode_exit_status", "encode_exit_rule", "encode_last_phase"];
 
 async function columnsExist(columns) {
   const { error } = await supabase.from("pipeline_attempts").select(columns.join(",")).limit(1);
@@ -212,7 +310,8 @@ async function readPrevious() {
     const rows = JSON.parse(readFileSync(previousFile, "utf8"));
     return new Map(rows.map((row) => [row.id, row]));
   }
-  const base = "id,citation,synced_at,failure_source,failed_step,encoder_error,encoder_error_rule";
+  const base =
+    "id,citation,run_conclusion,synced_at,failure_source,failed_step,encoder_error,encoder_error_rule,pr_repo,pr_number";
   const read = (columns) => readAll("pipeline_attempts", columns, (query) => query.order("id"));
   try {
     // Carried columns arrive by migration; read each group only once it exists.
@@ -220,8 +319,23 @@ async function readPrevious() {
     for (const group of [ORACLE_CARRIED, RUN_CARRIED, VERSION_CARRIED]) {
       if (await columnsExist(group)) columns += `,${group.join(",")}`;
     }
+    // With the merge commit, these say which merges are timed already.
+    if (await columnsExist(TIME_CARRIED)) columns += `,${TIME_CARRIED.join(",")},pr_merge_commit`;
+    if (await columnsExist(FIRST_TESTS_CARRIED)) columns += `,${FIRST_TESTS_CARRIED.join(",")}`;
+    // With the carrier's number and state, a closed PR keeps the merge train an earlier pass linked.
+    if (await columnsExist(SIDE_CARRIED)) columns += `,${SIDE_CARRIED.join(",")},pr_via_number,pr_via_state`;
+    if (await columnsExist(GATE_CARRIED)) columns += `,${GATE_CARRIED.join(",")}`;
+    if (await columnsExist(DISPATCH_CARRIED)) columns += `,${DISPATCH_CARRIED.join(",")}`;
+    // With the run attempt: a stored end is kept only for the attempt it was read for.
+    if (await columnsExist(EXIT_CARRIED)) columns += `,${EXIT_CARRIED.join(",")},run_attempt`;
     const rows = await read(columns);
-    return new Map(rows.map((row) => [row.id, row]));
+    // Rows of modules merged outside the pipeline carry their PR whole (its
+    // files are never read again), and dependent rows their stages: read every column.
+    const whole = [];
+    for (const prefix of ["pr:%", "dep:%"]) {
+      whole.push(...(await readAll("pipeline_attempts", "*", (query) => query.like("id", prefix).order("id"))));
+    }
+    return new Map([...rows, ...whole].map((row) => [row.id, row]));
   } catch (error) {
     if (!dryRun) throw error;
     console.warn(`no previous rows (${error.message})`);
@@ -230,17 +344,64 @@ async function readPrevious() {
 }
 
 const MIRROR_COLUMNS = "repo,jurisdiction,file_path,citation_path,synced_at,raw_yaml_sha256";
+// Read where the columns exist: the commit each row was read from, and the
+// provisions its module is grounded in (an outside merge's citation, see
+// moduleCitation).
+const MIRROR_OPTIONAL = ["commit_sha", "value_citation_paths"];
 
-/** Index rows, with the commit each was read from once that column exists. */
+/** Index rows, with each optional column that exists. */
 async function readMirror() {
-  const read = (columns) =>
-    readAll("rulespec_files", columns, (query) => query.order("repo").order("file_path"));
-  try {
-    return await read(`${MIRROR_COLUMNS},commit_sha`);
-  } catch (error) {
-    if (!/commit_sha/.test(error.message)) throw error;
-    return read(MIRROR_COLUMNS);
+  let optional = [...MIRROR_OPTIONAL];
+  for (;;) {
+    try {
+      return await readAll("rulespec_files", [MIRROR_COLUMNS, ...optional].join(","), (query) =>
+        query.order("repo").order("file_path"),
+      );
+    } catch (error) {
+      const missing = optional.find((column) => error.message.includes(column));
+      if (!missing) throw error;
+      optional = optional.filter((column) => column !== missing);
+    }
   }
+}
+
+const SOURCE_PATHS_PER_QUERY = 50;
+
+/**
+ * Set each index row's `module_source` from its YAML (moduleSourceOf), 50
+ * files to a request. A row that cannot be read keeps no source, so its
+ * module keeps its own citation this pass.
+ */
+async function readModuleSources(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const key = `${row.repo}:${row.jurisdiction}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  let read = 0;
+  for (const group of groups.values()) {
+    for (let i = 0; i < group.length; i += SOURCE_PATHS_PER_QUERY) {
+      const chunk = group.slice(i, i + SOURCE_PATHS_PER_QUERY);
+      const byPath = new Map(chunk.map((row) => [row.file_path, row]));
+      try {
+        const found = await readAll("rulespec_files", "file_path,raw_yaml", (query) =>
+          query
+            .eq("repo", chunk[0].repo)
+            .eq("jurisdiction", chunk[0].jurisdiction)
+            .in("file_path", [...byPath.keys()]),
+        );
+        for (const { file_path, raw_yaml } of found) {
+          const row = byPath.get(file_path);
+          if (!row) continue;
+          row.module_source = moduleSourceOf(raw_yaml);
+          read += 1;
+        }
+      } catch (error) {
+        console.warn(`declared sources of ${chunk.length} modules in ${chunk[0].repo}: ${error.message}`);
+      }
+    }
+  }
+  return read;
 }
 
 // 20 per page: with each PR's check runs and review requests, a 50-PR page
@@ -252,13 +413,30 @@ const PR_QUERY = `query($q: String!, $cursor: String) {
     nodes {
       ... on PullRequest {
         number url title body isDraft state createdAt mergedAt closedAt baseRefName
+        headRefOid mergeStateStatus
         repository { name defaultBranchRef { name } }
         reviewDecision
         mergeCommit { oid }
         reviewRequests(first: 10) {
           nodes { requestedReviewer { __typename ... on User { login } ... on Team { slug } ... on Bot { login } } }
         }
+        reviews(last: 20) { nodes { state submittedAt commit { oid } } }
+        timelineItems(itemTypes: [CROSS_REFERENCED_EVENT], last: 10) {
+          nodes {
+            ... on CrossReferencedEvent {
+              source {
+                __typename
+                ... on PullRequest {
+                  number url state isDraft createdAt mergedAt baseRefName
+                  mergeCommit { oid }
+                  repository { name defaultBranchRef { name } }
+                }
+              }
+            }
+          }
+        }
         commits(last: 1) {
+          totalCount
           nodes {
             commit {
               statusCheckRollup {
@@ -266,7 +444,7 @@ const PR_QUERY = `query($q: String!, $cursor: String) {
                 contexts(first: 100) {
                   nodes {
                     __typename
-                    ... on CheckRun { name conclusion databaseId }
+                    ... on CheckRun { name conclusion databaseId status startedAt completedAt }
                     ... on StatusContext { context state }
                   }
                 }
@@ -324,6 +502,7 @@ async function searchPrs(from, to) {
           .map((reviewer) => reviewer.login ?? (reviewer.slug ? `team:${reviewer.slug}` : null))
           .filter(Boolean),
         mergeCommit: node.mergeCommit?.oid ?? null,
+        ...prGate(node),
       });
     }
     if (!search.pageInfo.hasNextPage) return prs;
@@ -364,15 +543,22 @@ const VALIDATION_COMMITS_SCANNED = 8;
  * newest first and reads each commit's check runs: the workflow-run listing
  * is not reliably newest first.
  */
-async function readValidation(repos) {
+async function readValidation(repos, defaultBranches = new Map()) {
   const index = new Map();
   for (const repo of repos) {
     const shards = new Map();
     try {
-      const info = await githubJson(`repos/${GITHUB_ORG}/${repo}`);
+      const branch = defaultBranches.get(repo) ?? (await githubJson(`repos/${GITHUB_ORG}/${repo}`)).default_branch;
       const commits = await githubJson(
-        `repos/${GITHUB_ORG}/${repo}/commits?sha=${encodeURIComponent(info.default_branch)}&per_page=${VALIDATION_COMMITS_SCANNED}`,
+        `repos/${GITHUB_ORG}/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=${VALIDATION_COMMITS_SCANNED}`,
       );
+      // The branch's own line: first parents from its tip. A merged branch's
+      // commits are listed too, but only this line's are made in merge order.
+      const firstParent = new Set();
+      for (let sha = commits[0]?.sha; sha && !firstParent.has(sha); ) {
+        firstParent.add(sha);
+        sha = commits.find((commit) => commit.sha === sha)?.parents?.[0]?.sha;
+      }
       for (const commit of commits) {
         for (let page = 1; page <= 3; page++) {
           const body = await githubJson(
@@ -390,6 +576,8 @@ async function readValidation(repos) {
               headSha: commit.sha,
               runUrl: run.html_url,
               completedAt: run.completed_at,
+              headAt: commit.commit?.committer?.date ?? null,
+              headFirstParent: firstParent.has(commit.sha),
             });
           }
           if (runs.length < 100) break;
@@ -445,15 +633,56 @@ async function readWaivers(repos) {
   return waivers;
 }
 
+/**
+ * Per repo, the modules its oracle-coverage-pending.yaml lists as awaiting an
+ * oracle comparison. One read per merged repo per run; the rulespec-us file is
+ * about 2 MB, so it is read raw (the JSON contents API stops at 1 MB).
+ */
+/**
+ * Step name → check id from axiom-encode's check registry on its default
+ * branch: one read per pass. An empty map when it cannot be read, so a failed
+ * step keeps its rule from the error text alone.
+ */
+async function readStepChecks() {
+  try {
+    const res = await github(
+      `repos/${GITHUB_ORG}/${ENCODE_REPO}/contents/src/axiom_encode/data/check_registry.json`,
+      { headers: { Accept: "application/vnd.github.raw" } },
+    );
+    return stepChecks(JSON.parse(await res.text()));
+  } catch (error) {
+    console.warn(`check registry: ${error.message.split("\n")[0]}`);
+    return new Map();
+  }
+}
+
+async function readOraclePending(repos) {
+  const pending = new Map();
+  for (const repo of repos) {
+    try {
+      const res = await github(
+        `repos/${GITHUB_ORG}/${repo}/contents/oracle-coverage-pending.yaml`,
+        { headers: { Accept: "application/vnd.github.raw" } },
+      );
+      pending.set(repo, pendingOracleModules(yaml.load(await res.text())));
+    } catch (error) {
+      // No file means nothing is declared pending; anything else leaves the repo unknown.
+      if (/ 404 /.test(error.message)) pending.set(repo, new Set());
+      else console.warn(`oracle pending ledger for ${repo}: ${error.message}`);
+    }
+  }
+  return pending;
+}
+
 // Axiom-vs-engine comparison reports: axiom-<engine>-<suite>.json (PolicyEngine,
 // EUROMOD/UKMOD, SNAP QC, TAXSIM, ...). Other files in the folder are indexes.
 const ORACLE_REPORT_RE = /^axiom-[a-z0-9]+-.+\.json$/;
 const ORACLE_CONCURRENCY = 6;
 
 /** The axiom-oracles comparison reports, parsed into per-module verdicts. */
-async function readOracleVerdicts() {
+async function readOracleVerdicts(oracleRef) {
   const listing = await githubJson(
-    "repos/TheAxiomFoundation/axiom-oracles/contents/dashboard/public/data",
+    `repos/TheAxiomFoundation/axiom-oracles/contents/dashboard/public/data?ref=${oracleRef.sha}`,
   );
   const files = listing.filter((entry) => ORACLE_REPORT_RE.test(entry.name));
   const reports = [];
@@ -462,7 +691,10 @@ async function readOracleVerdicts() {
     Array.from({ length: ORACLE_CONCURRENCY }, async () => {
       for (let file = queue.shift(); file; file = queue.shift()) {
         try {
-          const res = await fetch(file.download_url);
+          // Ignore download_url: pin the raw host to the same commit as the listing.
+          const res = await fetch(
+            `https://raw.githubusercontent.com/TheAxiomFoundation/axiom-oracles/${oracleRef.sha}/dashboard/public/data/${file.name}`,
+          );
           if (res.ok) reports.push({ name: file.name, report: await res.json() });
         } catch (error) {
           console.warn(`oracle report ${file.name}: ${error.message}`);
@@ -493,6 +725,163 @@ async function listManifestPrs(sinceIso) {
   }
   const unique = new Map(prs.map((pr) => [`${pr.repo}#${pr.number}`, pr]));
   return [...unique.values()];
+}
+
+/**
+ * Each side branch's own PRs into its repo's default branch (head = the
+ * branch), by `${repo}:${branch}`. One request per branch; a branch that
+ * cannot be read is left out, so its merges stay off main this pass.
+ */
+async function readBranchPrs(lookups) {
+  const byBranch = new Map();
+  for (const { repo, branch, base } of lookups) {
+    try {
+      const list = await githubJson(
+        `repos/${GITHUB_ORG}/${repo}/pulls?state=all&head=${encodeURIComponent(`${GITHUB_ORG}:${branch}`)}&base=${encodeURIComponent(base)}&per_page=50`,
+      );
+      byBranch.set(
+        `${repo}:${branch}`,
+        list.map((pr) => ({
+          number: pr.number,
+          url: pr.html_url,
+          state: pr.merged_at ? "MERGED" : pr.state === "open" ? "OPEN" : "CLOSED",
+          isDraft: !!pr.draft,
+          createdAt: pr.created_at,
+          mergedAt: pr.merged_at ?? null,
+          mergeCommit: pr.merged_at ? (pr.merge_commit_sha ?? null) : null,
+        })),
+      );
+    } catch (error) {
+      console.warn(`PRs from ${repo}:${branch}: ${error.message}`);
+    }
+  }
+  return byBranch;
+}
+
+async function graphql(query, variables = {}) {
+  const body = await githubJson("graphql", { method: "POST", body: JSON.stringify({ query, variables }) });
+  if (body?.errors?.length) throw new Error(`GraphQL: ${body.errors[0].message}`);
+  return body.data;
+}
+
+/** The org's rulespec-* repos that are not archived, with their default branch. */
+async function listRulespecRepos() {
+  const repos = [];
+  let cursor = null;
+  for (;;) {
+    const data = await graphql(
+      `query($q: String!, $cursor: String) {
+        search(query: $q, type: REPOSITORY, first: 100, after: $cursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes { ... on Repository { name isArchived defaultBranchRef { name } } }
+        }
+      }`,
+      { q: `org:${GITHUB_ORG} rulespec- in:name archived:false`, cursor },
+    );
+    for (const node of data.search.nodes) {
+      if (!node?.name?.startsWith("rulespec-") || node.isArchived || !node.defaultBranchRef) continue;
+      repos.push({ name: node.name, defaultBranch: node.defaultBranchRef.name });
+    }
+    if (!data.search.pageInfo.hasNextPage) return repos;
+    cursor = data.search.pageInfo.endCursor;
+  }
+}
+
+const REPOS_PER_QUERY = 10;
+const MERGED_PER_PAGE = 50;
+
+/**
+ * Every PR merged into a rulespec-* repo since `sinceIso`, newest update
+ * first, ten repos to a GraphQL request. A merge updates its PR, so a repo's
+ * listing stops at the first PR last updated before `sinceIso`.
+ */
+async function listMergedPrs(sinceIso) {
+  const since = Date.parse(sinceIso);
+  const merged = [];
+  const pending = (await listRulespecRepos()).map((repo) => ({ repo, cursor: null }));
+  while (pending.length) {
+    const batch = pending.splice(0, REPOS_PER_QUERY);
+    const fields = batch.map(
+      ({ repo, cursor }, i) => `r${i}: repository(owner: "${GITHUB_ORG}", name: ${JSON.stringify(repo.name)}) {
+        pullRequests(states: MERGED, first: ${MERGED_PER_PAGE}, orderBy: {field: UPDATED_AT, direction: DESC}${cursor ? `, after: ${JSON.stringify(cursor)}` : ""}) {
+          pageInfo { hasNextPage endCursor }
+          nodes { number title url createdAt mergedAt updatedAt baseRefName author { login } mergeCommit { oid } }
+        }
+      }`,
+    );
+    const data = await graphql(`query { ${fields.join("\n")} }`);
+    batch.forEach(({ repo }, i) => {
+      const connection = data[`r${i}`]?.pullRequests;
+      if (!connection) return;
+      let done = false;
+      for (const node of connection.nodes) {
+        if (Date.parse(node.updatedAt) < since) {
+          done = true;
+          break;
+        }
+        if (!node.mergedAt || Date.parse(node.mergedAt) < since) continue;
+        merged.push({
+          repo: repo.name,
+          number: node.number,
+          url: node.url,
+          title: node.title,
+          author: node.author?.login ?? null,
+          createdAt: node.createdAt,
+          mergedAt: node.mergedAt,
+          baseRefName: node.baseRefName,
+          defaultBranch: repo.defaultBranch,
+          mergeCommit: node.mergeCommit?.oid ?? null,
+        });
+      }
+      if (!done && connection.pageInfo.hasNextPage) pending.push({ repo, cursor: connection.pageInfo.endCursor });
+    });
+  }
+  return merged;
+}
+
+const PRS_PER_FILES_QUERY = 10;
+
+/**
+ * The files each PR added or changed (deletions left out), set on the PR,
+ * ten PRs to a GraphQL request and 100 files to a page. A PR that cannot be
+ * read keeps no files, so the next pass reads it again.
+ */
+async function readPrFiles(prs) {
+  const files = new Map(prs.map((pr) => [pr, []]));
+  const pending = prs.map((pr) => ({ pr, cursor: null }));
+  const failed = new Set();
+  while (pending.length) {
+    const batch = pending.splice(0, PRS_PER_FILES_QUERY);
+    const fields = batch.map(
+      ({ pr, cursor }, i) => `p${i}: repository(owner: "${GITHUB_ORG}", name: ${JSON.stringify(pr.repo)}) {
+        pullRequest(number: ${pr.number}) {
+          files(first: 100${cursor ? `, after: ${JSON.stringify(cursor)}` : ""}) {
+            pageInfo { hasNextPage endCursor }
+            nodes { path changeType }
+          }
+        }
+      }`,
+    );
+    let data;
+    try {
+      data = await graphql(`query { ${fields.join("\n")} }`);
+    } catch (error) {
+      console.warn(`files of ${batch.length} merged PRs: ${error.message}`);
+      for (const { pr } of batch) failed.add(pr);
+      continue;
+    }
+    batch.forEach(({ pr }, i) => {
+      const connection = data[`p${i}`]?.pullRequest?.files;
+      if (!connection) {
+        failed.add(pr);
+        return;
+      }
+      for (const node of connection.nodes) if (node.changeType !== "DELETED") files.get(pr).push(node.path);
+      if (connection.pageInfo.hasNextPage) pending.push({ pr, cursor: connection.pageInfo.endCursor });
+    });
+  }
+  for (const [pr, list] of files) if (!failed.has(pr)) pr.files = list;
+  return prs.filter((pr) => pr.files !== undefined).length;
 }
 
 /** Download an Actions artifact zip to a temp dir; returns [dir, zipPath]. */
@@ -553,7 +942,7 @@ async function jobsDetail(runId) {
     `repos/${GITHUB_ORG}/${ENCODE_REPO}/actions/runs/${runId}/jobs?per_page=50`,
   );
   for (const job of body.jobs ?? []) {
-    if (job.conclusion !== "failure") continue;
+    if (job.conclusion !== "failure" || DISPATCH_RECORD_JOB_RE.test(job.name)) continue;
     const step = (job.steps ?? []).find((s) => s.conclusion === "failure");
     return {
       source: "jobs",
@@ -577,7 +966,7 @@ async function logError(runId) {
     const body = await githubJson(
       `repos/${GITHUB_ORG}/${ENCODE_REPO}/actions/runs/${runId}/jobs?per_page=50`,
     );
-    const job = (body.jobs ?? []).find((j) => j.conclusion === "failure");
+    const job = (body.jobs ?? []).find((j) => j.conclusion === "failure" && !DISPATCH_RECORD_JOB_RE.test(j.name));
     if (!job) return null;
     const res = await github(`repos/${GITHUB_ORG}/${ENCODE_REPO}/actions/jobs/${job.id}/logs`);
     return checkErrorFromLog(await res.text());
@@ -590,6 +979,23 @@ async function logError(runId) {
 }
 
 async function lookUpFailure(run, known) {
+  // A run its log explains, without its step: only the step needs reading.
+  if (known && needsStepRead(known) && !needsLogRead(known)) {
+    try {
+      const { failed_step } = await jobsDetail(run.id);
+      if (!failed_step) return null;
+      return {
+        source: "log",
+        citation: known.citation ?? null,
+        failed_step,
+        error: known.encoder_error ?? null,
+        rule: known.encoder_error_rule ?? null,
+      };
+    } catch (error) {
+      console.warn(`jobs for run ${run.id}: ${error.message}`);
+      return null;
+    }
+  }
   // A run already explained by its step alone only needs its log read.
   let detail = known && needsLogRead(known)
     ? {
@@ -614,7 +1020,18 @@ async function lookUpFailure(run, known) {
   }
   if (detail && !detail.error && !detail.rule) {
     const printed = await logError(run.id);
-    if (printed !== undefined) detail = { ...detail, source: "log", error: printed };
+    if (printed !== undefined) detail = { ...detail, source: "log", error: printed, rule: errorRule(printed) };
+    // A cause read before keeps until its log can be read again.
+    else if (known?.failure_source === "log") return null;
+  }
+  // The step that failed, from the jobs API, when the diagnostics bundle did not name it.
+  if (detail && !detail.failed_step) {
+    try {
+      const { failed_step } = await jobsDetail(run.id);
+      if (failed_step) detail = { ...detail, failed_step };
+    } catch (error) {
+      console.warn(`jobs for run ${run.id}: ${error.message}`);
+    }
   }
   return detail;
 }
@@ -754,12 +1171,56 @@ const RUN_COLUMNS = ["dispatched_by", ...RUN_CARRIED];
 // Added by the 2026-10-02 versions migration.
 const VERSION_COLUMNS = VERSION_CARRIED;
 
+// Added by the 2026-10-05 step-times migration.
+const TIME_COLUMNS = TIME_CARRIED;
+
+// Added by the 2026-10-05 first-tests migration.
+const FIRST_TESTS_COLUMNS = FIRST_TESTS_CARRIED;
+
+// Added by the 2026-10-06 tries migration: derived from encoder records each pass.
+const TRIES_COLUMNS = ["tries"];
+
+// Added by the 2026-10-07 loop-timing migration: derived from encoder records each pass.
+const LOOP_COLUMNS = ["encode_loop"];
+
+// Added by the 2026-10-14 side-branch migration.
+const SIDE_COLUMNS = [
+  "pr_via_number",
+  "pr_via_url",
+  "pr_via_state",
+  "pr_via_merged_at",
+  "pr_via_merge_commit",
+  "tests_first_run_url",
+];
+
+// Added by the 2026-11-11 PR-gate migration: what stands between a PR and
+// its merge, read from GitHub each pass, and whether the run asked for a PR.
+const GATE_COLUMNS = [
+  "pr_head_sha",
+  "pr_merge_state",
+  "pr_commit_count",
+  "pr_checks_started_at",
+  "pr_checks_finished_at",
+  "pr_approved_at",
+  "pr_approval_on_head",
+  "pr_approvals_dismissed",
+  ...GATE_CARRIED,
+];
+
 async function upsert(rows) {
   // Each migration's columns are written only once that migration is applied.
   for (const [name, group] of [
     ["stage", STAGE_COLUMNS],
     ["run detail", RUN_COLUMNS],
     ["version", VERSION_COLUMNS],
+    ["step time", TIME_COLUMNS],
+    ["first tests", FIRST_TESTS_COLUMNS],
+    ["tries", TRIES_COLUMNS],
+    ["loop timing", LOOP_COLUMNS],
+    ["side branch", SIDE_COLUMNS],
+    ["PR gate", GATE_COLUMNS],
+    ["dispatch record", DISPATCH_CARRIED],
+    ["encode exit", EXIT_CARRIED],
   ]) {
     if (await columnsExist(group)) continue;
     console.log(`${name} columns not written yet (migration not applied)`);
@@ -778,9 +1239,77 @@ async function upsert(rows) {
   }
 }
 
+const SYNC_PAGES_MAX = 10;
+
+function syncRepo() {
+  return process.env.GITHUB_REPOSITORY ?? `${GITHUB_ORG}/axiom-foundation.org`;
+}
+
+/** Successful index syncs started since `since`: when each read the default branches and finished. */
+async function readSyncRuns(since) {
+  if (!since) return [];
+  const runs = [];
+  try {
+    for (let page = 1; page <= SYNC_PAGES_MAX; page++) {
+      const body = await githubJson(
+        `repos/${syncRepo()}/actions/workflows/${SYNC_WORKFLOW}/runs?status=success&created=${encodeURIComponent(`>=${since}`)}&per_page=100&page=${page}`,
+      );
+      const listed = body.workflow_runs ?? [];
+      for (const run of listed) runs.push({ created_at: run.created_at, updated_at: run.updated_at });
+      if (listed.length < 100) break;
+    }
+  } catch (error) {
+    console.warn(`sync runs: ${error.message}`);
+    return null;
+  }
+  return runs;
+}
+
+/** Per merge commit, each validate shard's first decisive run there: when it started and finished, and how. */
+async function readMergeValidation(lookups) {
+  const results = new Map();
+  const queue = [...lookups];
+  await Promise.all(
+    Array.from({ length: LOOKUP_CONCURRENCY }, async () => {
+      for (let item = queue.shift(); item; item = queue.shift()) {
+        const shards = new Map();
+        try {
+          for (let page = 1; page <= 3; page++) {
+            const body = await githubJson(
+              `repos/${GITHUB_ORG}/${item.repo}/commits/${item.commit}/check-runs?filter=all&per_page=100&page=${page}`,
+            );
+            const checks = body.check_runs ?? [];
+            // Every attempt, so a re-run does not hide when the first one finished.
+            for (const check of checks) {
+              const match = check.name.match(VALIDATE_JOB_RE);
+              if (!match || !check.completed_at) continue;
+              if (check.conclusion !== "success" && check.conclusion !== "failure") continue;
+              const shard = match[1] ?? "";
+              const known = shards.get(shard);
+              if (!known || check.completed_at < known.completedAt) {
+                shards.set(shard, {
+                  startedAt: check.started_at ?? null,
+                  completedAt: check.completed_at,
+                  conclusion: check.conclusion,
+                  url: check.html_url ?? null,
+                });
+              }
+            }
+            if (checks.length < 100) break;
+          }
+          results.set(mergeValidationKey(item.repo, item.commit), shards);
+        } catch (error) {
+          console.warn(`checks at ${item.repo}@${item.commit}: ${error.message}`);
+        }
+      }
+    }),
+  );
+  return results;
+}
+
 async function dispatchSyncIfNeeded(oldestMerge) {
   if (!oldestMerge) return;
-  const repo = process.env.GITHUB_REPOSITORY ?? `${GITHUB_ORG}/axiom-foundation.org`;
+  const repo = syncRepo();
   const body = await githubJson(
     `repos/${repo}/actions/workflows/${SYNC_WORKFLOW}/runs?per_page=5`,
   );
@@ -803,61 +1332,185 @@ async function dispatchSyncIfNeeded(oldestMerge) {
 
 async function main() {
   const nowMs = Date.now();
+  // Resolve outside the report-availability catch below: auth, rate-limit and
+  // transport failures must stop the run before it can publish any rows.
+  const oracleRef = oracleRefreshDue(nowMs)
+    ? await resolveOracleDataRef({
+        headers: githubHeaders,
+        fetch: (url, init) => {
+          requestCounts.rest += 1;
+          return fetch(url, init);
+        },
+      })
+    : undefined;
   const runs = await listDispatchRuns();
   if (runs.length === 0) throw new Error("no dispatch runs listed");
   const earliest = runs.map((run) => run.created_at).sort()[0];
   const since = new Date(Date.parse(earliest) - 86_400_000).toISOString();
   console.log(`${runs.length} dispatch runs since ${earliest}`);
 
-  const [encoderRuns, previous, mirror, prs, compile] = await Promise.all([
+  const [encoderRuns, liveRuns, previous, mirror, prs, compile] = await Promise.all([
     readEncoderRuns(since),
+    readLiveRuns(since),
     readPrevious(),
     readMirror(),
     listManifestPrs(since),
     readCompileSweep(),
   ]);
   console.log(
-    `${encoderRuns.length} encoder records, ${prs.length} manifest PRs, ${mirror.length} index rows, ` +
+    `${encoderRuns.length} encoder records, ${liveRuns?.length ?? "no"} live rows that name a run, ${prs.length} manifest PRs, ${mirror.length} index rows, ` +
       `compile sweep ${compile ? compile.generated_at : "unavailable"}, ${previous.size} previous rows`,
   );
 
+  // A merge into a side branch reaches main once that branch's own PR merges.
+  // Only once the columns that record it exist: without them /ops could not
+  // tell such a row from one merged off main.
+  const sideTracked = dryRun || (await columnsExist(SIDE_COLUMNS));
+  if (sideTracked) {
+    const branchLookups = sideBranchLookups(prs);
+    const branchPrs = await readBranchPrs(branchLookups);
+    let carried = 0;
+    for (const pr of prs) {
+      const listed = branchPrs.get(`${pr.repo}:${pr.baseRefName}`);
+      pr.via = listed ? viaPrFor(pr, listed) : null;
+      if (pr.via?.state === "MERGED") carried += 1;
+    }
+    console.log(`read PRs of ${branchPrs.size} of ${branchLookups.length} side branches, ${carried} merges carried to main`);
+  }
+
+  // Every other merge into a rulespec-* default branch: a row per module it
+  // added or changed. Only new PRs' files are read; stored ones are carried.
+  const outsideSince = outsideListingSince(previous);
+  let mergedPrs = [];
+  try {
+    mergedPrs = await listMergedPrs(outsideSince);
+  } catch (error) {
+    console.warn(`merged PRs since ${outsideSince}: ${error.message} (stored outside rows carried as they are)`);
+  }
+  const fileLookups = outsideFileLookups(mergedPrs, previous, prs);
+  const filesRead = await readPrFiles(fileLookups);
+  // A closed PR whose module a merge train carried to main counts as merged
+  // there, through that train: recorded in the side-branch columns.
+  if (sideTracked) {
+    // A new link needs the train's whole file list (the signed manifests
+    // too): read the files of trains known only from their stored rows.
+    const carrierLookups = carrierFileLookups(prs, mergedPrs, previous);
+    const carriersRead = await readPrFiles(carrierLookups);
+    if (carrierLookups.length) {
+      console.log(`files read for ${carriersRead} of ${carrierLookups.length} PRs that may have carried a closed signed PR`);
+    }
+    const carriers = carrierIndex(mergedPrs, previous, carrierLookups);
+    let trains = 0;
+    for (const pr of prs) {
+      const carrier = carrierPrFor(pr, carriers);
+      if (!carrier) continue;
+      pr.via = carrier;
+      trains += 1;
+    }
+    console.log(`${trains} closed PRs carried to main by another PR (merge trains)`);
+  }
+  let outside = outsideModules(mergedPrs, previous, prs, mirror);
+  // A module whose one grounding citation is not its own path takes it only
+  // when the module declares it as its singular source: read those YAMLs.
+  const sourceRows = moduleSourceLookups(outside, mirror);
+  if (sourceRows.length) {
+    const read = await readModuleSources(sourceRows);
+    console.log(`read the declared source of ${read} of ${sourceRows.length} modules merged outside the pipeline`);
+    outside = outsideModules(mergedPrs, previous, prs, mirror);
+  }
+  const outsidePrs = outside.map((module) => module.pr);
+  const from = (kind) => outside.filter((module) => module.citationFrom === kind).length;
+  console.log(
+    `${mergedPrs.length} PRs merged since ${outsideSince}, files read for ${filesRead} of ${fileLookups.length}; ` +
+      `${outside.length} modules merged outside the pipeline in ${new Set(outsidePrs.map((pr) => `${pr.repo}#${pr.number}`)).size} PRs ` +
+      `(citation from the index ${from("index")}, an earlier pass ${from("stored")}, the path ${from("path")})`,
+  );
+
+  // Validation on main matters only for merges the index can hold: an
+  // outside merge in a repo kept off the index never reaches its tests.
+  const indexedRepos = new Set(mirror.map((row) => row.repo));
   const mergedRepos = [
-    ...new Set(prs.filter((pr) => pr.state === "MERGED").map((pr) => pr.repo)),
+    ...new Set([
+      ...prs.filter((pr) => pr.state === "MERGED").map((pr) => pr.repo),
+      ...outsidePrs.map((pr) => pr.repo).filter((repo) => indexedRepos.has(repo)),
+    ]),
   ].sort();
-  const [validation, waivers] = await Promise.all([
-    readValidation(mergedRepos),
+  const defaultBranches = new Map([...prs, ...outsidePrs].filter((pr) => pr.defaultBranch).map((pr) => [pr.repo, pr.defaultBranch]));
+  const [validation, waivers, oraclePending, stepCheckIds] = await Promise.all([
+    readValidation(mergedRepos, defaultBranches),
     readWaivers(mergedRepos),
+    readOraclePending(mergedRepos),
+    readStepChecks(),
   ]);
-  const oracle = oracleRefreshDue(nowMs)
-    ? await readOracleVerdicts().catch((error) => {
+  console.log(`check registry: ${stepCheckIds.size} step checks`);
+  console.log(
+    `oracle pending ledgers: ${[...oraclePending.values()].reduce((sum, set) => sum + set.size, 0)} module paths in ${oraclePending.size} of ${mergedRepos.length} repos`,
+  );
+  const oracle = oracleRef
+    ? await readOracleVerdicts(oracleRef).catch((error) => {
         console.warn(`oracle reports unavailable: ${error.message}`);
         return undefined;
       })
     : undefined;
+  const merges = [...prs, ...outsidePrs];
   const contains = await resolveContainment(
-    containmentQueries(prs, mirror, validation, oracle),
+    containmentQueries(merges, mirror, validation, oracle, previous),
   );
   console.log(
     `validation read for ${mergedRepos.length} repos, ${contains.size} merge ancestry checks`,
   );
 
-  const lookups = failureLookups(runs, encoderRuns, previous, nowMs, lookupLimit);
-  const failureDetails = await lookUpFailures(lookups, previous);
-  console.log(`looked up ${failureDetails.size} of ${lookups.length} unexplained failures`);
-  const detailRuns = runDetailLookups(runs, previous, runDetailLimit);
+  // A dry run times every step it reads; a pass writes them once the migration is in.
+  const timesTracked = dryRun || (await columnsExist(TIME_COLUMNS));
+  const prRequestTracked = dryRun || (await columnsExist(GATE_CARRIED));
+  const detailRuns = runDetailLookups(runs, previous, runDetailLimit, { steps: timesTracked, prRequest: prRequestTracked });
   const runDetails = await lookUpRunDetails(detailRuns);
   console.log(`read jobs for ${runDetails.size} of ${detailRuns.length} runs`);
+  // After the jobs: whether a run reached its encode step decides which encoder record is its.
+  const lookups = failureLookups(runs, encoderRuns, previous, nowMs, lookupLimit, runDetails);
+  const failureDetails = await lookUpFailures(lookups, previous);
+  console.log(`looked up ${failureDetails.size} of ${lookups.length} unexplained failures`);
   const shas = versionLookups(runs, previous);
   const encoderVersions = await readEncoderVersions(shas);
   console.log(`read encoder versions for ${encoderVersions.size} of ${shas.length} new commits`);
   const errorJobs = checkErrorLookups(prs, previous, checkErrorLimit);
   const checkErrors = await readCheckErrors(errorJobs);
   console.log(`read ${checkErrors.size} of ${errorJobs.length} failing PR check logs`);
+  const syncSince = timesTracked ? syncWindowStart(merges, previous, nowMs) : null;
+  const syncRuns = timesTracked ? await readSyncRuns(syncSince) : null;
+  // A listing cut at its page limit reaches back only to its oldest run: a merge before that is not covered.
+  const syncCovered =
+    syncRuns && syncRuns.length >= SYNC_PAGES_MAX * 100
+      ? syncRuns.reduce((oldest, run) => (run.created_at < oldest ? run.created_at : oldest), syncRuns[0].created_at)
+      : syncSince;
+  const firstTestsTracked = dryRun || (await columnsExist(FIRST_TESTS_COLUMNS));
+  // Dispatches' merges first; merges outside the pipeline (in repos the index
+  // holds, the only ones that reach their tests) take what is left of the limit.
+  const lookupOptions = { detail: firstTestsTracked, url: sideTracked };
+  const dispatchMergeLookups = timesTracked ? mergeValidationLookups(prs, previous, mergeTestLimit, lookupOptions) : [];
+  const dispatchMergeKeys = new Set(dispatchMergeLookups.map((lookup) => mergeValidationKey(lookup.repo, lookup.commit)));
+  const mergeLookups = [
+    ...dispatchMergeLookups,
+    ...(timesTracked
+      ? mergeValidationLookups(
+          outsidePrs.filter((pr) => indexedRepos.has(pr.repo)),
+          previous,
+          mergeTestLimit - dispatchMergeLookups.length,
+          lookupOptions,
+        ).filter((lookup) => !dispatchMergeKeys.has(mergeValidationKey(lookup.repo, lookup.commit)))
+      : []),
+  ];
+  const mergeValidation = await readMergeValidation(mergeLookups);
+  console.log(
+    `read ${syncRuns?.length ?? 0} index syncs since ${syncSince ?? "-"}, ` +
+      `validation at ${mergeValidation.size} of ${mergeLookups.length} merge commits`,
+  );
 
   const attempts = buildAttempts({
     runs,
     prs,
     encoderRuns,
+    liveRuns: liveRuns ?? undefined,
     mirror,
     compile,
     failureDetails,
@@ -867,22 +1520,64 @@ async function main() {
     validation,
     waivers,
     oracle,
+    oraclePending,
+    stepChecks: stepCheckIds,
     runDetails,
     encoderVersions,
     checkErrors,
+    syncRuns: syncRuns ?? undefined,
+    syncSince: syncCovered,
+    mergeValidation,
+    outside,
+    onDependents: (matches) => {
+      const count = (test) => matches.filter(test).length;
+      console.log(
+        `${matches.length} modules encoded inside another citation's run: host by encode window ${count((m) => m.by === "window")}, ` +
+          `by clock slack ${count((m) => m.by === "slack")}, by run stamp ${count((m) => m.by === "stamp")}; ` +
+          `${count((m) => m.ambiguous)} chosen among several runs`,
+      );
+    },
   });
 
   if (dryRun) {
     writeFileSync(outPath, JSON.stringify(attempts, null, 1));
     console.log(`wrote ${attempts.length} attempts to ${outPath}`);
+    const stale = staleIds(previous, attempts);
+    if (stale.length) console.log(`a pass would remove ${stale.length} stale outside or dependent rows`);
+    logRequests();
     return;
   }
   await upsert(attempts);
   console.log(`upserted ${attempts.length} attempts`);
+  await removeStale(previous, attempts);
   await dispatchSyncIfNeeded(oldestUnsyncedMerge(attempts, nowMs));
+  logRequests();
 }
 
-main().catch((error) => {
+function logRequests() {
+  console.log(`GitHub API requests this pass: ${requestCounts.rest} REST, ${requestCounts.graphql} GraphQL`);
+}
+
+/**
+ * Remove the outside and dependent rows this pass no longer produces: a PR a
+ * dispatch now stands for, a record that turned out to be a run's own. Both
+ * kinds are rebuilt (or carried) whole each pass; dispatch rows are never removed.
+ */
+function staleIds(previous, attempts) {
+  const kept = new Set(attempts.map((attempt) => attempt.id));
+  return [...previous.keys()].filter((id) => attemptSource({ id }) !== "dispatch" && !kept.has(id));
+}
+
+async function removeStale(previous, attempts) {
+  const stale = staleIds(previous, attempts);
+  for (let i = 0; i < stale.length; i += 100) {
+    const { error } = await supabase.from("pipeline_attempts").delete().in("id", stale.slice(i, i + 100));
+    if (error) throw new Error(`delete stale pipeline_attempts: ${error.message}`);
+  }
+  if (stale.length) console.log(`removed ${stale.length} stale outside or dependent rows`);
+}
+
+await main().catch((error) => {
   console.error(error);
   process.exit(1);
 });

@@ -1,8 +1,29 @@
 import { describe, it, expect } from "vitest";
-import { buildRunRequestBody, mergeRunBatches, scenarioKey, traceRootIds } from "./run-request";
+import { buildRunRequestBody, mergeRunBatches, runValueMaps, scenarioKey, traceRootIds, classifyRunRefusal } from "./run-request";
 import type { ProgramGraph, RuleNode } from "./types";
 
 describe("buildRunRequestBody", () => {
+  it("compose mode: per-request instances travel whole, an empty kind included", () => {
+    const body = buildRunRequestBody(
+      "us:statutes/26/22",
+      null,
+      { adjusted_gross_income: 8500 },
+      ["elderly_disabled_credit"],
+      {},
+      { "us:statutes/26/22#section_22_payment_of_tax_unit": ["payment_1"] },
+      { Payment: { payment_1: { payment_amount: 1000 } } },
+    );
+    expect(body).toEqual({
+      root: "us:statutes/26/22",
+      facts: { adjusted_gross_income: 8500 },
+      relations: { "us:statutes/26/22#section_22_payment_of_tax_unit": ["payment_1"] },
+      instances: { Payment: { payment_1: { payment_amount: 1000 } } },
+      variables: ["elderly_disabled_credit"],
+    });
+    expect(buildRunRequestBody("us:statutes/26/22", null, {}, [], undefined, {}, { Payment: {} })).toMatchObject({ instances: { Payment: {} } });
+    expect(buildRunRequestBody("us:statutes/26/22", null, {}, [], undefined, undefined, {})).not.toHaveProperty("instances");
+  });
+
   it("compose mode: typed values travel verbatim as facts on the root shape", () => {
     const body = buildRunRequestBody(
       "us-co:regulations/10-ccr-2506-1/4.410#some_rule",
@@ -50,6 +71,18 @@ describe("buildRunRequestBody", () => {
     });
   });
 
+  it("compose mode: explicit relation roles travel whole, empty answers included", () => {
+    const roles = { "us:statutes/26/32#qualifying_child_of_tax_unit": ["person_2"], "us:statutes/26/151#senior_deduction_individual_of_tax_unit": [] };
+    expect(buildRunRequestBody("us:statutes/26/32#eitc", null, {}, ["eitc"], {}, roles)).toEqual({
+      root: "us:statutes/26/32",
+      facts: {},
+      relations: roles,
+      variables: ["eitc"],
+    });
+    // Program coordinates never carry roles.
+    expect(buildRunRequestBody(null, { jurisdiction: "us", programId: "fiit" }, {}, [], {}, roles)).not.toHaveProperty("relations");
+  });
+
   it("program mode keeps coordinates and values", () => {
     const body = buildRunRequestBody(
       null,
@@ -66,7 +99,35 @@ describe("buildRunRequestBody", () => {
   });
 });
 
+describe("buildRunRequestBody period", () => {
+  it("sends the month a composed run computes", () => {
+    expect(
+      buildRunRequestBody("us:statutes/42/1396a/xx", null, { age: 30 }, ["out"], undefined, undefined, undefined, "2027-01"),
+    ).toEqual({ root: "us:statutes/42/1396a/xx", facts: { age: 30 }, period: "2027-01", variables: ["out"] });
+  });
+
+  it("leaves the period out when none is set, so the runtime picks its default", () => {
+    expect(buildRunRequestBody("us:statutes/42/1396a/xx", null, {}, [], undefined, undefined, undefined, null)).toEqual({
+      root: "us:statutes/42/1396a/xx",
+      facts: {},
+      variables: [],
+    });
+  });
+
+  it("keeps package programs on their own coordinates", () => {
+    expect(
+      buildRunRequestBody(null, { jurisdiction: "us-co", programId: "snap" }, {}, [], undefined, undefined, undefined, "2027-01"),
+    ).not.toHaveProperty("period");
+  });
+});
+
 describe("scenarioKey (explicit runs only — edits mark staleness)", () => {
+  it("treats a different month as a different run, and no month as before", () => {
+    expect(scenarioKey({ a: 1 }, "2027-01")).not.toBe(scenarioKey({ a: 1 }, "2027-02"));
+    expect(scenarioKey({ a: 1 }, "2027-01")).not.toBe(scenarioKey({ a: 1 }));
+    expect(scenarioKey({ a: 1 }, null)).toBe(scenarioKey({ a: 1 }));
+  });
+
   it("ignores insertion order, catches value and key changes", () => {
     expect(
       scenarioKey({ household_size: 2, member_age: 40 }),
@@ -136,5 +197,57 @@ describe("mergeRunBatches", () => {
       ["snap_asset_limit", 3000],
     ]);
     expect(merged.provenance).toBeNull();
+  });
+
+  it("keeps output certificates with the batch that supplied each merged value", () => {
+    const certificate = (variable: string, file: string) => ({
+      variable, legal_id: `${file}#${variable}`, certificate_id: file, claim: "computed",
+    });
+    const primary = {
+      outputs: { shared: false, bare_primary: false }, trace: [],
+      provenance: { certificates: [certificate("shared", "primary"), certificate("bare_extra", "primary")] },
+    };
+    const extra = {
+      outputs: { shared: true, bare_primary: true, bare_extra: true, certified_extra: true }, trace: [],
+      provenance: { certificates: [certificate("shared", "extra"), certificate("bare_primary", "extra"), certificate("certified_extra", "extra")] },
+    };
+    const merged = mergeRunBatches(primary, extra);
+    expect(merged.outputs).toEqual({ shared: false, bare_primary: false, bare_extra: true, certified_extra: true });
+    expect(merged.provenance?.certificates).toEqual([certificate("shared", "primary"), certificate("certified_extra", "extra")]);
+  });
+});
+
+describe("classifyRunRefusal", () => {
+  it("keeps Run for refusals the user can fix by editing the household or roles", () => {
+    for (const code of ["invalid_household", "relation_roles_required", "unknown_member", "unknown_relation"]) {
+      expect(classifyRunRefusal(code)).toBe("user_fixable");
+    }
+  });
+  it("retries runtime errors through chunk probing and blocks scope-level refusals", () => {
+    expect(classifyRunRefusal("runtime_error")).toBe("retry");
+    for (const code of ["compile_failed", "closure_incomplete", "relationships_unsupported", "uncertified_node", undefined]) {
+      expect(classifyRunRefusal(code)).toBe("scope_blocked");
+    }
+  });
+});
+
+describe("runValueMaps", () => {
+  it("keeps every instance's value when a rule has several, and never lets a null output erase them", () => {
+    const { valueByFragment, valueByLegalId } = runValueMaps({
+      outputs: { excluded_amount: null, unit_exclusion: 1400, single: null, missing: null },
+      trace: [
+        { variable: "excluded_amount", value: null, instances: [{ entity_id: "payment:1:1", value: 1000 }, { entity_id: "payment:1:2", value: 400 }] },
+        { variable: "us:x#applies", value: null, instances: [{ entity_id: "payment:1:1", value: true }, { entity_id: "payment:1:2", value: false }] },
+        { variable: "single", value: null, instances: [{ entity_id: "person:1:1", value: 7 }] },
+        { variable: "unit_exclusion", value: 1400 },
+      ],
+    });
+    expect(valueByFragment.get("excluded_amount")).toBe("1000 · 400");
+    expect(valueByLegalId.get("us:x#applies")).toBe("✓ · ✗");
+    expect(valueByFragment.get("single")).toBe(7);
+    expect(valueByFragment.get("unit_exclusion")).toBe(1400);
+    // An output nothing traced keeps its null: "no value", not a guess.
+    expect(valueByFragment.has("missing")).toBe(true);
+    expect(valueByFragment.get("missing")).toBeNull();
   });
 });

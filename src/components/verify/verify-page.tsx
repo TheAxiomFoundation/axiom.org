@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AsOf } from "@/components/as-of";
 import {
   closureMeaning,
   closurePredicate,
@@ -54,31 +55,21 @@ export function VerifyPage() {
             Verification
           </p>
           <h1 className="heading-page normal-case mb-6">
-            Don&rsquo;t trust it. Check it.
+            Run the checks behind our claims
           </h1>
           <p className="font-body text-xl text-[var(--color-ink-secondary)] leading-relaxed mb-4">
-            Every claim on this site carries a label, and the label is a
-            statement about evidence rather than about confidence. This page
-            lists what each label means, the command that tests it, and what
-            the test does not cover.
+            Download our releases, recompute their hashes, recheck the
+            calculator comparisons, and see what each check leaves out.
           </p>
           <p className="font-body text-[1rem] text-[var(--color-ink-muted)] leading-relaxed mb-6">
             {launchScopeNote}
           </p>
-          <p className="font-serif italic text-lg text-[var(--color-ink)] leading-relaxed">
-            A claim we cannot check is a claim we do not make.
-          </p>
         </header>
 
         <section className="mb-24">
-          <h2 className="heading-section normal-case mb-3">
+          <h2 className="heading-section normal-case mb-8">
             What the labels mean
           </h2>
-          <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] max-w-[780px] leading-relaxed mb-8">
-            The same standard we apply to encoded law, applied to our own
-            surfaces. A label is not a measure of how much work went into
-            something.
-          </p>
           <dl className="grid gap-4 md:grid-cols-2">
             {tierOrder.map((tier) => (
               <div
@@ -142,6 +133,7 @@ export function VerifyPage() {
                     </p>
                   </div>
                 </div>
+                <AsOf>{s.asOf}</AsOf>
               </article>
             ))}
           </div>
@@ -149,12 +141,12 @@ export function VerifyPage() {
 
         <section className="mb-24">
           <h2 className="heading-section normal-case mb-3">
-            US checks against independent evidence
+            US checks against other calculators and USDA data
           </h2>
           <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] max-w-[820px] leading-relaxed mb-4">
             We do not publish a match rate. A rate counts a difference we have
             traced to a bug in the other engine the same as one we cannot
-            account for, and those are not the same thing.
+            account for.
           </p>
           <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] max-w-[820px] leading-relaxed mb-4">
             Instead, every disagreement is classified, with evidence, and the
@@ -163,8 +155,10 @@ export function VerifyPage() {
           </p>
           <p className="font-body text-[0.9rem] text-[var(--color-ink-muted)] max-w-[820px] leading-relaxed mb-8">
             The conformance predicate applies to calculator comparisons. The
-            administrative replay is a separate reality check against reviewed,
-            real cases.
+            administrative replay separately checks our benefit arithmetic
+            against reviewed, real cases; it does not test eligibility. Max
+            Ghenis is CEO of both Axiom and PolicyEngine, the reference
+            calculator below.
           </p>
 
           <pre className="font-mono text-[0.8rem] leading-6 text-[var(--color-code-text)] bg-[var(--color-code-bg)] border border-[var(--color-rule)] rounded-md p-4 overflow-x-auto mb-10">
@@ -174,7 +168,7 @@ export function VerifyPage() {
           <div className="overflow-x-auto rounded-md border border-[var(--color-rule)] mb-6">
             <table className="w-full border-collapse min-w-[920px]">
               <caption className="sr-only">
-                US checks against independent evidence
+                US checks against other calculators and USDA data
               </caption>
               <thead>
                 <tr className="bg-[var(--color-paper-elevated)]">
@@ -216,6 +210,7 @@ export function VerifyPage() {
                     </td>
                     <td className="px-5 py-4 font-body text-[0.88rem] text-[var(--color-ink-secondary)] leading-relaxed align-top">
                       {row.result}
+                      <AsOf>{row.asOf}</AsOf>
                     </td>
                     <td className="px-5 py-4 font-body text-[0.82rem] align-top">
                       {row.href.startsWith("http") ? (
@@ -237,12 +232,10 @@ export function VerifyPage() {
           </div>
 
           <div className="rounded-md border border-[var(--color-rule)] bg-[var(--color-paper-elevated)] p-8 my-8">
-            <p className="font-mono text-[0.68rem] uppercase tracking-[0.14em] text-[var(--color-accent)] mb-3">
-              Released golden household
-            </p>
             <h3 className="font-body text-2xl text-[var(--color-ink)] mb-3">
-              {goldenHousehold.releasedPair}
+              Released golden household
             </h3>
+            <AsOf>{goldenHousehold.asOf}</AsOf>
             <p className="font-body text-[0.95rem] text-[var(--color-ink-secondary)] leading-relaxed mb-6">
               {goldenHousehold.reproducibility}
             </p>
@@ -265,19 +258,20 @@ export function VerifyPage() {
 
             <p className="font-mono text-[0.8rem] text-[var(--color-ink-secondary)] leading-relaxed mt-8 pt-6 border-t border-[var(--color-rule)]">
               Certificate — {goldenHousehold.certificate}
+              <AsOf>{goldenHousehold.ledgerAsOf}</AsOf>
             </p>
           </div>
 
           <h3 className="font-body text-xl text-[var(--color-ink)] mb-4">
-            What stops a classification from being an excuse
+            How we check classifications and coverage
           </h3>
           <ul className="flex flex-col gap-3 max-w-[860px]">
             {enforcement.map((rule) => (
               <li
-                key={rule}
+                key={typeof rule === "string" ? rule : rule.detail}
                 className="font-body text-[0.9rem] text-[var(--color-ink-secondary)] leading-relaxed pl-5 border-l-2 border-[var(--color-rule)]"
               >
-                {rule}
+                {typeof rule === "string" ? rule : <>{rule.detail}<AsOf>{rule.asOf}</AsOf></>}
               </li>
             ))}
           </ul>
@@ -294,6 +288,7 @@ export function VerifyPage() {
             Colorado SNAP declares three legal roots. Each root keeps its own
             ledger so encoded law, justified exclusions, and published debt
             remain distinguishable.
+            <AsOf>{closureMeaning.asOf}</AsOf>
           </p>
 
           <pre className="font-mono text-[0.8rem] leading-6 text-[var(--color-code-text)] bg-[var(--color-code-bg)] border border-[var(--color-rule)] rounded-md p-4 overflow-x-auto mb-10">
@@ -370,9 +365,8 @@ export function VerifyPage() {
             What is broken right now
           </h2>
           <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] max-w-[780px] leading-relaxed mb-10">
-            Findings from our own checks, with the errors they produce. These
-            leave the page when the check passes, not when the wording
-            improves.
+            Our own checks produced these findings, and we remove an entry
+            when its check passes.
           </p>
 
           <div className="space-y-6">
@@ -392,6 +386,7 @@ export function VerifyPage() {
 
                 <p className="font-body text-[0.95rem] text-[var(--color-ink-secondary)] leading-relaxed mb-5">
                   {issue.detail}
+                  <AsOf>{issue.asOf}</AsOf>
                 </p>
 
                 {issue.evidence ? <Command>{issue.evidence}</Command> : null}

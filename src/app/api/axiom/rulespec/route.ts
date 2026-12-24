@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { supabaseEncodings } from "@/lib/supabase";
+import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 /** The exact published module, independent of the selected rule's law citation. */
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   const root = new URL(request.url).searchParams.get("root")?.split("#")[0] ?? "";
   const match = root.match(/^([a-z]{2}(?:-[a-z]{2,3})?):([\w./–-]{1,240})$/);
   if (!match || match[2].split("/").some(part => part === ".." || part === "." || !part)) {
@@ -25,3 +26,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "encoding_unavailable" }, { status: 503 });
   }
 }
+
+/** A browser opening this address on a failure gets the unavailable screen. */
+export const GET = withBrowserOutagePage(handleGet);

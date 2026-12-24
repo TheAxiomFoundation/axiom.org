@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { CAPACITY_HEARTBEAT_WINDOW_MS } from "@/lib/ingest-capacity";
+import { supabaseHeaders } from "@/lib/supabase-headers";
 import { clientKey, isRateLimited } from "./limiter";
 
 export const dynamic = "force-dynamic";
@@ -21,9 +23,19 @@ const RUN_STATUSES = new Set(["completed", "failed"]);
 const MAX_CITATION_LENGTH = 300;
 const MAX_FIELD_LENGTH = 120;
 const MAX_ATTEMPT = 1000;
-/** Hard ceiling on concurrently 'running' self-reported rows — keeps a
- *  spammer from flooding the board even under rotating client keys. */
+/** How a run ended, on finish: machine tokens, never free text. */
+const TOKEN_RE = /^[A-Za-z0-9_.:/-]+$/;
+const MAX_OUTCOME_STATUS_LENGTH = 64;
+const MAX_ERROR_RULE_LENGTH = 160;
+/** Admission limit for running self-reported rows across all client keys. */
 const MAX_PUBLIC_RUNNING_ROWS = 200;
+/** The margin protects a slot only if the PATCH reaches the table within
+ *  two minutes of the route reading the clock. We stop waiting after 20s,
+ *  but a write delayed longer than the margin in the network or database
+ *  can still renew a slot already counted free. Each such write can add one
+ *  row over the limit, just as two simultaneous starts can both count 199. */
+const HEARTBEAT_GRACE_MS = 2 * 60 * 1000;
+const HEARTBEAT_WRITE_TIMEOUT_MS = 20_000;
 
 interface IngestConfig {
   url: string;
@@ -39,8 +51,7 @@ function getIngestConfig(): IngestConfig | null {
 
 function restHeaders(config: IngestConfig): Record<string, string> {
   return {
-    apikey: config.key,
-    Authorization: `Bearer ${config.key}`,
+    ...supabaseHeaders(config.key),
     "Content-Type": "application/json",
     "Content-Profile": "encodings",
   };
@@ -53,10 +64,40 @@ function cleanText(value: unknown, maxLength: number): string | null {
   return trimmed;
 }
 
+function cleanToken(value: unknown, maxLength: number): string | null {
+  const text = cleanText(value, maxLength);
+  return text && TOKEN_RE.test(text) ? text : null;
+}
+
+/**
+ * How the encode ended: its outcome status (or aborted, exited,
+ * interrupted) and a typed rule (exception:<Class>, exit:<code>, a check
+ * id). Invalid values are dropped, like any other optional field.
+ */
+function cleanOutcome(body: Record<string, unknown>): Record<string, unknown> {
+  const data: Record<string, unknown> = {};
+  const outcome = cleanToken(body.outcome_status, MAX_OUTCOME_STATUS_LENGTH);
+  if (outcome) data.outcome_status = outcome;
+  const rule = cleanToken(body.error_rule, MAX_ERROR_RULE_LENGTH);
+  if (rule) data.error_rule = rule;
+  return data;
+}
+
 function cleanAttempt(value: unknown): number | null {
   if (typeof value !== "number" || !Number.isInteger(value)) return null;
   if (value < 1 || value > MAX_ATTEMPT) return null;
   return value;
+}
+
+function cleanRunState(body: Record<string, unknown>): Record<string, unknown> {
+  const data: Record<string, unknown> = {};
+  const phase = cleanText(body.phase, MAX_FIELD_LENGTH);
+  if (phase) data.phase = phase;
+  const attempt = cleanAttempt(body.attempt);
+  if (attempt !== null) data.attempt = attempt;
+  const model = cleanText(body.model, MAX_FIELD_LENGTH);
+  if (model) data.model = model;
+  return data;
 }
 
 /**
@@ -84,14 +125,16 @@ function sanitizeRunner(value: unknown): Record<string, unknown> {
   return clean;
 }
 
-async function countPublicRunningRows(config: IngestConfig): Promise<number> {
+/** Self-reported rows holding a slot at `nowMs`: running, and heard from
+ *  within the capacity window. */
+async function countPublicRunningRows(config: IngestConfig, nowMs: number): Promise<number> {
+  const since = new Date(nowMs - CAPACITY_HEARTBEAT_WINDOW_MS).toISOString();
   const response = await fetch(
-    `${config.url}/rest/v1/live_encoding_runs?select=id&status=eq.running&runner->>reported_via=eq.public_ingest`,
+    `${config.url}/rest/v1/live_encoding_runs?select=id&status=eq.running&runner->>reported_via=eq.public_ingest&last_heartbeat_at=gte.${encodeURIComponent(since)}`,
     {
       method: "HEAD",
       headers: {
-        apikey: config.key,
-        Authorization: `Bearer ${config.key}`,
+        ...supabaseHeaders(config.key),
         "Accept-Profile": "encodings",
         Prefer: "count=exact",
       },
@@ -104,23 +147,52 @@ async function countPublicRunningRows(config: IngestConfig): Promise<number> {
   return Number.isNaN(count) ? 0 : count;
 }
 
-/** Update an ingest-stamped row; resolves to false when nothing matched. */
+/** PostgREST's code for a column the table does not have (PGRST204), and Postgres's (42703). */
+const MISSING_COLUMN_CODES = new Set(["PGRST204", "42703"]);
+
+/** A refused write, with the error code of PostgREST's answer when it gave one. */
+class IngestWriteError extends Error {
+  constructor(
+    status: number,
+    readonly code: string | null
+  ) {
+    super(`Supabase returned ${status}`);
+  }
+}
+
+async function errorCode(response: Response): Promise<string | null> {
+  try {
+    const body = (await response.json()) as { code?: unknown } | null;
+    return typeof body?.code === "string" ? body.code : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Check the stored status and heartbeat time in the same PATCH as the renewal. */
 async function updateIngestRow(
   config: IngestConfig,
   id: string,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  heardSince?: string
 ): Promise<boolean> {
+  const heartbeatFilters = heardSince
+    ? "&status=eq.running" +
+      `&last_heartbeat_at=gte.${encodeURIComponent(heardSince)}` +
+      `&last_heartbeat_at=lte.${encodeURIComponent(String(data.last_heartbeat_at))}`
+    : "";
   const response = await fetch(
-    `${config.url}/rest/v1/live_encoding_runs?id=eq.${encodeURIComponent(id)}&runner->>reported_via=eq.public_ingest`,
+    `${config.url}/rest/v1/live_encoding_runs?id=eq.${encodeURIComponent(id)}&runner->>reported_via=eq.public_ingest${heartbeatFilters}`,
     {
       method: "PATCH",
+      signal: heardSince ? AbortSignal.timeout(HEARTBEAT_WRITE_TIMEOUT_MS) : undefined,
       headers: { ...restHeaders(config), Prefer: "return=representation" },
       body: JSON.stringify(data),
       cache: "no-store",
     }
   );
   if (!response.ok) {
-    throw new Error(`Supabase returned ${response.status}`);
+    throw new IngestWriteError(response.status, await errorCode(response));
   }
   const rows = (await response.json()) as unknown[];
   return rows.length > 0;
@@ -147,7 +219,8 @@ export async function POST(request: Request) {
   if (!LIVE_ID_RE.test(id)) {
     return NextResponse.json({ error: "invalid_id" }, { status: 400 });
   }
-  const now = new Date().toISOString();
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
 
   try {
     if (op === "start") {
@@ -155,7 +228,7 @@ export async function POST(request: Request) {
       if (!citation) {
         return NextResponse.json({ error: "invalid_citation" }, { status: 400 });
       }
-      if ((await countPublicRunningRows(config)) >= MAX_PUBLIC_RUNNING_ROWS) {
+      if ((await countPublicRunningRows(config, nowMs)) >= MAX_PUBLIC_RUNNING_ROWS) {
         return NextResponse.json({ error: "board_full" }, { status: 429 });
       }
       const row: Record<string, unknown> = {
@@ -189,14 +262,14 @@ export async function POST(request: Request) {
     }
 
     if (op === "heartbeat") {
-      const data: Record<string, unknown> = { last_heartbeat_at: now };
-      const phase = cleanText(body.phase, MAX_FIELD_LENGTH);
-      if (phase) data.phase = phase;
-      const attempt = cleanAttempt(body.attempt);
-      if (attempt !== null) data.attempt = attempt;
-      const model = cleanText(body.model, MAX_FIELD_LENGTH);
-      if (model) data.model = model;
-      const matched = await updateIngestRow(config, id, data);
+      const data = { last_heartbeat_at: now, ...cleanRunState(body) };
+      // A late heartbeat must not overwrite a finish or a newer heartbeat.
+      // Either case matches no row and returns 404. Encoders ignore a failed
+      // heartbeat. The lower bound also keeps lapsed runs from renewing.
+      const renewable = new Date(
+        nowMs - (CAPACITY_HEARTBEAT_WINDOW_MS - HEARTBEAT_GRACE_MS)
+      ).toISOString();
+      const matched = await updateIngestRow(config, id, data, renewable);
       if (!matched) {
         return NextResponse.json({ error: "unknown_run" }, { status: 404 });
       }
@@ -212,10 +285,23 @@ export async function POST(request: Request) {
         status,
         finished_at: now,
         last_heartbeat_at: now,
+        ...cleanRunState(body),
       };
       const runId = cleanText(body.run_id, MAX_FIELD_LENGTH);
       if (runId) data.run_id = runId;
-      const matched = await updateIngestRow(config, id, data);
+      const outcome = cleanOutcome(body);
+      let matched: boolean;
+      try {
+        matched = await updateIngestRow(config, id, { ...data, ...outcome });
+      } catch (error) {
+        // The table does not have the columns yet (outcome_status and
+        // error_rule arrive by migration): write the finish without them,
+        // so it is never lost. Any other refusal fails as before.
+        const missingColumn =
+          error instanceof IngestWriteError && error.code !== null && MISSING_COLUMN_CODES.has(error.code);
+        if (!missingColumn || Object.keys(outcome).length === 0) throw error;
+        matched = await updateIngestRow(config, id, data);
+      }
       if (!matched) {
         return NextResponse.json({ error: "unknown_run" }, { status: 404 });
       }
