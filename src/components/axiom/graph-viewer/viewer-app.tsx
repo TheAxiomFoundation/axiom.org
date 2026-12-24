@@ -2687,7 +2687,7 @@ export function GraphViewerApp({
           }}
           renderControl={(field, member) => <AnswerControl
             name={field.name}
-            value={ownValue(member ? memberScenario[member] : scenario, field.name) as number | boolean | undefined}
+            value={member ? memberScenario[member]?.[field.name] : scenario[field.name]}
             meta={inputMeta}
             selectClassName="scenario-field-select"
             inputClassName="scenario-field-input"
@@ -2890,8 +2890,9 @@ export function GraphViewerApp({
             selectedId={workspaceSelectedId ?? graph.rules[0]!.legalId}
             onSelect={(id) => {
               inspectNode(id);
-              // A long tie's canvas starts with 24 rules: add the one opened.
-              if (rulesTie && walkRuleById.has(id) && !inScopeIds.has(id)) setSelectedOutputs([id, ...selectedOutputs]);
+              // A long tie's canvas starts with 24 rules: add the one that
+              // holds the node opened.
+              if (rulesTie && !inScopeIds.has(id)) setSelectedOutputs([...new Set([leadRuleFor(graph, id), ...selectedOutputs])]);
             }}
             view={workspaceView}
             onViewChange={(view) => {
