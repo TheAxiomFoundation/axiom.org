@@ -924,6 +924,7 @@ describe("rulespecSourceCitationPath", () => {
     "us-la/statute/47:297.4",
     "us/statute/42/1396u\u20131",
     "us-nj/statute/54:4-8.40",
+    "us-ak/regulation/aac/title-7/chapter-45/7 AAC 45.280",
   ])("reads %s whole, as a scalar, quoted, and as a list's first item", async (path) => {
     for (const yaml of [
       `corpus_citation_path: ${path}\n`,
@@ -953,6 +954,19 @@ describe("rulespecSourceCitationPath", () => {
     expect(await read(yaml("\n    corpus_citation_paths:\n      - us-la/statute/47:297.4"))).toBe("us-la/statute/47:297.4");
     // With no source of its own, the first law the file names still stands.
     expect(await read(yaml(" {}"))).toBe("us-la/statute/47:32");
+  });
+
+  it.each([
+    "us-ks/statute/2026/79-32-109/block-1",
+    "us-nj/statute/54a:3-1",
+    "us-ak/regulation/aac/title-7/chapter-45/7 AAC 45.280",
+  ])("keeps %s, which the file names first, over the first item of its list", async (path) => {
+    const rules = [path, "us/statute/26/63"].map((cited, i) =>
+      `  - name: made_up_${i}\n    kind: derived\n    metadata:\n      proof:\n        atoms:\n          - kind: amount\n            source:\n              corpus_citation_path: ${cited}\n`
+    );
+    const raw_yaml = `module:\n  source_verification:\n    corpus_citation_paths:\n      - us/statute/26/63\n      - ${path}\nrules:\n${rules.join("")}`;
+    encodingsFromMock.mockImplementation(() => chain({ data: [{ raw_yaml }], error: null }));
+    expect(await rulespecSourceCitationPath("us-ks", ["policy", "income_tax", "made-up"])).toBe(path);
   });
 
   it("opens a subsection of a file whose address has a colon on its section (#482)", async () => {
