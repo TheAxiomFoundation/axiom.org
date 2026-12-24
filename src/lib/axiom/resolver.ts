@@ -89,7 +89,9 @@ export function citationPathPrefixes(path: string): string[] {
  * string. An en dash encodes as nine bytes (``%E2%80%93``), so without a
  * cap a path of many hyphens would multiply the query's length and could
  * fail where the typed query alone succeeds. A real citation adds a few
- * hundred bytes.
+ * hundred bytes. An extreme address (hundreds of hyphens, or some two
+ * thousand characters after one) can go over and lose every en-dash prefix,
+ * even a short one that is stored. No real address comes near that.
  */
 export const DASH_PREFIX_BUDGET = 2048;
 

@@ -34,7 +34,9 @@ function displayLabel(label: string): string {
 
 function Breadcrumbs({ data }: { data: BrowsePageData }) {
   // Ancestors only — the current level is the page title, not a
-  // crumb. At /us that leaves just "Axiom".
+  // crumb. At /us that leaves just "Axiom". The crumbs after it stand for
+  // the page's segments in order, and link by them: a segment can hold a
+  // "/", so a joined path cannot be split back into them.
   const ancestors = data.breadcrumbs.slice(0, -1);
   if (ancestors.length === 0) return null;
   return (
@@ -44,7 +46,7 @@ function Breadcrumbs({ data }: { data: BrowsePageData }) {
           <li key={item.href} className="flex items-center gap-1.5">
             {index > 0 && <span aria-hidden>/</span>}
             <Link
-              href={citationHref(item.href.split("/").slice(1))}
+              href={index === 0 ? item.href : citationHref(data.segments.slice(0, index))}
               className="text-[var(--color-ink-secondary)] underline decoration-[var(--color-rule)] underline-offset-[3px] hover:text-[var(--color-accent)] hover:decoration-current transition-colors"
             >
               {item.label}

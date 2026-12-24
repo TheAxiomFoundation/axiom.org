@@ -517,7 +517,8 @@ describe('supabase lib', () => {
     it('escapes a quote in a path the client will quote', async () => {
       const fetchMock = vi.fn().mockRejectedValue(new Error('no network'))
       vi.stubGlobal('fetch', fetchMock)
-      const inFn = vi.fn(() => ({ order: () => Promise.resolve({ data: [], error: null }) }))
+      const run = { id: 'enc-1', file_path: 'statutes/26.yaml', rulespec_content: 'rule { ... }' }
+      const inFn = vi.fn(() => ({ order: () => Promise.resolve({ data: [run], error: null }) }))
       mockFrom.mockImplementation((table: string) =>
         table === 'current_provisions'
           ? {
@@ -533,7 +534,8 @@ describe('supabase lib', () => {
           : { select: () => ({ in: inFn }) }
       )
 
-      await getRuleEncoding('rule-1')
+      const result = await getRuleEncoding('rule-1')
+      expect(result?.encoding_run_id).toBe('enc-1')
       expect(inFn).toHaveBeenCalledWith(
         'file_path',
         expect.arrayContaining(['statutes/26/1\\",b.yaml', 'statutes/26.yaml'])
