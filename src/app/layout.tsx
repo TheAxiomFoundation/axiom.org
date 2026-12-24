@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { JetBrains_Mono, Newsreader } from "next/font/google";
+import localFont from "next/font/local";
 import { GeistSans } from "geist/font/sans";
 import Link from "next/link";
 import "./globals.css";
@@ -13,17 +13,26 @@ import { SITE_URL, axiomAppHref } from "@/lib/urls";
 import { UPDATES_URL } from "@/lib/launch";
 import { DEFAULT_SHARE_IMAGE, SITE_NAME } from "@/lib/share";
 
-const mono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+const mono = localFont({
+  src: "../../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2",
+  weight: "400 600",
   variable: "--font-mono",
   display: "swap",
 });
 
-const serif = Newsreader({
-  subsets: ["latin"],
-  weight: ["400"],
-  style: ["normal", "italic"],
+// The previous Google request left optical size fixed at its default.
+const serif = localFont({
+  src: [
+    {
+      path: "../../node_modules/@fontsource/newsreader/files/newsreader-latin-400-normal.woff2",
+      style: "normal",
+    },
+    {
+      path: "../../node_modules/@fontsource/newsreader/files/newsreader-latin-400-italic.woff2",
+      style: "italic",
+    },
+  ],
+  weight: "400",
   variable: "--font-serif",
   display: "swap",
 });
