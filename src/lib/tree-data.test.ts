@@ -298,6 +298,11 @@ describe("buildBreadcrumbs", () => {
     ]);
   });
 
+  it("doesn't call a Massachusetts chapter a Title", () => {
+    // The page's own heading, when the corpus has none for the chapter.
+    expect(buildBreadcrumbs(["us-ma", "statute", "62"]).at(-1)?.label).toBe("62");
+  });
+
   it("builds breadcrumb for Ohio path", () => {
     const crumbs = buildBreadcrumbs(["us-oh", "statute", "26"]);
     expect(crumbs).toEqual([

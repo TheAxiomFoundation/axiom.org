@@ -20,6 +20,7 @@ import {
 } from "@/lib/axiom/rulespec/index-visibility";
 import { inListValue } from "@/lib/axiom/citation-path";
 import { isSameOriginPath } from "@/lib/axiom/public-path";
+import { topLevelLabel } from "@/lib/axiom/top-level-label";
 
 /**
  * Data assembly for v2 browse pages — the levels above a section
@@ -454,13 +455,13 @@ async function browseLevel(
     .sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }))
     .map(([segment, count]) => ({
       segment,
-      // A number directly under a doc type is a Title (a targeted CFR
-      // slice ingested without its Title row), named as browseTitle
-      // names that level. Otherwise acronym-length segments read as
+      // A number directly under a doc type (a targeted CFR slice
+      // ingested without its Title row) is named as browseTitle names
+      // that level. Otherwise acronym-length segments read as
       // initialisms (CMS, IRS); longer ones as words (Recovery).
       label:
         segments.length === 2 && /^\d+$/.test(segment)
-          ? `Title ${segment}`
+          ? topLevelLabel(segments[0], segments[1], segment)
           : segment.length <= 5
             ? segment.toUpperCase()
             : segment.charAt(0).toUpperCase() + segment.slice(1),
@@ -472,9 +473,9 @@ async function browseLevel(
     .map((node) => {
       // Container labels citing a section ("26 U.S.C. § 85 …" as the
       // label for all of Title 26) are index corruption from the
-      // duplicate-row class; fall back to a generic title.
-      if (segments[1] === "statute" && /§/.test(node.label)) {
-        return { ...node, label: `Title ${node.segment}` };
+      // duplicate-row class; fall back to the level's own name.
+      if (segments.length === 2 && segments[1] === "statute" && /§/.test(node.label)) {
+        return { ...node, label: topLevelLabel(segments[0], segments[1], node.segment) };
       }
       return node;
     });
@@ -556,5 +557,5 @@ export function browseTitle(segments: string[]): string {
     docType.slice(1) +
     (docType.endsWith("s") || docType === "guidance" ? "" : "s");
   if (segments.length === 2) return `${docLabel} · ${jurisdiction}`;
-  return `Title ${segments[2]} · ${docLabel} · ${jurisdiction}`;
+  return `${topLevelLabel(segments[0], docType, segments[2])} · ${docLabel} · ${jurisdiction}`;
 }

@@ -1,3 +1,4 @@
+import { topLevelLabel } from "@/lib/axiom/top-level-label";
 import Link from "next/link";
 import { RefreshingUnavailable } from "@/components/unavailable/refreshing-unavailable";
 import type { BrowsePageData, EncodedEntry } from "@/lib/axiom/browse-page";
@@ -242,18 +243,18 @@ function entryFallbackLabel(entry: EncodedEntry): string {
 
 /** A group the corpus has no heading for, named from its path. */
 function groupFallbackName(group: string): string {
-  const [, docType, ...rest] = group.split("/");
+  const [jurisdiction, docType, ...rest] = group.split("/");
   const slug = rest.at(-1);
   // An entry shallow enough to group under its doc type.
   if (!slug) return displayDocType(docType ?? "");
   if (slug === "composed") return "Composed pipelines";
-  // The finding list on this page names a bare-number volume "Title 26".
+  // The finding list on this page names a bare-number volume the same way.
   if (
     rest.length === 1 &&
     /^\d/.test(slug) &&
     (docType === "statute" || docType === "regulation")
   ) {
-    return `Title ${slug}`;
+    return topLevelLabel(jurisdiction!, docType, slug);
   }
   // Acronym-length segments read as initialisms (CMS, AAC), as the
   // browse loader names synthesized containers.
@@ -452,14 +453,15 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
             return data.nodes.map((node) => {
             const raw = displayLabel(node.label);
             // A label that just repeats the segment carries no
-            // information at the title level — name the volume.
+            // information at the title level — name the volume, where the
+            // law calls it a Title.
             const bareNumber = raw === node.segment && /^\d/.test(node.segment);
             let label =
               bareNumber &&
               depth === 2 &&
               (data.segments[1] === "statute" ||
                 data.segments[1] === "regulation")
-                ? `Title ${node.segment}`
+                ? topLevelLabel(data.segments[0]!, data.segments[1], node.segment)
                 : raw;
             const key = orderingKey(node.segment);
             const showKey = key !== null && label !== node.segment;
