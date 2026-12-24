@@ -288,34 +288,39 @@ describe('encoder record claims', () => {
 // derived_relation rules carry a source field, and known-missing-money-atoms.yaml
 // allows 118 monetary values with no proof atom citing a provision. So copy may
 // say "every rule names its source", never "every value cites its source".
+const VALUE = String.raw`(?:every|each|all|any)(?: (?!rules?\b)\w+){0,2} (?:values?|numbers?|figures?|amounts?|rates?|parameters?)\b`
+const CITES = String.raw`(?:cit(?:es?|ing|ations?)|(?:is|are) (?:built to cite|cited|sourced|grounded)|trac(?:es?|ing|eable)|traced (?:back )?to|tied to|(?:points?|links?) (?:at|to|back)|(?:names?|has|have|carr(?:y|ies)|keeps?) (?:\w+ ){1,3}?(?:sources?|citations?|legal id|provision|statute))\b`
 const VALUE_CITATION = new RegExp(
-  String.raw`\b(?:every|each|all|any)(?: \w+){0,2} (?:values?|numbers?|figures?|amounts?)\b[^.;\n]{0,40}` +
-    String.raw`\b(?:cit(?:e[sd]?|ing|ations?)|trac(?:e[sd]?|ing|eable)|tied to|points? (?:at|to)|sourced)\b[^.;\n]*`,
+  String.raw`(?<!\bnot )\b${VALUE}[^.;\n]{0,40}?\b${CITES}[^.,;\n]*|\b(?:cite|source|citation)s?\b[^.;\n]{0,20} for ${VALUE}[^.,;\n]*`,
   'gi',
 )
-const valueCitationClaims = (text: string) => text.match(VALUE_CITATION) ?? []
+const valueCitationClaims = (text: string) => (text.match(VALUE_CITATION) ?? []).map((claim) => claim.trim())
 
-// These don't speak for every module. The first two describe 7 USC 2017(a),
-// whose rules each carry a proof atom citing it. The third is the tariff paper's.
-const SCOPED = [
-  'each value cites its words',
-  'every value citing its source words',
-  'every operative number on the evaluated witness paths traces to one of them',
+// True where they stand, so each is let through whole and only in its file.
+// The first three speak of one module, 7 USC 2017(a), whose rules each carry a
+// proof atom citing it; the fourth of the tariff paper's own numbers; the fifth
+// of what the app displays, which #352 is not about and was not checked here.
+const SCOPED: [file: string, claim: string][] = [
+  ['src/components/landing/journey-film.tsx', 'every value citing its source words'],
+  ['src/components/landing/journey-lamplight/captions.ts', 'each value cites its words'],
+  ['src/components/landing/journey-live/journey-live.tsx', 'each value cites its words'],
+  ['public/tariff/paper/web/index.html', 'every operative number on the evaluated witness paths traces to one of them'],
+  ['src/lib/stack-trust.ts', 'Every displayed value links to the provision it came from and the release it was computed in'],
 ]
-// Copy that open pull requests #454 and #298 own. Delete this list once #454
-// lands: until then it lets these exact sentences through and no others.
-const PENDING_454 = [
-  'Every value cites its statute',
-  'Every value cites its source',
-  'Every value cites a statute',
-  'every value cites a section, every clause is dated, formulas are executable',
-  'every value traces to a statute',
-  'Every value tied to the provision it comes from, effective-dated, in versioned releases',
-  'Every value points at the authority it came from',
-  'Every value cites its authority, every clause carries its effective dates',
+// Copy that open pull request #454 rewrites. Delete this list once #454 lands:
+// until then it lets these exact claims through, in these files, and no others.
+const PENDING_454: [file: string, claim: string][] = [
+  ['src/app/about/page.tsx', 'Every value cites its statute'],
+  ['src/app/overview/page.tsx', 'Every value points at the authority it came from'],
+  ['src/components/landing/applications-section.tsx', 'Every value cites its source'],
+  ['src/components/landing/encoded-law-section.tsx', 'every value cites a section'],
+  ['src/components/landing/encoded-law-section.tsx', 'every value traces to a statute'],
+  ['src/components/landing/journey-live/journey-live.tsx', 'Every value tied to the provision it comes from'],
+  ['src/components/landing/the-gap-section.tsx', 'Every value cites a statute'],
+  ['src/components/overview/overview-content.ts', 'Every value cites its authority'],
+  ['pdf/overview/axiom-overview.html', 'Every value cites its authority'],
 ]
-const allowed = (claim: string) =>
-  PENDING_454.some((sentence) => claim.startsWith(sentence)) || SCOPED.some((sentence) => claim.startsWith(sentence))
+const allowed = new Set([...SCOPED, ...PENDING_454].map(([file, claim]) => `${file}: ${claim}`))
 
 describe('citation claims', () => {
   it('tells a claim about every value from one about every rule', () => {
@@ -326,11 +331,20 @@ describe('citation claims', () => {
       'Each encoded value traces to its source.',
       'All values are cited.',
       'Every number points to the law.',
+      'Every value names its source',
+      'Every value has a source',
+      'Every value links to its source',
+      'Every encoded value carries the durable legal id of the slice it came from',
+      'Every value is grounded in statute',
+      'Every rate cites its statute',
+      'We cite a source for every value',
     ]) expect(valueCitationClaims(claim), claim).toHaveLength(1)
     for (const copy of [
       'Every rule names its source',
       'Encoded US values cite the provision they came from',
       'Every value is a number. Rules cite a statute.',
+      'Not every value cites its source',
+      'All figures cited are from USDA',
     ]) expect(valueCitationClaims(copy), copy).toEqual([])
   })
 
@@ -340,7 +354,8 @@ describe('citation claims', () => {
       ...copyFiles(join(root, 'src')).flatMap((path) => fileCopy(path).map((text) => [path, text] as const)),
       ...[...publicHtmlFiles(join(root, 'public')), join(root, 'pdf/overview/axiom-overview.html')]
         .map((path) => [path, htmlCopy(readFileSync(path, 'utf8'))] as const),
-    ].flatMap(([path, text]) => valueCitationClaims(text).filter((claim) => !allowed(claim)).map((claim) => `${relative(root, path)}: ${claim}`))
+    ].flatMap(([path, text]) => valueCitationClaims(text).map((claim) => `${relative(root, path).split('\\').join('/')}: ${claim}`))
+      .filter((hit) => !allowed.has(hit))
     expect(hits).toEqual([])
   }, 60_000)
 })
