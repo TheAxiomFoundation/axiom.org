@@ -296,7 +296,7 @@ const VALUE_CITATION = new RegExp(
 )
 // Some rules' source lines name our own step or an agency page, not a provision
 // (us/policies/usda/snap/state-plan-composition.yaml, for one).
-const RULE_CITATION = /(?<!\bnot )\b(?:every|each|all)(?: encoded| published)? (?:rules? (?:cites?|traces?|(?:is |are |can be )?traced|links? (?:back )?to)|part of a rule can be traced)\b[^.,;\n]*|\bbehind (?:any|every|each) (?:number|value|figure)\b/gi
+const RULE_CITATION = /(?<!\bnot )\b(?:every|each|all)(?: \w+)? (?:rules? (?:cites?|traces?|(?:is |are |can be )?traced|links? (?:back )?to|points? to)|part of a rule can be traced)\b[^.,;\n]*|\bbehind (?:any|every|each) (?:number|value|figure)\b|\beach linked back to\b[^.,;\n]*|\ball (?:\w+ )?values must come from\b[^.,;\n]*|\ba claim can be traced back\b[^.,;\n]*/gi
 const valueCitationClaims = (text: string) =>
   [VALUE_CITATION, RULE_CITATION].flatMap((pattern) => text.match(pattern) ?? []).map((claim) => claim.trim())
 
@@ -346,7 +346,19 @@ describe('citation claims', () => {
       'Every rule cites the provision of law it encodes',
       'Every part of a rule can be traced back to its primary source.',
       'Every encoded rule cites a statute',
+      'Every published rule cites a statute',
+      'Every US rule cites its provision',
+      'Every single rule cites a statute',
+      'Every rule points to the statute it encodes',
+      'Every rule traces to a statute',
+      'Every rule links to a provision',
+      'Every rule can be traced to a provision',
       'Every rule is traced to a provision',
+      'the law behind every value',
+      'the law behind each figure',
+      'Machine-readable rules, each linked back to the exact provisions it encodes.',
+      'All policy values must come from named definitions with statute citations.',
+      'Every rule names its source, so a claim can be traced back to the text it cites.',
       'all able to point at the statute behind any number',
     ]) expect(valueCitationClaims(claim), claim).toHaveLength(1)
     for (const copy of [
