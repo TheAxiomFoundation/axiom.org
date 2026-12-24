@@ -434,6 +434,7 @@ async function browseLevel(
     // 273.7 at us/regulation/7/273/7). It stands for the Title, not as it.
     const looseInTitle =
       segments.length === 2 &&
+      (segments[1] === "statute" || segments[1] === "regulation") &&
       /^\d+$/.test(nextSegment) &&
       path !== `${expectedPrefix}/${nextSegment}`;
     if (nextSegment === node.segment && !looseInTitle) {

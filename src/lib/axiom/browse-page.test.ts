@@ -357,6 +357,15 @@ describe("getBrowsePageData", () => {
     }
   });
 
+  it("keeps the heading of an act whose number is its year", async () => {
+    loadTreeNodesMock.mockResolvedValue({
+      nodes: [orphan("2013", "Act 2013", "nz/legislation/2013/2013")],
+      hasMore: false,
+    });
+    const data = (await getBrowsePageData(["nz", "legislation"])) as BrowsePageData;
+    expect(data.nodes.map((node) => [node.segment, node.label])).toEqual([["2013", "Act 2013"]]);
+  });
+
   it("folds every orphan into exactly its Title (property)", async () => {
     const fc = (await import("fast-check")).default;
     const title = fc.constantFrom("7", "20", "26", "42", "45");
