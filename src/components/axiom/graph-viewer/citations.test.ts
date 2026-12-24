@@ -284,6 +284,8 @@ describe("the subsection a citation adds to the file's address", () => {
     ["us-ia:statutes/422/12C", "422.12C(3)", "/3"],
     ["uk:regulations/uksi/2013/376/36", "reg. 36(1)(za)", "/1/za"],
     ["be:statutes/family_benefits/amounts", "be/statute/family_benefits/amounts(2)", "/2"],
+    ["us:regulations/42-cfr/435/120/ssi-group", "42 CFR § 435.120(ssi-group)(b)", "/b"],
+    ["us:regulations/42-cfr/435/120/ssi-group", "us/regulation/42-cfr/435/120/ssi-group(b)", "/b"],
     // A section number that holds a colon, however it is spelled.
     [NJ, "54a:4-7(a)", "/a"],
     [NJ, "N.J.S.A. 54A:4-7(a)(2)", "/a/2"],

@@ -388,13 +388,13 @@ function citedSubsection(base: string, citation: string): string[] {
       added.some((_, i) => address.slice(-i - 1).join() === added.slice(0, i + 1).join());
     return !repeats && added.every((part) => DESIGNATOR.test(part)) ? added : [];
   };
-  if (place === address.join("/")) return extend([]);
+  if (place?.replace(/^(\d+)-cfr\//, "$1/") === address.join("/")) return extend([]);
 
   const tokens = numberTokens(lead);
   for (let start = 0; start < address.length; start += 1) {
     for (let end = address.length; end > start; end -= 1) {
       const section = address.slice(start, end).flatMap(numberTokens);
-      if (section.length === 0) continue;
+      if (numberTokens(address[end - 1]!).length === 0) continue;
       const codeLength = tokens.length - section.length;
       if (section.some((token, i) => token !== tokens[codeLength + i])) continue;
       // What the text puts before the section ("26 USC") is the file's too.
