@@ -795,7 +795,6 @@ export function GraphViewerApp({
     saveTrail(trailKey, pickStep(loadTrail(trailKey), window.location.href, { id, view, trail: [], url: url.toString() }));
     focusPicked.current = true;
     window.history.pushState({ ...window.history.state, axiomEntrySelections: [id] }, "", url.toString());
-    entrySelectionsRef.current = [id];
     setEntrySelections([id]);
     openComposedGraph(composedGraphRef.current, composeFocus, [id]);
   };
