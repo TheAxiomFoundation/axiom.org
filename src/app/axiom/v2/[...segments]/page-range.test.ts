@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { NextRequest } from "next/server";
@@ -59,6 +60,7 @@ vi.mock("@/lib/axiom/section-page", async (importOriginal) => ({
 }));
 
 import { notFound, redirect } from "next/navigation";
+import { citationHref } from "@/lib/axiom/public-path";
 import { getBrowsePageData } from "@/lib/axiom/browse-page";
 import { resolveSection, type SectionResolution } from "@/lib/axiom/section-page";
 import { proxy } from "@/proxy";
@@ -478,6 +480,10 @@ describe("v2 browse page links", () => {
     ["a\\b", "a%5Cb"],
     ["a%2Fb", "a%252Fb"],
     ["a/b", "a%2Fb"],
+    ["a?b#c?d", "a%3Fb%23c%3Fd"],
+    ["5 ", "5%20"],
+    ["a\tb\r\nc", "a%09b%0D%0Ac"],
+    ["a\0", "a%00"],
   ])("lead from the level %s to its own pages and children", async (last, typed) => {
     asContainer();
     for (const parents of [["us", "statute"], ["us", "regulation", "7"]]) {
@@ -497,5 +503,27 @@ describe("v2 browse page links", () => {
       // The row's citation path is one string, so the "/" in "a/b" parts it.
       expect(lastLookup()?.join("/"), child).toBe([...level, "101"].join("/"));
     }
+  });
+
+  it("reach any segments they name, with a query or without", () => {
+    const char = fc.oneof(
+      fc.constantFrom(..."%/?#\\ \t\n\r\0.:&=+2F"),
+      fc.string({ unit: "binary", minLength: 1, maxLength: 1 })
+    );
+    // A URL has no spelling for a segment "." or "..": %2E%2E moves up too.
+    const segment = fc
+      .string({ unit: char, minLength: 1, maxLength: 8 })
+      .filter((text) => text !== "." && text !== "..");
+    fc.assert(
+      fc.property(fc.array(segment, { maxLength: 4 }), (rest) => {
+        const href = citationHref(["us", ...rest]);
+        for (const [link, query] of [[href, {}], [`${href}?page=2`, { page: "2" }]] as const) {
+          const arrived = arrive(link);
+          expect(arrived?.segments.map(decodeURIComponent)).toEqual(["us", ...rest]);
+          expect(arrived?.query).toEqual(query);
+        }
+      }),
+      { numRuns: 1000 }
+    );
   });
 });

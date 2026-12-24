@@ -93,6 +93,7 @@ describe("BrowseView", () => {
     [["us", "statute"], "a#b", "/us/statute/a%23b"],
     [["us", "statute"], "a\\b", "/us/statute/a%5Cb"],
     [["us", "statute"], "5%20App", "/us/statute/5%2520App"],
+    [["us", "statute"], "5 App ", "/us/statute/5 App%20"],
   ])("escapes what would cut or change the link from %j to %s", (segments, segment, href) => {
     expect(childHrefs(segments, segment)).toEqual([href, href]);
   });

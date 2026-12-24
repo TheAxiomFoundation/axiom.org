@@ -514,6 +514,30 @@ describe('supabase lib', () => {
       })
     })
 
+    it('escapes a quote in a path the client will quote', async () => {
+      const inFn = vi.fn(() => ({ order: () => Promise.resolve({ data: [], error: null }) }))
+      mockFrom.mockImplementation((table: string) =>
+        table === 'current_provisions'
+          ? {
+              select: () => ({
+                eq: () => ({
+                  single: () => Promise.resolve({
+                    data: { citation_path: 'us/statute/26/1",b', jurisdiction: 'us', rulespec_path: null },
+                    error: null,
+                  }),
+                }),
+              }),
+            }
+          : { select: () => ({ in: inFn }) }
+      )
+
+      await getRuleEncoding('rule-1')
+      expect(inFn).toHaveBeenCalledWith(
+        'file_path',
+        expect.arrayContaining(['statutes/26/1\\",b.yaml', 'statutes/26.yaml'])
+      )
+    })
+
     it('picks the most specific path when multiple matches exist', async () => {
       mockFrom.mockImplementation((table: string) => {
         if (table === 'current_provisions') {

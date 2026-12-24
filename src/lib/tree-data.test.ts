@@ -970,6 +970,7 @@ describe("getSectionNodes — encoded-only short-circuit", () => {
         "regulation/7/273/3",
         "regulation/7/273/4",
         "regulation/7/273/5",
+        'regulation/7/273/6",b',
         "statute/26/3101/a",
       ]),
       true
@@ -984,6 +985,8 @@ describe("getSectionNodes — encoded-only short-circuit", () => {
         "us/regulation/7/273/3",
         "us/regulation/7/273/4",
         "us/regulation/7/273/5",
+        // Escaped, since the client will wrap it in quotes.
+        'us/regulation/7/273/6\\",b',
       ])
     );
   });
