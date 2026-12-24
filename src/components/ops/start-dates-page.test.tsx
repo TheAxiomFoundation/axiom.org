@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { knownDifferences, type KnownDifferences } from "@/lib/axiom/known-differences";
-import { START_DATES_HREF, startDates } from "@/lib/axiom/start-dates";
+import { ARIZONA_ROLES, START_DATES_HREF, startDates } from "@/lib/axiom/start-dates";
 import { KnownDifferencesPage } from "./known-differences-page";
 import { StartDatesPage } from "./start-dates-page";
 
@@ -18,10 +18,12 @@ describe("start dates data", () => {
     for (const row of classes) expect(row.readByProgram).toBeLessThanOrEqual(row.modules);
   });
 
-  it("lists each refused output module of Arizona SNAP", () => {
+  it("gives each Arizona row a known role, and lists every Arizona file on the list", () => {
     const { arizona } = startDates;
-    expect(arizona.rows.filter((row) => row.role === "output")).toHaveLength(arizona.refusedOutputs);
+    expect(arizona.rows.filter((row) => row.role === "arizona")).toHaveLength(arizona.refusedOutputs);
     expect(arizona.refusedOutputs).toBeLessThanOrEqual(arizona.outputs);
+    for (const row of arizona.rows) expect(Object.keys(ARIZONA_ROLES)).toContain(row.role);
+    for (const row of arizona.test.rows) expect(row.answers).toBeLessThanOrEqual(arizona.test.households);
   });
 
   it("holds no file path", () => {
@@ -40,9 +42,19 @@ describe("StartDatesPage", () => {
   it("shows the effect and the count of each class", () => {
     const { container } = render(<StartDatesPage list={startDates} />);
     expect(container.querySelector("#placeholder")).toHaveTextContent("1,291");
-    expect(container.querySelector("#capture")).toHaveTextContent("There is no answer for earlier months.");
-    expect(container.querySelector("#not-stated")).toHaveTextContent("Not known. The date can be right.");
-    expect(screen.getByRole("region", { name: "Arizona SNAP" })).toHaveTextContent("6 of the 7 output modules");
+    expect(container.querySelector("#capture")).toHaveTextContent("Earlier months can have no answer.");
+    expect(container.querySelector("#not-stated")).toHaveTextContent("Not known, and the date can be right.");
+  });
+
+  it("says what the supported dates would do to the Arizona answers", () => {
+    render(<StartDatesPage list={startDates} />);
+    const arizona = screen.getByRole("region", { name: "Arizona SNAP" });
+    expect(arizona).toHaveTextContent("The result uses 7 Arizona rule files. 6 of them are on this list.");
+    expect(screen.getByRole("row", { name: /October 2025 to February 2026 4 of 21/ })).toBeInTheDocument();
+    const medical = screen.getByRole("row", { name: /^Medical deduction/ });
+    expect(medical).toHaveTextContent("Arizona rule file that the result uses");
+    expect(medical).toHaveTextContent("October 1, 2016None");
+    expect(screen.getByRole("row", { name: /^Benefit amount/ })).toHaveTextContent("Not used by the result");
   });
 
   it("is linked from the Arizona list", () => {

@@ -3,17 +3,12 @@ import dashboard from "@/components/axiom/ops-dashboard.module.css";
 import flow from "@/components/ops/flow/flow.module.css";
 import styles from "./known-differences.module.css";
 import { knownDifferencesHref } from "@/lib/axiom/known-differences";
-import type { ArizonaStart, StartDates } from "@/lib/axiom/start-dates";
+import { ARIZONA_ROLES, type StartDates } from "@/lib/axiom/start-dates";
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 const count = (n: number) => n.toLocaleString("en-US");
-
-const roles: Record<ArizonaStart["role"], string> = {
-  output: "Output module of the program",
-  used: "Used by an output module",
-};
 
 /** Start dates without support: the warning, the three classes, and Arizona SNAP rule by rule. */
 export function StartDatesPage({ list }: { list: StartDates }) {
@@ -29,7 +24,7 @@ export function StartDatesPage({ list }: { list: StartDates }) {
           <p className={flow.eyebrow}>Axiom / Operations / Known differences</p>
           <h1 className={flow.title}>Rules whose source does not state their start date</h1>
           <p className={styles.meta}>
-            United States rules at commit {list.commit.slice(0, 9)}. Checked {day(list.checkedOn)}.
+            United States rules, version {list.commit.slice(0, 9)}. Checked {day(list.checkedOn)}.
           </p>
         </header>
 
@@ -76,6 +71,10 @@ export function StartDatesPage({ list }: { list: StartDates }) {
           </p>
 
           <h3>Programs that read the most files with the placeholder</h3>
+          <p className={styles.reading}>
+            Programs read {count(list.placeholderRead)} files with the placeholder, with the files that we could not check.
+            A program can read a file that its result does not use.
+          </p>
           <table className={styles.table} data-table="programs">
             <thead>
               <tr>
@@ -97,9 +96,7 @@ export function StartDatesPage({ list }: { list: StartDates }) {
         <section className={styles.panel} aria-labelledby="arizona">
           <h2 id="arizona">Arizona SNAP</h2>
           <p className={styles.reading}>
-            {arizona.refusedOutputs} of the {arizona.outputs} output modules have a start date without support. We ran
-            21 test households with the supported dates instead: no amount changed, but the program gave no answer for some
-            months.
+            The result uses {arizona.outputs} Arizona rule files. {arizona.refusedOutputs} of them are on this list.
             {arizonaHref ? (
               <>
                 {" "}
@@ -113,7 +110,7 @@ export function StartDatesPage({ list }: { list: StartDates }) {
                 <th scope="col">Rule file</th>
                 <th scope="col">Start date in the file</th>
                 <th scope="col">Date that the source states</th>
-                <th scope="col">Months affected</th>
+                <th scope="col">Effect</th>
               </tr>
             </thead>
             <tbody>
@@ -121,11 +118,35 @@ export function StartDatesPage({ list }: { list: StartDates }) {
                 <tr key={row.rule}>
                   <th scope="row">
                     {row.rule}
-                    <span className={styles.cite}>{roles[row.role]}</span>
+                    <span className={styles.cite}>{ARIZONA_ROLES[row.role]}</span>
                   </th>
                   <td data-label="Start date in the file">{row.start}</td>
                   <td data-label="Date that the source states">{row.supported ? day(row.supported) : "None"}</td>
-                  <td data-label="Months affected">{row.months}</td>
+                  <td data-label="Effect">{row.effect}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <h3>If each rule started on the date that our source supports</h3>
+          <p className={styles.reading}>
+            We ran {arizona.test.households} test households. No amount changed, but most households had no answer for older
+            months. For a source without a date, we used the month after we copied it.
+          </p>
+          <table className={styles.table} data-table="arizona-test">
+            <thead>
+              <tr>
+                <th scope="col">Benefit months</th>
+                <th scope="col">Households with an answer</th>
+              </tr>
+            </thead>
+            <tbody>
+              {arizona.test.rows.map((row) => (
+                <tr key={row.months}>
+                  <th scope="row">{row.months}</th>
+                  <td data-label="Households with an answer">
+                    {row.answers} of {arizona.test.households}
+                  </td>
                 </tr>
               ))}
             </tbody>

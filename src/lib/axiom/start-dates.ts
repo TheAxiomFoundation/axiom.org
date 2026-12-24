@@ -11,14 +11,19 @@ export interface StartDateClass {
   effect: string;
 }
 
+export const ARIZONA_ROLES = {
+  arizona: "Arizona rule file that the result uses",
+  federal: "Federal rule that the result uses",
+  unused: "Not used by the result",
+} as const;
+
 export interface ArizonaStart {
   rule: string;
-  /** An output module of the program, or a module that one of them uses. */
-  role: "output" | "used";
+  role: keyof typeof ARIZONA_ROLES;
   start: string;
   /** The date that the source page states, or null when it states none. */
   supported: string | null;
-  months: string;
+  effect: string;
 }
 
 /** The reviewed count of start dates without support (src/data/known-differences/start-dates.json). */
@@ -29,8 +34,18 @@ export interface StartDates {
   modules: { all: number; checked: number; refused: number; notCheckable: number };
   placeholder: { all: number; notCheckable: number };
   classes: StartDateClass[];
+  /** Every file with the placeholder that a program reads, checked or not. */
+  placeholderRead: number;
   placeholderPrograms: Array<{ program: string; modules: number }>;
-  arizona: { bundle: string; outputs: number; refusedOutputs: number; rows: ArizonaStart[] };
+  arizona: {
+    bundle: string;
+    /** The Arizona files that the program's results use, and how many of them are on this list. */
+    outputs: number;
+    refusedOutputs: number;
+    rows: ArizonaStart[];
+    /** Households with an answer when every start on the list moves to the date that our source supports. */
+    test: { households: number; rows: Array<{ months: string; answers: number }> };
+  };
 }
 
 export const startDates = data as StartDates;
