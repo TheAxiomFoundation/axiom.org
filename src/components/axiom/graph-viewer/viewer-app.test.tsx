@@ -1412,11 +1412,12 @@ it("shows a certified result on the rule it names, beside a namesake", async () 
   fireEvent.click(views.getByRole("button", { name: "Graph" }));
   expect(headline()).toMatch(/^Dispute Collection Must CeaseYes$/i);
   expect(canvasValues()).toMatchObject({ [name]: true, duplicative_dispute: false });
+  expect(document.querySelector(".node-inspector-title")).toHaveTextContent(/Dispute Collection Must Cease/i);
 });
 
-it("leads Graph and Run with the rule on screen when only the trace reports it", async () => {
+it.each(["", `${regF38}#`])("leads Graph and Run with the rule on screen when only the trace reports it (%sname)", async (prefix) => {
   openTiedFile(`&selection=${encodeURIComponent(`${regF38}#dispute_collection_must_cease`)}`);
-  stubCalculate(() => Response.json({ outputs: { duplicative_dispute: false }, trace: [{ variable: "dispute_collection_must_cease", value: true }] }));
+  stubCalculate(() => Response.json({ outputs: { duplicative_dispute: false }, trace: [{ variable: `${prefix}dispute_collection_must_cease`, value: true }] }));
   render(<GraphViewerApp />);
   const views = within(await screen.findByRole("navigation", { name: "Workspace views" }));
   fireEvent.click(views.getByRole("button", { name: "Relationships" }));
@@ -1424,6 +1425,7 @@ it("leads Graph and Run with the rule on screen when only the trace reports it",
   await screen.findByRole("button", { name: "Run again" });
   fireEvent.click(views.getByRole("button", { name: "Graph" }));
   expect(headline()).toMatch(/^Dispute Collection Must CeaseYes$/i);
+  expect(canvasValues()).toMatchObject({ dispute_collection_must_cease: true });
   fireEvent.click(views.getByRole("button", { name: "Run" }));
   expect(within(await screen.findByRole("region", { name: "Result explanation" })).getByRole("heading", { level: 3 })).toHaveTextContent("Dispute Collection Must Cease");
 });

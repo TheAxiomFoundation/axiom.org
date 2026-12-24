@@ -210,6 +210,9 @@ describe("composeRootOutput (root-first selection)", () => {
     const g = graph([leafA, leafB, mid, other]);
     expect(tiedRootOutputs(g)).toEqual(["f#creditable", "f#other"]);
     expect(composeRootOutput(g)).toBe("f#creditable");
+    // A dependency reached twice counts once and doesn't end the count.
+    const twice = rule({ legalId: "f#twice", name: "twice", ruleDeps: ["f#floor", "f#rate", "f#rate"] });
+    expect(tiedRootOutputs(graph([leafA, leafB, other, twice]))).toEqual(["f#twice"]);
     // An id listed twice doesn't tie with itself.
     expect(tiedRootOutputs({ ...graph([leafA]), terminalOutputs: ["f#rate", "f#rate"] })).toEqual(["f#rate"]);
   });
