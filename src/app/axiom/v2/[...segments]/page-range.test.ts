@@ -493,7 +493,8 @@ describe("v2 browse page links", () => {
       await visit(previous);
       expect(lastLookup(), previous).toEqual(level);
       await visit(child);
-      expect(lastLookup(), child).toEqual([...level, "101"]);
+      // The row's citation path is one string, so the "/" in "a/b" parts it.
+      expect(lastLookup()?.join("/"), child).toBe([...level, "101"].join("/"));
     }
   });
 });

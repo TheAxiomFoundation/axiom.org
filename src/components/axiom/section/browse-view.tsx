@@ -2,6 +2,7 @@ import Link from "next/link";
 import { RefreshingUnavailable } from "@/components/unavailable/refreshing-unavailable";
 import type { BrowsePageData, EncodedEntry } from "@/lib/axiom/browse-page";
 import { TrackView } from "@/components/axiom/track-view";
+import { citationHref } from "@/lib/axiom/public-path";
 import { baseDirection } from "@/lib/axiom/text-direction";
 import {
   sourceCreditForJurisdiction,
@@ -43,7 +44,7 @@ function Breadcrumbs({ data }: { data: BrowsePageData }) {
           <li key={item.href} className="flex items-center gap-1.5">
             {index > 0 && <span aria-hidden>/</span>}
             <Link
-              href={item.href}
+              href={citationHref(item.href.split("/").slice(1))}
               className="text-[var(--color-ink-secondary)] underline decoration-[var(--color-rule)] underline-offset-[3px] hover:text-[var(--color-accent)] hover:decoration-current transition-colors"
             >
               {item.label}
@@ -310,7 +311,7 @@ function EncodedList({ entries }: { entries: EncodedEntry[] }) {
                     className="border-b border-[var(--color-rule)]"
                   >
                     <Link
-                      href={`/${entry.citationPath}`}
+                      href={citationHref(entry.citationPath.split("/"))}
                       title={entry.citationPath}
                       // The row takes the heading's direction, as the
                       // reader's chunk rows do: a Hebrew row puts its
@@ -347,7 +348,7 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
     (data.segments.length === 1
       ? data.jurisdictionLabel
       : data.breadcrumbs.at(-1)?.label ?? data.segments.at(-1));
-  const basePath = data.segments.join("/");
+  const baseHref = citationHref(data.segments);
   const depth = data.segments.length;
   const isRoot = depth === 1;
   const noun = childNoun(depth, data.nodes[0]?.segment);
@@ -400,8 +401,8 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
               <Link
                 href={
                   node.rule?.citation_path
-                    ? `/${node.rule.citation_path}`
-                    : `/${basePath}/${node.segment}`
+                    ? citationHref(node.rule.citation_path.split("/"))
+                    : citationHref([...data.segments, node.segment])
                 }
                 title={node.label}
                 className="group block py-5 no-underline"
@@ -477,8 +478,8 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
                   // segment would 404.
                   href={
                     node.rule?.citation_path
-                      ? `/${node.rule.citation_path}`
-                      : `/${basePath}/${node.segment}`
+                      ? citationHref(node.rule.citation_path.split("/"))
+                      : citationHref([...data.segments, node.segment])
                   }
                   title={node.label}
                   className="group flex items-baseline gap-3 py-3 no-underline sm:gap-4"
@@ -547,7 +548,7 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
         >
           {data.page > 0 ? (
             <Link
-              href={`/${basePath}${data.page - 1 > 0 ? `?page=${data.page - 1}` : ""}`}
+              href={`${baseHref}${data.page - 1 > 0 ? `?page=${data.page - 1}` : ""}`}
               className="text-[var(--color-ink-muted)] no-underline hover:text-[var(--color-accent)]"
             >
               ← previous
@@ -557,7 +558,7 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
           )}
           {data.hasMore && (
             <Link
-              href={`/${basePath}?page=${data.page + 1}`}
+              href={`${baseHref}?page=${data.page + 1}`}
               className="text-[var(--color-ink-muted)] no-underline hover:text-[var(--color-accent)]"
             >
               more →
