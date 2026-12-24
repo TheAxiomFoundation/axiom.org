@@ -307,7 +307,8 @@ export interface CalculateResult {
  * `{ uncertified: true }` instead of null. Any other 422 (an output the
  * package doesn't define, say) and a run the engine rejects (502
  * `runtime_error`) stay null. `onRefused` is called for all three, so a
- * caller that can ask for less knows a refusal from a failure to answer.
+ * caller that can ask for less can do so. An engine timeout is a
+ * `runtime_error` too, and can't be told from a rejected run here.
  */
 export async function runCalculate(
   request: unknown,

@@ -18,16 +18,21 @@ const SLUG_RE = /^[a-z0-9-]{1,64}$/;
 const MAX_SECTION_RULES = 12;
 const MAX_LOGGED_IDS = 3;
 const MAX_LOGGED_ID_LENGTH = 100;
-const ID_SHAPE_RE = /^[a-z]{2}(?:-[\w-]*)?:\S+#\S+$/i;
+/** The API answers 400 to a variable longer than this. */
+const MAX_ID_LENGTH = 200;
+const ID_SHAPE_RE = /^[a-z]{2}(?:-[\w-]*)?:[^\s#]+#\S+$/i;
 
 /** One line for the section rules a run leaves out, if any: how many, and the
- *  first few that are shaped like a rule id. The text is the caller's, so
+ *  first few that are shaped like a rule id and no longer than one. The text is the caller's, so
  *  nothing else of it is shown, and an id is cut short and kept in ASCII. */
 function logLeftOut(leftOut: unknown[], reason: string) {
   if (leftOut.length === 0) return;
   const shown = leftOut
     .filter(
-      (id): id is string => typeof id === "string" && ID_SHAPE_RE.test(id)
+      (id): id is string =>
+        typeof id === "string" &&
+        id.length <= MAX_ID_LENGTH &&
+        ID_SHAPE_RE.test(id)
     )
     .slice(0, MAX_LOGGED_IDS)
     .map((id) => {
@@ -94,9 +99,10 @@ export async function POST(request: Request) {
   // A calculation may still refuse the wider ids (a colon in the path, a
   // council), so the narrower ones come first under the limit and can run
   // without them.
+  const wider = ruleIds.filter((id) => !isCalculationRuleId(id));
   const ordered = [
     ...ruleIds.filter(isCalculationRuleId),
-    ...ruleIds.filter((id) => !isCalculationRuleId(id)),
+    ...wider.filter((id) => id.length <= MAX_ID_LENGTH),
   ];
   const sectionRules = ordered.slice(0, MAX_SECTION_RULES);
   const narrowRules = sectionRules.filter(isCalculationRuleId);
@@ -104,6 +110,10 @@ export async function POST(request: Request) {
   logLeftOut(
     sentRules.filter((id) => !isRuleId(id)),
     "not rule ids"
+  );
+  logLeftOut(
+    wider.filter((id) => id.length > MAX_ID_LENGTH),
+    `longer than ${MAX_ID_LENGTH} characters`
   );
   logLeftOut(
     ordered.slice(MAX_SECTION_RULES),
@@ -142,14 +152,16 @@ export async function POST(request: Request) {
     refused = true;
   });
   if (refused && widerRules.length > 0) {
-    // A timeout or an API error is not a refusal and is not tried again.
-    logLeftOut(widerRules, "the run with them was refused");
+    // A real refusal can be a 502 `runtime_error`, and so can an engine
+    // timeout, so that is tried again too. Our own timeout, a rate limit or
+    // any other API error is not.
+    logLeftOut(widerRules, "the API gave no result with them");
     result = await runCalculate(requestWith(narrowRules));
   }
   if (result && "uncertified" in result && narrowRules.length > 0) {
     // The section's rules may lag the certified ledger while the sample
     // itself still runs, so the reader keeps its outputs, just unlit.
-    logLeftOut(narrowRules, "the run with them was refused");
+    logLeftOut(narrowRules, "the API gave no result with them");
     result = await runCalculate(detail.sample_request);
   }
   if (result && "uncertified" in result) {
