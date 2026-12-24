@@ -5,6 +5,7 @@ import {
   UNAVAILABLE_MESSAGE,
   fetchAllPrograms,
   fetchComposedGraph,
+  fetchInputMeta,
   fetchProgramGraph,
   fetchRootCatalog,
   fetchRootInputs,
@@ -12,6 +13,16 @@ import {
 } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("marks a package's inputs without a default, so that none is shown for them", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: { entities: [{ entity: "Person", inputs: [
+    { name: "age", dtype: "integer", default: 21 },
+    { name: "is_student", dtype: "bool", required: true },
+    { name: "rent", dtype: "decimal", no_default: true },
+  ] }] } } })));
+  expect((await fetchInputMeta({ jurisdiction: "us", programId: "snap" } as Parameters<typeof fetchInputMeta>[0])).unconfirmed)
+    .toEqual({ is_student: true, rent: true });
+});
 
 describe("root input readiness", () => {
   it("reads inputs without executing a household", async () => {
@@ -141,5 +152,17 @@ describe("failed requests are typed, and never carry the response body", () => {
       message: "This could not be shown. Please try again.",
       reference: null,
     });
+  });
+});
+
+describe("fetchInputMeta's default owners (#441)", () => {
+  it("names the one entity that declares an input, and none for a shared name", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: { entities: [
+      { entity: "TaxUnit", inputs: [{ name: "rate", dtype: "decimal", default: 1 }] },
+      { entity: "Person", inputs: [{ name: "rate", dtype: "decimal", default: 2 }, { name: "constructor", dtype: "integer", default: 3 }] },
+    ] } } })));
+    const program = { jurisdiction: "us", programId: "made-up" } as Parameters<typeof fetchInputMeta>[0];
+    const { defaultEntities } = await fetchInputMeta(program);
+    expect([...defaultEntities!]).toEqual([["rate", null], ["constructor", "Person"]]);
   });
 });
