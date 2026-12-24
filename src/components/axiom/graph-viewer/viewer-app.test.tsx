@@ -705,6 +705,76 @@ it.each(["on the initial check", "after a retry"])("keeps catalog choices and th
   expect(within(selector).getByRole("option", { name: "Two payments" })).toHaveValue("2");
 });
 
+it.each([false, true])("sends and shows a Boolean the visitor set back to its default of %s", async (stated) => {
+  const [asked, untouched] = DISPUTE_CEASE_INPUTS as [string, string];
+  composedGraph = regF1006_38;
+  openLink(regF38, "dispute_collection_must_cease");
+  const slots = boolSlots(regF1006_38).map((slot) => ({ ...slot, default: slot.name === asked ? stated : false }));
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, inputs: slots });
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
+  const requests = stubCalculate(() => Response.json({ outputs: { dispute_collection_must_cease: false }, trace: [] }));
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run scenario" });
+  const run = within(screen.getByRole("region", { name: "Scenario workspace" }));
+  const select = () => run.getByRole("combobox", { name: new RegExp(`^${humanizeRuleName(asked)}`) });
+  const pick = (value: boolean) => fireEvent.change(select(), {
+    target: { value: within(select()).getByRole<HTMLOptionElement>("option", { name: String(value) }).value },
+  });
+  pick(!stated);
+  pick(stated);
+  expect(within(select()).getByRole("option", { name: String(stated) })).toHaveProperty("selected", true);
+  expect(run.getByText("1 input answered · unanswered facts count as zero or false, unless the program sets another default")).toBeInTheDocument();
+  fireEvent.click(run.getByRole("button", { name: "Run scenario" }));
+  const explanation = within(await screen.findByRole("region", { name: "Result explanation" }));
+  const row = (name: string) => explanation.getByRole("row", { name: new RegExp(`^${humanizeRuleName(name)}`) });
+  expect(row(asked)).toHaveTextContent(stated ? "True" : "False");
+  // An input nobody touched stays out of the run and says so.
+  expect(row(untouched)).toHaveTextContent("Not reported");
+  expect(requests.length).toBeGreaterThan(0);
+  for (const request of requests) expect((request as { facts?: unknown }).facts).toEqual({ [asked]: stated });
+});
+
+it("sends a choice the visitor set back to its default", async () => {
+  composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit" }] };
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=run`);
+  const slots: RootInputSlot[] = [{
+    name: "payment_amount", dtype: "integer", default: 1, entity: "TaxUnit",
+    choices: [{ value: 1, label: "One payment" }, { value: 2, label: "Two payments" }],
+  }];
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, inputs: slots });
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
+  const requests = stubCalculate(computed);
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run scenario" });
+  const select = screen.getByRole("combobox", { name: /^Payment Amount/i });
+  fireEvent.change(select, { target: { value: "2" } });
+  fireEvent.change(select, { target: { value: "" } });
+  expect(within(select).getByRole("option", { name: "One payment" })).toHaveProperty("selected", true);
+  fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("region", { name: "Result explanation" });
+  for (const request of requests) expect((request as { facts?: unknown }).facts).toEqual({ payment_amount: 1 });
+});
+
+it("leaves a choice unanswered when entities sharing its name have their own defaults", async () => {
+  const [asked] = DISPUTE_CEASE_INPUTS as [string];
+  composedGraph = regF1006_38;
+  openLink(regF38, "dispute_collection_must_cease");
+  const slots = [{ name: asked, dtype: "bool", default: true, entity: "DebtCollectionAction" }, ...boolSlots(regF1006_38)];
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, inputs: slots });
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
+  const requests = stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run scenario" });
+  const run = within(screen.getByRole("region", { name: "Scenario workspace" }));
+  const select = run.getByRole("combobox", { name: new RegExp(`^${humanizeRuleName(asked)}`) });
+  fireEvent.change(select, { target: { value: "true" } });
+  fireEvent.change(select, { target: { value: "" } });
+  expect(run.getByText(/^0 inputs answered/)).toBeInTheDocument();
+  fireEvent.click(run.getByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("region", { name: "Result explanation" });
+  for (const request of requests) expect((request as { facts?: unknown }).facts).toEqual({});
+});
+
 it("keeps the whole form for a file link that chooses no rule", async () => {
   // The section reader links a whole file (no selection=): the module
   // summit the workspace opens on is a default, not the user's question.
