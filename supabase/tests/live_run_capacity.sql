@@ -10,6 +10,26 @@ begin
   if got is distinct from want then raise exception '%: got %, want %', what, got, want; end if;
 end;
 $$;
+create function pg_temp.locks() returns integer language sql as $$
+  select count(*)::integer from pg_locks where locktype = 'advisory' and granted and pid = pg_backend_pid()
+$$;
+-- Both calls hold the one lock until they commit, so none runs beside another.
+savepoint before_calls;
+do $$ begin
+  perform pg_temp.expect('lock before', pg_temp.locks(), 0);
+  perform encodings.renew_public_live_run('live-captest0000', '{}');
+  perform pg_temp.expect('lock of a renewal', pg_temp.locks(), 1);
+end; $$;
+rollback to before_calls;
+do $$ begin
+  perform pg_temp.expect('lock let go', pg_temp.locks(), 0);
+  perform pg_temp.start(0, 'z');
+  perform pg_temp.expect('lock of a start', pg_temp.locks(), 1);
+  perform encodings.renew_public_live_run('live-captest0000', '{}');
+  perform pg_temp.expect('the same lock', pg_temp.locks(), 1);
+end; $$;
+rollback to before_calls;
+
 do $$
 declare r record;
 begin

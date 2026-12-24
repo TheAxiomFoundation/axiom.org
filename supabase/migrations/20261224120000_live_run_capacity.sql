@@ -12,7 +12,8 @@
 
 -- Which client started each run that holds a slot: a keyed hash, never an
 -- address. It has its own table because live_encoding_runs is public. A row
--- goes with the first start after its run ends or lapses.
+-- goes with the first start after its run ends or lapses. Runs started before
+-- this migration have none: they count toward the 200, not the client's 20.
 create table if not exists encodings.live_run_clients (
   run_id text primary key,
   client text not null
