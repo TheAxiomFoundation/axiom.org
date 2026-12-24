@@ -19,9 +19,9 @@ const MAX_SECTION_RULES = 12;
 const MAX_LOGGED_IDS = 3;
 const MAX_LOGGED_ID_LENGTH = 100;
 
-/** One line per request for the section rules it names that are not rule ids.
- *  The text is the caller's, so a few are shown, cut short and in ASCII. */
-function logDroppedRules(dropped: unknown[]) {
+/** One line for the section rules a run leaves out. Their text is the
+ *  caller's, so a few are shown, cut short and in ASCII. */
+function logDroppedRules(dropped: unknown[], reason: string) {
   if (dropped.length === 0) return;
   const shown = dropped
     .filter((id): id is string => typeof id === "string")
@@ -36,7 +36,7 @@ function logDroppedRules(dropped: unknown[]) {
           )}"`
     );
   console.warn(
-    `[runtime-run] ${dropped.length} section rule ids dropped, not rule ids: ${shown.join(", ")}`
+    `[runtime-run] ${dropped.length} section rule ids dropped, ${reason}: ${shown.join(", ")}`
   );
 }
 
@@ -90,7 +90,8 @@ export async function POST(request: Request) {
     (id): id is string => typeof id === "string" && isRuleId(id)
   );
   logDroppedRules(
-    sentRules.filter((id) => typeof id !== "string" || !isRuleId(id))
+    sentRules.filter((id) => typeof id !== "string" || !isRuleId(id)),
+    "not rule ids"
   );
   // A calculation may still refuse the wider ids (a colon in the path, a
   // council), so the narrower ones come first under the cap and can run
@@ -128,13 +129,22 @@ export async function POST(request: Request) {
           variables: [...new Set([...baseVariables, ...rules])],
         }
       : detail.sample_request;
-  let result = await runCalculate(requestWith(sectionRules));
+  const widerRules = sectionRules.slice(narrowRules.length);
+  let refused = false;
+  let result =
+    widerRules.length > 0
+      ? await runCalculate(requestWith(sectionRules), () => {
+          refused = true;
+        })
+      : await runCalculate(requestWith(sectionRules));
   if (
-    (!result || "uncertified" in result) &&
-    sectionRules.length > narrowRules.length
+    widerRules.length > 0 &&
+    (refused || (result && "uncertified" in result))
   ) {
     // One refused variable refuses the whole calculation, so run what ran
-    // before the wider ids were let through.
+    // before the wider ids were let through. A timeout or an API error is
+    // not a refusal and is not tried again.
+    logDroppedRules(widerRules, "refused by the API");
     result = await runCalculate(requestWith(narrowRules));
   }
   if (result && "uncertified" in result && narrowRules.length > 0) {

@@ -209,20 +209,40 @@ describe("POST /api/axiom/runtime/run", () => {
 
     // The runtime can refuse a colon, and one refused output refuses the
     // whole calculation: the ids that ran before must still run.
-    it.each([null, { uncertified: true }])(
-      "falls back to the narrower ids when the wider ones fail with %j",
-      async (failure) => {
-        runCalculateMock.mockResolvedValueOnce(failure);
-        expect((await run([WIDE[1], NARROW])).status).toBe(200);
-        expect(runCalculateMock).toHaveBeenCalledTimes(2);
-        expect(variablesOf(1)).toEqual(["credit", NARROW]);
-      }
-    );
+    const refuseOnce = () =>
+      runCalculateMock.mockImplementationOnce(
+        async (_request: unknown, onRefused?: () => void) => {
+          onRefused?.();
+          return null;
+        }
+      );
 
-    it("runs the bare sample when only wider ids were sent and they fail", async () => {
-      runCalculateMock.mockResolvedValueOnce(null);
+    it.each([
+      ["refused", refuseOnce],
+      ["uncertified", () => runCalculateMock.mockResolvedValueOnce({ uncertified: true })],
+    ])("falls back to the narrower ids when the wider ones are %s, and logs it", async (_, fail) => {
+      fail();
+      expect((await run([WIDE[1], NARROW])).status).toBe(200);
+      expect(runCalculateMock).toHaveBeenCalledTimes(2);
+      expect(variablesOf(1)).toEqual(["credit", NARROW]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const line = warn.mock.calls[0].join(" ");
+      expect(line).toContain("1 section rule ids dropped, refused by the API");
+      expect(line).toContain(WIDE[1]);
+    });
+
+    it("runs the bare sample when only wider ids were sent and they are refused", async () => {
+      refuseOnce();
       expect((await run([WIDE[1]])).status).toBe(200);
       expect(runCalculateMock.mock.calls[1][0]).toEqual({ program_id: "la-tax" });
+    });
+
+    it("does not try again, or keep the answer, when the API fails", async () => {
+      runCalculateMock.mockResolvedValueOnce(null);
+      expect((await run([WIDE[1], NARROW])).status).toBe(502);
+      expect(runCalculateMock).toHaveBeenCalledTimes(1);
+      expect((await run([WIDE[1], NARROW])).status).toBe(200);
+      expect(variablesOf(1)).toEqual(["credit", NARROW, WIDE[1]]);
     });
 
     it("never lets a wider id take a narrower id's place under the cap", async () => {

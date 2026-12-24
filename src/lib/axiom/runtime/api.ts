@@ -304,10 +304,13 @@ export interface CalculateResult {
  * Certified serving refuses requests naming uncertified nodes with a
  * 422 `uncertified_node`; callers must distinguish that (a state to
  * present) from a transport failure, so it surfaces as
- * `{ uncertified: true }` instead of null.
+ * `{ uncertified: true }` instead of null. Any other 422 (an output the
+ * package doesn't define, say) stays null, and `onRefused` tells a caller
+ * that can ask for less that this was a refusal, not a failure.
  */
 export async function runCalculate(
-  request: unknown
+  request: unknown,
+  onRefused?: () => void
 ): Promise<CalculateResult | { uncertified: true } | null> {
   if (!isRuntimeApiConfigured()) return null;
   const key = process.env.AXIOM_RUNTIME_API_KEY;
@@ -335,6 +338,7 @@ export async function runCalculate(
         } catch {
           // Unparseable 422 body — fall through to the generic null.
         }
+        onRefused?.();
       }
       return null;
     }
