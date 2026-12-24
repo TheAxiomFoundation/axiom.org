@@ -12,8 +12,9 @@ describe("placeholderInputsOf", () => {
     expect(placeholderInputsOf({ jurisdiction: "us-ny", programId: "snap" }, has)).toEqual([]);
     expect(placeholderInputsOf({ jurisdiction: "us-az", programId: "medicaid" }, has)).toEqual([]);
   });
-  it("still holds when the package only moves the placeholder, and ends with the input", () => {
+  it("still holds when the package only moves the placeholder, and ends with the default or the input", () => {
     expect(placeholderInputsOf(arizona, pkg({ name: arizona.name, default: 298 }))).toEqual([arizona]);
+    expect(placeholderInputsOf(arizona, pkg({ name: arizona.name }))).toEqual([]);
     expect(placeholderInputsOf(arizona, pkg())).toEqual([]);
     expect(placeholderInputsOf(arizona, null)).toEqual([]);
   });

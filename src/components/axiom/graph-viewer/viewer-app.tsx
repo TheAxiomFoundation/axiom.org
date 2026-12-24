@@ -2646,8 +2646,6 @@ export function GraphViewerApp({
   }
 
   const launchRun = () => {
-    // The answer is still to be typed: the form stays, and says which.
-    if (unansweredPlaceholder) return void runScenario();
     // Always closes the panel — even when the answer-edit auto-run is
     // already in flight (the first press used to be swallowed by a
     // disabled button while that run finished behind the panel).

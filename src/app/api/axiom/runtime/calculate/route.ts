@@ -354,17 +354,20 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid_program" }, { status: 400 });
   }
 
-  const { sanitized: values, rejected } = sanitizeValues(body.values);
-
   const detail = await getRuntimePackage(jurisdiction, programId);
   if (!detail?.sample_request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
   }
 
-  // The package would work the result out from a placeholder.
-  const unanswered = placeholderInputsOf({ jurisdiction, programId }, detail)
-    .map(({ name }) => name)
-    .filter((name) => typeof values[name] !== "number");
+  // The package would work the result out from a placeholder. The answers it
+  // needs come first, so the limit on values never drops one.
+  const needed = placeholderInputsOf({ jurisdiction, programId }, detail).map(({ name }) => name);
+  const sent = (body.values && typeof body.values === "object" ? body.values : {}) as Record<string, unknown>;
+  const { sanitized: values, rejected } = sanitizeValues({
+    ...Object.fromEntries(needed.filter((name) => Object.hasOwn(sent, name)).map((name) => [name, sent[name]])),
+    ...sent,
+  });
+  const unanswered = needed.filter((name) => typeof values[name] !== "number");
   if (unanswered.length > 0) {
     return NextResponse.json({ error: "missing_input", inputs: unanswered }, { status: 422 });
   }

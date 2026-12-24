@@ -3,9 +3,10 @@
  * that holds for the visitor. Each starts blank in the Run form, and no run
  * of its program goes out without an answer.
  *
- * An entry holds while the package has the input. Delete it once a new
- * version of the package has repaired the input: placeholder-inputs.test.ts
- * reads the live package and fails then.
+ * An entry holds while the package starts the input at any default. A package
+ * that gives it none asks for the answer itself, where a result needs it.
+ * Delete the entry once a new version of the package has repaired the input:
+ * placeholder-inputs.test.ts reads the live package and fails then.
  */
 export interface PlaceholderInput {
   jurisdiction: string;
@@ -41,7 +42,7 @@ export function placeholderInputsOf(
   return PLACEHOLDER_INPUTS.filter((entry) =>
     entry.jurisdiction === program.jurisdiction &&
     entry.programId === program.programId &&
-    inputsNamed(pkg, entry.name).length > 0);
+    inputsNamed(pkg, entry.name).some((input) => input.default != null));
 }
 
 /** Why an entry no longer fits its package, or null while it does. */

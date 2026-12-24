@@ -152,6 +152,14 @@ it("refuses an Arizona run that leaves the food plan amount to the package's pla
   expect(sent).toHaveLength(1);
 });
 
+it("finds Arizona's answer behind more answers than a run takes", async () => {
+  const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
+  const others = Object.fromEntries(Array.from({ length: 64 }, (_, index) => [`other_${index}`, 1]));
+  const sent = serve(detailOf({ ...snap("us-az/snap"), entities: { Household: { id: "unit_a", inputs: { ...others, [name]: 292 } } } }));
+  expect((await run("us-az/snap", { ...others, [name]: 298 })).status).toBe(200);
+  expect(sent[0]).toMatchObject({ household: { entities: { Household: { unit_a: { [name]: 298 } } } } });
+});
+
 it("runs another program that has an input of that name", async () => {
   const sent = serve(detailOf({ ...snap("us-ny/snap"), entities: { Household: { id: "unit_a", inputs: { thrifty_food_plan_amount_for_budgetary_unit_size: 292 } } } }));
   expect((await run("us-ny/snap", {})).status).toBe(200);
