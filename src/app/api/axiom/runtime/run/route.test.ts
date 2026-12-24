@@ -242,14 +242,41 @@ describe("POST /api/axiom/runtime/run", () => {
       expect(lines()).toEqual([`${LEFT_OUT} not rule ids: 1 ()`]);
     });
 
-    it("leaves out a wider id the API is sure to refuse for its length", async () => {
-      const wide = (length: number) => `us-la:statutes/47:${"1".repeat(length - 20)}#r`;
-      const narrow = `us:statutes/${"1".repeat(250)}#r`;
-      expect(wide(200)).toHaveLength(200);
-      await run([wide(201), wide(200), narrow]);
-      expect(variablesOf(0)).toEqual(["credit", narrow, wide(200)]);
-      expect(lines()).toEqual([`${LEFT_OUT} longer than 200 characters: 1 ()`]);
+    it("leaves out every id the API is sure to refuse for its length, before the limit", async () => {
+      const id = (length: number, start: string) =>
+        `${start}${"1".repeat(length - start.length - 2)}#r`;
+      const wide = "us-la:statutes/47:";
+      const narrow = "us:statutes/";
+      const sent = Array.from({ length: 10 }, (_, i) => `us:statutes/7/${i}#r`);
+      await run([id(201, wide), id(200, wide), id(201, narrow), ...sent, id(200, narrow)]);
+      expect(variablesOf(0)).toEqual(["credit", ...sent, id(200, narrow), id(200, wide)]);
+      expect(lines()).toEqual([`${LEFT_OUT} longer than 200 characters: 2 ()`]);
     });
+
+    it("sends an id once when the sample names it too, and never takes it out", async () => {
+      getRuntimePackageMock.mockResolvedValue({
+        sample_request: { program_id: "la-tax", variables: ["own", WIDE[1]] },
+        default_outputs: ["credit"],
+      });
+      refuseOnce(null);
+      expect((await run([WIDE[1], WIDE[2], NARROW])).status).toBe(200);
+      expect(variablesOf(0)).toEqual(["own", WIDE[1], NARROW, WIDE[2]]);
+      expect(variablesOf(1)).toEqual(["own", WIDE[1], NARROW]);
+      expect(lines()).toEqual([`${LEFT_OUT} ${REFUSED}: 1 ("${WIDE[2]}")`]);
+    });
+
+    it.each([[null, 502], [{ uncertified: true } as const, 422]])(
+      "does not repeat a run that taking ids out would not change (%j)",
+      async (answer, status) => {
+        getRuntimePackageMock.mockResolvedValue({
+          sample_request: { program_id: "la-tax", variables: [WIDE[1], NARROW] },
+        });
+        refuseOnce(answer);
+        expect((await run([WIDE[1], NARROW])).status).toBe(status);
+        expect(runCalculateMock).toHaveBeenCalledTimes(1);
+        expect(warn).not.toHaveBeenCalled();
+      }
+    );
 
     it("adds the ids to the sample's own variables when it names some", async () => {
       getRuntimePackageMock.mockResolvedValue({

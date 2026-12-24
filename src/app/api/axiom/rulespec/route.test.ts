@@ -27,6 +27,7 @@ it.each([
   ["us-la:statutes/47:297/4#child_care_expense_credit", "us-la", "statutes/47:297/4.yaml"],
   ["us:statutes/26/24#input.x", "us", "statutes/26/24.yaml"],
   ["us:statutes/42/1396u–1", "us", "statutes/42/1396u–1.yaml"],
+  [`us:${"a".repeat(240)}`, "us", `${"a".repeat(240)}.yaml`],
 ])("opens %s", async (root, jurisdiction, file) => {
   mocks.abort.mockResolvedValue({ data: [{ file_path: file, raw_yaml: "rules: []" }], error: null });
   expect((await GET(new Request(`http://localhost/api/axiom/rulespec?root=${encodeURIComponent(root)}`))).status).toBe(200);
