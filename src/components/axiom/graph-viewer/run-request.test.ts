@@ -251,3 +251,9 @@ describe("runValueMaps", () => {
     expect(valueByFragment.get("missing")).toBeNull();
   });
 });
+
+it("keeps the defaults both batches list", () => {
+  const batch = (...names: string[]) => ({ outputs: {}, trace: [], defaulted_inputs: names.map((name) => ({ name, value: 0 })) });
+  expect(mergeRunBatches(batch("rent"), batch("age")).defaulted_inputs?.map(({ name }) => name)).toEqual(["rent", "age"]);
+  expect(mergeRunBatches({ outputs: {}, trace: [] }, { outputs: {}, trace: [] })).not.toHaveProperty("defaulted_inputs");
+});

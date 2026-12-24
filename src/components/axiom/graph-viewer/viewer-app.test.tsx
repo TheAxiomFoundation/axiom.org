@@ -874,7 +874,7 @@ it("asks only the facts the selected rule reads, says Scenario, and answers that
   expect(within(run).getByRole("heading", { level: 2, name: "Scenario" })).toBeInTheDocument();
   expect(within(run).queryByText(/household/i)).not.toBeInTheDocument();
   expect(within(run).getByRole("navigation", { name: "Scenario composition" })).toBeInTheDocument();
-  expect(within(run).getByText("0 inputs answered · unanswered inputs use engine defaults")).toBeInTheDocument();
+  expect(within(run).getByText("0 inputs answered · unanswered facts count as zero or false, unless the program sets another default")).toBeInTheDocument();
   // The five facts 1006.38(d)(2) reads, not the module's eighteen.
   const shown = () => within(screen.getByRole("region", { name: "Business inputs" })).getAllByRole("combobox").map((select) => select.closest("label")!.querySelector("span")!.textContent);
   expect(shown().sort()).toEqual(DISPUTE_CEASE_INPUTS.map(humanizeRuleName).sort());
@@ -895,7 +895,7 @@ it("asks only the facts the selected rule reads, says Scenario, and answers that
   for (const name of ["written_dispute_submitted_within_validation_period", "dispute_received_by_debt_collector"]) {
     fireEvent.change(within(run).getByRole("combobox", { name: new RegExp(`^${humanizeRuleName(name)}`) }), { target: { value: "true" } });
   }
-  expect(within(run).getByText("2 inputs answered · unanswered inputs use engine defaults")).toBeInTheDocument();
+  expect(within(run).getByText("2 inputs answered · unanswered facts count as zero or false, unless the program sets another default")).toBeInTheDocument();
   fireEvent.click(within(run).getByRole("button", { name: "Run scenario" }));
   // The result answers the rule the link selected, not the module's
   // first-listed output.
@@ -1420,4 +1420,45 @@ it("applies the metadata a retry recovers for the package on screen, though its 
   await settle();
   fireEvent.click(within(await screen.findByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Graph" }));
   await waitFor(() => expect(defaultRow()).toBe("3"));
+});
+
+/** Opens a package's Run form; `answer` serves its calculations. */
+async function runPackage(answer: (request: CalculateRequest) => Response) {
+  await openPackage("co-snap", "ny-snap");
+  const requests = stubCalculate(answer);
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Run" }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" })));
+  await settle();
+  return requests;
+}
+const missingInput = (...inputs: string[]) => Response.json({ error: "missing_input", inputs }, { status: 422 });
+
+it("says beside a program's result what unanswered facts count as, and names those the answer lists", async () => {
+  await runPackage(() => Response.json({
+    outputs: { credit: 0 }, trace: [],
+    defaulted_inputs: [{ name: "household_size", value: 1 }, { name: "member_is_student", value: false }],
+  }));
+  expect(await screen.findByText(/^In this run, unanswered facts count as zero or false, unless the program sets another default\./))
+    .toHaveTextContent("Unanswered facts it may have used: Household Size (1), Member Is Student (false).");
+});
+
+it("names nothing where the answer lists no defaults", async () => {
+  await runPackage(computed);
+  expect((await screen.findByText(/^In this run, unanswered facts/)).textContent)
+    .toBe("In this run, unanswered facts count as zero or false, unless the program sets another default.");
+});
+
+it("names the fact a program can't run without, and shows no result", async () => {
+  const requests = await runPackage(() => missingInput("household_size"));
+  expect((await screen.findAllByText("This program has no default for Household Size. Answer it and run again.")).length).toBeGreaterThan(0);
+  expect(screen.queryByText(/certified/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  expect(requests.at(-1)?.variables).toEqual([]);
+  // Run stays: an answer is all it takes.
+  expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
+});
+
+it("keeps an answer whose traced rule alone lacks a fact, and names the fact", async () => {
+  await runPackage(({ variables }) => variables.length > 0 ? missingInput("household_size") : computed());
+  expect(await screen.findByText(/^In this run, unanswered facts/)).toHaveTextContent("Rules that need an answer for Household Size were left out.");
 });

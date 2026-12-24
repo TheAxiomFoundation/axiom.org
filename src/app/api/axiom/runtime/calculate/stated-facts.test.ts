@@ -1,0 +1,137 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/axiom/runtime/composition-readiness", () => ({ compositionScope: vi.fn() }));
+
+import { _resetRuntimeApiCache } from "@/lib/axiom/runtime/api";
+import { _resetRunRouteState } from "../run/limiter";
+import { POST } from "./route";
+
+type Facts = Record<string, number | boolean>;
+type Package = { key: string; period: string; facts: Facts; entities: Record<string, { id: string; inputs: Facts }> };
+
+// Made-up packages under the names the app runs: a sample with facts of its
+// own, and inputs whose defaults aren't all zero or false.
+const snap = (key: string): Package => ({
+  key, period: "2026-01",
+  facts: { household_size: 4, monthly_rent: 700 },
+  entities: {
+    Household: { id: "unit_a", inputs: { household_size: 1, monthly_rent: 0 } },
+    Person: { id: "member_a", inputs: { member_age: 21, is_student: false } },
+  },
+});
+const packages: Package[] = [
+  ...["us-co/co-snap", "us-ny/snap", "us-ca/snap", "us-az/snap"].map(snap),
+  {
+    key: "ca/canada-workers-benefit", period: "2025",
+    facts: { working_income: 500 },
+    entities: { Household: { id: "unit_a", inputs: {} }, Family: { id: "unit_a", inputs: { working_income: 0 } } },
+  },
+];
+
+const detailOf = ({ key, period, facts, entities }: Package, household: Record<string, unknown> = {}) => ({
+  default_period: period,
+  default_outputs: ["answer"],
+  entities: Object.entries(entities).map(([entity, { inputs }]) => ({
+    entity,
+    inputs: Object.entries(inputs).map(([name, value]) => ({ name, default: value })),
+  })),
+  sample_request: {
+    program_id: key.split("/")[1],
+    jurisdiction: key.split("/")[0],
+    household: {
+      period,
+      facts,
+      entities: Object.fromEntries(Object.entries(entities).map(([entity, { id, inputs }]) => [entity, { [id]: { ...inputs } }])),
+      ...household,
+    },
+    variables: ["answer"],
+  },
+});
+
+/** Serves the package and `answer`; returns the calculate bodies sent. */
+function serve(detail: unknown, answer: () => Response = () => Response.json({ status: "ok", data: { outputs: { answer: 1 } } })) {
+  const sent: Array<Record<string, unknown>> = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (!url.endsWith("/calculate")) return Response.json({ status: "ok", data: { package: detail } });
+    sent.push(JSON.parse(String(init?.body)));
+    return answer();
+  });
+  return sent;
+}
+
+const run = (key: string, values: unknown) => POST(new Request("http://localhost/api/axiom/runtime/calculate", {
+  method: "POST",
+  body: JSON.stringify({ jurisdiction: key.split("/")[0], program_id: key.split("/")[1], values, variables: ["traced"] }),
+}));
+
+beforeEach(() => {
+  vi.stubEnv("AXIOM_RUNTIME_API_BASE", "http://runtime.test/v1");
+  _resetRunRouteState();
+  _resetRuntimeApiCache();
+});
+
+describe.each(packages)("a run of $key", (pkg) => {
+  const blank = Object.fromEntries(Object.entries(pkg.entities).map(([entity, { id }]) => [entity, { [id]: {} }]));
+
+  it("sends no fact when nothing is answered", async () => {
+    const sent = serve(detailOf(pkg));
+    expect((await run(pkg.key, {})).status).toBe(200);
+    expect(sent).toEqual([{
+      jurisdiction: pkg.key.split("/")[0],
+      program_id: pkg.key.split("/")[1],
+      household: { period: pkg.period, entities: blank },
+      variables: ["answer", "traced"],
+    }]);
+  });
+
+  it("sends an answer, and nothing beside it", async () => {
+    const sent = serve(detailOf(pkg));
+    const [entity, { id, inputs }] = Object.entries(pkg.entities).find(([, { inputs }]) => Object.keys(inputs).length > 0)!;
+    const [name] = Object.keys(inputs);
+    expect(await (await run(pkg.key, { [name!]: 5 })).json()).toMatchObject({ applied: [name], dropped: [] });
+    expect(sent[0]!.household).toEqual({ period: pkg.period, entities: { ...blank, [entity]: { [id]: { [name!]: 5 } } } });
+  });
+});
+
+it("keeps the sample's instances and relations, and no fact of any of them", async () => {
+  const relations = [{ name: "member_of_household", tuples: [["member_a", "unit_a"]] }];
+  const sent = serve(detailOf(packages[0]!, {
+    relations,
+    people: { person_1: { member_age: 42 } },
+    spm_units: { unit_1: { household_size: 2 } },
+    entities: { Household: { "unit_a": { household_size: 2 } }, Person: { "member_a": { member_age: 42 }, "member_b": { member_age: 9 } } },
+  }));
+  await run("us-co/co-snap", { member_age: 70 });
+  expect(sent[0]!.household).toEqual({
+    period: "2026-01",
+    relations,
+    entities: { Household: { "unit_a": {} }, Person: { "member_a": { member_age: 70 }, "member_b": { member_age: 70 } } },
+  });
+});
+
+it("doesn't take an unanswered input named like an object member for an answer", async () => {
+  const detail = detailOf({ ...packages[0]!, entities: { Person: { id: "member_a", inputs: { constructor: 0 } as unknown as Facts } } });
+  serve(detail);
+  expect(await (await run("us-co/co-snap", {})).json()).toMatchObject({ applied: [] });
+});
+
+const refusal = (message: string) => () => Response.json({ status: "error", error: { code: "missing_input", message } }, { status: 422 });
+
+it.each([
+  ["Input household_size is missing.", ["household_size"]],
+  ["Input us:made/up#input.household_size is missing.", ["household_size"]],
+  ["Something else.", []],
+])("names the input the program can't run without: %s", async (message, inputs) => {
+  const sent = serve(detailOf(packages[0]!), refusal(message));
+  const response = await run("us-co/co-snap", {});
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual({ error: "missing_input", inputs });
+  // Nothing was filled in to try again.
+  expect(sent).toHaveLength(1);
+});
+
+it("passes on the defaults the runtime lists", async () => {
+  const defaulted_inputs = [{ name: "member_age", value: 21 }];
+  serve(detailOf(packages[0]!), () => Response.json({ status: "ok", data: { outputs: { answer: 1 }, defaulted_inputs } }));
+  expect(await (await run("us-co/co-snap", {})).json()).toMatchObject({ defaulted_inputs });
+});

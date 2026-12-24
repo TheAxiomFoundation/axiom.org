@@ -61,7 +61,7 @@ import {
   filterStandaloneRules,
   focusedComposeRule,
 } from "./compose-filter";
-import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, runValueMaps, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, type RunPayload } from "./run-request";
+import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, runValueMaps, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, type RunPayload } from "./run-request";
 import { trackAxiomEvent } from "@/lib/analytics";
 import {
   DEFAULT_LAUNCHER_MODE,
@@ -341,6 +341,8 @@ export function GraphViewerApp({
   const [editingRunInputs, setEditingRunInputs] = useState(false);
   const [explanationTrail, setExplanationTrail] = useState<string[]>([]);
   const [runResult, setRunResult] = useState<(RunPayload & {
+    /** Inputs without a default that rules this run left out read. */
+    missingInputs?: string[];
     submittedFacts?: Record<string, unknown>;
     submittedInstances?: InstanceAnswers;
     submittedPersonIds?: Record<string, string>;
@@ -1414,6 +1416,8 @@ export function GraphViewerApp({
       // The request each answer came from, so the request on record is the
       // one whose answer is shown.
       const askedFor = new WeakMap<Response, string[]>();
+      // Inputs without a default that a program's requests stopped at.
+      const missingInputs = new Set<string>();
       const attempt = async (variables: string[]) => {
         refusal.coverage = null;
         const root = asksForRoot(variables);
@@ -1524,6 +1528,13 @@ export function GraphViewerApp({
             }
             return response;
           }
+          const payload = (await response.clone().json().catch(() => null)) as { error?: string; inputs?: string[] } | null;
+          // A traced rule can read an input the answer itself doesn't
+          // need: recovery sheds that rule, or stops at the bare run.
+          if (payload?.error === "missing_input") {
+            for (const name of payload.inputs ?? []) missingInputs.add(name);
+            return response;
+          }
           // Certified serving refused the run (422 uncertified_node).
           // Probing chunks can't help — the ledger, not a bad name, is
           // the gate. Name what WE asked for; the API never names ids.
@@ -1571,11 +1582,14 @@ export function GraphViewerApp({
           if (bare.status === 422) {
             // A runtime_error refusal that survived even the bare run:
             // subtree-level after all — style it as the blocked state.
-            let payload: { message?: string | null } = {};
+            let payload: { error?: string; inputs?: string[]; message?: string | null } = {};
             try {
               payload = await bare.json();
             } catch {
               // Anonymous refusal.
+            }
+            if (!composeFocus && payload.error === "missing_input") {
+              throw new Error(missingInputMessage(payload.inputs ?? []));
             }
             const blocked = new Error(
               payload.message ??
@@ -1676,6 +1690,7 @@ export function GraphViewerApp({
       setResultsStale(false);
       setRunResult({
         ...data,
+        missingInputs: [...missingInputs],
         submittedFacts: { ...scenario },
         submittedInstances: runInstances,
         submittedPersonIds: Object.fromEntries([...["person_1", ...extraMembers].map((id, index) => [id, `person:1:${index + 1}`]), ...allocatedIds]),
@@ -2656,7 +2671,7 @@ export function GraphViewerApp({
         />
         {inputCatalog.length === 0 && (graph?.inputs.length ?? 0) > 0 && <button type="button" className="status-retry" onClick={() => setReloadNonce(n => n + 1)}>Retry loading inputs</button>}
         <div className="run-actions">
-          <p className="run-assumptions">{answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · unanswered inputs use engine defaults</p>
+          <p className="run-assumptions">{answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · {UNANSWERED_FACTS}</p>
           {composeFocus && (
             <div className="run-period">
               <label htmlFor="run-period-input" className="run-period-label">Month</label>
@@ -3046,6 +3061,10 @@ export function GraphViewerApp({
                 );
               })()}
             </div>}
+            {!composeFocus && <p className="workspace-result-fallback" role="note">In this run, {UNANSWERED_FACTS}.
+              {(runResult.defaulted_inputs?.length ?? 0) > 0 && <> Unanswered facts it may have used: {[...new Set(runResult.defaulted_inputs!.map(({ name, value }) => `${humanizeRuleName(name)} (${String(value)})`))].join(", ")}.</>}
+              {(runResult.missingInputs?.length ?? 0) > 0 && <> Rules that need an answer for {runResult.missingInputs!.map(humanizeRuleName).join(", ")} were left out.</>}
+            </p>}
             {workspaceView === "run" && graph && <>
               {runExplanation?.unreported && <p className="workspace-result-fallback" role="note">This run reported no value for <strong>{humanizeRuleName(runExplanation.unreported.name)}</strong>{runExplanationRootId && <>, so this shows <strong>{humanizeRuleName(walkRuleById.get(runExplanationRootId)?.name ?? runExplanationRootId)}</strong></>}.</p>}
               {runExplanationRootId ? <ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={runExplanationRootId} graph={graph} run={runResult} rootId={runExplanationRootId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {
