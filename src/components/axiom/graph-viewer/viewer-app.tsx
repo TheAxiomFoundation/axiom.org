@@ -61,7 +61,7 @@ import {
   filterStandaloneRules,
   focusedComposeRule,
 } from "./compose-filter";
-import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, runValueMaps, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, type RunPayload } from "./run-request";
+import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, runValueMaps, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, type RunPayload } from "./run-request";
 import { trackAxiomEvent } from "@/lib/analytics";
 import {
   DEFAULT_LAUNCHER_MODE,
@@ -341,6 +341,8 @@ export function GraphViewerApp({
   const [editingRunInputs, setEditingRunInputs] = useState(false);
   const [explanationTrail, setExplanationTrail] = useState<string[]>([]);
   const [runResult, setRunResult] = useState<(RunPayload & {
+    /** Inputs without a default that rules this run left out read. */
+    missingInputs?: string[];
     submittedFacts?: Record<string, unknown>;
     submittedInstances?: InstanceAnswers;
     submittedPersonIds?: Record<string, string>;
@@ -1414,6 +1416,8 @@ export function GraphViewerApp({
       // The request each answer came from, so the request on record is the
       // one whose answer is shown.
       const askedFor = new WeakMap<Response, string[]>();
+      // Inputs without a default that a program's requests stopped at.
+      const missingInputs = new Set<string>();
       const attempt = async (variables: string[]) => {
         refusal.coverage = null;
         const root = asksForRoot(variables);
@@ -1524,6 +1528,13 @@ export function GraphViewerApp({
             }
             return response;
           }
+          const payload = (await response.clone().json().catch(() => null)) as { error?: string; inputs?: string[] } | null;
+          // A traced rule can read an input the answer itself doesn't
+          // need: recovery sheds that rule, or stops at the bare run.
+          if (payload?.error === "missing_input") {
+            for (const name of payload.inputs ?? []) missingInputs.add(name);
+            return response;
+          }
           // Certified serving refused the run (422 uncertified_node).
           // Probing chunks can't help — the ledger, not a bad name, is
           // the gate. Name what WE asked for; the API never names ids.
@@ -1571,11 +1582,14 @@ export function GraphViewerApp({
           if (bare.status === 422) {
             // A runtime_error refusal that survived even the bare run:
             // subtree-level after all — style it as the blocked state.
-            let payload: { message?: string | null } = {};
+            let payload: { error?: string; inputs?: string[]; message?: string | null } = {};
             try {
               payload = await bare.json();
             } catch {
               // Anonymous refusal.
+            }
+            if (!composeFocus && payload.error === "missing_input") {
+              throw new Error(missingInputMessage(payload.inputs ?? []));
             }
             const blocked = new Error(
               payload.message ??
@@ -1611,6 +1625,13 @@ export function GraphViewerApp({
       let names = bareNames;
       let outputsOnly: Response | null = null;
       let probes = 0;
+      if (!response && missingInputs.size > 0) {
+        // Does the answer itself lack the fact? If so this stops here and
+        // names it. If not, a few probes: each run must leave requests
+        // for the next one.
+        outputsOnly = await runOutputsOnly();
+        probes = 5;
+      }
       if (!response && refusal.coverage) {
         // A traced rule has no version at the run's month. Only the root
         // check says whether the root computes at it (it throws the run
@@ -1676,6 +1697,7 @@ export function GraphViewerApp({
       setResultsStale(false);
       setRunResult({
         ...data,
+        missingInputs: [...missingInputs],
         submittedFacts: { ...scenario },
         submittedInstances: runInstances,
         submittedPersonIds: Object.fromEntries([...["person_1", ...extraMembers].map((id, index) => [id, `person:1:${index + 1}`]), ...allocatedIds]),
@@ -2657,7 +2679,7 @@ export function GraphViewerApp({
         />
         {inputCatalog.length === 0 && (graph?.inputs.length ?? 0) > 0 && <button type="button" className="status-retry" onClick={() => setReloadNonce(n => n + 1)}>Retry loading inputs</button>}
         <div className="run-actions">
-          <p className="run-assumptions">{answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · unanswered inputs use engine defaults</p>
+          <p className="run-assumptions">{answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · {UNANSWERED_FACTS}</p>
           {composeFocus && (
             <div className="run-period">
               <label htmlFor="run-period-input" className="run-period-label">Month</label>
@@ -3047,6 +3069,10 @@ export function GraphViewerApp({
                 );
               })()}
             </div>}
+            {!composeFocus && <p className="workspace-result-fallback" role="note">In this run, {UNANSWERED_FACTS}.
+              {(runResult.defaulted_inputs?.length ?? 0) > 0 && <> Unanswered facts it may have used: {[...new Set(runResult.defaulted_inputs!.map(({ name, value }) => `${humanizeRuleName(name)} (${String(value)})`))].join(", ")}.</>}
+              {(runResult.missingInputs?.length ?? 0) > 0 && <> Some rules were left out, because at least one of them needs an answer for {runResult.missingInputs!.map(humanizeRuleName).join(", ")}.</>}
+            </p>}
             {workspaceView === "run" && graph && <>
               {runExplanation?.unreported && <p className="workspace-result-fallback" role="note">This run reported no value for <strong>{humanizeRuleName(runExplanation.unreported.name)}</strong>{runExplanationRootId && <>, so this shows <strong>{humanizeRuleName(walkRuleById.get(runExplanationRootId)?.name ?? runExplanationRootId)}</strong></>}.</p>}
               {runExplanationRootId ? <ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={runExplanationRootId} graph={graph} run={runResult} rootId={runExplanationRootId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {
@@ -4196,12 +4222,27 @@ export function AnswerControl({
   // Own keys only, as in `ownValue`: an input may be named `constructor`.
   const dtype = ownValue(meta.dtypes, name);
   const fallback = ownValue(meta.defaults, name);
+  // An input without a default starts blank and offers every answer.
+  const noDefault = fallback === undefined && ownValue(meta.unconfirmed, name) === true;
   if (dtype === "bool") {
     // Two options only: the default (named) and its opposite — a
     // separate "false" when the default IS false would be the same
     // answer twice. Explicitly picking the default value collapses
     // into "default".
     const presumed = Boolean(fallback);
+    if (noDefault) {
+      return (
+        <select
+          className={selectClassName}
+          value={value === undefined ? "" : String(value)}
+          onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value === "true")}
+        >
+          <option value="">—</option>
+          <option value="false">false</option>
+          <option value="true">true</option>
+        </select>
+      );
+    }
     return (
       <select
         className={selectClassName}
@@ -4224,7 +4265,8 @@ export function AnswerControl({
   if (domain) {
     // Same rule for closed domains: the default's own entry folds into
     // the "default" option instead of appearing twice.
-    const presumed = Number(fallback) || 0;
+    const presumed = noDefault ? undefined : Number(fallback) || 0;
+    const blank = presumed === undefined ? "—" : (labels?.[presumed] ?? String(presumed));
     return (
       <select
         className={selectClassName}
@@ -4239,7 +4281,7 @@ export function AnswerControl({
           )
         }
       >
-        <option value="">{plainDefaults ? (labels?.[presumed] ?? String(presumed)) : `default — ${(labels?.[presumed] ?? String(presumed))}`}</option>
+        <option value="">{plainDefaults || noDefault ? blank : `default — ${blank}`}</option>
         {domain
           .filter((option) => option !== presumed)
           .map((option) => (

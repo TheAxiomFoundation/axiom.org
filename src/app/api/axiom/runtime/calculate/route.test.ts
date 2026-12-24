@@ -17,6 +17,7 @@ const {
 }));
 
 vi.mock("@/lib/axiom/runtime/api", () => ({
+  inputNameOf: (id: string) => id,
   getRuntimePackage: getRuntimePackageMock,
   runCalculate: runCalculateMock,
   runCalculateRoot: runCalculateRootMock,
