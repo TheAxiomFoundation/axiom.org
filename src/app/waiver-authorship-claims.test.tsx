@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render } from '@testing-library/react'
+import fc from 'fast-check'
 import { describe, it, expect, vi } from 'vitest'
 import { htmlCopy } from '@/test/claim-copy'
 
@@ -54,8 +55,8 @@ const SOURCES = [
 ] as const
 
 // Join text nodes with spaces so adjacent elements don't glue words together,
-// and start a new line at each block element so a heading with no closing
-// period never runs into the paragraph under it.
+// and start a new line at each block element and <br> so a heading with no
+// closing period never runs into the paragraph under it.
 const BLOCK = new Set(['P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'DIV', 'TD', 'TH', 'DD', 'DT', 'BUTTON', 'CAPTION', 'FIGCAPTION', 'PRE', 'SECTION', 'ARTICLE', 'BLOCKQUOTE', 'HEADER', 'FOOTER', 'FIGURE', 'SUMMARY', 'LABEL'])
 function blockOf(node: Node) {
   let el = node.parentElement
@@ -64,6 +65,7 @@ function blockOf(node: Node) {
 }
 function renderedText(renderSurface: () => ReturnType<typeof render>) {
   const { container, unmount } = renderSurface()
+  container.querySelectorAll('br').forEach((br) => br.replaceWith('\n'))
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
   const parts: string[] = []
   let block: Element | null = null
@@ -78,7 +80,7 @@ function renderedText(renderSurface: () => ReturnType<typeof render>) {
 }
 
 // Strip JSX tags and entities so `every <Link>rule</Link> is tested` reads
-// as one phrase. Each string literal and each closing block tag ends a line,
+// as one phrase. Each string literal, closing block tag and <br> ends a line,
 // so one array item or object field never borrows the next one's waiver
 // clause.
 function sourceTextOf(source: string) {
@@ -88,7 +90,7 @@ function sourceTextOf(source: string) {
     .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')
     .replace(/(["`])\s*(?=[,;)\]}])/g, '$1\n')
-    .replace(/<\/(?:p|li|h[1-6]|div|td|th|dd|dt|button|section|article|blockquote|header|footer|figure)>/g, '\n')
+    .replace(/<\/(?:p|li|h[1-6]|div|td|th|dd|dt|button|section|article|blockquote|header|footer|figure)>|<br\s*\/?>/g, '\n')
     .replace(/<\/?[A-Za-z][^<>\n]*>/g, ' ')
 }
 function sourceText(path: string) {
@@ -120,35 +122,87 @@ const UNIVERSAL_TESTING = [
 const UNIVERSAL_AUTHORSHIP = [
   new RegExp(String.raw`${UNIVERSAL}(?: [^.]{0,40})? (?:is |are |was |were )?(?:produced|written|drafted|generated|encoded|came out of|comes out of) (?:by |of )?(?:an |the |our )?(?:AI )?${AUTHOR}`, 'i'),
   new RegExp(String.raw`\b${AUTHOR}s? (?:wrote|writes|encoded|encodes|drafted|drafts|generated|generates|produced|produces) (?:every|each|all)\b`, 'i'),
-  new RegExp(String.raw`\b(?:every|each|all) ${NOUN} (?:has|have|comes with) (?:an |its )?agent logs?\b`, 'i'),
+  new RegExp(String.raw`\b(?:every|each|all) ${QUALIFIER}${NOUN} (?:has|have|comes with) (?:an |its )?agent logs?\b`, 'i'),
   /\bagent logs? (?:behind|for|from) (?:every|each|all)\b/i,
   /\bper-(?:encoding|rule) agent logs?\b/i,
   /\bpipeline output\b/i,
 ]
 
-// A negation or fraction that scopes the quantifier itself passes: "Not every
-// rule is tested", "We do not claim that every rule…", "Fewer than half of all
-// rules…", "40% of all rules…". A "no" or "not" elsewhere in the sentence does
-// not: "No exceptions: every rule is tested" is still a universal claim.
-const SCOPED = /(?:\b(?:not|never|fewer than|less than)\b(?! only\b)[^.,;:—]{0,30}|\b(?:\d[\d.,]*%|half|most|some|none|few|many) of (?:our |the )?|^of )$/i
-const NEGATED_PREDICATE = new RegExp(String.raw`${UNIVERSAL} (?:is|are|was|were) not\b(?! only\b)`, 'i')
-function negated(sentence: string) {
-  if (NEGATED_PREDICATE.test(sentence)) return true
-  const hits = [...sentence.matchAll(/\b(?:every|each|all)\b/gi)]
-  return hits.length > 0 && hits.every((m) => SCOPED.test(sentence.slice(0, m.index)))
+// A negation covers its own clause and nothing past it. A clause ends at
+// sentence or clause punctuation (not the comma in "34,810"), a spaced hyphen,
+// slash, bar or ampersand, a conjunction or subordinator, or the next
+// universal subject. So "Every rule is not documented, but each rule is
+// tested", "Not every rule is documented and each rule is tested" and "We do
+// not merge until every rule passes CI" are still universal claims. The cost
+// is that "Every rule is not tested and verified" is flagged too; "Not every
+// rule is tested or verified" passes. Double negation ("not true that not
+// every…") is not resolved.
+const QUANTIFIER = /\b(?:every|each|all)\b/gi
+const CLAUSE_BREAK = String.raw`,(?!\d)|(?<!\d),|[;:!?…—–―()[\]|]|\.(?=\.|\s+[^\sa-z]|[A-Z][a-z])|\s(?:--?|/|&)\s|\b(?:and|but|yet|so|then|while|whilst|whereas|although|though|because|since|until|unless|without|before|after|when|whenever|once|if|which|where)\b|\b(?:every|each|all) (?=${QUALIFIER}${NOUN}\b)`
+const CLAUSE_END = new RegExp(CLAUSE_BREAK, 'i')
+function clauseEnd(sentence: string, from: number) {
+  const next = CLAUSE_END.exec(sentence.slice(from))
+  return next ? from + next.index : sentence.length
 }
 
-// A testing claim passes when its own sentence carves out the waiver list,
+// "not", "never" or "nor" as a word of its own ("not-for-profit" is not one),
+// except "not only" and "not just", which add to a claim rather than deny it.
+const NOT = String.raw`(?<![-\w])(?:not|never|nor)(?![-\w])(?! (?:only|just|merely|simply|solely)\b)`
+
+// A negation or fraction that scopes a quantifier passes: "Not every rule is
+// tested", "We do not claim that every rule…", "Fewer than half of all
+// rules…", "40% of all rules…". "Not" scopes only the next quantifier in its
+// own clause; "fewer than", "less than" and a fraction scope only the one
+// right after them. A "no" or "not" elsewhere does not: "No exceptions: every
+// rule is tested" is still a universal claim, and so is "100% of all rules".
+const SCOPED = new RegExp(String.raw`(?:${NOT}(?:(?!${CLAUSE_BREAK}).){0,30}|\b(?:fewer|less) than |\b(?:(?!100(?:\.0+)?%)\d[\d.,]*%|half|most|some|none|few|many) of (?:our |the )?|^of )$`, 'i')
+// "Every rule is not tested" and "…, nor is it tested" negate a predicate, up
+// to the end of its clause. The subject stays readable, so it still pairs
+// with a predicate in a later clause: "Every rule is not hand-written and is
+// tested in CI" is a claim.
+const NEGATED_PREDICATE = new RegExp(String.raw`${UNIVERSAL} (?:is|are|was|were) ${NOT}|(?<![-\w])nor(?![-\w])`, 'gi')
+
+// Blank what each negation covers, keeping every index and period in place:
+// a scoped quantifier with the rest of its clause, and a negated predicate.
+// The claim patterns then run on what is left, so one negated clause can't
+// hide a claim in another, and blanking can only remove a match, never make
+// one.
+function withoutNegations(sentence: string) {
+  const spans: [number, number][] = []
+  for (const m of sentence.matchAll(QUANTIFIER)) {
+    if (SCOPED.test(sentence.slice(0, m.index))) spans.push([m.index, clauseEnd(sentence, m.index + m[0].length)])
+  }
+  for (const m of sentence.matchAll(NEGATED_PREDICATE)) {
+    const from = m.index + m[0].length
+    spans.push([from, clauseEnd(sentence, from)])
+  }
+  return spans.reduce((text, [start, end]) => text.slice(0, start) + text.slice(start, end).replace(/[^.]/g, '·') + text.slice(end), sentence)
+}
+
+// A testing claim passes when its own clause carves out the waiver list,
 // the way the approved wording does ("…before it merges, unless its module
-// sits on a public waiver list"). A bare mention of the list does not.
-const WAIVER_EXCEPTION = /\b(?:unless|except|outside|other than|not on)\b[^.]{0,80}\bwaiver list\b/i
+// sits on a public waiver list"). A bare mention of the list does not, nor
+// does an exception to something else: "Every rule is tested, and modules
+// merge unless they sit on a public waiver list" is still a claim. A clause
+// here ends at a semicolon, colon, dash or contrast word, or where a comma or
+// "and" starts a new subject, but not just before the exception itself.
+const EXCEPTION = String.raw`\b(?:unless|except|outside|other than|not on)\b`
+const EXCEPTION_BREAK = String.raw`(?:[;:—–]|\s--?\s|\b(?:but|yet|so|because|since|while|whereas|although|though)\b|(?:,|\band\b) (?:every|each|all|no|the|our|an?|it|they|we|CI|${NOUN})\b)(?!\s*${EXCEPTION})`
+const WAIVED = new RegExp(String.raw`(?:(?!${EXCEPTION_BREAK}).)*${EXCEPTION}(?:(?!${EXCEPTION_BREAK})[^.]){0,80}\bwaiver list\b(?:(?!${EXCEPTION_BREAK}).)*`, 'gi')
+// A leading exception covers the clause after its comma: "Except for modules
+// on the public waiver list, every rule is tested."
+const WAIVED_AHEAD = new RegExp(String.raw`^${EXCEPTION}(?:(?!${EXCEPTION_BREAK})[^.]){0,80}\bwaiver list,(?:(?!${EXCEPTION_BREAK}).)*`, 'i')
+function withoutWaived(sentence: string) {
+  const blank = (text: string) => text.replace(/[^.]/g, '·')
+  return sentence.replace(WAIVED_AHEAD, blank).replace(WAIVED, blank)
+}
 
 // Sentences that make a universal testing or authorship claim.
 function universalClaims(text: string) {
   return sentences(text).filter((sentence) => {
-    if (negated(sentence)) return false
-    if (UNIVERSAL_TESTING.some((re) => re.test(sentence)) && !WAIVER_EXCEPTION.test(sentence)) return true
-    return UNIVERSAL_AUTHORSHIP.some((re) => re.test(sentence))
+    const claims = withoutNegations(sentence)
+    const unwaived = withoutWaived(claims)
+    return UNIVERSAL_TESTING.some((re) => re.test(unwaived)) || UNIVERSAL_AUTHORSHIP.some((re) => re.test(claims))
   })
 }
 
@@ -160,7 +214,7 @@ function expectNoUniversalClaims(text: string) {
 // the waiver exception itself, whatever its subject ("A draft", "Each draft").
 function unqualifiedMergeClaims(text: string) {
   return sentences(text).filter(
-    (sentence) => /\bmust compile and pass\b/i.test(sentence) && !WAIVER_EXCEPTION.test(sentence),
+    (sentence) => /\bmust compile and pass\b/i.test(withoutWaived(sentence)),
   )
 }
 
@@ -316,6 +370,86 @@ describe('universal claim matcher', () => {
       expect(universalClaims(sentence)).toEqual([])
     })
   }
+})
+
+// A negated clause beside a universal claim, joined by punctuation, a
+// conjunction or a dash in either order, is flagged; two clauses in the
+// negated forms the guard reads are not.
+describe('negation scope', () => {
+  const noun = fc.constantFrom('rule', 'module', 'encoding', 'provision', 'statute', 'US rule', 'RuleSpec module', 'draft encoding', '34,810 rule')
+  const predicate = fc.constantFrom('documented', 'tested', 'verified', 'tested in CI', 'covered by tests', 'hand-written', 'written by the encoder', 'reviewed by a person')
+  const negation = fc
+    .tuple(
+      fc.constantFrom(
+        (n: string, p: string) => `every ${n} is not ${p}`,
+        (n: string, p: string) => `not every ${n} is ${p}`,
+        (n: string, p: string) => `not all ${n}s are ${p}`,
+        (n: string, p: string) => `fewer than half of all ${n}s are ${p}`,
+        (n: string, p: string) => `we do not claim that every ${n} is ${p}`,
+      ),
+      noun,
+      predicate,
+    )
+    .map(([clause, n, p]) => clause(n, p))
+  // A negated clause with no universal subject, which the guard leaves alone,
+  // still must not excuse its neighbor.
+  const negatedClause = fc.oneof(
+    negation,
+    fc.tuple(fc.constantFrom('the encoder', 'CI', 'the waiver list'), predicate).map(([subject, p]) => `${subject} is not ${p}`),
+  )
+  const claim = fc
+    .tuple(
+      fc.constantFrom(
+        (n: string) => `every ${n} is tested`,
+        (n: string) => `each ${n} passes its tests`,
+        (n: string) => `all ${n}s are verified`,
+        (n: string) => `every ${n} passes CI`,
+        (n: string) => `every ${n} ships with a companion test`,
+        (n: string) => `every ${n} is covered by tests`,
+        (n: string) => `CI tests every ${n}`,
+        (n: string) => `we test every ${n}`,
+        (n: string) => `the encoder wrote every ${n}`,
+        (n: string) => `every ${n} was written by the encoder`,
+        (n: string) => `all ${n}s were produced by an AI agent`,
+        (n: string) => `every ${n} has an agent log`,
+      ),
+      noun,
+    )
+    .map(([clause, n]) => clause(n))
+  const joiner = fc.constantFrom(', but ', ', and ', ' and ', ' but ', '; ', ': ', ' — ', ' – ', ' - ', ', while ', ' while ', ', yet ', ' whereas ', ', although ', ' because ', ' so ', ' since ', ', then ')
+  const sentence = (first: string, join: string, second: string) => `${first[0].toUpperCase()}${first.slice(1)}${join}${second}.`
+
+  it('flags a universal claim beside a negated clause', () => {
+    fc.assert(
+      fc.property(negatedClause, claim, joiner, fc.boolean(), (negated, universal, join, claimFirst) => {
+        const text = claimFirst ? sentence(universal, join, negated) : sentence(negated, join, universal)
+        expect(universalClaims(text)).toEqual([text])
+      }),
+      { numRuns: 2000 },
+    )
+  })
+
+  it('passes two negated clauses', () => {
+    fc.assert(
+      fc.property(negation, negation, joiner, (first, second, join) => {
+        expect(universalClaims(sentence(first, join, second))).toEqual([])
+      }),
+      { numRuns: 2000 },
+    )
+  })
+
+  it('never lets blanking make a claim pattern match', () => {
+    const word = fc.constantFrom('every', 'each', 'all', 'not', 'never', 'nor', 'not only', 'fewer than', 'half of', '100% of', 'of', 'rule', 'rules', 'US', 'U.S.', '34,810', 'is', 'are', 'tested', 'verified', 'encoded', 'written by', 'the encoder', 'wrote', 'has an agent log', 'pipeline output', 'and', 'but', 'until', 'or', ',', '.', ';', '—', '–', '-', '(', ')', 'at all', 'not-for-profit', 'CI', 'passes', 'its tests')
+    fc.assert(
+      fc.property(fc.array(word, { minLength: 2, maxLength: 14 }), (words) => {
+        const text = words.join(' ')
+        const masked = withoutNegations(text)
+        expect(masked).toHaveLength(text.length)
+        for (const re of [...UNIVERSAL_TESTING, ...UNIVERSAL_AUTHORSHIP]) if (re.test(masked)) expect(re.test(text)).toBe(true)
+      }),
+      { numRuns: 5000 },
+    )
+  })
 })
 
 describe('waiver and encoder-authorship claims', () => {
