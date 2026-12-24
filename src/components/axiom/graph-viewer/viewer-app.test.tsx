@@ -1397,13 +1397,17 @@ it("names the rule that leads when an input's card is open and the run didn't re
 });
 
 // These hold on a file one rule leads, before and after tied files were handled.
-it("headlines an output the graph has no rule for by its own name", async () => {
-  openTiedFile();
+it.each([
+  ["an output the graph has no rule for", { grand_total: 5 }, "Grand Total5"],
+  ["an output without a value", { duplicative_dispute: null }, "Duplicative Dispute—"],
+])("headlines %s by its name, and says nothing of a parameter on screen", async (_, outputs, shown) => {
+  openTiedFile(`&selection=${encodeURIComponent(regF38Window)}`);
   composedGraph = regF38Led;
-  stubCalculate(() => Response.json({ outputs: { grand_total: 5 }, trace: [] }));
+  stubCalculate(() => Response.json({ outputs, trace: [] }));
   render(<GraphViewerApp />);
   await runThenGraph();
-  expect(headline()).toMatch(/^Grand Total5$/i);
+  expect(headline()).toBe(shown);
+  expect(screen.queryByRole("note")).not.toBeInTheDocument();
 });
 
 it("headlines the isolated rule, not the summit outside it, and shows other cards their own value", async () => {
@@ -1508,9 +1512,13 @@ const openRules = (names: string[], lead: string) => {
 };
 const inspectorValue = () => document.querySelector(".node-inspector-value")?.textContent;
 
-it("names a fallback in Graph by its whole name, after saying the chosen rule has no answer", async () => {
+it.each([
+  ["rules that tie", { z_rule: false }],
+  ["one that leads", {}],
+])("names a fallback in Graph by its whole name, after saying the chosen rule has no answer (%s)", async (file, outputs) => {
   openRules(["eligible", "snap_eligible", "z_rule"], "eligible");
-  stubCalculate(() => Response.json({ outputs: { z_rule: false }, trace: [{ variable: "snap_eligible", value: true }] }));
+  if (file === "one that leads") composedGraph.rules[2] = { ...composedGraph.rules[2]!, ruleDeps: [`${regF38}#eligible`] };
+  stubCalculate(() => Response.json({ outputs, trace: [{ variable: "snap_eligible", value: true }] }));
   render(<GraphViewerApp />);
   const views = await runThenGraph();
   const note = "This run reported no value for Eligible, so this shows SNAP Eligible.";
@@ -1540,8 +1548,9 @@ it("gives one answer in Run, Graph and the node card, and says when the run reco
   expect(screen.getByRole("note")).toHaveTextContent(both);
   expect(within(screen.getByRole("region", { name: "Result explanation" })).getByRole("heading", { level: 3 })).toHaveTextContent(/^Eligible\s*False$/);
   cleanup();
-  // In a tied file it is the headline itself.
+  // In a tied file it is the headline itself, also when only traces hold it.
   openRules(["eligible", "z_rule"], "eligible");
+  stubCalculate(() => Response.json({ outputs: { z_rule: true }, trace: [{ variable: "eligible", value: true }, { variable: `${regF38}#eligible`, value: false }] }));
   render(<GraphViewerApp />);
   await runThenGraph();
   expect(headline()).toBe("EligibleNo");

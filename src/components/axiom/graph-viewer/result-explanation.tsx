@@ -28,7 +28,6 @@ const sameAnswer = (a: unknown, b: unknown): boolean => {
   if (JSON.stringify(a) === JSON.stringify(b)) return true;
   // One answer for every instance is the same answer.
   if (a !== null && typeof a === "object") return typeof b !== "object" && Object.values(a).every((item) => item === null || sameAnswer(item, b));
-  if (b !== null && typeof b === "object") return sameAnswer(b, a);
   const number = (value: unknown) => typeof value === "number" || typeof value === "string" && value.trim() ? Number(value) : Number.NaN;
   return number(a) === number(b);
 };

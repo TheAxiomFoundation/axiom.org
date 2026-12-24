@@ -55,8 +55,8 @@ describe("execution evidence", () => {
   }), { seed: 435, numRuns: 25, examples: [[false], [0], [""]] });
  });
  it("shows one person's answer as theirs, and agrees with it in either form", () => {
-  const trace = [{ variable: "condition", value: null, instances: [{ entity_id: "person1", value: 7 }] }];
-  expect(recordedEvidence(graph, { outputs: { condition: "7.00" }, trace }, "law#condition")).toEqual({ value: { person1: 7 }, origin: "Recorded by engine" });
+  const trace = [{ variable: "condition", value: null, instances: [{ entity_id: "person1", value: 7 }, { entity_id: "person2", value: null }] }];
+  expect(recordedEvidence(graph, { outputs: { condition: "7.00" }, trace }, "law#condition")).toEqual({ value: { person1: 7, person2: null }, origin: "Recorded by engine" });
  });
  it("puts every instance, and both of two answers, on a card", () => {
   const card = (value: unknown, other?: unknown) => cardValue({ value, other, origin: "" });
