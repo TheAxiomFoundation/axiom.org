@@ -2643,7 +2643,8 @@ export function GraphViewerApp({
             selectClassName="scenario-field-select"
             inputClassName="scenario-field-input"
             plainDefaults
-            onChange={next => {
+            onChange={picked => {
+              const next = picked ?? statedDefault(field.name, inputMeta);
               const update = (current: Record<string, number | boolean>) => {
                 const result = { ...current };
                 if (next === undefined) delete result[field.name]; else result[field.name] = next;
@@ -4145,6 +4146,20 @@ export function inspectorInputValue(
   if (confirmed != null) return { label: "Default", value: confirmed };
   if (sample != null) return { label: "Sample", value: sample };
   return undefined;
+}
+
+/**
+ * The value a Run form select shows as its default option. That form shows
+ * the bare value, so a visitor who picks it has answered, and the run must
+ * send it. A default that no single catalog slot confirms, or that is not
+ * one of the input's choices, stays unanswered.
+ */
+function statedDefault(name: string, meta: InputMeta): number | boolean | undefined {
+  if (ownValue(meta.unconfirmed, name) === true || meta.defaultEntities?.get(name) === null) return undefined;
+  const fallback = ownValue(meta.defaults, name);
+  if (ownValue(meta.dtypes, name) === "bool") return Boolean(fallback);
+  const domain = ownValue(meta.options, name) as number[] | undefined;
+  return typeof fallback === "number" && domain?.includes(fallback) ? fallback : undefined;
 }
 
 /**
