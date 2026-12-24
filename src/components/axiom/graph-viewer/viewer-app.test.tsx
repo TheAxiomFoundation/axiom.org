@@ -1050,6 +1050,18 @@ it.each(["pick", "link"])("keeps the rule from a %s in front while an input's ca
   expect(headline()).toMatch(/^Dispute Collection Must CeaseYes$/i);
 });
 
+it("stays on a rule outside the tie once its card closes", async () => {
+  openTiedFile();
+  composedGraph = { ...regF1006_38, terminalOutputs: [`${regF38}#duplicative_dispute`, `${regF38}#dispute_collection_must_cease`] };
+  render(<GraphViewerApp />);
+  await pick(/^Dispute Collection Must Cease/);
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  findRule("Collection Overshadows Disclosed Rights");
+  fireEvent.click(await screen.findByRole("button", { name: "Close inspector" }));
+  await settle();
+  expect(h1()).toHaveTextContent("Collection Overshadows Disclosed Rights");
+});
+
 it("stays on the parameter found after a pick when a file's tied rules are parameters", async () => {
   openTiedFile();
   composedGraph = { ...regF1006_38, rules: regF1006_38.rules.map((rule) => ({ ...rule, kind: "parameter" })) };
