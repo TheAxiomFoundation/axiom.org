@@ -16,6 +16,7 @@ import { getProvisionByCitationPath } from "@/lib/axiom/navigation-index/read";
 import { NAVIGATION_NODES_VIEW } from "@/lib/axiom/navigation-index/table";
 import type { NavigationNodeRow } from "@/lib/axiom/navigation-index/types";
 import { parseRuleSpec } from "@/lib/axiom/rulespec/doc";
+import { moduleSourcePaths } from "@/lib/axiom/rulespec/source-citations";
 import { isGatedJurisdiction } from "@/lib/axiom/rulespec/index-visibility";
 import {
   getProvisionCoverage,
@@ -974,22 +975,24 @@ export async function rulespecSourceCitationPath(
     for (const row of data ?? []) {
       const yaml = (row as { raw_yaml: string | null }).raw_yaml;
       if (!yaml) continue;
-      // The encoder emits both spellings: singular scalar
-      // (`corpus_citation_path: us/...`) and plural list
-      // (`corpus_citation_paths:` followed by `- us/...` items). Read
-      // the scalar, else the first list item.
-      // Same-line value only: an empty scalar followed by another key
-      // must not capture the next line's token as a path.
-      // A path can hold a colon (us-la/statute/47:297.4) or an en dash
-      // (us/statute/42/1396u–1): cut short there, it names other law.
-      const single = yaml.match(
+      // The module's own declaration, singular or the legacy plural list.
+      // Read as YAML, so a rule's proof atom never speaks for the module.
+      const { singular, plural } = moduleSourcePaths(parseRuleSpec(yaml));
+      const declared = singular ?? plural[0];
+      if (declared) return declared;
+      // A module that declares none (or doesn't parse) leaves the first
+      // path its text names. Same-line value only: an empty scalar must not
+      // capture the next line. A path can hold a colon
+      // (us-la/statute/47:297.4) or an en dash (us/statute/42/1396u–1):
+      // cut short there, it names other law.
+      const named = yaml.match(
         /corpus_citation_path:[ \t]*["']?([\w./:\u2013-]+)["']?/,
       );
-      if (single?.[1]) return single[1];
-      const plural = yaml.match(
+      if (named?.[1]) return named[1];
+      const listed = yaml.match(
         /corpus_citation_paths:\s*\n\s*-\s*["']?([\w./:\u2013-]+)["']?/,
       );
-      if (plural?.[1]) return plural[1];
+      if (listed?.[1]) return listed[1];
     }
   }
   return null;
