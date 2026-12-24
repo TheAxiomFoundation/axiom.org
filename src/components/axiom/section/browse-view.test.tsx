@@ -88,11 +88,11 @@ describe("BrowseView", () => {
   });
 
   it.each([
-    [["us"], "a?b", "/us/a%253Fb"],
-    [["us", "statute"], "a?b", "/us/statute/a%253Fb"],
-    [["us", "statute"], "a#b", "/us/statute/a%2523b"],
-    [["us", "statute"], "a\\b", "/us/statute/a%255Cb"],
-    [["us", "statute"], "5%20App", "/us/statute/5%252520App"],
+    [["us"], "a?b", "/us/a%3Fb"],
+    [["us", "statute"], "a?b", "/us/statute/a%3Fb"],
+    [["us", "statute"], "a#b", "/us/statute/a%23b"],
+    [["us", "statute"], "a\\b", "/us/statute/a%5Cb"],
+    [["us", "statute"], "5%20App", "/us/statute/5%2520App"],
   ])("escapes what would cut or change the link from %j to %s", (segments, segment, href) => {
     expect(childHrefs(segments, segment)).toEqual([href, href]);
   });
@@ -121,11 +121,11 @@ describe("BrowseView", () => {
     expect(screen.getByText("Axiom").closest("a")).toHaveAttribute("href", "/");
     expect(screen.getByText("Part").closest("a")).toHaveAttribute(
       "href",
-      "/us/regulation/a%253Fb"
+      "/us/regulation/a%3Fb"
     );
     expect(screen.getByText("Entry").closest("a")).toHaveAttribute(
       "href",
-      "/us/statute/26/a%2523b"
+      "/us/statute/26/a%23b"
     );
   });
 

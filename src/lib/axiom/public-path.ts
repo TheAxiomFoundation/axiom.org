@@ -26,16 +26,11 @@ export function isSameOriginPath(path: string): boolean {
 /**
  * The link to a citation path, given as the segments the v2 page looks up.
  * Only the characters that would cut the path short or change it are
- * escaped ("%", "/", "?", "#" and a backslash), and twice, because Next
- * decodes a segment once and the page once more. Every other character
+ * escaped: "%", "/", "?", "#" and a backslash. Every other character
  * stays as it is, so an ordinary citation path is its own link.
  */
 export function citationHref(segments: string[]): string {
   return `/${segments
-    .map((segment) =>
-      segment.replace(/[%/?#\\]/g, (char) =>
-        encodeURIComponent(encodeURIComponent(char))
-      )
-    )
+    .map((segment) => segment.replace(/[%/?#\\]/g, encodeURIComponent))
     .join("/")}`;
 }
