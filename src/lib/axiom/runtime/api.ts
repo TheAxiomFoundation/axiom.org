@@ -303,7 +303,7 @@ export interface CalculateResult {
 
 /** An input as the scenario form names it: the runtime can name it by its
  *  legal id, `…#input.household_size`. */
-const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/^input\./, "");
+export const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/^input\./, "");
 
 /**
  * POST /v1/calculate. Uncached — every run executes.

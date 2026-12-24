@@ -131,7 +131,9 @@ it.each([
 });
 
 it("passes on the defaults the runtime lists", async () => {
-  const defaulted_inputs = [{ name: "member_age", value: 21 }];
+  const defaulted_inputs = [{ name: "us:made/up#input.member_age", value: 21 }, { name: "monthly_rent", value: 0 }];
   serve(detailOf(packages[0]!), () => Response.json({ status: "ok", data: { outputs: { answer: 1 }, defaulted_inputs } }));
-  expect(await (await run("us-co/co-snap", {})).json()).toMatchObject({ defaulted_inputs });
+  expect(await (await run("us-co/co-snap", {})).json()).toMatchObject({
+    defaulted_inputs: [{ name: "member_age", value: 21 }, { name: "monthly_rent", value: 0 }],
+  });
 });

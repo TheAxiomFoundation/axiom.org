@@ -1453,12 +1453,25 @@ it("names the fact a program can't run without, and shows no result", async () =
   expect((await screen.findAllByText("This program has no default for Household Size. Answer it and run again.")).length).toBeGreaterThan(0);
   expect(screen.queryByText(/certified/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
-  expect(requests.at(-1)?.variables).toEqual([]);
+  // Two requests, so that an answered run still fits the minute's limit.
+  expect(requests.map(({ variables }) => variables)).toEqual([["credit"], []]);
   // Run stays: an answer is all it takes.
   expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
 });
 
 it("keeps an answer whose traced rule alone lacks a fact, and names the fact", async () => {
   await runPackage(({ variables }) => variables.length > 0 ? missingInput("household_size") : computed());
-  expect(await screen.findByText(/^In this run, unanswered facts/)).toHaveTextContent("Rules that need an answer for Household Size were left out.");
+  expect(await screen.findByText(/^In this run, unanswered facts/)).toHaveTextContent("Some rules were left out, because at least one of them needs an answer for Household Size.");
+});
+
+it("spends few requests on the rules that lack a fact", async () => {
+  composedGraph = withUntraceables(16);
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", "co-snap")]);
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(3));
+  window.history.replaceState({}, "", "/app?program=us-co%2Fco-snap&view=run");
+  const requests = stubCalculate(({ variables }) => variables.length > 0 ? missingInput("rent") : computed());
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
+  expect(requests).toHaveLength(6);
 });

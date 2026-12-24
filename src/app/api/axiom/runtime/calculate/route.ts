@@ -15,6 +15,7 @@ import {
   getRuntimePackage,
   runCalculate,
   runCalculateRoot,
+  inputNameOf,
   runtimeProxyGet,
   isRuntimeApiConfigured,
 } from "@/lib/axiom/runtime/api";
@@ -403,7 +404,7 @@ export async function POST(request: Request) {
     {
       outputs: result.outputs,
       trace: result.trace ?? [],
-      ...(Array.isArray(result.defaulted_inputs) ? { defaulted_inputs: result.defaulted_inputs } : {}),
+      ...(Array.isArray(result.defaulted_inputs) ? { defaulted_inputs: result.defaulted_inputs.map((input) => ({ ...input, name: inputNameOf(input.name) })) } : {}),
       period: detail.default_period ?? null,
       provenance: result.provenance ?? null,
       applied,

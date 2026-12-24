@@ -1625,6 +1625,13 @@ export function GraphViewerApp({
       let names = bareNames;
       let outputsOnly: Response | null = null;
       let probes = 0;
+      if (!response && missingInputs.size > 0) {
+        // Does the answer itself lack the fact? If so this stops here and
+        // names it. If not, a few probes: each run must leave requests
+        // for the next one.
+        outputsOnly = await runOutputsOnly();
+        probes = 5;
+      }
       if (!response && refusal.coverage) {
         // A traced rule has no version at the run's month. Only the root
         // check says whether the root computes at it (it throws the run
@@ -3063,7 +3070,7 @@ export function GraphViewerApp({
             </div>}
             {!composeFocus && <p className="workspace-result-fallback" role="note">In this run, {UNANSWERED_FACTS}.
               {(runResult.defaulted_inputs?.length ?? 0) > 0 && <> Unanswered facts it may have used: {[...new Set(runResult.defaulted_inputs!.map(({ name, value }) => `${humanizeRuleName(name)} (${String(value)})`))].join(", ")}.</>}
-              {(runResult.missingInputs?.length ?? 0) > 0 && <> Rules that need an answer for {runResult.missingInputs!.map(humanizeRuleName).join(", ")} were left out.</>}
+              {(runResult.missingInputs?.length ?? 0) > 0 && <> Some rules were left out, because at least one of them needs an answer for {runResult.missingInputs!.map(humanizeRuleName).join(", ")}.</>}
             </p>}
             {workspaceView === "run" && graph && <>
               {runExplanation?.unreported && <p className="workspace-result-fallback" role="note">This run reported no value for <strong>{humanizeRuleName(runExplanation.unreported.name)}</strong>{runExplanationRootId && <>, so this shows <strong>{humanizeRuleName(walkRuleById.get(runExplanationRootId)?.name ?? runExplanationRootId)}</strong></>}.</p>}
@@ -4200,12 +4207,27 @@ export function AnswerControl({
   // Own keys only, as in `ownValue`: an input may be named `constructor`.
   const dtype = ownValue(meta.dtypes, name);
   const fallback = ownValue(meta.defaults, name);
+  // An input without a default starts blank and offers every answer.
+  const noDefault = fallback === undefined && ownValue(meta.unconfirmed, name) === true;
   if (dtype === "bool") {
     // Two options only: the default (named) and its opposite — a
     // separate "false" when the default IS false would be the same
     // answer twice. Explicitly picking the default value collapses
     // into "default".
     const presumed = Boolean(fallback);
+    if (noDefault) {
+      return (
+        <select
+          className={selectClassName}
+          value={value === undefined ? "" : String(value)}
+          onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value === "true")}
+        >
+          <option value="">—</option>
+          <option value="false">false</option>
+          <option value="true">true</option>
+        </select>
+      );
+    }
     return (
       <select
         className={selectClassName}
@@ -4228,7 +4250,8 @@ export function AnswerControl({
   if (domain) {
     // Same rule for closed domains: the default's own entry folds into
     // the "default" option instead of appearing twice.
-    const presumed = Number(fallback) || 0;
+    const presumed = noDefault ? undefined : Number(fallback) || 0;
+    const blank = presumed === undefined ? "—" : (labels?.[presumed] ?? String(presumed));
     return (
       <select
         className={selectClassName}
@@ -4243,7 +4266,7 @@ export function AnswerControl({
           )
         }
       >
-        <option value="">{plainDefaults ? (labels?.[presumed] ?? String(presumed)) : `default — ${(labels?.[presumed] ?? String(presumed))}`}</option>
+        <option value="">{plainDefaults || noDefault ? blank : `default — ${blank}`}</option>
         {domain
           .filter((option) => option !== presumed)
           .map((option) => (

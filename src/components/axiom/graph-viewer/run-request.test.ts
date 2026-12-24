@@ -219,7 +219,7 @@ describe("mergeRunBatches", () => {
 
 describe("classifyRunRefusal", () => {
   it("keeps Run for refusals the user can fix by editing the household or roles", () => {
-    for (const code of ["invalid_household", "relation_roles_required", "unknown_member", "unknown_relation"]) {
+    for (const code of ["invalid_household", "missing_input", "relation_roles_required", "unknown_member", "unknown_relation"]) {
       expect(classifyRunRefusal(code)).toBe("user_fixable");
     }
   });

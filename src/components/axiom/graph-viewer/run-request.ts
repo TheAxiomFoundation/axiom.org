@@ -183,6 +183,7 @@ export function runValueMaps(run: Pick<RunPayload, "outputs" | "trace">): {
  *  the scope: they surface as a run error and leave Run available. */
 const USER_FIXABLE_REFUSALS = new Set([
   "invalid_household",
+  "missing_input",
   "relation_roles_required",
   "unknown_member",
   "unknown_relation",
