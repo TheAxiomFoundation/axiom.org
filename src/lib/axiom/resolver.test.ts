@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { createClient } from "@supabase/supabase-js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { enDashCitationSegments } from "./citation-path";
+import { enDashCitationSegments, inListValue } from "./citation-path";
 import { citationPathPrefixes } from "./resolver";
 
 const { mockIn } = vi.hoisted(() => ({ mockIn: vi.fn() }));
@@ -161,7 +161,7 @@ describe("resolveCitationPath with a hyphen typed for an en dash", () => {
   function corpus(rows: Row[]) {
     mockIn.mockImplementation((_column: string, paths: string[]) =>
       Promise.resolve({
-        data: rows.filter((row) => paths.includes(row.citation_path)),
+        data: rows.filter((row) => paths.includes(inListValue(row.citation_path))),
         error: null,
       })
     );
@@ -317,7 +317,7 @@ describe("resolveCitationPath with a hyphen typed for an en dash", () => {
     lead: string
   ): { section: string; stored: string } {
     const typed = ["us/statute/42", "us/statute", "us"];
-    const room = target - addedLength([...typed, `us/statute/42/${lead}a`], typed);
+    const room = target - addedLength([...typed, inListValue(`us/statute/42/${lead}a`)], typed);
     const hyphens = Math.floor(room / 9);
     const pad = "b".repeat(room - 9 * hyphens);
     return {
@@ -330,6 +330,8 @@ describe("resolveCitationPath with a hyphen typed for an en dash", () => {
     ["letters", ""],
     ["a parenthesis", "("],
     ["a comma", ","],
+    // Quoted, so the quote goes out escaped.
+    ["a parenthesis and a quote", '("'],
   ];
 
   it.each(LEADS)("adds the en-dash prefixes when they add exactly the budget, %s", async (_name, lead) => {
@@ -339,16 +341,16 @@ describe("resolveCitationPath with a hyphen typed for an en dash", () => {
     expect(out.match).toBe("exact");
     expect(out.rule?.id).toBe("section");
     const queried = queriedPaths();
-    expect(queried).toContain(stored);
-    expect(addedLength(queried, citationPathPrefixes(out.citationPath))).toBe(
+    expect(queried).toContain(inListValue(stored));
+    expect(addedLength(queried, citationPathPrefixes(out.citationPath).map(inListValue))).toBe(
       DASH_PREFIX_BUDGET
     );
   });
 
   it.each(LEADS)("queries the typed prefixes alone one byte over the budget, %s", async (_name, lead) => {
     const { section, stored } = sectionAdding(DASH_PREFIX_BUDGET + 1, lead);
-    const typed = citationPathPrefixes(`us/statute/42/${section}`);
-    expect(addedLength([...typed, stored], typed)).toBe(DASH_PREFIX_BUDGET + 1);
+    const typed = citationPathPrefixes(`us/statute/42/${section}`).map(inListValue);
+    expect(addedLength([...typed, inListValue(stored)], typed)).toBe(DASH_PREFIX_BUDGET + 1);
     corpus([{ id: "section", citation_path: stored }]);
     const out = await resolveCitationPath(`us/statute/42/${section}`);
     expect(out.match).toBe("none");
@@ -374,7 +376,7 @@ describe("resolveCitationPath with a hyphen typed for an en dash", () => {
   it("adds the en-dash prefixes exactly when the real query grows by at most the budget", async () => {
     const LONE_SURROGATE = String.fromCharCode(0xd800);
     const char = fc.constantFrom(
-      "a", "1", "-", "-", "-", EN, "(", ")", ",", '"', "~", "!", "'", " ", LONE_SURROGATE
+      "a", "1", "-", "-", "-", EN, "(", ")", ",", '"', "~", "!", "'", " ", "\\", LONE_SURROGATE
     );
     const segment = fc
       .array(char, { minLength: 1, maxLength: 400 })
@@ -384,10 +386,10 @@ describe("resolveCitationPath with a hyphen typed for an en dash", () => {
         mockIn.mockReset();
         corpus([]);
         const out = await resolveCitationPath(["us", "statute", "42", ...segments].join("/"));
-        const typed = citationPathPrefixes(out.citationPath);
+        const typed = citationPathPrefixes(out.citationPath).map(inListValue);
         const dashed = citationPathPrefixes(
           enDashCitationSegments(out.citationPath.split("/")).join("/")
-        ).filter((prefix) => !typed.includes(prefix));
+        ).map(inListValue).filter((prefix) => !typed.includes(prefix));
         const fits = addedLength([...typed, ...dashed], typed) <= DASH_PREFIX_BUDGET;
         expect(queriedPaths()).toEqual(fits ? [...typed, ...dashed] : typed);
       }),

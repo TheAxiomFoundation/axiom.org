@@ -2,6 +2,7 @@ import { supabaseCorpus, type Rule } from "@/lib/supabase";
 import { naturalCompare } from "@/lib/natural-sort";
 import {
   enDashCitationSegments,
+  inListValue,
   normalizeCitationPathInput,
 } from "@/lib/axiom/citation-path";
 
@@ -101,6 +102,7 @@ export const DASH_PREFIX_BUDGET = 2048;
  */
 function inFilterLength(values: readonly string[]): number {
   const list = values
+    .map(inListValue)
     .map((value) => (/[,()]/.test(value) ? `"${value}"` : value))
     .join(",");
   return new URLSearchParams([["citation_path", `in.(${list})`]]).toString()
@@ -145,7 +147,7 @@ export async function resolveCitationPath(
   const { data, error } = await supabaseCorpus
     .from("current_provisions")
     .select("*")
-    .in("citation_path", queried);
+    .in("citation_path", queried.map(inListValue));
 
   if (error || !data || data.length === 0) {
     return { match: "none", rule: null, missingTail: [], citationPath };

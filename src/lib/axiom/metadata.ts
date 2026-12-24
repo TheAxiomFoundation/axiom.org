@@ -1,6 +1,7 @@
 import { supabaseCorpus, type Rule } from "@/lib/supabase";
 import { AXIOM_APP_URL, SITE_URL } from "@/lib/urls";
 import { citationPathLookupCandidates } from "./citation-path-aliases";
+import { inListValue } from "./citation-path";
 import { citationPathPrefixes } from "./resolver";
 import { MAX_BROWSE_SEGMENTS } from "./browse-page";
 
@@ -89,7 +90,7 @@ export async function getAxiomRuleMetadata(
     supabaseCorpus
       .from("current_provisions")
       .select("*")
-      .in("citation_path", prefixes),
+      .in("citation_path", prefixes.map(inListValue)),
     METADATA_QUERY_TIMEOUT_MS,
     null
   );
