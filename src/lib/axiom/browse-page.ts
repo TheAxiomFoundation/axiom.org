@@ -473,9 +473,13 @@ async function browseLevel(
     .map((node) => {
       // Container labels citing a section ("26 U.S.C. § 85 …" as the
       // label for all of Title 26) are index corruption from the
-      // duplicate-row class; fall back to the level's own name.
+      // duplicate-row class; fall back to the level's own name. A section
+      // stored at this level ("§ 5747.02 — …") keeps its label.
       if (segments.length === 2 && segments[1] === "statute" && /§/.test(node.label)) {
-        return { ...node, label: topLevelLabel(segments[0], segments[1], node.segment) };
+        const name = topLevelLabel(segments[0], segments[1], node.segment);
+        if (name !== node.segment || /^\d+[a-z]?$/i.test(node.segment)) {
+          return { ...node, label: name };
+        }
       }
       return node;
     });

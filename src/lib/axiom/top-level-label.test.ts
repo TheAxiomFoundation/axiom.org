@@ -17,6 +17,15 @@ describe("topLevelLabel", () => {
     ["us-co", "regulation", "10", "10"],
     ["us", "statute", "constitution", "constitution"],
     ["us", "constructor", "1", "1"],
+    ["us-va", "statute", "58.1", "Title 58.1"],
+    ["us-me", "statute", "20-a", "Title 20-a"],
+    // Sections and chapters stored at this level.
+    ["us-oh", "statute", "5747", "5747"],
+    ["us-oh", "statute", "5747.02", "5747.02"],
+    ["us-ok", "statute", "68-2355", "68-2355"],
+    ["us-la", "statute", "47:32", "47:32"],
+    ["us-ak", "statute", "43.20", "43.20"],
+    ["us-wa", "regulation", "388", "Title 388"],
   ])("%s/%s/%s is %s", (jurisdiction, docType, segment, label) => {
     expect(topLevelLabel(jurisdiction, docType, segment)).toBe(label);
   });

@@ -351,6 +351,13 @@ describe("getBrowsePageData", () => {
     }
   });
 
+  it.each([["us-oh", "5747.02"], ["us-ia", "422.7"]])("keeps the label of a section stored at the first level: %s %s", async (jurisdiction, section) => {
+    const label = `§ ${section} — Tax levied`;
+    loadTreeNodesMock.mockResolvedValue({ nodes: [orphan(section, label, `${jurisdiction}/statute/${section}`)], hasMore: false });
+    const data = (await getBrowsePageData([jurisdiction, "statute"])) as BrowsePageData;
+    expect(data.nodes[0]!.label).toBe(label);
+  });
+
   it("keeps the word the stored data gives a chapter", async () => {
     loadTreeNodesMock.mockResolvedValue({
       nodes: [{ ...orphan("62", "Chapter 62 — Taxation of incomes", "us-ma/statute/62"), hasChildren: true }],

@@ -1,5 +1,5 @@
 /**
- * The name of a bare number directly under a doc type (us/statute/26,
+ * The name of a number directly under a doc type (us/statute/26,
  * us-ma/statute/62) where the stored data gives no heading for it.
  *
  * "Title" only where the law's own first level is a Title. In Massachusetts,
@@ -20,8 +20,20 @@ const HAS_TITLES: Record<string, ReadonlySet<string>> = {
   regulation: new Set(["us", "us-de", "us-wa"]),
 };
 
+/** Colorado's Title 25.5, Indiana's 7.1, Virginia's 58.1. Elsewhere a number
+ *  with a dot is a chapter or a section (Alaska's 43.20, Ohio's 5747.02). */
+const DOTTED_TITLES = new Set(["us-co", "us-in", "us-va"]);
+
+/** Whether a segment can number a Title: 26, 36a, Maine's 20-a. No statute
+ *  has a hundred of them, so 5747 or 422 is a chapter. Longer numbers with a
+ *  dash or a colon (68-2355, 47:32) are sections stored at this level. */
+function numbersTitle(jurisdiction: string, docType: string, segment: string): boolean {
+  if (DOTTED_TITLES.has(jurisdiction) && docType === "statute" && /^\d{1,2}\.\d{1,2}$/.test(segment)) return true;
+  return docType === "statute" ? /^\d{1,2}(-?[a-z])?$/i.test(segment) : /^\d{1,3}$/.test(segment);
+}
+
 export function topLevelLabel(jurisdiction: string, docType: string, segment: string): string {
-  return /^\d/.test(segment) && Object.hasOwn(HAS_TITLES, docType) && HAS_TITLES[docType]!.has(jurisdiction)
+  return Object.hasOwn(HAS_TITLES, docType) && HAS_TITLES[docType]!.has(jurisdiction) && numbersTitle(jurisdiction, docType, segment)
     ? `Title ${segment}`
     : segment;
 }

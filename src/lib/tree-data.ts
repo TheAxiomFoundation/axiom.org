@@ -1239,6 +1239,12 @@ function formatRuleSegmentLabel(
   previousSegment?: string,
   allSegments?: string[]
 ): string {
+  // One name for a volume, whatever format its jurisdiction uses below it.
+  if (ruleIndex === 1) {
+    const name = topLevelLabel(jurisdiction, allSegments?.[1] ?? "", segment);
+    if (name !== segment) return name;
+  }
+
   if (jurisdiction === "us-co") {
     if (ruleIndex === 0) {
       if (segment === "statute") return "Statutes";
@@ -1307,11 +1313,9 @@ function formatRuleSegmentLabel(
   }
 
   if (ruleIndex === 1) {
-    // Only numbers can get the "Title N" prefix; identifier-style
-    // segments ("Rule 35", "he-w-700", "tax") already read as labels.
-    return isNumericDesignator(segment)
-      ? topLevelLabel(jurisdiction, allSegments?.[1] ?? "", segment)
-      : formatIdentifierSegmentLabel(segment);
+    // Identifier-style segments ("Rule 35", "he-w-700", "tax") already
+    // read as labels.
+    return isNumericDesignator(segment) ? segment : formatIdentifierSegmentLabel(segment);
   }
 
   if (isRegulationLane) {
