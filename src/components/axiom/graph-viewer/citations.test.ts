@@ -270,7 +270,8 @@ describe("the subsection a citation adds to the file's address", () => {
 
   it.each([
     ["us:statutes/26/152", "26 USC 152(c)(1)(E)", "/c/1/E"],
-    ["us:statutes/26/21", "26 U.S.C. § 21 (a) (2) as amended", "/a/2"],
+    ["us:statutes/26/21", "26 U.S.C. § 21 (a) ( 2 ) as amended", "/a/2"],
+    ["us:statutes/26/21", "26 USC 21(a1)(viii)(aaa)", "/a1/viii/aaa"],
     ["us:statutes/26/21", "Title 26, section 21(b).", "/b"],
     ["us:statutes/26/21", "us:statutes/26/21(b)", "/b"],
     ["us:statutes/42/1396u–1", "42 USC 1396u-1(a)", "/a"],
@@ -290,7 +291,9 @@ describe("the subsection a citation adds to the file's address", () => {
     [LA, "47:297.4(A)", "/A"],
     [LA, "us-la/statute/47:297/4(A)", "/A"],
     ["us-la:statutes/47:297.4", "us-la/statute/47:297/4(A)", "/A"],
+    ["us-co:statutes/39/39-22-104", "39-22-104(1.7)(a)", "/1.7/a"],
     // What the address already has is not doubled.
+    ["us:statutes/42/415/b", "42 USC 415(b)(b)(2)", "/b/2"],
     ["us-ny:regulations/18-nycrr/387/14/a/5", "18 NYCRR 387.14(a)(5)", ""],
     ["us-ny:regulations/18-nycrr/387/14/a/5", "us-ny/regulation/18-nycrr/387/14/a/5(i)", "/i"],
     ["us-co:statutes/39/39-22-104/3/a", "39-22-104(3)(a)(I)", "/I"],
@@ -312,20 +315,26 @@ describe("the subsection a citation adds to the file's address", () => {
     ["us:statutes/26/21", "26 USC 26, 21(b)"],
     ["us:statutes/26/21", "sections 26 and 21(b)"],
     ["us:statutes/26/21", "26 USC 21(e)(3)-(4)"],
+    ["us:statutes/26/21", "26, 21(b)"],
+    ["us:statutes/26/21", "26 & 21(b)"],
     ["us:statutes/26/21", "26 USC 21(b) or c"],
+    ["us:statutes/26/21", "26 USC 21(b) et seq."],
     // Another section, code or place.
     ["us:statutes/26/21", "26 USC 121(a)"],
     ["us:statutes/26/21", "Tax year 2021; 26 USC 21(c)"],
     ["us:statutes/26/21", "21 USC 21(a)"],
     ["us:statutes/26/21", "26 CFR 21(a)"],
     [CFR, "7 USC 273.10(e)"],
+    ["us:statutes/26/21", "us/regulation/26/21(a)"],
+    [CFR, "us/statute/7/273/10(e)"],
+    ["us-ny:regulations/18-nycrr/387/12/f/3/iii", "us-ny/regulation/18-nycrr/387/12/f/3/vii(B)"],
     [LA, "us-tx/statute/47:297/4(A)"],
     ["us:statutes/7/2014", "Section X(e)(6)"],
     [CFR, "10(e)"],
     [LA, "4(A)"],
     [LA, "47:297(4)(a)"],
     // A subsection that doesn't fit the address, or may repeat its end.
-    [`${NJ}/a`, "54A:4-7(b)"],
+    [`${NJ}/a`, "54A:4-7(b)(2)"],
     ["us:statutes/26/223/b", "us/statute/26/223/b(b)(2)"],
     // No subsection at all.
     ["us:statutes/26/21", "26 USC 21"],

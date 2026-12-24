@@ -99,20 +99,19 @@ export async function POST(request: Request) {
   // A calculation may still refuse the wider ids (a colon in the path, a
   // council), so the narrower ones come first under the limit and can run
   // without them.
-  const wider = ruleIds.filter((id) => !isCalculationRuleId(id));
+  const isWider = (id: string) => !isCalculationRuleId(id);
+  const fitting = ruleIds.filter((id) => id.length <= MAX_ID_LENGTH);
   const ordered = [
-    ...ruleIds.filter(isCalculationRuleId),
-    ...wider.filter((id) => id.length <= MAX_ID_LENGTH),
+    ...fitting.filter(isCalculationRuleId),
+    ...fitting.filter(isWider),
   ];
   const sectionRules = ordered.slice(0, MAX_SECTION_RULES);
-  const narrowRules = sectionRules.filter(isCalculationRuleId);
-  const widerRules = sectionRules.slice(narrowRules.length);
   logLeftOut(
     sentRules.filter((id) => !isRuleId(id)),
     "not rule ids"
   );
   logLeftOut(
-    wider.filter((id) => id.length > MAX_ID_LENGTH),
+    ruleIds.filter((id) => id.length > MAX_ID_LENGTH),
     `longer than ${MAX_ID_LENGTH} characters`
   );
   logLeftOut(
@@ -145,10 +144,14 @@ export async function POST(request: Request) {
           variables: [...new Set([...baseVariables, ...rules])],
         }
       : detail.sample_request;
+  // The sample's own variables stay in every run; only the rest can go.
+  const added = sectionRules.filter((id) => !baseVariables.includes(id));
+  const narrowRules = added.filter(isCalculationRuleId);
+  const widerRules = added.filter(isWider);
   // One refused variable refuses the whole calculation, and the API need not
   // say which one, so each step runs without a whole group.
   let refused = false;
-  let result = await runCalculate(requestWith(sectionRules), () => {
+  let result = await runCalculate(requestWith(added), () => {
     refused = true;
   });
   if (refused && widerRules.length > 0) {

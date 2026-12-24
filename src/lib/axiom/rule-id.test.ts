@@ -27,5 +27,5 @@ it("takes only text with one rule name", () => {
 
 it("knows the ids a calculation takes", () => {
   expect(isCalculationRuleId("us-co:regulations/10-ccr/4.2#r")).toBe(true);
-  for (const id of ["uk-isle-of-wight:a#r", "uk-wight:a#r", "us-la:statutes/47:297#r", "us:a#input.x"]) expect(isCalculationRuleId(id)).toBe(false);
+  for (const id of ["uk-isle-of-wight:a#r", "uk-wight:a#r", "uk-of-ab:a#r", "us-la:statutes/47:297#r", "us:a#input.x"]) expect(isCalculationRuleId(id)).toBe(false);
 });

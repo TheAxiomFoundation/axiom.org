@@ -255,7 +255,7 @@ describe("POST /api/axiom/runtime/run", () => {
 
     it("sends an id once when the sample names it too, and never takes it out", async () => {
       getRuntimePackageMock.mockResolvedValue({
-        sample_request: { program_id: "la-tax", variables: ["own", WIDE[1]] },
+        sample_request: { program_id: "la-tax", variables: ["own", "own", WIDE[1]] },
         default_outputs: ["credit"],
       });
       refuseOnce(null);

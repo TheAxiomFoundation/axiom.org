@@ -328,124 +328,102 @@ export function axiomAppUrl(fileLegalId: string): string | null {
   return `/${path}`;
 }
 
-/**
- * Source link for a rule: the file home plus the subsection its
- * citation names. "48-7A-3(c)" appends /c; "273.10(e)(2)(ii)(A)"
- * appends /e/2/ii/A — the reader focuses that subsection and clamps
- * the rest. A citation without trailing parentheticals (or with
- * URL-hostile content) links the file home as before.
- */
-/**
- * The parenthetical run that locates a citation inside the file's own
- * section — tolerant of the spellings encodings actually use (#190).
- * Prefers the run attached to a base path segment ("…152(c)(1)(E),
- * 6013" with base …/152 → c/1/E, ignoring the trailing co-citation;
- * "21(a)(2)(A), 21(g)(3)" with base …/21 → the first, primary run),
- * allows whitespace between groups ("(a) (5)"), and only then falls
- * back to a trailing run at the end of the string.
- *
- * A section number that holds a colon is looked for whole before its
- * parts, whatever its case: "…/47:297/4" as "47:297.4" or "47:297/4", so
- * the "4" that ends another section's "47:32.4" can't stand for it, and
- * "…/54a:4-7" also as "54A:4-7".
- */
-export function citationTailSegments(
-  baseSegments: string[],
-  citation: string,
-): string[] | null {
-  const run = /(?:\(\s*[^()]{1,8}\s*\)\s*)+/y;
-  const wholeNumbers = baseSegments.flatMap((segment, i) =>
-    segment.includes(":")
-      ? [".", "/"].map((mark) => baseSegments.slice(i, i + 2).join(mark))
-      : [],
+/** Longer text than this names more than one section. */
+const MAX_CITATION_LENGTH = 300;
+
+/** Subsection designators ("a", "12", "iv", "2.5", "a1"), not words or
+ *  years. */
+const DESIGNATOR =
+  /^(?:\d{1,3}[a-z]{0,2}|[a-z]{1,2}\d{0,2}|([a-z])\1{2,3}|[ivxl]{3,7})(?:[.-][a-z\d]{1,2})?$/i;
+
+/** The numbers and short letters of a citation or an address segment, however
+ *  they are joined: "47:297.4" and "47:297/4" read the same. Longer words
+ *  ("USC", "section", "resource-limit") name no section. */
+function numberTokens(text: string): string[] {
+  return (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter(
+    (token) => !/^[a-z]{3,}$/.test(token) || /^[ivxl]+$/.test(token),
   );
-  for (const segment of [...wholeNumbers, ...[...baseSegments].reverse()]) {
-    // Only designator-shaped segments anchor the search — jurisdiction
-    // and bucket words ("us", "statute") would false-match inside prose.
-    if (!/^[\w.:/-]+$/.test(segment) || !/\d/.test(segment)) continue;
-    const find = segment.includes(":") ? lowerAscii(segment) : segment;
-    const text = segment.includes(":") ? lowerAscii(citation) : citation;
-    let from = 0;
-    while (from < citation.length) {
-      const at = text.indexOf(find, from);
-      if (at < 0) break;
-      const after = at + segment.length;
-      // A section designator must start at a token boundary. Without
-      // this guard section "21" binds to the tail of "121(a)" or
-      // "2021(a)" before reaching the citation's actual "21(b)".
-      // Dots and dashes are legal separators ("273.10", "48-7A-3"),
-      // so only a preceding word character disqualifies the match.
-      if (at > 0 && /\w/.test(citation[at - 1]!)) {
-        from = after;
-        continue;
-      }
-      const parenAt = citation.slice(after).match(/^\s*\(/);
-      if (parenAt) {
-        run.lastIndex = after + (parenAt[0].length - 1);
-        const matched = run.exec(citation);
-        if (matched) return parenGroups(matched[0]);
-      }
-      from = after;
+}
+
+const hasDigit = (token: string) => /\d/.test(token);
+
+/**
+ * The subsection a citation adds to a file's own address. Only when the text
+ * names one section, that section is the file's, and its subsection goes on
+ * from what the address already has; [] whenever that is in doubt, because
+ * the whole section is never a wrong link.
+ */
+function citedSubsection(base: string, citation: string): string[] {
+  const [, jurisdiction, bucket, ...path] = base.split("/");
+  const address = path.filter((segment) => !ENCODING_LEAF.test(segment));
+  // Humanized citations end in the state's name: "4.207(a) (Colorado)".
+  const label = `(${jurisdictionLabel(jurisdiction!)})`;
+  const trimmed = citation.replace(/[/.]block-\d+|\(block-\d+\)/gi, "").trim();
+  const text = trimmed.endsWith(label) ? trimmed.slice(0, -label.length) : trimmed;
+
+  const open = text.indexOf("(");
+  const run = /^(?:\([^()]*\)\s*)+/.exec(text.slice(open))?.[0];
+  if (!run) return [];
+  const lead = text.slice(0, open);
+  const cited = run
+    .slice(1, run.lastIndexOf(")"))
+    .split(/\)\s*\(/)
+    .map((part) => part.trim());
+
+  // Another section, subsection, code or jurisdiction in the same text.
+  if (/[\d()]|\b(?:[a-z]|seq)\b/i.test(text.slice(open + run.length))) return [];
+  if (/\d\w*\s*(?:[;&]|,\s*\d|(?:and|or|to|through)\b)/i.test(lead)) return [];
+  if (bucket === "statute" && /\bc\.?f\.?r\b|regulation/i.test(lead)) return [];
+  if (bucket === "regulation" && /\bu\.?s\.?c\b|statute/i.test(lead)) return [];
+  const [, named, place] = /^([a-z]{2}(?:-[a-z]+)*)[:/][a-z]+\/(.*)/.exec(lead) ?? [];
+  if (named && named !== jurisdiction) return [];
+
+  // What the citation adds below the segments the address already holds,
+  // unless it isn't a subsection ("as amended") or may repeat the address's
+  // own end ("26/223/b(b)").
+  const extend = (held: string[]) => {
+    const added = cited.slice(held.length);
+    const repeats =
+      held.length === 0 &&
+      added.some((_, i) => address.slice(-i - 1).join() === added.slice(0, i + 1).join());
+    return !repeats && added.every((part) => DESIGNATOR.test(part)) ? added : [];
+  };
+  if (place === address.join("/")) return extend([]);
+
+  const tokens = numberTokens(lead);
+  for (let start = 0; start < address.length; start += 1) {
+    for (let end = address.length; end > start; end -= 1) {
+      const section = address.slice(start, end).flatMap(numberTokens);
+      if (section.length === 0) continue;
+      const codeLength = tokens.length - section.length;
+      if (section.some((token, i) => token !== tokens[codeLength + i])) continue;
+      // What the text puts before the section ("26 USC") is the file's too.
+      const above = address.slice(0, start).flatMap(numberTokens).filter(hasDigit);
+      const code = tokens.slice(0, codeLength).filter(hasDigit);
+      if (code.some((token, i) => token !== above[i])) return [];
+      const held = address.slice(end);
+      if (held.some((segment, i) => segment !== cited[i])) return [];
+      // American section numbers can be split in the address: on "273/10"
+      // and "47:297/4", "10(e)" may be another part's section, and
+      // "47:297(4)" is a subsection of 47:297.
+      if (section.length === 1 && above.length > 1 && /^us\b/.test(jurisdiction!)) return [];
+      if (address[end - 1]!.includes(":") && /^\d/.test(held[0] ?? "")) return [];
+      return extend(held);
     }
   }
-  const trailing = citation.match(/(?:\(\s*[^()]{1,8}\s*\)\s*)+$/);
-  return trailing ? parenGroups(trailing[0]) : null;
+  return [];
 }
 
-/** Lower case that keeps every character's position. */
-function lowerAscii(text: string): string {
-  return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
-}
-
-function parenGroups(rawRun: string): string[] | null {
-  const segments = [...rawRun.matchAll(/\(\s*([^()]+?)\s*\)/g)].map(
-    (m) => m[1]!,
-  );
-  // Humanized citations append a proper-noun jurisdiction suffix —
-  // "4.207.3(a) (Colorado)" — which is not a subsection designator.
-  // Designators are short case-runs ("iv", "A", "aa", "12"), never
-  // capitalized words, so cut the run at the first proper noun.
-  const properNoun = segments.findIndex((segment) =>
-    /^[A-Z][a-z]{2,}$/.test(segment),
-  );
-  const designators =
-    properNoun >= 0 ? segments.slice(0, properNoun) : segments;
-  if (designators.length === 0) return null;
-  return designators.every((segment) => /^[\w.-]+$/.test(segment))
-    ? designators
-    : null;
-}
-
+/** Source link for a rule: the file's own address, plus the subsection its
+ *  citation names when that is certain. "48-7A-3(c)" appends /c;
+ *  "273.10(e)(2)(ii)(A)" appends /e/2/ii/A. */
 export function axiomAppUrlForCitation(
   fileLegalId: string,
   citation: string | null | undefined,
 ): string | null {
   const base = axiomAppUrl(fileLegalId);
-  if (!base || !citation) return base;
-  const segments = citationTailSegments(
-    base.split("/").filter(Boolean),
-    citation,
-  );
-  if (!segments) return base;
-  // A file id that already carries subsection depth ("us:statutes/
-  // 7/2017/a" cited as "2017(a)") must not double it — drop the
-  // overlap between the base's tail and the citation's segments.
-  const baseSegments = base.split("/").filter(Boolean);
-  let start = 0;
-  for (
-    let overlap = Math.min(segments.length, baseSegments.length);
-    overlap > 0;
-    overlap -= 1
-  ) {
-    const tail = baseSegments.slice(-overlap);
-    if (tail.every((segment, index) => segment === segments[index])) {
-      start = overlap;
-      break;
-    }
-  }
-  const extra = segments.slice(start);
-  if (extra.length === 0) return base;
-  return `${base}/${extra.join("/")}`;
+  if (!base || !citation || citation.length > MAX_CITATION_LENGTH) return base;
+  return [base, ...citedSubsection(base, citation)].join("/");
 }
 
 function normalizeAxiomAppSegments(
