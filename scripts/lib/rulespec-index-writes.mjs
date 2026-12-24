@@ -31,15 +31,19 @@ export async function writeWithRetries(
 }
 
 /**
- * Replace each synced module's materialized rules: delete a batch of
- * modules' rows, then upsert their current rows in payload-budgeted
- * chunks. Batching the module predicates keeps requests bounded while
- * modules that now cite nothing also lose their old rows. Resolves to
- * the number of rows upserted.
+ * Replace each synced module's materialized rules: upsert a batch of
+ * modules' current rows in payload-budgeted chunks, then delete the rows
+ * of those modules this run did not write. In that order a reader never
+ * finds a rule missing that is still in its file, and a run that dies part
+ * way leaves old rows, not a hole, until the next one. The delete is batched
+ * by module, so modules that now cite nothing also lose their old rows.
+ * `startedAt` is the run's start; every row it writes is stamped later.
+ * Resolves to the number of rows upserted.
  */
 export async function replaceRuleCitations(
   supabase,
   indexedFiles,
+  startedAt,
   {
     write = writeWithRetries,
     moduleChunkSize,
@@ -52,12 +56,6 @@ export async function replaceRuleCitations(
     const moduleChunk = indexedFiles.slice(i, i + moduleChunkSize);
     const moduleCitationPaths = moduleChunk.map(
       ({ fileRow }) => fileRow.citation_path,
-    );
-    await write(`rule citation reset at module chunk ${i}`, () =>
-      supabase
-        .from("rule_citations")
-        .delete()
-        .in("module_citation_path", moduleCitationPaths),
     );
     const citationRows = moduleChunk.flatMap(
       ({ ruleCitationRows }) => ruleCitationRows,
@@ -72,6 +70,13 @@ export async function replaceRuleCitations(
       );
       upserted += chunk.length;
     }
+    await write(`rule citation cleanup at module chunk ${i}`, () =>
+      supabase
+        .from("rule_citations")
+        .delete()
+        .in("module_citation_path", moduleCitationPaths)
+        .lt("synced_at", startedAt),
+    );
   }
   return upserted;
 }

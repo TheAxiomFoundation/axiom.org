@@ -319,11 +319,12 @@ for (let i = 0; i < rows.length; i += UPSERT_CHUNK_SIZE) {
 }
 console.log(`${upserted} rows upserted`);
 
-// Replace each synced module's materialized rules before inserting its
-// current rows; modules that now cite nothing lose their old rows too.
+// Write each synced module's current rules, then remove the ones it no
+// longer has; modules that now cite nothing lose their old rows too.
 const ruleCitationRowsUpserted = await replaceRuleCitations(
   supabase,
   indexedFiles,
+  startedAt,
   {
     write: writeWithRetries,
     moduleChunkSize: RULE_CITATION_DELETE_CHUNK_SIZE,
