@@ -415,3 +415,92 @@ describe("resolveCitationPath with a hyphen typed for an en dash", () => {
     expect(out.missingTail).toEqual(["1395w-113"]);
   });
 });
+
+describe("resolveCitationPath with a quote or a backslash in the path", () => {
+  // The real client, whose fetch keeps the in() list it sends and answers
+  // with the rows PostgREST would read out of that list.
+  const lists: string[] = [];
+  const stored: string[] = [];
+  const client = createClient("http://resolver.test", "test-key", {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: "resolver-test-quotes",
+    },
+    db: { schema: "corpus" },
+    global: {
+      fetch: async (input: RequestInfo | URL) => {
+        const list = new URL(String(input)).searchParams.get("citation_path")!;
+        lists.push(list);
+        const values = readInList(list);
+        return values
+          ? Response.json(
+              stored
+                .filter((path) => values.includes(path))
+                .map((path) => ({ id: path, citation_path: path }))
+            )
+          : Response.json({ code: "PGRST100", message: "failed to parse" }, { status: 400 });
+      },
+    },
+  });
+
+  // PostgREST's grammar for in.(...): an element is a quoted value (a
+  // backslash takes the next character as it is) that ends at a comma or
+  // the closing parenthesis, or else any run without either. Null when the
+  // list does not parse.
+  function readInList(list: string): string[] | null {
+    const element = /(?:"((?:[^"\\]|\\[^])*)"(?=[,)])|([^,)]*))([,)])/y;
+    element.lastIndex = "in.(".length;
+    const values: string[] = [];
+    for (;;) {
+      const match = element.exec(list);
+      if (!match) return null;
+      values.push(match[1]?.replace(/\\([^])/g, "$1") ?? match[2]);
+      if (match[3] === ")") return element.lastIndex === list.length ? values : null;
+    }
+  }
+
+  beforeEach(() => {
+    lists.length = 0;
+    stored.length = 0;
+    mockIn.mockReset();
+    mockIn.mockImplementation((column: string, paths: string[]) =>
+      client.from("current_provisions").select("*").in(column, paths)
+    );
+  });
+
+  it.each([
+    'us/statute/42/a"),b-1',
+    'us/statute/42/a"(b)',
+    'us/statute/42/a"b',
+    "us/statute/42/a\\,b",
+    "us/statute/42/a(b)\\",
+    "us/statute/42/a\\b",
+    'us/statute/42/(a\\"b)/c',
+    "us/statute/42/(a),b",
+  ])("asks for %s and finds it", async (path) => {
+    stored.push("us/statute/42", path);
+    const out = await resolveCitationPath(path);
+    expect(out.match).toBe("exact");
+    expect(out.rule?.citation_path).toBe(path);
+    expect(readInList(lists[0])?.slice(0, path.split("/").length)).toEqual(
+      citationPathPrefixes(path)
+    );
+  });
+
+  it("still finds the ancestor of a path that is not ingested", async () => {
+    stored.push("us/statute/42");
+    const out = await resolveCitationPath('us/statute/42/a"),b-1');
+    expect(out.match).toBe("ancestor");
+    expect(out.rule?.citation_path).toBe("us/statute/42");
+    expect(out.missingTail).toEqual(['a"),b-1']);
+  });
+
+  it("sends an ordinary list as it always has", async () => {
+    await resolveCitationPath("us-la/statute/47:32/(a), b");
+    expect(lists).toEqual([
+      'in.("us-la/statute/47:32/(a), b",us-la/statute/47:32,us-la/statute,us-la)',
+    ]);
+  });
+});
