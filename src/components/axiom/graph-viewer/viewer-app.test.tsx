@@ -1355,12 +1355,53 @@ it.each([
   if (note) expect(screen.getByRole("note")).toHaveTextContent(`This run reported no value for ${note}, so this shows ${answer}.`);
 });
 
+it.each(["tied", "led"])("shows no result in a %s file when the run's only one is a namesake's", async (file) => {
+  const name = file === "tied" ? "dispute_collection_must_cease" : "duplicative_dispute";
+  openTiedFile(`&selection=${encodeURIComponent(`${regF38}#${name}`)}`);
+  composedGraph = withTwin(file === "tied" ? regF1006_38 : regF38Led, name);
+  stubCalculate(() => Response.json({
+    outputs: { [name]: true }, trace: [],
+    provenance: { certificates: [{ variable: name, legal_id: `${otherFile}#${name}`, certificate_id: "c", claim: "computed" }] },
+  }));
+  render(<GraphViewerApp />);
+  const views = within(await screen.findByRole("navigation", { name: "Workspace views" }));
+  await settle();
+  fireEvent.click(await views.findByRole("button", { name: "Run" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  expect(await screen.findByRole("note")).toHaveTextContent(/^This run reported no value for [^,]+\.$/);
+  expect(screen.queryByRole("region", { name: "Result explanation" })).not.toBeInTheDocument();
+  fireEvent.click(views.getByRole("button", { name: "Graph" }));
+  expect(screen.getByText("Scenario result")).toBeInTheDocument();
+  expect(headline()).toBeUndefined();
+});
+
+it("reads a shared name as the rule on screen, even below the namesake in the ranking", async () => {
+  // The summit reads the 1006.34 rule of its own name; the reader is on that one.
+  const name = "duplicative_dispute";
+  const namesake = `${otherFile}#${name}`;
+  openTiedFile(`&selection=${encodeURIComponent(namesake)}`);
+  const led = withTwin(regF38Led, name);
+  composedGraph = { ...led, rules: led.rules.map((rule) => rule.legalId === `${regF38}#${name}` ? { ...rule, ruleDeps: [namesake, regF38Window] } : rule) };
+  stubCalculate(() => Response.json({
+    outputs: { [name]: true, dispute_collection_must_cease: false }, trace: [],
+    provenance: { certificates: [{ variable: name, legal_id: `${regF38}#${name}`, certificate_id: "c", claim: "computed" }] },
+  }));
+  render(<GraphViewerApp />);
+  const views = within(await screen.findByRole("navigation", { name: "Workspace views" }));
+  await settle();
+  fireEvent.click(await views.findByRole("button", { name: "Run" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  expect(await screen.findByRole("note")).toHaveTextContent("This run reported no value for Duplicative Dispute, so this shows Dispute Collection Must Cease.");
+  fireEvent.click(views.getByRole("button", { name: "Graph" }));
+  expect(headline()).toMatch(/^Dispute Collection Must CeaseNo$/i);
+});
+
 it("shows a certified result on the rule it names, beside a namesake", async () => {
   const name = "dispute_collection_must_cease";
   openTiedFile(`&selection=${encodeURIComponent(`${regF38}#${name}`)}`);
   composedGraph = withTwin(regF1006_38, name);
   stubCalculate(() => Response.json({
-    outputs: { [name]: true, duplicative_dispute: false }, trace: [],
+    outputs: { duplicative_dispute: false, [name]: true }, trace: [],
     provenance: { certificates: [{ variable: name, legal_id: `${regF38}#${name}`, certificate_id: "c", claim: "computed" }] },
   }));
   render(<GraphViewerApp />);
@@ -1779,7 +1820,7 @@ it("compares the choices of an input named constructor by its own entries", asyn
   vi.mocked(fetchRootInputs).mockResolvedValueOnce([slot]);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([slot]));
   render(<GraphViewerApp />);
-  expect(within(await screen.findByRole("region", { name: "Immediate dependencies" })).getByRole("spinbutton")).toHaveValue(3);
+  expect(await shownDefaults()).toEqual({ run: "3", relationships: "3", canvas: { constructor: 3 } });
 });
 
 it("reads an input named constructor by its own registry entries", async () => {

@@ -7,7 +7,7 @@ import { parseFormulaStrict, type AstNode } from "./formula";
 import { resolveLogicIdentifier } from "./rule-logic";
 import { lookedUpTableRow } from "./parameter-table";
 import type { InstanceAnswers } from "@/lib/axiom/runtime/relation-roles";
-import type { RunPayload } from "./run-request";
+import { runValueMaps, type RunPayload } from "./run-request";
 
 export type ExplanationRun = Pick<RunPayload, "provenance"> & {
   outputs: Record<string, unknown>;
@@ -22,8 +22,18 @@ export function hasReportableValue(value: unknown): boolean {
   return value != null && (typeof value !== "object" || Object.values(value).some(hasReportableValue));
 }
 
-export function recordedEvidence(graph: ProgramGraph, run: ExplanationRun, id: string): { value: unknown; origin: string } | undefined {
+/** The run's trace entry and output key that are this node's own. Runs name
+ * them bare, so another file's rule of the same name can hold them. */
+export function ownRecords(graph: ProgramGraph, run: ExplanationRun, id: string): { trace?: ExplanationRun["trace"][number]; key?: string } {
   const fragment = id.split("#").at(-1)!;
+  const find = (name: string) => ({
+    trace: run.trace.find((item) => item.variable === name),
+    key: Object.hasOwn(run.outputs, name) ? name : undefined,
+  });
+  const qualified = find(id);
+  const bare = find(fragment);
+  // Only a bare record needs the walk over the graph's names.
+  if (!bare.trace && !bare.key) return qualified;
   const visibleIds = [...graph.rules, ...graph.inputs, ...graph.relations].map((item) => item.legalId);
   const matchingIds = [...visibleIds, ...(graph.hiddenRuleIds ?? [])].filter((legalId) => legalId.split("#").at(-1) === fragment);
   const unique = matchingIds.length === 1 && matchingIds[0] === id;
@@ -33,9 +43,24 @@ export function recordedEvidence(graph: ProgramGraph, run: ExplanationRun, id: s
   // unique graph name, and a certificate for a different rule rules it out.
   const bareTraceAllowed = unique && matchesProvenance;
   const bareOutputAllowed = matchesProvenance && (unique || certificates.length > 0);
-  const trace = run.trace.find((item) => item.variable === id) ??
-    (bareTraceAllowed ? run.trace.find((item) => item.variable === fragment) : undefined);
-  const key = Object.hasOwn(run.outputs, id) ? id : bareOutputAllowed && Object.hasOwn(run.outputs, fragment) ? fragment : undefined;
+  return {
+    trace: qualified.trace ?? (bareTraceAllowed ? bare.trace : undefined),
+    key: qualified.key ?? (bareOutputAllowed ? bare.key : undefined),
+  };
+}
+
+/** A node's own value from a run, as its canvas card shows it. */
+export function ownRunValue(graph: ProgramGraph, run: ExplanationRun, id: string): unknown {
+  const { trace, key } = ownRecords(graph, run, id);
+  const { valueByLegalId, valueByFragment } = runValueMaps({
+    outputs: key ? { [key]: run.outputs[key] } : {},
+    trace: trace ? [trace] : [],
+  });
+  return valueByLegalId.get(id) ?? valueByFragment.get(id.split("#").at(-1)!);
+}
+
+export function recordedEvidence(graph: ProgramGraph, run: ExplanationRun, id: string): { value: unknown; origin: string } | undefined {
+  const { trace, key } = ownRecords(graph, run, id);
   if (trace?.instances?.length) {
     const instanceIds = Object.entries(run.submittedPersonIds ?? {});
     const values = trace.instances.map(({ entity_id, value }) => [

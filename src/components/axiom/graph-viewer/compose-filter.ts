@@ -70,6 +70,19 @@ export function composeRootOutput(graph: ProgramGraph): string | null {
   return tiedRootOutputs(graph)[0] ?? null;
 }
 
+/** Everything reached from `id`, itself included. */
+function closure(id: LegalId, depsOf: (id: LegalId) => LegalId[]): Set<LegalId> {
+  const seen = new Set<LegalId>();
+  const stack = [id];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    stack.push(...depsOf(current));
+  }
+  return seen;
+}
+
 /** Every output whose closure is as large as composeRootOutput's pick,
  *  in declaration order: one when a rule leads, more when they tie. */
 export function tiedRootOutputs(graph: ProgramGraph): LegalId[] {
@@ -84,32 +97,36 @@ export function tiedRootOutputs(graph: ProgramGraph): LegalId[] {
   let best: LegalId[] = [];
   let bestSize = -1;
   for (const id of new Set(pool)) {
-    const seen = new Set<string>();
-    const stack = [id];
-    while (stack.length > 0) {
-      const current = stack.pop()!;
-      if (seen.has(current)) continue;
-      seen.add(current);
-      const rule = byId.get(current);
-      if (rule) stack.push(...rule.ruleDeps);
-    }
-    if (seen.size > bestSize) {
-      bestSize = seen.size;
+    const { size } = closure(id, (current) => byId.get(current)?.ruleDeps ?? []);
+    if (size > bestSize) {
+      bestSize = size;
       best = [id];
-    } else if (seen.size === bestSize) {
+    } else if (size === bestSize) {
       best.push(id);
     }
   }
   return best;
 }
 
-/** The tied rules a composed view asks its reader to choose from: none
- *  when one rule leads, or when `named` holds a node of the graph. */
-export function rulesToChooseFrom(graph: ProgramGraph, named: readonly LegalId[]): LegalId[] {
+/** The node a tied file's address names: the first of `ids` the graph
+ *  holds, whatever its kind. Null means the reader has to choose a rule. */
+export function addressedNode(graph: ProgramGraph, ids: readonly (LegalId | null)[]): LegalId | null {
+  const nodes = new Set([...graph.rules, ...graph.inputs, ...graph.relations].map((node) => node.legalId));
+  return ids.find((id) => id && nodes.has(id)) ?? null;
+}
+
+/** The rule a tied file's view leads with when it opens on `id`: that rule,
+ *  or the first tied one that reads it when it isn't a computed rule. */
+export function leadRuleFor(graph: ProgramGraph, id: LegalId): LegalId {
+  const rules = new Map(graph.rules.map((rule) => [rule.legalId, rule]));
+  if (rules.get(id)?.kind === "derived") return id;
+  const relations = new Map(graph.relations.map((relation) => [relation.legalId, relation]));
   const tied = tiedRootOutputs(graph);
-  if (tied.length < 2) return [];
-  const nodes = [...graph.rules, ...graph.inputs, ...graph.relations];
-  return nodes.some((node) => named.includes(node.legalId)) ? [] : tied;
+  const reader = tied.find((root) => closure(root, (current) => {
+    const rule = rules.get(current);
+    return rule ? [...rule.ruleDeps, ...rule.inputDeps, ...rule.relationDeps] : relations.get(current)?.memberInputIds ?? [];
+  }).has(id));
+  return reader ?? (rules.has(id) ? id : tied[0]!);
 }
 
 /**

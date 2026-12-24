@@ -135,7 +135,7 @@ export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayl
  * overwrites that, since null only means "no single value". Scalar outputs
  * fill in everything else.
  */
-export function runValueMaps(run: Pick<RunPayload, "outputs" | "trace">): {
+export function runValueMaps(run: Pick<RunPayload, "trace"> & { outputs: Record<string, unknown> }): {
   valueByFragment: Map<string, unknown>;
   valueByLegalId: Map<string, unknown>;
 } {

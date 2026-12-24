@@ -160,7 +160,8 @@ it("withdraws defaults after a successful empty read and keeps them when no answ
   expect(checked.unconfirmed).toEqual({ rate: true });
   expect(checked.defaults).toBe(loaded.defaults);
   expect(inspectorInputValue("rate", "Person", 7.25, checked)).toEqual({ label: "Sample", value: 7.25 });
-  expect(withRuntimeInputs(seeded, [])).toBe(seeded);
+  // An empty first read changes no entry; it only records that it came.
+  expect(withRuntimeInputs(seeded, [])).toMatchObject({ ...seeded, defaultEntities: new Map() });
 });
 
 it("withdraws Person rate when its numeric default changes behind unchanged TaxUnit text", () => {

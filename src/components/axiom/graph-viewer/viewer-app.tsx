@@ -7,7 +7,7 @@ import { ConventionNote, RelationRoles } from "./relation-roles";
 import { RelationTuples } from "./relation-tuples";
 import { flattenRoles, instanceKindsOf, kindStem, MAX_KIND_INSTANCES, reconcileRoles, rolesForRun, type InstanceAnswers, type RelationDecl, type RoleMembership } from "@/lib/axiom/runtime/relation-roles";
 import { isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule } from "@/lib/axiom/runtime/run-period";
-import { ResultExplanation, hasReportableValue, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
+import { ResultExplanation, hasReportableValue, inputAwareEvidence, ownRecords, ownRunValue, recordedEvidence, recordedTableRow } from "./result-explanation";
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
 import { RuleChoice } from "./rule-choice";
@@ -58,14 +58,15 @@ import {
 import { LoadFailureNotice } from "./load-failure";
 import type { Country, DashboardSpec, LegalId, ParameterRule, ProgramGraph, ProgramRef, ProgramSummary, RuleNode, TraceNode } from "./types";
 import {
+  addressedNode,
   composeRootOutput,
   filterStandaloneRules,
   focusedComposeRule,
-  rulesToChooseFrom,
+  leadRuleFor,
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, runValueMaps, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, type RunPayload } from "./run-request";
+import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, type RunPayload } from "./run-request";
 import { trackAxiomEvent } from "@/lib/analytics";
 import {
   DEFAULT_LAUNCHER_MODE,
@@ -313,6 +314,11 @@ export function GraphViewerApp({
         legalId,
       },
     });
+  };
+  const inspectNode = (id: string) => {
+    if (walkRuleById.has(id)) inspectRule(id);
+    else if (walkInputById.has(id)) inspectInput(id);
+    else setInspected({ kind: "ruleRef", label: graph?.relations.find((item) => item.legalId === id)?.name ?? id, legalId: id, canExpand: false, isParameter: false, isOutput: false, verdictCls: "", value: "", isExpanded: false, showValues: false, meta: { kindLine: "Relation", legalId: id } });
   };
   const closeLens = () => {
     setLensTrail([]);
@@ -570,24 +576,6 @@ export function GraphViewerApp({
         : null,
     [graph],
   );
-  // Relations the summit's dependency closure reads: compose links a
-  // relation reference as a rule dependency on its declaring node.
-  const summitRelations = useMemo(() => {
-    const found = new Set<string>();
-    if (!summitOutput) return found;
-    const seen = new Set<string>();
-    const stack = [summitOutput];
-    while (stack.length > 0) {
-      const current = stack.pop()!;
-      if (seen.has(current)) continue;
-      seen.add(current);
-      const rule = walkRuleById.get(current);
-      if (!rule) continue;
-      if (rule.kind === "relation") found.add(current);
-      stack.push(...rule.ruleDeps, ...(rule.relationDeps ?? []));
-    }
-    return found;
-  }, [summitOutput, walkRuleById]);
   const consumersOf = (legalId: string) =>
     (graph?.rules ?? []).filter(
       (rule) =>
@@ -619,7 +607,27 @@ export function GraphViewerApp({
   if (inspectedLegalId && inspectedLegalId !== lastRuleId &&
     (walkRuleById.get(inspectedLegalId)?.kind === "derived" || tiedIds.includes(inspectedLegalId))) setLastRuleId(inspectedLegalId);
   const onScreenId = inspectedLegalId ?? (rulesTie ? lastRuleId : null);
-  const leadRuleId = rulesTie && lastRuleId && walkRuleById.has(lastRuleId) ? lastRuleId : summitOutput;
+  // The rule results, relationships and the camera lead with. A tied file
+  // has none until the reader opens something.
+  const leadRuleId = rulesTie ? lastRuleId : summitOutput;
+  // Relations the lead rule's dependency closure reads: compose links a
+  // relation reference as a rule dependency on its declaring node.
+  const leadRelations = useMemo(() => {
+    const found = new Set<string>();
+    if (!leadRuleId) return found;
+    const seen = new Set<string>();
+    const stack = [leadRuleId];
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      if (seen.has(current)) continue;
+      seen.add(current);
+      const rule = walkRuleById.get(current);
+      if (!rule) continue;
+      if (rule.kind === "relation") found.add(current);
+      stack.push(...rule.ruleDeps, ...(rule.relationDeps ?? []));
+    }
+    return found;
+  }, [leadRuleId, walkRuleById]);
   // The rule the workspace shows: its heading, and the rule the Run form
   // and the Run view's result lead with.
   const workspaceSelectedId =
@@ -715,11 +723,12 @@ export function GraphViewerApp({
     const { graph: filteredGraph } = filterStandaloneRules(composed, focus, ...selections);
     shownGraph.current = `compose:${focus}`;
     setGraph(filteredGraph);
-    if (rulesToChooseFrom(filteredGraph, [focus, ...selections]).length > 0) {
+    const rulesTie = tiedRootOutputs(filteredGraph).length > 1;
+    const named = rulesTie ? addressedNode(filteredGraph, [initialParam("selection"), ...selections, focus]) : null;
+    if (rulesTie && !named) {
       // The reader picks first (RuleChoice): nothing opens, and Back from
       // a pick leaves none of its view behind.
-      pendingFocusRef.current = null;
-      graphJustLoaded.current = false;
+      setLastRuleId(null);
       setLensTrail([]);
       setInspected(null);
       setSelectedOutputs([]);
@@ -740,11 +749,12 @@ export function GraphViewerApp({
     const root = composeRootOutput(filteredGraph);
     const picked = (derived.length > 0 ? derived : own).slice(0, 24);
     const ordered = root ? [root, ...picked.filter((id) => id !== root)] : picked;
-    const focused = focusedComposeRule(filteredGraph, pendingFocusRef.current);
+    // The canvas starts at the lead rule; the card opens on the named node.
+    const focused = named ? leadRuleFor(filteredGraph, named) : focusedComposeRule(filteredGraph, pendingFocusRef.current);
     setLastRuleId(focused);
     if (focused) {
       pendingFocusRef.current = null;
-      openingRuleRef.current = focused;
+      openingRuleRef.current = named ?? focused;
     }
     graphJustLoaded.current = true;
     setSelectedOutputs(focused ? [focused, ...ordered.filter((id) => id !== focused)] : ordered);
@@ -769,8 +779,8 @@ export function GraphViewerApp({
     return () => window.removeEventListener("popstate", restore);
   }, [composeFocus, entrySelections, openComposedGraph]);
   const ruleChoices = useMemo(
-    () => (composeFocus && graph ? rulesToChooseFrom(graph, [composeFocus, ...entrySelections]) : []),
-    [composeFocus, graph, entrySelections],
+    () => (composeFocus && graph && rulesTie && !addressedNode(graph, [...entrySelections, composeFocus]) ? tiedIds : []),
+    [composeFocus, graph, entrySelections, rulesTie, tiedIds],
   );
   const focusPicked = useRef(false);
   // A pick is a history entry of its own, written as a link naming the
@@ -785,7 +795,6 @@ export function GraphViewerApp({
     saveTrail(trailKey, pickStep(loadTrail(trailKey), window.location.href, { id, view, trail: [], url: url.toString() }));
     focusPicked.current = true;
     window.history.pushState({ ...window.history.state, axiomEntrySelections: [id] }, "", url.toString());
-    pendingFocusRef.current = id;
     entrySelectionsRef.current = [id];
     setEntrySelections([id]);
     openComposedGraph(composedGraphRef.current, composeFocus, [id]);
@@ -1357,8 +1366,8 @@ export function GraphViewerApp({
     setScenario((current) =>
       Object.fromEntries(
         allScenarioFields
-          .map((field) => [field.name, current[field.name]] as const)
-          .filter(([, value]) => value !== undefined),
+          .filter((field) => Object.hasOwn(current, field.name))
+          .map((field) => [field.name, current[field.name]!]),
       ),
     );
   }, [allScenarioFields]);
@@ -2283,18 +2292,16 @@ export function GraphViewerApp({
   // rule's legal-id fragment, which is not always its display name —
   // so the headline carries the legalId and every consumer resolves
   // the rule through it.
-  const ruleByFragment = useMemo(() => {
-    const byFragment = new Map<
-      string,
-      NonNullable<ReturnType<typeof walkRuleById.get>>
-    >();
-    for (const rule of graph?.rules ?? []) {
-      const fragment = rule.legalId.split("#").pop() ?? "";
-      if (!byFragment.has(fragment)) byFragment.set(fragment, rule);
+  // Several files can hold a rule of one name.
+  const rulesByFragment = useMemo(() => {
+    const byFragment = new Map<string, LegalId[]>();
+    for (const { legalId } of graph?.rules ?? []) {
+      const fragment = legalId.split("#").pop() ?? "";
+      byFragment.set(fragment, [...(byFragment.get(fragment) ?? []), legalId]);
     }
     return byFragment;
   }, [graph]);
-  type ResultCandidate = { name: string; legalId: string | null; size: number };
+  type ResultCandidate = { name: string; legalId: string | null; size: number; value?: unknown };
   const compareResultCandidates = useCallback((a: ResultCandidate, b: ResultCandidate) => {
     // Graph ranks its in-scope summit first, then other visible rules,
     // then the rest. A lens can change which outputs are in scope. In a
@@ -2302,40 +2309,51 @@ export function GraphViewerApp({
     const priority = (id: string | null) => rulesTie && id === leadRuleId ? -1 : id && inScopeIds.has(id) ? (id === summitOutput ? 0 : 1) : 2;
     return priority(a.legalId) - priority(b.legalId) || b.size - a.size || a.name.localeCompare(b.name);
   }, [inScopeIds, summitOutput, rulesTie, leadRuleId]);
-  const resultHeadline = useMemo(() => {
+  // The one rule a bare name is read as: the rule on screen, else the best
+  // ranked. A namesake's result under that name would pass for its result.
+  const ruleReadAs = useCallback((name: string): LegalId | undefined => {
+    const [first, ...rest] = rulesByFragment.get(name) ?? [];
+    if (!first || rest.length === 0) return first;
+    const rank = (legalId: LegalId) => ({ name, legalId, size: closureSizeOf(legalId) });
+    return [first, ...rest].sort((a, b) => Number(b === workspaceSelectedId) - Number(a === workspaceSelectedId) || compareResultCandidates(rank(a), rank(b)))[0];
+  }, [rulesByFragment, workspaceSelectedId, closureSizeOf, compareResultCandidates]);
+  // The rules this run reported a value for as their own, best first.
+  const reportedRules = useMemo(() => {
+    if (!runResult || !graph) return [];
+    return graph.rules
+      .filter(({ legalId }) => hasReportableValue(recordedEvidence(graph, runResult, legalId)?.value))
+      .map(({ legalId }) => ({ name: legalId.split("#").at(-1)!, legalId, size: closureSizeOf(legalId) }))
+      .filter(({ name, legalId }) => ruleReadAs(name) === legalId)
+      .sort(compareResultCandidates);
+  }, [runResult, graph, closureSizeOf, compareResultCandidates, ruleReadAs]);
+  const resultHeadline = useMemo<ResultCandidate | null>(() => {
     if (!runResult) return null;
-    return Object.keys(runResult.outputs)
-      .filter((name) => !name.includes(":"))
-      .map((name) => {
-        const rule = ruleByFragment.get(name);
-        return {
-          name,
-          legalId: rule?.legalId ?? null,
-          size: rule ? closureSizeOf(rule.legalId) : 0,
-        };
+    if (rulesTie && graph) {
+      const [lead] = reportedRules;
+      return lead ? { ...lead, value: ownRunValue(graph, runResult, lead.legalId) } : null;
+    }
+    return Object.entries(runResult.outputs)
+      .filter(([name]) => !name.includes(":"))
+      .flatMap(([name, value]): ResultCandidate[] => {
+        const legalId = ruleReadAs(name);
+        if (!legalId || !graph) return [{ name, legalId: null, size: 0, value }];
+        const { key } = ownRecords(graph, runResult, legalId);
+        return key ? [{ name, legalId, size: closureSizeOf(legalId), value: runResult.outputs[key] }] : [];
       })
       .sort(compareResultCandidates)[0] ?? null;
-  }, [runResult, ruleByFragment, closureSizeOf, compareResultCandidates]);
+  }, [runResult, graph, rulesTie, reportedRules, ruleReadAs, closureSizeOf, compareResultCandidates]);
 
   // Run leads with a reportable value attributed to the chosen derived rule.
   // It can fall back to another attributed output using the Graph ranking.
   const runExplanation = useMemo(() => {
     if (!runResult || !graph) return null;
-    const selected = chosenRuleId ? walkRuleById.get(chosenRuleId) : undefined;
+    const selected = walkRuleById.get((rulesTie ? leadRuleId : chosenRuleId) ?? "");
     if (selected?.kind !== "derived") return { rootId: resultHeadline?.legalId ?? null, unreported: null };
-    const { outputs, trace } = runResult;
-    const isReportable = (id: string) => hasReportableValue(recordedEvidence(graph, runResult, id)?.value);
-    if (isReportable(selected.legalId)) {
+    if (reportedRules.some(({ legalId }) => legalId === selected.legalId)) {
       return { rootId: selected.legalId, unreported: null };
     }
-    const resultKeys = new Set([...Object.keys(outputs), ...trace.map(({ variable }) => variable)]);
-    const [headline] = graph.rules.flatMap(({ legalId }) => {
-      const name = legalId.split("#").at(-1)!;
-      if ((!resultKeys.has(legalId) && !resultKeys.has(name)) || !isReportable(legalId)) return [];
-      return [{ name, legalId, size: closureSizeOf(legalId) }];
-    }).sort(compareResultCandidates);
-    return { rootId: headline?.legalId ?? null, unreported: selected };
-  }, [runResult, graph, chosenRuleId, walkRuleById, resultHeadline, closureSizeOf, compareResultCandidates]);
+    return { rootId: reportedRules[0]?.legalId ?? null, unreported: selected };
+  }, [runResult, graph, rulesTie, leadRuleId, chosenRuleId, walkRuleById, resultHeadline, reportedRules]);
   const runExplanationRootId = runExplanation?.rootId ?? null;
 
   // Take me there — wherever "there" is: in-scope results fly in
@@ -2420,8 +2438,7 @@ export function GraphViewerApp({
     }));
     // The opening card: whatever the flight lands on — the summit
     // when the graph names one, else the root-first selection.
-    if (linkedInput && summit === linkedId) inspectInput(summit);
-    else inspectRule(summit);
+    inspectNode(summit);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedOutputs, summitOutput]);
 
@@ -2480,16 +2497,14 @@ export function GraphViewerApp({
   }, [debouncedScenario, extraMembers, memberScenario, runResult, relationRoles, rootRelations, composeFocus, scopeInstanceKeys, runPeriod]);
 
   // Execution overlay: clone the structural traces and light them
-  // with the run's computed values (rules by durable id or bare
-  // fragment) and its submitted input values.
+  // with the run's computed values (each rule's own, see ownRecords)
+  // and its submitted input values.
   const liveTraces = useMemo(() => {
     if (!runResult)
       return {
         traces: structureTraces,
         executed: new Set<string>(),
-        valueOf: () => undefined as unknown,
       };
-    const { valueByFragment, valueByLegalId } = runValueMaps(runResult);
     // The canvas and Relationships resolve the same immutable run evidence.
     // Draft edits may mark it stale, but cannot change a previous result.
     const inputValues = new Map<string, unknown>();
@@ -2509,9 +2524,7 @@ export function GraphViewerApp({
     const light = (node: TraceNode): TraceNode => {
       const cached = seen.get(node);
       if (cached) return cached;
-      const fragment = node.legalId.split("#").pop() ?? "";
-      const ranValue =
-        valueByLegalId.get(node.legalId) ?? valueByFragment.get(fragment);
+      const ranValue = graph ? ownRunValue(graph, runResult, node.legalId) : undefined;
       const inputValue =
         node.dtype === "input"
           ? inputValues.get(node.legalId)
@@ -2539,19 +2552,6 @@ export function GraphViewerApp({
       next.children = (node.children ?? []).map(light);
       return next;
     };
-    // Point lookup for anything that isn't a canvas card — the
-    // inspector's mini graph asks by legal id and gets the same value
-    // the canvas box would show, submitted answers included.
-    const valueOf = (legalId: string): unknown => {
-      const fragment = legalId.split("#").pop() ?? "";
-      const ran =
-        valueByLegalId.get(legalId) ?? valueByFragment.get(fragment);
-      if (ran !== undefined) return ran;
-      if (fragment.startsWith("input.")) {
-        return inputValues.get(legalId);
-      }
-      return undefined;
-    };
     return {
       traces: Object.fromEntries(
         Object.entries(structureTraces).map(([key, node]) => [
@@ -2560,7 +2560,6 @@ export function GraphViewerApp({
         ]),
       ),
       executed,
-      valueOf,
     };
   }, [structureTraces, runResult, graph]);
 
@@ -2641,8 +2640,8 @@ export function GraphViewerApp({
                   roles={relationRoles}
                   running={running}
                   onChange={(relation, ids) => setRelationRoles(current => ({ ...current, [relation]: ids }))}
-                  inUse={summitRelations}
-                  usedBy={summitOutput ? humanize(summitOutput.split("#").pop() ?? summitOutput) : undefined}
+                  inUse={leadRelations}
+                  usedBy={leadRuleId ? humanize(leadRuleId.split("#").pop() ?? leadRuleId) : undefined}
                 />
                 <RelationTuples
                   relations={rootRelations.relations}
@@ -2689,7 +2688,7 @@ export function GraphViewerApp({
           }}
           renderControl={(field, member) => <AnswerControl
             name={field.name}
-            value={member ? memberScenario[member]?.[field.name] : scenario[field.name]}
+            value={ownValue(member ? memberScenario[member] : scenario, field.name) as number | boolean | undefined}
             meta={inputMeta}
             selectClassName="scenario-field-select"
             inputClassName="scenario-field-input"
@@ -2891,9 +2890,9 @@ export function GraphViewerApp({
             rootTarget={composeFocus ? fileLegalIdOf(composeFocus) : undefined}
             selectedId={workspaceSelectedId ?? graph.rules[0]!.legalId}
             onSelect={(id) => {
-              if (walkRuleById.has(id)) inspectRule(id);
-              else if (walkInputById.has(id)) inspectInput(id);
-              else setInspected({ kind: "ruleRef", label: graph.relations.find((item) => item.legalId === id)?.name ?? id, legalId: id, canExpand: false, isParameter: false, isOutput: false, verdictCls: "", value: "", isExpanded: false, showValues: false, meta: { kindLine: "Relation", legalId: id } });
+              inspectNode(id);
+              // A long tie's canvas starts with 24 rules: add the one opened.
+              if (rulesTie && walkRuleById.has(id) && !inScopeIds.has(id)) setSelectedOutputs([id, ...selectedOutputs]);
             }}
             view={workspaceView}
             onViewChange={(view) => {
@@ -2930,7 +2929,7 @@ export function GraphViewerApp({
               const members = selectedMember !== undefined ? [selectedMember] : input.entity === "Person" ? [null, ...extraMembers] : instanceKind ? scopeInstanceKeys[instanceKind] ?? [] : [null];
               if (members.length === 0) return <p className="run-hint">No {humanize(kindStem(instanceKind ?? "item"))} instances in this scenario yet. Add one on the Run tab.</p>;
               return <div className="relationship-inputs">{members.map(member => {
-                const draft = member ? memberScenario[member]?.[name] : scenario[name];
+                const draft = ownValue(member ? memberScenario[member] : scenario, name) as number | boolean | undefined;
                 const effective = draft ?? fallback;
                 const change = (next: number | boolean | undefined) => {
                   const update = (current: Record<string, number | boolean>) => {
@@ -2965,7 +2964,7 @@ export function GraphViewerApp({
             planeFresh ? "plane-fresh" : ""
           }`}
         >
-          {running && (
+          {running && ruleChoices.length === 0 && (
             <div className="run-spinner" role="status" aria-label="Computing">
               <span className="run-spinner-ring" />
               <span className="run-spinner-text">computing…</span>
@@ -2975,7 +2974,7 @@ export function GraphViewerApp({
               otherwise silence reads as success. Outside Graph this stage
               is hidden (and inert once visited): Relationships and Run
               show the error themselves. */}
-          {runError && workspaceView === "map" && !runPanelOpen && !running && (
+          {runError && ruleChoices.length === 0 && workspaceView === "map" && !runPanelOpen && !running && (
             <div
               className="run-error run-error-floating"
               role="alert"
@@ -3097,9 +3096,7 @@ export function GraphViewerApp({
               {(() => {
                 // The cell is a door to its node on the canvas.
                 if (!resultHeadline) return null;
-                const { name, legalId: headlineId } = resultHeadline;
-                const value = runResult.outputs[name];
-                const rule = headlineId ? walkRuleById.get(headlineId) : undefined;
+                const { name, value } = resultHeadline;
                 return (
                     <div className="results-cell">
                       <span className="results-label">{humanize(name)}</span>
@@ -3296,12 +3293,8 @@ export function GraphViewerApp({
             // The card's computed value from the live run — the same
             // number the canvas box shows, whichever door opened this
             // inspector (canvas click or flow-panel row).
-            const liveFragment = legalId ? (legalId.split("#").pop() ?? "") : "";
-            const liveRaw = runResult
-              ? (runResult.trace.find(
-                  (entry) => entry.variable === liveFragment,
-                )?.value ?? runResult.outputs[liveFragment])
-              : undefined;
+            const own = runResult && graph && legalId ? ownRecords(graph, runResult, legalId) : undefined;
+            const liveRaw = own?.trace?.value ?? (own?.key ? runResult?.outputs[own.key] : undefined);
             const liveValue =
               liveRaw === undefined || liveRaw === null
                 ? null
@@ -4094,7 +4087,6 @@ export function withRuntimeInputs(
   current: InputMeta,
   slots: RootInputSlot[],
 ): InputMeta {
-  if (slots.length === 0) return current;
   const defaultEntities = new Map<string, string | null>();
   const merged = {
     dtypes: { ...current.dtypes },
@@ -4137,12 +4129,13 @@ export function withRuntimeInputs(
  */
 function withRunCatalog(applied: InputMeta, slots: RootInputSlot[]): InputMeta {
   const checked = withRuntimeInputs(applied, slots);
+  // No first read, so nothing to disagree with.
+  if (!applied.defaultEntities) return checked;
   for (const { name } of slots) {
-    if (!applied.defaultEntities?.has(name)) continue;
-    if (checked.unconfirmed && isUnconfirmed(applied, name)) checked.unconfirmed[name] = true;
-    if (checked.dtypes[name] !== applied.dtypes[name]) continue;
-    const before = applied.options?.[name] ?? [];
-    const after = checked.options?.[name] ?? [];
+    if (isUnconfirmed(applied, name)) checked.unconfirmed![name] = true;
+    if (!applied.defaultEntities.has(name) || checked.dtypes[name] !== applied.dtypes[name]) continue;
+    const before = (ownValue(applied.options, name) ?? []) as number[];
+    const after = (ownValue(checked.options, name) ?? []) as number[];
     if (before.length === after.length && before.every((option, index) => option === after[index])) {
       checked.defaults[name] = applied.defaults[name];
     }
