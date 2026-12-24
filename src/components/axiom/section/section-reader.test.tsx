@@ -679,6 +679,41 @@ describe("SectionReader", () => {
       );
     });
 
+    it.each(["UTC", "America/Los_Angeles", "Pacific/Auckland"])(
+      "prints the same UTC dates to a reader in %s",
+      (zone) => {
+        const original = process.env.TZ;
+        try {
+          process.env.TZ = zone;
+          // The zone switch must take effect, or this test proves nothing.
+          expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(zone);
+          for (const matchingAsOf of ["2026-10-03T02:15:00Z", "2026-10-03T12:41:07.512Z"]) {
+            const { container, unmount } = render(
+              <SectionReader
+                data={makeData({
+                  // A date with no time, beside a full timestamp.
+                  root: { ...ROOT, effective_date: "2026-01-01" },
+                  externalComparisons: coSnap({
+                    matchingCaseCount: 1,
+                    matchingAsOf,
+                    resultCounts: { ...NO_RESULT, match: 1, none: 0 },
+                  }),
+                })}
+              />,
+            );
+            const chip = screen.getByText(/Matches PolicyEngine/);
+            expect(visibleLabel(chip)).toContain("· Oct 3, 2026");
+            expect(chip.getAttribute("title")).toContain("as of Oct 3, 2026,");
+            expect(container).toHaveTextContent("Effective Jan 1, 2026");
+            unmount();
+          }
+        } finally {
+          if (original === undefined) delete process.env.TZ;
+          else process.env.TZ = original;
+        }
+      },
+    );
+
     it("labels an engine named like an Object prototype key literally", () => {
       render(
         <SectionReader

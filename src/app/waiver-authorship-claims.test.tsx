@@ -208,6 +208,35 @@ describe('universal claim matcher', () => {
     'Every rule passes CI with no exceptions at all.',
     'No rule merges without all of its tests passing.',
     'Not only is every rule tested, each one is verified against an oracle.',
+    // A negation covers only its own clause or quantifier.
+    'Every rule is not documented, but each rule is tested.',
+    'Each rule is tested, but every rule is not documented.',
+    'Every rule is not documented and each rule is tested.',
+    'Every rule is not hand-written and is tested in CI.',
+    'Not every rule is documented and each rule is tested.',
+    'The encoder is not run by hand and every rule is tested.',
+    'Each rule is tested, and every module is not verified.',
+    'Every rule is not documented, and all 34,810 rules were written by the encoder.',
+    'Not every rule is documented, but the encoder wrote every module.',
+    'Not final. 1940 rules are all tested.',
+    'Not sampled – every rule verified',
+    'Not sampled - every rule verified',
+    'We do not merge until every rule passes CI.',
+    'It takes less than an hour to test every rule.',
+    'Every rule is not just tested but proven.',
+    'Not just every rule is tested — every statute is too.',
+    'Our not-for-profit team tested every rule.',
+    '100% of all rules are tested.',
+    'Every rule is not documented – each rule is tested.',
+    'Rules are not merged by hand so every rule is tested.',
+    'Every US rule has an agent log.',
+    // So does a waiver exception.
+    'Every rule is documented unless its module sits on a public waiver list, but each rule is tested.',
+    'Every rule is tested, and modules merge unless they sit on a public waiver list.',
+    'Every rule is tested; a module skips review unless it is on the waiver list.',
+    'While every rule is tested, modules merge unless they sit on the waiver list.',
+    'Modules outside the waiver list are reviewed, and every rule is tested.',
+    'Every rule is tested except tariffs, and CI skips modules on the waiver list.',
   ]
   const ALLOWED = [
     'A draft encoding must compile and pass its test suite before it merges, unless its module sits on a public waiver list (1,940 rulespec-us modules carried an active validation waiver on October 2, 2026, and they hold 23,735 of our 34,810 US rules; each waiver names an owner, an issue and an expiry date).',
@@ -221,6 +250,21 @@ describe('universal claim matcher', () => {
     'Not all rules are tested.',
     'Of all rules, 40% sit on a surface an oracle has verified.',
     'No, every rule is not tested.',
+    'Every rule is not tested, and each rule is not verified.',
+    'Not every rule is tested, and not every module is verified.',
+    'Not every rule is tested or verified.',
+    'Not every statute is encoded and tested.',
+    'We do not test every rule.',
+    'We do not claim that all 34,810 rules are encoded and tested.',
+    'Not all 1,940 modules are pipeline output.',
+    'Every rule is not documented, nor is it tested.',
+    'Every rule is not reviewed by a domain expert at all or tested.',
+    'Not every U.S. rule is tested.',
+    'Except for modules on the public waiver list, every rule is tested.',
+    'Unless its module sits on a public waiver list, every rule is tested.',
+    'Every rule outside the public waiver list is tested.',
+    'Every rule is tested and verified unless its module sits on a public waiver list.',
+    'Every rule is tested in CI — except modules on the public waiver list.',
   ]
 
   it('keeps a heading from borrowing the next paragraph\'s waiver clause', () => {
@@ -233,6 +277,18 @@ describe('universal claim matcher', () => {
       ),
     )
     expect(universalClaims(text)).toEqual(['Every rule tested'])
+  })
+
+  it('keeps a line before a <br> from scoping the line after it', () => {
+    const rendered = renderedText(() => render(<h2>Never hand-edited<br />Every rule tested</h2>))
+    expect(universalClaims(rendered)).toEqual(['Every rule tested'])
+    expect(universalClaims(sourceTextOf('<h2>Never hand-edited<br />Every rule tested</h2>'))).toEqual(['Every rule tested'])
+  })
+
+  it('keeps a merge claim from borrowing another clause\'s waiver exception', () => {
+    const borrowed = 'A draft must compile and pass its tests, but modules skip review unless they sit on a public waiver list.'
+    expect(unqualifiedMergeClaims(borrowed)).toEqual([borrowed])
+    expect(unqualifiedMergeClaims('A draft must compile and pass its tests to merge, unless its module sits on a public waiver list.')).toEqual([])
   })
 
   it('keeps one string literal from borrowing the next one\'s waiver clause', () => {
