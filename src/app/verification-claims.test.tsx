@@ -296,7 +296,7 @@ const VALUE_CITATION = new RegExp(
 )
 // Some rules' source lines name our own step or an agency page, not a provision
 // (us/policies/usda/snap/state-plan-composition.yaml, for one).
-const RULE_CITATION = /(?<!\bnot )\b(?:every|each|all)(?: \w+)? (?:rules? (?:cites?|traces?|(?:is |are |can be )?traced|links? (?:back )?to|points? to)|part of a rule can be traced)\b[^.,;\n]*|\bbehind (?:any|every|each) (?:number|value|figure)\b|\beach linked back to\b[^.,;\n]*|\ball (?:\w+ )?values must come from\b[^.,;\n]*|\ba claim can be traced back\b[^.,;\n]*/gi
+const RULE_CITATION = /(?<!\bnot )\b(?:every|each|all)(?: \w+)? (?:rules? (?:cites?|traces?|(?:is |are |can be )?traced|links? (?:back )?to|points? to)|part of a rule can be traced)\b[^.,;\n]*|\bbehind (?:any|every|each) (?:number|value|figure)\b|\beach linked back to [^.,;\n]*\b(?:provision|statute|source)[^.,;\n]*|(?<!\bnot )\ball (?:\w+ )?values must come from\b[^.,;\n]*|\bso a claim can be traced back\b[^.,;\n]*/gi
 const valueCitationClaims = (text: string) =>
   [VALUE_CITATION, RULE_CITATION].flatMap((pattern) => text.match(pattern) ?? []).map((claim) => claim.trim())
 
@@ -368,6 +368,9 @@ describe('citation claims', () => {
       'Every value is a number. Rules cite a statute.',
       'Not every value cites its source',
       'Not every rule cites a provision',
+      'Where it cites a legal text, a claim can be traced back to it.',
+      'Not all values must come from a statute.',
+      'Encoded files, each linked back to its GitHub commit.',
       'All figures cited are from USDA',
     ]) expect(valueCitationClaims(copy), copy).toEqual([])
   })
