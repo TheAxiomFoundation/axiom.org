@@ -2002,6 +2002,16 @@ export function GraphViewerApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [program, reloadNonce]);
 
+  // The inputs read failed, so the scope applies the first readiness read
+  // that lists inputs: Graph and Run then type an input alike. From there it
+  // is like any applied read: a later one only withdraws its defaults.
+  const applyCatalogInstead = (reads: RootReads) => {
+    const { firstListed, checked } = reads;
+    if (!reads.inputsFailed || reads.applied !== undefined || firstListed === undefined) return;
+    reads.applied = firstListed;
+    setBaseInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, firstListed), firstListed, checked));
+  };
+
   // Compose mode: fetch the on-demand graph for the focus legal id. The
   // server narrows ownOutputs to the focus rule when a #fragment is given.
   useEffect(() => {
@@ -2032,7 +2042,12 @@ export function GraphViewerApp({
             const checked = reads.checked;
             setBaseInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, slots), slots, checked));
           })
-          .catch(() => { /* The independent readiness probe controls Run. */ });
+          .catch(() => {
+            // The independent readiness probe controls Run.
+            if (cancelled) return;
+            reads.inputsFailed = true;
+            applyCatalogInstead(reads);
+          });
       })
       .catch((err) => {
         if (!cancelled) setError(reportLoadFailure(err));
@@ -2079,9 +2094,12 @@ export function GraphViewerApp({
         if (rootReads.current === reads && request > reads.latestSuccess) {
           reads.latestSuccess = request;
           reads.checked = catalog.inputs;
+          if (catalog.inputs.length > 0) reads.firstListed ??= catalog.inputs;
           const applied = reads.applied;
           if (applied !== undefined) {
             setBaseInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
+          } else {
+            applyCatalogInstead(reads);
           }
         }
         if (cancelled) return;
@@ -4256,6 +4274,10 @@ export function withdrawMovedDefaults(
 type RootReads = {
   requests: number;
   latestSuccess: number;
+  /** The inputs read failed, so `firstListed` is applied instead. */
+  inputsFailed?: boolean;
+  /** The first successful readiness read that lists any input. */
+  firstListed?: RootInputSlot[];
   applied?: RootInputSlot[];
   checked?: RootInputSlot[];
 };
