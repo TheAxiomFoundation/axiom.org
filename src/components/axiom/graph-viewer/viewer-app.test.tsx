@@ -2585,7 +2585,7 @@ it("spends few requests on the rules that lack a fact", async () => {
 });
 
 describe("a program graph without the final benefit rule", () => {
-  const line = "This graph stops before the final benefit. Run works it out.";
+  const line = "This graph stops before the final benefit.";
   const openSnap = async (benefitRule: string | undefined, view: string) => {
     vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-ny", "snap")]);
     vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), benefitRule });
