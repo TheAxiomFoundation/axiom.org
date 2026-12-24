@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   composeRootOutput,
+  tiedRootOutputs,
   filterStandaloneRules,
   focusedComposeRule,
 } from "./compose-filter";
@@ -203,8 +204,24 @@ describe("composeRootOutput (root-first selection)", () => {
     );
   });
 
+  it("lists every rule tied for the pick, in declaration order, led by the pick", () => {
+    expect(tiedRootOutputs(graph([leafB, leafA]))).toEqual(["f#floor", "f#rate"]);
+    const other = rule({ legalId: "f#other", name: "other", ruleDeps: ["f#rate"] });
+    const g = graph([leafA, leafB, mid, other]);
+    expect(tiedRootOutputs(g)).toEqual(["f#creditable", "f#other"]);
+    expect(composeRootOutput(g)).toBe("f#creditable");
+    // An id listed twice doesn't tie with itself.
+    expect(tiedRootOutputs({ ...graph([leafA]), terminalOutputs: ["f#rate", "f#rate"] })).toEqual(["f#rate"]);
+  });
+
+  it("lists one rule when one leads or the file has one", () => {
+    expect(tiedRootOutputs(graph([leafA, leafB, mid, root]))).toEqual(["f#cdcc"]);
+    expect(tiedRootOutputs(graph([leafA]))).toEqual(["f#rate"]);
+  });
+
   it("returns null for an empty graph", () => {
     expect(composeRootOutput(graph([]))).toBeNull();
+    expect(tiedRootOutputs(graph([]))).toEqual([]);
   });
 });
 

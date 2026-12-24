@@ -8,7 +8,7 @@ import { GraphViewerApp } from "./viewer-app";
 import { fetchAllPrograms, fetchInputMeta, fetchProgramGraph, fetchRootCatalog, fetchRootInputs, type RootCatalog, type RootInputSlot } from "./api";
 import { DISPUTE_CEASE_INPUTS, regF1006_26, regF1006_38 } from "@/test/reg-f-graph";
 import { humanizeRuleName } from "./citations";
-import type { RecentRule } from "./library-state";
+import { readRecentRules, type RecentRule } from "./library-state";
 
 const fixture = vi.hoisted(() => {
   const root = "us:statutes/26/22";
@@ -598,6 +598,16 @@ function holdRunCheck() {
   vi.mocked(fetchRootCatalog).mockImplementationOnce(() => new Promise((resolve, reject) => { check.answer = resolve; check.fail = reject; }));
   return check;
 }
+// The same file with one rule that clearly leads: duplicative_dispute reads
+// a second rule, so its closure is the largest. As served, the file ties.
+const regF38Window = `${regF38}#validation_period_days`;
+const regF38Led: ProgramGraph = {
+  ...regF1006_38,
+  rules: [
+    ...regF1006_38.rules.map((rule) => rule.name === "duplicative_dispute" ? { ...rule, ruleDeps: [regF38Window] } : rule),
+    { ...regF1006_38.rules[0]!, legalId: regF38Window, name: "validation_period_days", kind: "parameter", inputDeps: [] },
+  ],
+};
 const readyRegF38 = () => {
   composedGraph = regF1006_38;
   openLink(regF38, "dispute_collection_must_cease");
@@ -708,7 +718,7 @@ it.each(["on the initial check", "after a retry"])("keeps catalog choices and th
 it("keeps the whole form for a file link that chooses no rule", async () => {
   // The section reader links a whole file (no selection=): the module
   // summit the workspace opens on is a default, not the user's question.
-  composedGraph = regF1006_38;
+  composedGraph = regF38Led;
   window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(regF38)}&view=run`);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
   vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38) as Awaited<ReturnType<typeof fetchRootInputs>>);
@@ -724,7 +734,7 @@ it("keeps the whole form for a file link that chooses no rule", async () => {
 });
 
 it("keeps all file-link inputs when the compose graph lists no terminal outputs", async () => {
-  composedGraph = { ...regF1006_38, terminalOutputs: [] };
+  composedGraph = { ...regF38Led, terminalOutputs: [] };
   window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(regF38)}&view=run`);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, inputs: boolSlots(regF1006_38) });
   vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38));
@@ -772,7 +782,7 @@ it("narrows a focus link that explicitly asks the default rule", async () => {
 
 it.each(["plain", "recent"] as const)("uses the current %s entry's selection when reopening a file from Overview", async (entry) => {
   await fc.assert(fc.asyncProperty(fc.constantFrom("run", "structure"), async (firstView) => {
-    composedGraph = regF1006_38;
+    composedGraph = regF38Led;
     overviewFile = regF38;
     const selection = `${regF38}#duplicative_dispute`;
     overviewRecent = entry === "recent" ? { target: regF38, selection, title: "Duplicative Dispute", view: "map", visitedAt: Date.now() } : undefined;
@@ -802,7 +812,7 @@ it.each(["plain", "recent"] as const)("uses the current %s entry's selection whe
 it("restores the Run entry's explicit selection on browser Back after reopening the same file", async () => {
   await fc.assert(fc.asyncProperty(fc.constantFrom("selection", "focus", "automatic", "standalone"), async (entry) => {
     window.sessionStorage.clear();
-    composedGraph = regF1006_38;
+    composedGraph = regF38Led;
     overviewFile = regF38;
     const rule = entry === "standalone" ? "failure_to_dispute_is_legal_admission" : "duplicative_dispute";
     const selection = `${regF38}#${rule}`;
@@ -858,6 +868,148 @@ it("restores the Run entry's explicit selection on browser Back after reopening 
     }
   }), { examples: [["selection"], ["focus"], ["automatic"], ["standalone"]], numRuns: 4 });
 }, 30_000);
+
+// ── A file whose rules tie (#464) ──
+
+const tiedNames = ["Duplicative Dispute", "Collection Overshadows Disclosed Rights", "Original Creditor Request Collection Must Cease", "Dispute Collection Must Cease"];
+const openTiedFile = (query = "") => {
+  composedGraph = regF1006_38;
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(regF38)}${query}`);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38));
+};
+const choice = () => screen.findByRole("region", { name: "Choose a rule" });
+const choiceNames = async () => within(await choice()).getAllByRole("button").map((button) => button.querySelector("strong")?.textContent);
+const canvasRoot = () => Object.keys(JSON.parse(screen.getByTestId("canvas-evidence").textContent!) as object)[0];
+const goBack = () => act(async () => {
+  const navigation = new Promise<void>((resolve) => { window.addEventListener("popstate", () => resolve(), { once: true }); });
+  window.history.back();
+  await navigation;
+});
+
+it("lists a file's tied rules in its own order and presents none as chosen", async () => {
+  openTiedFile("&view=run");
+  stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  expect(await choiceNames()).toEqual(tiedNames);
+  // No header, view, form or canvas stands for a rule yet, and neither the
+  // address nor the recent list names one.
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Choose a rule");
+  expect(screen.queryByRole("navigation", { name: "Workspace views" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Run a scenario" })).not.toBeInTheDocument();
+  expect(screen.queryByTestId("canvas-evidence")).not.toBeInTheDocument();
+  expect(new URL(window.location.href).searchParams.has("selection")).toBe(false);
+  expect(readRecentRules()).toEqual([]);
+  expect(screen.getByRole("button", { name: "Back to the corpus overview" })).toBeInTheDocument();
+});
+
+it("treats a pick as if the link had named the rule", async () => {
+  openTiedFile("&view=run");
+  stubCalculate(() => Response.json({ outputs: { duplicative_dispute: false, dispute_collection_must_cease: true }, trace: [] }));
+  const first = render(<GraphViewerApp />);
+  fireEvent.click(within(await choice()).getByRole("button", { name: /^Dispute Collection Must Cease/ }));
+  const check = async () => {
+    expect(await screen.findByRole("button", { name: "Run scenario" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Choose a rule" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Dispute Collection Must Cease");
+    expect(within(screen.getByRole("region", { name: "Business inputs" })).getAllByRole("combobox")).toHaveLength(5);
+    const params = new URL(window.location.href).searchParams;
+    expect([params.get("compose"), params.get("selection"), params.get("view")]).toEqual([regF38, `${regF38}#dispute_collection_must_cease`, "run"]);
+  };
+  await check();
+  fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
+  const explanation = await screen.findByRole("region", { name: "Result explanation" });
+  expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent("Dispute Collection Must Cease");
+  // The address alone, opened elsewhere, gives the same view.
+  first.unmount();
+  window.sessionStorage.clear();
+  window.history.replaceState({}, "", window.location.href);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38));
+  render(<GraphViewerApp />);
+  await check();
+});
+
+it.each(["duplicative_dispute", "dispute_collection_must_cease"])("draws the picked %s under its own header, also once its card closes", async (name) => {
+  openTiedFile();
+  stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  fireEvent.click(within(await choice()).getByRole("button", { name: new RegExp(`^${humanizeRuleName(name)}`) }));
+  await screen.findByTestId("canvas-evidence");
+  const agree = () => {
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(humanizeRuleName(name));
+    expect(canvasRoot()).toBe(`${regF38}#${name}`);
+  };
+  agree();
+  fireEvent.click(await screen.findByRole("button", { name: "Close inspector" }));
+  expect(screen.queryByRole("button", { name: "Close inspector" })).not.toBeInTheDocument();
+  agree();
+  // Run still asks only that rule's questions.
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  expect(screen.getByText(/that feed/)).toHaveTextContent(humanizeRuleName(name));
+  expect(readRecentRules().map((item) => item.selection)).toEqual([`${regF38}#${name}`]);
+});
+
+it("returns to the list on browser Back, with nothing of the last pick on it", async () => {
+  openTiedFile();
+  stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  const listHref = window.location.href;
+  fireEvent.click(within(await choice()).getByRole("button", { name: /^Dispute Collection Must Cease/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("region", { name: "Result explanation" });
+  await goBack();
+  await goBack();
+  expect(await choiceNames()).toEqual(tiedNames);
+  expect(window.location.href).toBe(listHref);
+  expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Live")).not.toBeInTheDocument();
+  fireEvent.click(within(await choice()).getByRole("button", { name: /^Collection Overshadows/ }));
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Collection Overshadows Disclosed Rights");
+  expect(graphTab()).toHaveAttribute("aria-current", "page");
+});
+
+it("asks nothing when one rule leads or the link names a rule or an input", async () => {
+  for (const [served, query, heading] of [
+    [regF38Led, "", "Duplicative Dispute"],
+    [regF1006_38, `&selection=${encodeURIComponent(`${regF38}#duplicative_dispute`)}`, "Duplicative Dispute"],
+    [regF1006_38, `&focus=${encodeURIComponent(`${regF38}#dispute_collection_must_cease`)}`, "Dispute Collection Must Cease"],
+    [regF1006_38, `&selection=${encodeURIComponent(`${regF38}#current_and_original_creditor_same`)}`, "Current And Original Creditor Same"],
+  ] as const) {
+    openTiedFile(query);
+    composedGraph = served;
+    stubCalculate(summitOnly);
+    const { unmount } = render(<GraphViewerApp />);
+    await screen.findByRole("navigation", { name: "Workspace views" });
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(heading);
+    expect(screen.queryByRole("region", { name: "Choose a rule" })).not.toBeInTheDocument();
+    unmount();
+    window.sessionStorage.clear();
+  }
+});
+
+it("asks when the link names a rule the file doesn't have", async () => {
+  openTiedFile(`&selection=${encodeURIComponent(`${regF38}#no_such_rule`)}`);
+  render(<GraphViewerApp />);
+  expect(await choiceNames()).toEqual(tiedNames);
+});
+
+it("shows a long tie twelve at a time and moves the keyboard to the first new rule", async () => {
+  openTiedFile();
+  const names = Array.from({ length: 30 }, (_, index) => `rule_${index + 1}`);
+  const rules = names.map((name) => ({ ...regF1006_38.rules[0]!, name, legalId: `${regF38}#${name}` }));
+  const ids = rules.map((rule) => rule.legalId);
+  composedGraph = { ...regF1006_38, rules, ownOutputs: ids, terminalOutputs: ids };
+  render(<GraphViewerApp />);
+  const rows = () => screen.getAllByRole("button", { name: /^Rule \d+/ });
+  await choice();
+  expect(rows()).toHaveLength(12);
+  fireEvent.click(screen.getByRole("button", { name: "Show 18 more" }));
+  expect(rows()).toHaveLength(30);
+  expect(rows()[12]).toHaveFocus();
+});
 
 it("asks only the facts the selected rule reads, says Scenario, and answers that rule", async () => {
   composedGraph = regF1006_38;
