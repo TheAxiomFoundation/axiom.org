@@ -1005,6 +1005,7 @@ const traverse = (go: () => void) => act(async () => {
   go();
   await navigation;
 });
+const headline = () => document.querySelector(".results-cell")?.textContent;
 const findRule = (name: string) => {
   fireEvent.click(screen.getByRole("button", { name: "Find a rule" }));
   fireEvent.click(screen.getByRole("button", { name: `${name} Rule` }));
@@ -1020,7 +1021,6 @@ it.each(["pick", "link"])("headlines a run in Graph with the tied rule on screen
   fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
   await screen.findByRole("button", { name: "Run again" });
   fireEvent.click(views.getByRole("button", { name: "Graph" }));
-  const headline = () => document.querySelector(".results-cell")?.textContent;
   expect(h1()).toHaveTextContent("Dispute Collection Must Cease");
   expect(headline()).toMatch(/^Dispute Collection Must CeaseYes$/i);
   findRule("Collection Overshadows Disclosed Rights");
@@ -1037,7 +1037,6 @@ it.each(["pick", "link"])("keeps the rule from a %s in front while an input's ca
   fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
   await screen.findByRole("button", { name: "Run again" });
   fireEvent.click(views.getByRole("button", { name: "Graph" }));
-  const headline = () => document.querySelector(".results-cell")?.textContent;
   fireEvent.click(screen.getByRole("button", { name: "Find a rule" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Search this scope" }), { target: { value: "received" } });
   fireEvent.click(screen.getByRole("button", { name: "Dispute Received By Debt Collector Input" }));
@@ -1121,12 +1120,14 @@ it("moves focus to the picked rule's heading", async () => {
   render(<GraphViewerApp />);
   // A browser ignores focus() inside an inert page; jsdom doesn't.
   const inertAtFocus: boolean[] = [];
-  const focus = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) { inertAtFocus.push(this.closest("[inert]") !== null); });
+  const realFocus = HTMLElement.prototype.focus;
+  const focus = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, options) { inertAtFocus.push(this.closest("[inert]") !== null); realFocus.call(this, options); });
   await pick(/^Dispute Collection Must Cease/);
   await waitFor(() => expect(inertAtFocus).toEqual([false]));
   expect(focus.mock.contexts).toEqual([h1()]);
   focus.mockRestore();
   expect(h1()).toHaveTextContent("Dispute Collection Must Cease");
+  expect(h1()).toHaveFocus();
 });
 
 it("carries no card or isolation of the last pick through the list", async () => {
@@ -1155,12 +1156,11 @@ it("carries no card or isolation of the last pick through the list", async () =>
   expect(within(await screen.findByRole("region", { name: "Result explanation" })).getByRole("heading", { level: 3 })).toHaveTextContent("Collection Overshadows Disclosed Rights");
 });
 
-it("asks nothing when one rule leads or the link names a rule or an input", async () => {
+it("asks nothing when one rule leads or the link names a rule", async () => {
   for (const [served, query, heading] of [
     [regF38Led, "", "Duplicative Dispute"],
     [regF1006_38, `&selection=${encodeURIComponent(`${regF38}#duplicative_dispute`)}`, "Duplicative Dispute"],
     [regF1006_38, `&focus=${encodeURIComponent(`${regF38}#dispute_collection_must_cease`)}`, "Dispute Collection Must Cease"],
-    [regF1006_38, `&selection=${encodeURIComponent(`${regF38}#current_and_original_creditor_same`)}`, "Current And Original Creditor Same"],
   ] as const) {
     openTiedFile(query);
     composedGraph = served;
@@ -1172,6 +1172,219 @@ it("asks nothing when one rule leads or the link names a rule or an input", asyn
     unmount();
     window.sessionStorage.clear();
   }
+});
+
+// The third of the tied rules reads this input and, here, this relation.
+const creditorInput = `${regF38}#current_and_original_creditor_same`;
+const creditorOf = `${regF38}#creditor_of_debt`;
+const regF38Related: ProgramGraph = {
+  ...regF1006_38,
+  rules: regF1006_38.rules.map((rule) => rule.name === "original_creditor_request_collection_must_cease" ? { ...rule, relationDeps: [creditorOf] } : rule),
+  relations: [{ legalId: creditorOf, name: "creditor_of_debt", fileLegalId: regF38 }],
+};
+
+it.each([
+  ["selection", creditorInput, "Current And Original Creditor Same"],
+  ["focus", creditorInput, "Current And Original Creditor Same"],
+  ["selection", creditorOf, "Creditor Of Debt"],
+  ["focus", creditorOf, "Creditor Of Debt"],
+])("opens the node a %s link names (%s), led by the first tied rule that reads it", async (param, id, heading) => {
+  openTiedFile(`&${param}=${encodeURIComponent(id)}`);
+  composedGraph = regF38Related;
+  stubCalculate(() => Response.json({ outputs: { duplicative_dispute: false, original_creditor_request_collection_must_cease: true }, trace: [] }));
+  render(<GraphViewerApp />);
+  const views = within(await screen.findByRole("navigation", { name: "Workspace views" }));
+  await settle();
+  expect(h1()).toHaveTextContent(heading);
+  expect(new URL(window.location.href).searchParams.get("selection")).toBe(id);
+  expect(screen.queryByRole("region", { name: "Choose a rule" })).not.toBeInTheDocument();
+  const lead = `${regF38}#original_creditor_request_collection_must_cease`;
+  expect(canvasRoot()).toBe(lead);
+  fireEvent.click(views.getByRole("button", { name: "Relationships" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("button", { name: "Run again" });
+  fireEvent.click(views.getByRole("button", { name: "Graph" }));
+  expect(headline()).toMatch(/^Original Creditor Request Collection Must CeaseYes$/i);
+  fireEvent.click(await screen.findByRole("button", { name: "Close inspector" }));
+  await settle();
+  expect(h1()).toHaveTextContent("Original Creditor Request Collection Must Cease");
+});
+
+it("opens an input no tied rule reads under the first of them", async () => {
+  const orphan = `${regF38}#orphan`;
+  openTiedFile(`&focus=${encodeURIComponent(orphan)}`);
+  composedGraph = { ...regF1006_38, inputs: [...regF1006_38.inputs, { ...regF1006_38.inputs[0]!, legalId: orphan, name: "orphan" }] };
+  render(<GraphViewerApp />);
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  await settle();
+  expect(h1()).toHaveTextContent("Orphan");
+  expect(canvasRoot()).toBe(`${regF38}#duplicative_dispute`);
+});
+
+const thirtyRules = () => {
+  const rules = Array.from({ length: 30 }, (_, index) => `rule_${index + 1}`).map((name) => ({ ...regF1006_38.rules[0]!, name, legalId: `${regF38}#${name}` }));
+  const ids = rules.map((rule) => rule.legalId);
+  composedGraph = { ...regF1006_38, rules, ownOutputs: ids, terminalOutputs: ids };
+};
+
+it.each(["selection", "focus"])("draws the rule a %s link names first, however far down a long tie it is", async (param) => {
+  openTiedFile(`&${param}=${encodeURIComponent(`${regF38}#rule_30`)}`);
+  thirtyRules();
+  render(<GraphViewerApp />);
+  await screen.findByTestId("canvas-evidence");
+  expect(h1()).toHaveTextContent("Rule 30");
+  expect(canvasRoot()).toBe(`${regF38}#rule_30`);
+  // A rule found later is on the canvas too.
+  fireEvent.click(screen.getByRole("button", { name: "Find a rule" }));
+  fireEvent.click(screen.getByRole("button", { name: "Rule 28 Rule" }));
+  expect(h1()).toHaveTextContent("Rule 28");
+  expect(canvasRoot()).toBe(`${regF38}#rule_28`);
+});
+
+it("opens the entry's own rule when the browser jumps past the pick", async () => {
+  openTiedFile();
+  render(<GraphViewerApp />);
+  await pick(/^Dispute Collection Must Cease/);
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  findRule("Collection Overshadows Disclosed Rights");
+  await traverse(() => window.history.go(-2));
+  await choice();
+  await traverse(() => window.history.go(2));
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  await settle();
+  expect(h1()).toHaveTextContent("Collection Overshadows Disclosed Rights");
+  expect(canvasRoot()).toBe(`${regF38}#collection_overshadows_disclosed_rights`);
+});
+
+it.each([["read", "Read"], ["structure", "Relationships"]])("opens a pick from a view=%s link on that view", async (view, tab) => {
+  openTiedFile(`&view=${view}`);
+  render(<GraphViewerApp />);
+  await pick(/^Dispute Collection Must Cease/);
+  const views = within(await screen.findByRole("navigation", { name: "Workspace views" }));
+  await waitFor(() => expect(views.getByRole("button", { name: tab })).toHaveAttribute("aria-current", "page"));
+  expect(new URL(window.location.href).searchParams.get("view")).toBe(view);
+});
+
+it("returns to the list from a Run link's pick that never opened Graph", async () => {
+  openTiedFile("&view=run");
+  render(<GraphViewerApp />);
+  await pick(/^Dispute Collection Must Cease/);
+  await screen.findByRole("button", { name: "Run scenario" });
+  await goBack();
+  expect(await choiceNames()).toEqual(tiedNames);
+});
+
+it("shows neither a pending run nor its error on the list", async () => {
+  openTiedFile("&view=run");
+  let refuse: (response: Response) => void = () => {};
+  stubCalculate(() => new Promise<Response>((resolve) => { refuse = resolve; }));
+  render(<GraphViewerApp />);
+  await pick(/^Dispute Collection Must Cease/);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await goBack();
+  await choice();
+  expect(screen.queryByRole("status", { name: "Computing" })).not.toBeInTheDocument();
+  await act(async () => { refuse(Response.json({ message: "run failed (500)" }, { status: 500 })); });
+  await settle();
+  expect(await choiceNames()).toEqual(tiedNames);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("describes the relationships the rule on screen reads, not the first tied one's", async () => {
+  openLink(regF38, "dispute_collection_must_cease");
+  const relations = ["creditor_of_debt", "collector_of_debt"].map((name) => describeRelation({ name, kind: "data_relation", data_relation: { arity: 2, arguments: ["TaxUnit", "Person"] } }, regF38));
+  const reads: Record<string, string> = { duplicative_dispute: relations[0]!.legalId, dispute_collection_must_cease: relations[1]!.legalId };
+  composedGraph = {
+    ...regF1006_38,
+    rules: [
+      ...regF1006_38.rules.map((rule) => reads[rule.name] ? { ...rule, ruleDeps: [reads[rule.name]!] } : { ...rule, ruleDeps: rule.name === "failure_to_dispute_is_legal_admission" ? [] : [`${regF38}#days`] }),
+      ...relations.map((relation) => ({ ...regF1006_38.rules[0]!, legalId: relation.legalId, name: relation.name, kind: "relation", inputDeps: [] })),
+      { ...regF1006_38.rules[0]!, legalId: `${regF38}#days`, name: "days", kind: "parameter", inputDeps: [] },
+    ],
+  };
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ inputs: [], relationMembership: "explicit", relations });
+  render(<GraphViewerApp />);
+  fireEvent.click(within(await screen.findByRole("region", { name: "Relationships" })).getByRole("button"));
+  const table = within(await screen.findByRole("region", { name: "Relationship roles" }));
+  const rows = table.getAllByRole("row").slice(1).map((row) => row.textContent);
+  expect(rows[0]).toMatch(/collector/i);
+  expect(rows[1]).toMatch(/not read by dispute collection must cease/i);
+  expect(rows[2]).toMatch(/creditor/i);
+});
+
+// ── Whose result it is ──
+
+const otherFile = "us:regulations/12-cfr/1006/34";
+const withTwin = (graph: ProgramGraph, name: string): ProgramGraph => {
+  const own = graph.rules.find((rule) => rule.name === name)!;
+  return { ...graph, rules: [...graph.rules, { ...own, legalId: `${otherFile}#${name}`, fileLegalId: otherFile }] };
+};
+const canvasValues = () => Object.fromEntries(Object.entries(JSON.parse(screen.getByTestId("canvas-evidence").textContent!) as Record<string, { value: unknown }>).map(([id, node]) => [id.split("#")[1], node.value]));
+
+it.each([
+  { file: "tied", certified: true, note: "Dispute Collection Must Cease" },
+  { file: "tied", certified: false, note: "Dispute Collection Must Cease" },
+  { file: "led", certified: true, note: null },
+  { file: "led", certified: false, note: null },
+])("never shows another file's result as the rule's own (a $file file, certified: $certified)", async ({ file, certified, note }) => {
+  // The run's answer belongs to a rule of the same name in 1006.34.
+  const [name, other] = file === "tied" ? ["dispute_collection_must_cease", "duplicative_dispute"] : ["duplicative_dispute", "dispute_collection_must_cease"];
+  openTiedFile(file === "tied" ? `&selection=${encodeURIComponent(`${regF38}#${name}`)}` : "");
+  composedGraph = withTwin(file === "tied" ? regF1006_38 : regF38Led, name!);
+  stubCalculate(() => Response.json({
+    outputs: { [name!]: true, [other!]: false },
+    trace: [{ variable: name, value: true }],
+    ...(certified && { provenance: { certificates: [{ variable: name, legal_id: `${otherFile}#${name}`, certificate_id: "c", claim: "computed" }] } }),
+  }));
+  render(<GraphViewerApp />);
+  const views = within(await screen.findByRole("navigation", { name: "Workspace views" }));
+  fireEvent.click(views.getByRole("button", { name: "Relationships" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("button", { name: "Run again" });
+  fireEvent.click(views.getByRole("button", { name: "Graph" }));
+  const answer = humanizeRuleName(other!);
+  expect(h1()).toHaveTextContent(humanizeRuleName(name!));
+  expect(headline()).toMatch(new RegExp(`^${answer}No$`, "i"));
+  // The canvas card and the inspector say nothing for the rule either.
+  expect(canvasValues()).toMatchObject({ [name!]: null, [other!]: false });
+  expect(document.querySelector(".node-inspector-title")).toHaveTextContent(new RegExp(humanizeRuleName(name!), "i"));
+  expect(document.querySelector(".node-inspector-value")).toBeNull();
+  // Run says the same.
+  fireEvent.click(views.getByRole("button", { name: "Run" }));
+  expect(within(await screen.findByRole("region", { name: "Result explanation" })).getByRole("heading", { level: 3 })).toHaveTextContent(answer);
+  if (note) expect(screen.getByRole("note")).toHaveTextContent(`This run reported no value for ${note}, so this shows ${answer}.`);
+});
+
+it("shows a certified result on the rule it names, beside a namesake", async () => {
+  const name = "dispute_collection_must_cease";
+  openTiedFile(`&selection=${encodeURIComponent(`${regF38}#${name}`)}`);
+  composedGraph = withTwin(regF1006_38, name);
+  stubCalculate(() => Response.json({
+    outputs: { [name]: true, duplicative_dispute: false }, trace: [],
+    provenance: { certificates: [{ variable: name, legal_id: `${regF38}#${name}`, certificate_id: "c", claim: "computed" }] },
+  }));
+  render(<GraphViewerApp />);
+  const views = within(await screen.findByRole("navigation", { name: "Workspace views" }));
+  fireEvent.click(views.getByRole("button", { name: "Relationships" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("button", { name: "Run again" });
+  fireEvent.click(views.getByRole("button", { name: "Graph" }));
+  expect(headline()).toMatch(/^Dispute Collection Must CeaseYes$/i);
+  expect(canvasValues()).toMatchObject({ [name]: true, duplicative_dispute: false });
+});
+
+it("leads Graph and Run with the rule on screen when only the trace reports it", async () => {
+  openTiedFile(`&selection=${encodeURIComponent(`${regF38}#dispute_collection_must_cease`)}`);
+  stubCalculate(() => Response.json({ outputs: { duplicative_dispute: false }, trace: [{ variable: "dispute_collection_must_cease", value: true }] }));
+  render(<GraphViewerApp />);
+  const views = within(await screen.findByRole("navigation", { name: "Workspace views" }));
+  fireEvent.click(views.getByRole("button", { name: "Relationships" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("button", { name: "Run again" });
+  fireEvent.click(views.getByRole("button", { name: "Graph" }));
+  expect(headline()).toMatch(/^Dispute Collection Must CeaseYes$/i);
+  fireEvent.click(views.getByRole("button", { name: "Run" }));
+  expect(within(await screen.findByRole("region", { name: "Result explanation" })).getByRole("heading", { level: 3 })).toHaveTextContent("Dispute Collection Must Cease");
 });
 
 it("asks when the link names a rule the file doesn't have", async () => {
@@ -1516,6 +1729,7 @@ async function shownDefaults() {
 it.each([
   { sample: 7.25, first: null, second: [], shown: { run: "", relationships: "", canvas: {} } },
   { sample: true, first: null, second: [], shown: { run: "", relationships: "", canvas: {} } },
+  { sample: 7.25, first: [], second: [amountSlot(4)], shown: { run: "", relationships: "", canvas: {} } },
   { sample: 7.25, first: [amountSlot(3)], second: [amountSlot(4)], shown: { run: "", relationships: "", canvas: {} } },
   { sample: 7.25, first: [amountSlot(3)], second: [amountSlot(3)], shown: { run: "3", relationships: "3", canvas: { payment_amount: 3 } } },
   { sample: 7.25, first: null, second: [amountSlot(4)], shown: { run: "4", relationships: "4", canvas: { payment_amount: 4 } } },
@@ -1541,6 +1755,31 @@ it("lets an answer to an unconfirmed Relationships field be taken back", async (
   fireEvent.change(field, { target: { value: "" } });
   expect(field).toHaveValue("");
   expect(within(field).getByRole("option", { name: "—" })).toHaveProperty("selected", true);
+});
+
+it("lets an answer picked from an unconfirmed field's choices be taken back", async () => {
+  composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit", sample: 1 }] };
+  const choices = [{ value: 1, label: "One" }, { value: 2, label: "Two" }];
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce([{ ...amountSlot(1), dtype: "integer", choices }]);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([{ ...amountSlot(2), dtype: "integer", choices }]));
+  render(<GraphViewerApp />);
+  const field = within(await screen.findByRole("region", { name: "Immediate dependencies" })).getByRole("combobox");
+  expect(within(field).getAllByRole("option").map((option) => option.textContent)).toEqual(["—", "One", "Two"]);
+  fireEvent.change(field, { target: { value: "2" } });
+  expect(field).toHaveDisplayValue("Two");
+  fireEvent.change(field, { target: { value: "" } });
+  expect(field).toHaveDisplayValue("—");
+});
+
+it("compares the choices of an input named constructor by its own entries", async () => {
+  const input = { ...graph.inputs[0]!, legalId: `${fixture.root}#input.constructor`, name: "constructor", entity: "TaxUnit", sample: 2 };
+  composedGraph = { ...graph, rules: [{ ...graph.rules[0]!, inputDeps: [input.legalId] }], inputs: [input] };
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=structure`);
+  const slot = { ...amountSlot(3), name: "constructor" };
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce([slot]);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([slot]));
+  render(<GraphViewerApp />);
+  expect(within(await screen.findByRole("region", { name: "Immediate dependencies" })).getByRole("spinbutton")).toHaveValue(3);
 });
 
 it("reads an input named constructor by its own registry entries", async () => {
