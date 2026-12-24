@@ -72,14 +72,16 @@ vi.mock("./InteractiveRuleGraph", async () => {
   return {
   InputEditContext,
   initialCollapse: () => new Set(),
-  InteractiveRuleGraph: ({ onReady, traces, onLens, pinnedLegalId }: { onReady?: () => void; traces: unknown; onLens: (id: string) => void; pinnedLegalId: string | null }) => {
+  InteractiveRuleGraph: ({ onReady, spec, traces, onLens, pinnedLegalId }: { onReady?: () => void; spec: { outputs: { label: string }[] }; traces: unknown; onLens: (id: string) => void; pinnedLegalId: string | null }) => {
     useEffect(() => { if (!canvasHeld) onReady?.(); }, [onReady]);
     const defaults = useContext(InputEditContext)?.defaults;
-    return <>{pinnedLegalId && <button onClick={() => onLens(pinnedLegalId)}>Isolate pinned</button>}<output data-testid="canvas-evidence">{JSON.stringify(traces)}</output><output data-testid="canvas-defaults">{JSON.stringify(defaults)}</output></>;
+    return <>{pinnedLegalId && <button onClick={() => onLens(pinnedLegalId)}>Isolate pinned</button>}<output data-testid="canvas-labels">{spec.outputs.map((output) => output.label).join("|")}</output><output data-testid="canvas-evidence">{JSON.stringify(traces)}</output><output data-testid="canvas-defaults">{JSON.stringify(defaults)}</output></>;
   },
   };
 });
-vi.mock("./inspector-mini-graph", () => ({ InspectorMiniGraph: () => null }));
+// The cards' names and values, without the wires jsdom can't lay out.
+vi.mock("./inspector-mini-graph", () => ({ InspectorMiniGraph: ({ center, deps, consumers }: Record<"deps" | "consumers", { label: string; value: string | null }[]> & { center: { label: string; value: string | null } }) =>
+  <output data-testid="mini-graph">{[center, ...deps, ...consumers].map(({ label, value }) => `${label} ${value}`).join("|")}</output> }));
 /** A canvas still laying out: it never says it is ready. */
 let canvasHeld = false;
 let overviewFile: string | null = null;
@@ -1334,8 +1336,8 @@ const canvasValues = () => Object.fromEntries(Object.entries(JSON.parse(screen.g
 it.each([
   { file: "tied", certified: true, note: "Dispute Collection Must Cease" },
   { file: "tied", certified: false, note: "Dispute Collection Must Cease" },
-  { file: "led", certified: true, note: null },
-  { file: "led", certified: false, note: null },
+  { file: "led", certified: true, note: "Duplicative Dispute" },
+  { file: "led", certified: false, note: "Duplicative Dispute" },
 ])("never shows another file's result as the rule's own (a $file file, certified: $certified)", async ({ file, certified, note }) => {
   // The run's answer belongs to a rule of the same name in 1006.34.
   const [name, other] = file === "tied" ? ["dispute_collection_must_cease", "duplicative_dispute"] : ["duplicative_dispute", "dispute_collection_must_cease"];
@@ -1358,8 +1360,7 @@ it.each([
   // Run says the same.
   fireEvent.click(views.getByRole("button", { name: "Run" }));
   expect(within(await screen.findByRole("region", { name: "Result explanation" })).getByRole("heading", { level: 3 })).toHaveTextContent(answer);
-  if (!note) expect(screen.queryByRole("note")).not.toBeInTheDocument();
-  else expect(screen.getByRole("note")).toHaveTextContent(`This run reported no value for ${note}, so this shows ${answer}.`);
+  expect(screen.getByRole("note")).toHaveTextContent(`This run reported no value for ${note}, so this shows ${answer}.`);
 });
 
 it.each(["tied", "led"])("shows no result in a %s file when the run's only one is a namesake's", async (file) => {
@@ -1397,17 +1398,14 @@ it("names the rule that leads when an input's card is open and the run didn't re
 });
 
 // These hold on a file one rule leads, before and after tied files were handled.
-it.each([
-  ["an output the graph has no rule for", { grand_total: 5 }, "Grand Total5"],
-  ["an output without a value", { duplicative_dispute: null }, "Duplicative Dispute—"],
-])("headlines %s by its name, and says nothing of a parameter on screen", async (_, outputs, shown) => {
+it("headlines an output the graph has no rule for by its name, after saying the leading rule has no answer", async () => {
   openTiedFile(`&selection=${encodeURIComponent(regF38Window)}`);
   composedGraph = regF38Led;
-  stubCalculate(() => Response.json({ outputs, trace: [] }));
+  stubCalculate(() => Response.json({ outputs: { grand_total: 5, duplicative_dispute: null }, trace: [] }));
   render(<GraphViewerApp />);
   await runThenGraph();
-  expect(headline()).toBe(shown);
-  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  expect(headline()).toBe("Grand Total5");
+  expect(screen.getByRole("note")).toHaveTextContent(/^This run reported no value for Duplicative Dispute\.$/);
 });
 
 it("headlines the isolated rule, not the summit outside it, and shows other cards their own value", async () => {
@@ -1534,6 +1532,65 @@ it.each([
   expect(document.querySelector(".node-inspector-title")).toHaveTextContent(/^SNAP Eligible$/);
 });
 
+/** A file `eligible` leads, or `snap_eligible` where that is given and reads it. */
+const openEligible = (query = "", reads?: string) => {
+  openRules(["eligible", "snap_eligible", "helper"], "eligible");
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(regF38)}${query}`);
+  const [from, to] = reads === "snap_eligible" ? ["snap_eligible", "eligible"] : ["eligible", "helper"];
+  composedGraph = { ...composedGraph, rules: composedGraph.rules.map((rule) => rule.name === from ? { ...rule, ruleDeps: [`${regF38}#${to}`] } : rule) };
+};
+
+it("gives every card with an answer its rule's whole name", async () => {
+  openEligible(`&selection=${encodeURIComponent(`${regF38}#eligible`)}`, "snap_eligible");
+  stubCalculate(() => Response.json({ outputs: { eligible: false, snap_eligible: true }, trace: [] }));
+  render(<GraphViewerApp />);
+  await runThenGraph();
+  expect(screen.getByTestId("canvas-labels").textContent!.split("|")).toEqual(expect.arrayContaining(["Eligible", "SNAP Eligible"]));
+  expect(screen.getByTestId("mini-graph").textContent).toMatch(/^Eligible ✗ false\|.*SNAP Eligible ✓ true$/);
+  findRule("SNAP Eligible");
+  expect(screen.getByTestId("mini-graph").textContent).toMatch(/^SNAP Eligible ✓ true\|Eligible ✗ false/);
+  fireEvent.click(screen.getByRole("button", { name: "Isolate pinned" }));
+  expect(within(await screen.findByRole("navigation", { name: "Isolation trail" })).getByRole("button", { name: "SNAP Eligible" })).toBeInTheDocument();
+});
+
+it.each([
+  ["another rule has one", { snap_eligible: true }, [], "This run reported no value for Eligible, so this shows SNAP Eligible.", "SNAP EligibleYes"],
+  ["nothing has one", { eligible: null }, [], "This run reported no value for Eligible.", undefined],
+  ["only its trace has one", { snap_eligible: true }, [{ variable: "eligible", value: false }], null, "EligibleNo"],
+])("counts the rule a plain file link opens on as chosen when %s", async (_, outputs, trace, note, shown) => {
+  openEligible();
+  stubCalculate(() => Response.json({ outputs, trace }));
+  render(<GraphViewerApp />);
+  const views = await runThenGraph();
+  const check = () => note ? expect(screen.getByRole("note")).toHaveTextContent(note) : expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  expect(h1()).toHaveTextContent(/^Eligible$/);
+  expect(headline()).toBe(shown);
+  check();
+  fireEvent.click(views.getByRole("button", { name: "Run" }));
+  check();
+});
+
+it("expects no answer from a parameter a file opens on", async () => {
+  openRules(["rate"], "rate");
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(regF38)}`);
+  composedGraph.rules[0] = { ...composedGraph.rules[0]!, kind: "parameter" };
+  stubCalculate(() => Response.json({ outputs: {}, trace: [] }));
+  render(<GraphViewerApp />);
+  await runThenGraph();
+  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+});
+
+it("knows a rule's answer beside a namesake by the one source its trace names", async () => {
+  openEligible();
+  composedGraph = withTwin(composedGraph, "eligible");
+  stubCalculate(() => Response.json({ outputs: { eligible: true, snap_eligible: false }, trace: [{ variable: "eligible", value: true, sources: [`${regF38}#eligible`] }] }));
+  render(<GraphViewerApp />);
+  await runThenGraph();
+  expect(headline()).toBe("EligibleYes");
+  expect(canvasValues()).toMatchObject({ eligible: true });
+  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+});
+
 it("gives one answer in Run, Graph and the node card, and says when the run recorded two", async () => {
   openRules(["eligible", "z_rule"], "eligible");
   // One rule leads, so Graph's headline leaves the other's card its value.
@@ -1557,10 +1614,14 @@ it("gives one answer in Run, Graph and the node card, and says when the run reco
   expect(screen.getByRole("note")).toHaveTextContent(both);
 });
 
-it("asks for the chosen rule first in a tie longer than a run can trace", async () => {
+it.each(["picked from a tie", "leading its file"])("asks first for a rule %s when there are more than a run can trace", async (how) => {
   openRules(Array.from({ length: 200 }, (_, index) => `rule_${index + 1}`), "rule_200");
   // Not a unit's rule, which the request otherwise puts last.
   composedGraph = { ...composedGraph, rules: composedGraph.rules.map((rule) => rule.name === "rule_200" ? rule : { ...rule, entity: "Household" }) };
+  if (how === "leading its file") {
+    window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(regF38)}`);
+    composedGraph.rules[199] = { ...composedGraph.rules[199]!, ruleDeps: [`${regF38}#rule_199`] };
+  }
   const requests = stubCalculate(({ variables }) => Response.json({ outputs: Object.fromEntries(variables.map((name) => [name, name === "rule_200"])), trace: [] }));
   render(<GraphViewerApp />);
   const views = await runThenGraph();

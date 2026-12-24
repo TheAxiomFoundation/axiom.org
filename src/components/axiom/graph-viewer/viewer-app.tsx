@@ -810,7 +810,10 @@ export function GraphViewerApp({
   // one. Program views and automatic selections have none.
   const askedRule = walkRuleById.get((rulesTie ? leadRuleId : chosenRuleId) ?? "");
   const askedRuleId = askedRule?.kind === "derived" ? askedRule.legalId : null;
-  // Run can narrow to the inputs connected to that rule.
+  // The rule a run has to answer for. A file link that chooses none opens
+  // on the leading rule, which counts, though its Run form stays whole.
+  const answerRuleId = askedRuleId ?? (walkRuleById.get(defaultComposeRule ?? "")?.kind === "derived" ? defaultComposeRule : null);
+  // Run can narrow to the inputs connected to the asked rule.
   const inputFocus = useMemo<InputFocus | null>(() => {
     if (!graph || !askedRuleId) return null;
     const names = inputsFeeding(graph, askedRuleId);
@@ -1434,7 +1437,7 @@ export function GraphViewerApp({
         walkRuleById.has(id),
       );
       // The rule the reader asks about first, so the cap never drops it.
-      if (askedRuleId) walk(askedRuleId);
+      if (answerRuleId) walk(answerRuleId);
       for (const id of traceRoots) walk(id);
       // Compose mode speaks the run-by-root shape (`{ root, facts }`);
       // package programs keep their coordinates. Same envelope back.
@@ -1612,7 +1615,7 @@ export function GraphViewerApp({
         return entity == null || /household|unit/i.test(entity);
       };
       const ordered = [...reachable].sort(
-        (a, b) => Number(b === askedRuleId) - Number(a === askedRuleId) || Number(isUnitScoped(b)) - Number(isUnitScoped(a)),
+        (a, b) => Number(b === answerRuleId) - Number(a === answerRuleId) || Number(isUnitScoped(b)) - Number(isUnitScoped(a)),
       );
       const allNames = [
         ...new Set(ordered.map((id) => id.split("#").pop() ?? id)),
@@ -2307,7 +2310,6 @@ export function GraphViewerApp({
     }
     return byFragment;
   }, [graph]);
-  const labelOf = (legalId: string) => humanizeRuleName(walkRuleById.get(legalId)?.name ?? legalId);
   type ResultCandidate = { name: string; legalId: string | null; size: number; value?: unknown };
   const compareResultCandidates = useCallback((a: ResultCandidate, b: ResultCandidate) => {
     // Graph ranks its in-scope summit first, then other visible rules,
@@ -2333,24 +2335,25 @@ export function GraphViewerApp({
       .filter(({ name, legalId }) => ruleReadAs(name) === legalId)
       .sort(compareResultCandidates);
   }, [runResult, graph, closureSizeOf, compareResultCandidates, ruleReadAs]);
-  // The asked rule, when this run has no answer for it: Graph and Run say
-  // so, and both show the best answer there is.
-  const unreportedId = runResult && askedRuleId && !reportedRules.some(({ legalId }) => legalId === askedRuleId) ? askedRuleId : null;
+  // That rule, when this run has no answer for it: Graph and Run say so,
+  // and both show the best answer there is.
+  const unreportedId = runResult && answerRuleId && !reportedRules.some(({ legalId }) => legalId === answerRuleId) ? answerRuleId : null;
+  const ranksRules = rulesTie || Boolean(unreportedId) || (answerRuleId !== null && answerRuleId === defaultComposeRule);
   const resultHeadline = useMemo<ResultCandidate | null>(() => {
     if (!runResult) return null;
-    if (rulesTie || unreportedId) return reportedRules[0] ?? null;
+    if (ranksRules && reportedRules[0]) return reportedRules[0];
     return Object.entries(runResult.outputs)
       .filter(([name]) => !name.includes(":"))
       .flatMap(([name, value]): ResultCandidate[] => {
         const legalId = ruleReadAs(name);
         if (!legalId || !graph) return [{ name, legalId: null, size: 0, value }];
-        return recordedEvidence(graph, runResult, legalId) ? [{ name, legalId, size: closureSizeOf(legalId) }] : [];
+        return !ranksRules && recordedEvidence(graph, runResult, legalId) ? [{ name, legalId, size: closureSizeOf(legalId) }] : [];
       })
       .sort(compareResultCandidates)[0] ?? null;
-  }, [runResult, graph, rulesTie, unreportedId, reportedRules, ruleReadAs, closureSizeOf, compareResultCandidates]);
+  }, [runResult, graph, ranksRules, reportedRules, ruleReadAs, closureSizeOf, compareResultCandidates]);
 
-  const runExplanationRootId = askedRuleId && !unreportedId ? askedRuleId : resultHeadline?.legalId ?? null;
-  const fallbackNote = unreportedId && <p className="workspace-result-fallback" role="note">This run reported no value for <strong>{labelOf(unreportedId)}</strong>{runExplanationRootId && <>, so this shows <strong>{labelOf(runExplanationRootId)}</strong></>}.</p>;
+  const runExplanationRootId = answerRuleId && !unreportedId ? answerRuleId : resultHeadline?.legalId ?? null;
+  const fallbackNote = unreportedId && <p className="workspace-result-fallback" role="note">This run reported no value for <strong>{labelForRule(graph, unreportedId)}</strong>{runExplanationRootId && <>, so this shows <strong>{labelForRule(graph, runExplanationRootId)}</strong></>}.</p>;
 
   // Take me there — wherever "there" is: in-scope results fly in
   // place; out-of-scope results leave the lens and re-root on the
@@ -3101,7 +3104,7 @@ export function GraphViewerApp({
                 const value = evidence ? cardValue({ ...evidence, other: undefined }) : resultHeadline.value;
                 return (
                     <div className="results-cell">
-                      <span className="results-label">{headlineId ? labelOf(headlineId) : humanizeRuleName(name)}</span>
+                      <span className="results-label">{headlineId ? labelForRule(graph, headlineId) : humanizeRuleName(name)}</span>
                       <span className="results-value">
                         {typeof value === "boolean"
                           ? value
@@ -3386,7 +3389,7 @@ export function GraphViewerApp({
                     className={`lens-crumb ${index === lensTrail.length - 1 ? "is-current" : ""}`}
                     onClick={() => jumpLens(index)}
                   >
-                    {humanize(id.split("#").pop() ?? id)}
+                    {labelForRule(graph, id)}
                   </button>
                 ))}
               </nav>
@@ -3612,7 +3615,7 @@ export function GraphViewerApp({
                         : null);
                     return {
                     id: depId,
-                    label: humanize(bareName),
+                    label: humanizeRuleName(bareName),
                     kind: "question" as const,
                     value:
                       answered ??
@@ -3650,7 +3653,7 @@ export function GraphViewerApp({
                 return (
                   <InspectorMiniGraph
                     center={{
-                      label: humanize(
+                      label: humanizeRuleName(
                         "label" in inspected ? (inspected.label ?? "") : "",
                       ),
                       value: legalId ? miniValue(legalId) : null,
@@ -3898,7 +3901,7 @@ function isGraphableOutputRule(rule: RuleNode): boolean {
 
 function labelForRule(graph: ProgramGraph | null, legalId: LegalId): string {
   const rule = graph?.rules.find((candidate) => candidate.legalId === legalId);
-  return humanize(rule?.name ?? legalId.split("#").pop() ?? legalId);
+  return humanizeRuleName(rule?.name ?? legalId.split("#").pop() ?? legalId);
 }
 
 function humanize(value: string): string {

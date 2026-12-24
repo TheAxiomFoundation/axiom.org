@@ -97,6 +97,8 @@ export interface RunPayload {
     variable: string;
     value: unknown;
     instances?: Array<{ entity_id: string; value: unknown }>;
+    /** What the value comes from: the API lists the rule's own full id. */
+    sources?: string[];
   }>;
   provenance?: Pick<CalculateProvenance, "certificates"> | null;
 }

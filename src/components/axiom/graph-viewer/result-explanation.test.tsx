@@ -25,6 +25,16 @@ describe("execution evidence", () => {
  it("does not guess between duplicate fragments", () => {
   expect(recordedEvidence({...graph,rules:[...graph.rules,rule("other#condition")]},run,"law#condition")).toBeUndefined();
  });
+ it("takes a bare record as its rule's own only from a single source with the rule's full id", () => {
+  const twins = { ...graph, rules: [...graph.rules, rule("other#condition")] };
+  const value = (on: ProgramGraph, sources: string[]) => recordedEvidence(on, { outputs: { condition: true }, trace: [{ variable: "condition", value: true, sources }] }, "law#condition")?.value;
+  expect(value(twins, ["law#condition"])).toBe(true);
+  expect(value(twins, ["law#condition", "other#condition"])).toBeUndefined();
+  expect(value(twins, ["other#condition"])).toBeUndefined();
+  // Another file's id also rules it out where this graph has no namesake; a citation doesn't.
+  expect(value(graph, ["other#condition"])).toBeUndefined();
+  expect(value(graph, ["7 USC 2014"])).toBe(true);
+ });
  it("preserves evidence ownership when standalone namesakes are hidden", () => {
   const selected = "law#duplicate";
   fc.assert(fc.property(fc.integer({ min: 1, max: 8 }), fc.oneof(fc.boolean(), fc.integer()), (hiddenCount, value) => {

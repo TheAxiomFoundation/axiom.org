@@ -11,7 +11,7 @@ import type { RunPayload } from "./run-request";
 
 export type ExplanationRun = Pick<RunPayload, "provenance"> & {
   outputs: Record<string, unknown>;
-  trace: Array<{ variable: string; value: unknown; instances?: Array<{ entity_id: string; value: unknown }>; dependencies?: Array<{ variable: string; entity_id: string; value: unknown }> }>;
+  trace: Array<{ variable: string; value: unknown; sources?: string[]; instances?: Array<{ entity_id: string; value: unknown }>; dependencies?: Array<{ variable: string; entity_id: string; value: unknown }> }>;
   submittedFacts?: Record<string, unknown>;
   /** Per-request answers copied when the run was submitted, by kind and key. */
   submittedInstances?: InstanceAnswers;
@@ -57,10 +57,14 @@ export function recordedEvidence(graph: ProgramGraph, run: ExplanationRun, id: s
     const unique = matchingIds.length === 1 && matchingIds[0] === id;
     const certificates = run.provenance?.certificates?.filter((item) => item.variable === fragment) ?? [];
     const matchesProvenance = certificates.every((item) => item.legal_id === id);
-    // Certificates identify returned outputs. A bare trace still needs a
-    // unique graph name, and a certificate for a different rule rules it out.
-    bareTraceAllowed = unique && matchesProvenance;
-    bareOutputAllowed = matchesProvenance && (unique || certificates.length > 0);
+    // Certificates identify returned outputs. A bare trace needs a unique
+    // graph name or this id as its one source, which then identifies the
+    // output too. A certificate or source for a namesake rules it out.
+    const sources = run.trace.find((item) => item.variable === fragment)?.sources ?? [];
+    const source = sources.length === 1 ? sources[0] : undefined;
+    const foreign = source !== undefined && source !== id && source.split("#")[1] === fragment;
+    bareTraceAllowed = matchesProvenance && !foreign && (unique || source === id);
+    bareOutputAllowed = bareTraceAllowed || (matchesProvenance && certificates.length > 0);
   }
   const records = [...outputOf(id), ...(bareOutputAllowed ? bareOutput : []), ...traceOf(id), ...(bareTraceAllowed ? bareTrace : [])];
   const reported = records.filter((record) => hasReportableValue(record.value));
