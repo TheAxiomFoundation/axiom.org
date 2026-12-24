@@ -192,20 +192,21 @@ describe("POST /api/axiom/runtime/run", () => {
     const LEFT_OUT = "[runtime-run] section rule ids left out,";
 
     it("logs what it drops in one bounded ASCII line", async () => {
-      const long = `us:statutes/../${"x".repeat(5000)}#a`;
+      const long = `us:statutes/../${"x".repeat(150)}#a`;
       const dropped = [
         { wages: 41234 },
         "wages of 41234",
         ["us:statutes/7#wages-41234"],
         "us:statutes/..\nforged line#a",
         "us:statutes/../7#a\u202e",
+        `us:statutes/../${"x".repeat(200)}#a`,
         long,
         ...Array.from({ length: 50 }, (_, i) => `us:statutes/../${i}#bad`),
       ];
       expect((await run([NARROW, ...dropped])).status).toBe(200);
       expect(variablesOf(0)).toEqual(["credit", NARROW]);
       expect(lines()).toEqual([
-        `${LEFT_OUT} not rule ids: 56 ("us:statutes/../7#a\\u202e", "${long.slice(0, 100)}", "us:statutes/../0#bad")`,
+        `${LEFT_OUT} not rule ids: 57 ("us:statutes/../7#a\\u202e", "${long.slice(0, 100)}", "us:statutes/../0#bad")`,
       ]);
     });
 
@@ -228,6 +229,28 @@ describe("POST /api/axiom/runtime/run", () => {
       ]);
     });
 
+    it.each([
+      `us:${"#".repeat(80_000)} `,
+      `us-${"-".repeat(80_000)} `,
+      `us${"-ab".repeat(30_000)} `,
+      `us:${"a/".repeat(40_000)} `,
+      `us:${"a:.".repeat(30_000)}#a#`,
+    ])("answers a long hostile entry quickly (%#)", async (id) => {
+      const start = performance.now();
+      expect((await run([id])).status).toBe(200);
+      expect(performance.now() - start).toBeLessThan(500);
+      expect(lines()).toEqual([`${LEFT_OUT} not rule ids: 1 ()`]);
+    });
+
+    it("leaves out a wider id the API is sure to refuse for its length", async () => {
+      const wide = (length: number) => `us-la:statutes/47:${"1".repeat(length - 20)}#r`;
+      const narrow = `us:statutes/${"1".repeat(250)}#r`;
+      expect(wide(200)).toHaveLength(200);
+      await run([wide(201), wide(200), narrow]);
+      expect(variablesOf(0)).toEqual(["credit", narrow, wide(200)]);
+      expect(lines()).toEqual([`${LEFT_OUT} longer than 200 characters: 1 ()`]);
+    });
+
     it("adds the ids to the sample's own variables when it names some", async () => {
       getRuntimePackageMock.mockResolvedValue({
         sample_request: { program_id: "la-tax", variables: ["own"] },
@@ -246,7 +269,7 @@ describe("POST /api/axiom/runtime/run", () => {
           return answer;
         }
       );
-    const REFUSED = "the run with them was refused";
+    const REFUSED = "the API gave no result with them";
 
     it.each([[null], [{ uncertified: true } as const]])(
       "runs the narrower ids when the run with wider ones is refused (%j)",
