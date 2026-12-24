@@ -2583,3 +2583,96 @@ it("spends few requests on the rules that lack a fact", async () => {
   expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
   expect(requests).toHaveLength(6);
 });
+
+const answerSelect = () => inspector()?.querySelector<HTMLSelectElement>("select.node-inspector-answer");
+const optionsOf = (select: HTMLSelectElement | null | undefined) => [...(select?.options ?? [])].map((option) => option.text);
+const amountChoices = (value: number, choices: number[]): RootInputSlot => ({ ...amountSlot(value), dtype: "integer", choices: choices.map((choice) => ({ value: choice, label: `Tier ${choice}` })) });
+const openInputOnRun = () => window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&selection=${encodeURIComponent(fixture.input)}&view=run`);
+const taxUnitGraph = (sample: unknown): ProgramGraph => ({ ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit", sample: sample as number }] });
+
+it.each([
+  ["a Boolean", { ...amountSlot(0), dtype: "bool", default: true } as RootInputSlot, ["default — true", "false"], "true"],
+  ["a choice", amountChoices(1, [1, 2]), ["default — Tier 1", "Tier 2"], "1"],
+])("answers %s in Graph as in Run once a retry recovers its type", async (_kind, slot, options, shown) => {
+  // The graph itself has no sample to type the input by.
+  composedGraph = taxUnitGraph(undefined);
+  openInputOnRun();
+  const outage = new Error("The runtime could not check this source (503).");
+  vi.mocked(fetchRootInputs).mockRejectedValueOnce(outage);
+  vi.mocked(fetchRootCatalog).mockRejectedValueOnce(outage);
+  stubCalculate(computed);
+  render(<GraphViewerApp />);
+  const views = await screen.findByRole("navigation", { name: "Workspace views" });
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([slot]));
+  fireEvent.click(retry);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("button", { name: "Dismiss results" });
+  fireEvent.click(within(views).getByRole("button", { name: "Graph" }));
+  await waitFor(() => expect(inspector()).not.toBeNull());
+  expect(optionsOf(answerSelect())).toEqual(options);
+  expect(defaultRow()).toBe(shown);
+});
+
+it.each(["first", "last"])("types an input in Graph from the readiness read when the inputs read fails %s, and lets a later one only withdraw", async (failure) => {
+  composedGraph = taxUnitGraph(undefined);
+  openInputOnRun();
+  const inputs = Promise.withResolvers<RootInputSlot[]>();
+  const catalog = Promise.withResolvers<RootCatalog>();
+  vi.mocked(fetchRootInputs).mockImplementationOnce(() => inputs.promise);
+  vi.mocked(fetchRootCatalog).mockImplementationOnce(() => catalog.promise);
+  let refuse = false;
+  stubCalculate(() => (refuse ? refusedRelation() : computed()));
+  render(<GraphViewerApp />);
+  await settle();
+  const fail = () => act(async () => inputs.reject(new Error("inputs request failed")));
+  if (failure === "first") await fail();
+  await act(async () => catalog.resolve(catalogWithInputs([amountChoices(1, [1, 2])])));
+  if (failure === "last") await fail();
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("button", { name: "Dismiss results" });
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Graph" }));
+  await waitFor(() => expect(optionsOf(answerSelect())).toEqual(["default — Tier 1", "Tier 2"]));
+  refuse = true;
+  await reReadAnswering([amountChoices(2, [1, 2])]);
+  expect(optionsOf(answerSelect())).toEqual(["—", "Tier 1", "Tier 2"]);
+  expect(defaultRow()).toBeUndefined();
+});
+
+it("keeps an applied choice's default out of sight once a re-read disagrees, and never shows the new one", async () => {
+  composedGraph = taxUnitGraph(undefined);
+  openInputOnRun();
+  const applied = [amountChoices(1, [1, 2])];
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(applied);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(applied));
+  let refuse = false;
+  stubCalculate(() => (refuse ? refusedRelation() : computed()));
+  render(<GraphViewerApp />);
+  const views = await screen.findByRole("navigation", { name: "Workspace views" });
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("button", { name: "Dismiss results" });
+  fireEvent.click(within(views).getByRole("button", { name: "Graph" }));
+  await waitFor(() => expect(optionsOf(answerSelect())).toEqual(["default — Tier 1", "Tier 2"]));
+  refuse = true;
+  await reReadAnswering([amountChoices(3, [1, 2, 3])]);
+  expect(optionsOf(answerSelect())).toEqual(["—", "Tier 1", "Tier 2"]);
+  expect(defaultRow()).toBeUndefined();
+  expect(screen.getByTestId("canvas-defaults")).toHaveTextContent("{}");
+  fireEvent.click(within(views).getByRole("button", { name: "Run" }));
+  const field = await screen.findByRole<HTMLSelectElement>("combobox", { name: /^Payment Amount/i });
+  expect(optionsOf(field)).toEqual(["—", "Tier 1", "Tier 2", "Tier 3"]);
+  expect(field.value).toBe("");
+});
+
+it("ranks a file's qualified false trace over a lower true sibling when its qualified output is null", async () => {
+  composedGraph = regF38Led;
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(regF38)}&view=run`);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38));
+  const summit = `${regF38}#duplicative_dispute`;
+  stubCalculate(() => Response.json({ outputs: { [summit]: null, collection_overshadows_disclosed_rights: true }, trace: [{ variable: summit, value: false }] }));
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  const explanation = await screen.findByRole("region", { name: "Result explanation" });
+  expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent(/^Duplicative Dispute\s*False$/);
+});

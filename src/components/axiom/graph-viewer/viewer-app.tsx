@@ -1982,6 +1982,16 @@ export function GraphViewerApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [program, reloadNonce]);
 
+  // The inputs read failed, so the readiness read's catalog is the one the
+  // scope applies: Graph and Run then type an input alike. From there it is
+  // like any applied read, and a later one can only withdraw its defaults.
+  const applyCatalogInstead = (reads: RootReads) => {
+    const checked = reads.checked;
+    if (!reads.inputsFailed || reads.applied !== undefined || checked === undefined) return;
+    reads.applied = checked;
+    setBaseInputMeta((current) => withRuntimeInputs(current, checked));
+  };
+
   // Compose mode: fetch the on-demand graph for the focus legal id. The
   // server narrows ownOutputs to the focus rule when a #fragment is given.
   useEffect(() => {
@@ -2012,7 +2022,12 @@ export function GraphViewerApp({
             const checked = reads.checked;
             setBaseInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, slots), slots, checked));
           })
-          .catch(() => { /* The independent readiness probe controls Run. */ });
+          .catch(() => {
+            // The independent readiness probe controls Run.
+            if (cancelled) return;
+            reads.inputsFailed = true;
+            applyCatalogInstead(reads);
+          });
       })
       .catch((err) => {
         if (!cancelled) setError(reportLoadFailure(err));
@@ -2062,6 +2077,8 @@ export function GraphViewerApp({
           const applied = reads.applied;
           if (applied !== undefined) {
             setBaseInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
+          } else {
+            applyCatalogInstead(reads);
           }
         }
         if (cancelled) return;
@@ -4236,6 +4253,8 @@ export function withdrawMovedDefaults(
 type RootReads = {
   requests: number;
   latestSuccess: number;
+  /** The inputs read failed, so the first readiness read is applied instead. */
+  inputsFailed?: boolean;
   applied?: RootInputSlot[];
   checked?: RootInputSlot[];
 };
