@@ -2591,15 +2591,15 @@ function holdCalculate() {
   return { requests, out: () => waiting.length, answer: (index: number, response: Response) => act(async () => { waiting[index]!(response); }) };
 }
 const secondFile = "us:statutes/26/24";
-/** Leaves the file on screen through Overview for `target`, which reads an input of the same name. */
-async function openAnother(target = secondFile) {
-  composedGraph = JSON.parse(JSON.stringify(graph).replaceAll(fixture.root, target)) as ProgramGraph;
+/** Leaves the file on screen through Overview for `target`, which holds `file`'s rules and an input of the same name. */
+async function openAnother(target = secondFile, file = graph) {
+  composedGraph = JSON.parse(JSON.stringify(file).replaceAll(fixture.root, target)) as ProgramGraph;
   overviewFile = target;
   fireEvent.click(screen.getByRole("button", { name: "Overview" }));
   fireEvent.click(await screen.findByRole("button", { name: "Open provision" }));
   fireEvent.click(await screen.findByRole("button", { name: "Run" }));
 }
-const openView = (name: "Run" | "Graph") => fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name }));
+const openView = (name: "Run" | "Graph" | "Relationships") => fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name }));
 const runButton = () => screen.findByRole("button", { name: "Run scenario" });
 
 it.each([
@@ -2631,6 +2631,29 @@ it.each([
   // It asks nothing more either: no recovery requests, no catalog re-read.
   expect(run.requests).toHaveLength(1);
   expect(vi.mocked(fetchRootCatalog).mock.calls).toHaveLength(catalogReads);
+});
+
+it("drops an answer in hand when the visitor leaves during the second batch", async () => {
+  // 112 rules to trace, so the run asks twice.
+  composedGraph = withUntraceables(110);
+  const run = holdCalculate();
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  fireEvent.click(await runButton());
+  await waitFor(() => expect(run.out()).toBe(1));
+  await run.answer(0, computedCredit(4321));
+  await waitFor(() => expect(run.out()).toBe(2));
+  expect(run.requests.map(({ variables }) => variables.length)).toEqual([96, 16]);
+  await openAnother();
+  // The second batch may fail without costing the run its answer, so a run
+  // that stopped only there would still show the first batch's.
+  await run.answer(1, computedCredit(4321));
+  await settle();
+  expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  expect(await runButton()).toBeEnabled();
+  openView("Graph");
+  expect(await screen.findByTestId("canvas-evidence")).not.toHaveTextContent("4321");
+  expect(run.requests).toHaveLength(2);
 });
 
 it("drops a late answer when the same file was left and opened again", async () => {
@@ -2695,6 +2718,7 @@ it("drops a late answer for the program the visitor switched away from", async (
 const answerSelect = () => inspector()?.querySelector<HTMLSelectElement>("select.node-inspector-answer");
 const optionsOf = (select: HTMLSelectElement | null | undefined) => [...(select?.options ?? [])].map((option) => option.text);
 const amountChoices = (value: number, choices: number[]): RootInputSlot => ({ ...amountSlot(value), dtype: "integer", choices: choices.map((choice) => ({ value: choice, label: `Tier ${choice}` })) });
+const booleanSlot = (value: boolean): RootInputSlot => ({ ...amountSlot(0), dtype: "bool", default: value });
 const openInputOnRun = () => window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&selection=${encodeURIComponent(fixture.input)}&view=run`);
 const taxUnitGraph = (sample: unknown): ProgramGraph => ({ ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit", sample: sample as number }] });
 
@@ -2771,6 +2795,50 @@ it.each([
   open("Run");
   const field = await screen.findByRole<HTMLSelectElement>("combobox", { name: /^Payment Amount/i });
   expect(field.selectedOptions[0]?.text).toBe(shown[0]!.replace("default — ", ""));
+});
+
+it("keeps the second file's default when the first file's inputs read fails after the visitor left", async () => {
+  composedGraph = taxUnitGraph(undefined);
+  const inputs = Promise.withResolvers<RootInputSlot[]>();
+  const second = [amountSlot(4)];
+  vi.mocked(fetchRootInputs).mockImplementationOnce(() => inputs.promise).mockResolvedValueOnce(second);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([amountSlot(9)])).mockResolvedValueOnce(catalogWithInputs(second));
+  stubCalculate(computed);
+  render(<GraphViewerApp />);
+  // The first file's catalog is in, and its inputs read is still out.
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  expect(await runButton()).toBeEnabled();
+  await openAnother(secondFile, withSample(7.25));
+  await settle();
+  const shown = { run: "4", relationships: "4", canvas: { payment_amount: 4 } };
+  expect(await shownDefaults()).toEqual(shown);
+  await act(async () => inputs.reject(new Error("inputs request failed")));
+  await settle();
+  expect(await shownDefaults()).toEqual(shown);
+});
+
+it("shows a number typed before the card turned yes/no as the yes it runs as", async () => {
+  composedGraph = taxUnitGraph(undefined);
+  openInputOnRun();
+  const inputs = Promise.withResolvers<RootInputSlot[]>();
+  vi.mocked(fetchRootInputs).mockImplementationOnce(() => inputs.promise);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([booleanSlot(false)]));
+  const requests = stubCalculate(computed);
+  render(<GraphViewerApp />);
+  fireEvent.click(await runButton());
+  await screen.findByRole("button", { name: "Dismiss results" });
+  openView("Graph");
+  await waitFor(() => expect(answerPlaceholder()).toBeDefined());
+  fireEvent.change(inspector()!.querySelector("input[type=number]")!, { target: { value: "1" } });
+  await act(async () => inputs.reject(new Error("inputs request failed")));
+  expect(optionsOf(answerSelect())).toEqual(["default — false", "true"]);
+  expect(answerSelect()).toHaveValue("true");
+  openView("Relationships");
+  const relationships = within(screen.getByRole("region", { name: "Immediate dependencies" }));
+  expect(relationships.getByRole("combobox")).toHaveValue("true");
+  fireEvent.click(relationships.getByRole("button", { name: "Run again" }));
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(requests[1]).toMatchObject({ facts: { payment_amount: 1 } });
 });
 
 it("keeps an applied choice's default out of sight once a re-read disagrees, and never shows the new one", async () => {

@@ -265,6 +265,19 @@ it.each([
   expect(onChange).toHaveBeenCalledWith(answer);
 });
 
+it.each([
+  [1, false, "true"],
+  [0.5, false, "true"],
+  [0, false, "default — false"],
+  [0, true, "false"],
+  [1, true, "default — true"],
+  [1, undefined, "true"],
+  [0, undefined, "false"],
+])("shows the number %s on a yes/no input (default: %s) as the answer the runtime reads it as", (value, fallback, shown) => {
+  render(<AnswerControl name="flag" value={value} meta={withRuntimeInputs(censusInputMeta([]), [slot("flag", fallback, "bool")])} onChange={vi.fn()} />);
+  expect(screen.getByRole("combobox")).toHaveDisplayValue(shown);
+});
+
 it.each([{ required: true }, { no_default: true }])("believes the catalog's mark %o over a default sent beside it, as for a package", (mark) => {
   const meta = withRuntimeInputs(censusInputMeta([]), [{ ...slot("flag", true, "bool"), ...mark }]);
   expect([meta.defaults.flag, meta.unconfirmed]).toEqual([undefined, { flag: true }]);

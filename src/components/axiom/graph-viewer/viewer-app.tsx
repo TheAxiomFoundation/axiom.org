@@ -2997,7 +2997,8 @@ export function GraphViewerApp({
               if (members.length === 0) return <p className="run-hint">No {humanize(kindStem(instanceKind ?? "item"))} instances in this scenario yet. Add one on the Run tab.</p>;
               return <div className="relationship-inputs">{members.map(member => {
                 const draft = ownValue(member ? memberScenario[member] : scenario, name) as number | boolean | undefined;
-                const effective = draft ?? fallback;
+                // As in AnswerControl: a number answers a yes/no input too.
+                const effective = draft === undefined ? fallback : inputMeta.dtypes[name] === "bool" ? Boolean(draft) : draft;
                 const change = (next: number | boolean | undefined) => {
                   const update = (current: Record<string, number | boolean>) => {
                     const result = { ...current };
@@ -4366,10 +4367,13 @@ export function AnswerControl({
     // answer twice. Explicitly picking the default value collapses
     // into "default".
     const presumed = unconfirmed ? undefined : Boolean(fallback);
+    // A number typed while the card still asked for one stays the answer.
+    // The runtime reads any number but 0 as true, so the card shows that.
+    const answer = value === undefined ? undefined : Boolean(value);
     return (
       <select
         className={selectClassName}
-        value={value === undefined || value === presumed ? "" : String(value)}
+        value={answer === undefined || answer === presumed ? "" : String(answer)}
         onChange={(event) =>
           onChange(
             event.target.value === ""
