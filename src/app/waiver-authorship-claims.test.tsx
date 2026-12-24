@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
-import { htmlCopy } from '@/test/claim-copy'
+import { htmlCopy, sourceCopy } from '@/test/claim-copy'
 
 vi.mock('next/link', () => ({
   default: ({ children, href, ...props }: any) => <a href={href} {...props}>{children}</a>,
@@ -77,21 +77,13 @@ function renderedText(renderSurface: () => ReturnType<typeof render>) {
   return parts.join('').replace(/[^\S\n]+/g, ' ')
 }
 
-// Strip JSX tags and entities so `every <Link>rule</Link> is tested` reads
-// as one phrase. Each string literal and each closing block tag ends a line,
-// so one array item or object field is never read as part of the next.
-function sourceTextOf(source: string) {
-  return source
-    .replace(/\{" "\}/g, ' ')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ')
-    .replace(/(["`])\s*(?=[,;)\]}])/g, '$1\n')
-    .replace(/<\/(?:p|li|h[1-6]|div|td|th|dd|dt|button|section|article|blockquote|header|footer|figure)>/g, '\n')
-    .replace(/<\/?[A-Za-z][^<>\n]*>/g, ' ')
+// Each string and each JSX sentence of a source file on its own line, so a
+// listed sentence reads as the page prints it and one field never joins the next.
+function sourceTextOf(source: string, path = 'probe.tsx') {
+  return sourceCopy(path, source).join('\n')
 }
 function sourceText(path: string) {
-  return sourceTextOf(readFileSync(join(process.cwd(), path), 'utf8'))
+  return sourceTextOf(readFileSync(join(process.cwd(), path), 'utf8'), path)
 }
 
 // The downloadable PDF is rendered from this file (pdf/overview/README.md).
@@ -156,6 +148,12 @@ function expectOnlyReviewedClaims(text: string) {
     'These sentences are near a claim that every rule is tested or encoder-written, or that merging requires passing tests. ' +
     'Reword each one, or, once a person has checked that it is true, add it exactly as printed to REVIEWED in src/app/waiver-authorship-claims.test.tsx.',
   ).toEqual([])
+}
+
+// Entries whose sentence is on none of these texts.
+function unusedEntries(reviewed: string[], texts: string[]) {
+  const found = texts.flatMap(nearClaims)
+  return reviewed.filter((sentence) => !found.includes(sentence))
 }
 
 // A backstop: a page that says merging requires passing tests, or that CI
@@ -240,7 +238,7 @@ describe('claim matcher', () => {
 
   it('reads one string literal apart from the next', () => {
     const text = sourceTextOf(' ["Every encoding is tested in CI", "CI skips modules unless they are off the public waiver list"] ')
-    expect(nearClaims(text)).toEqual(['["Every encoding is tested in CI"'])
+    expect(nearClaims(text)).toEqual(['Every encoding is tested in CI'])
   })
 
   it('reads one object field apart from the next object', () => {
@@ -248,18 +246,41 @@ describe('claim matcher', () => {
       { id: "check", detail: "CI runs companion tests, except for modules on the public waiver list." },
       { id: "run", detail: "Every rule is tested." },
     ]`)
-    expect(nearClaims(text)).toEqual([', detail: "Every rule is tested."'])
+    expect(nearClaims(text)).toEqual(['Every rule is tested.'])
+    expect(nearClaims(sourceTextOf("const step = { title: 'Not every rule', detail: 'How we tested it' }"))).toEqual([])
   })
 
-  it('finds a claim inside a source string', () => {
-    expect(nearClaims(sourceTextOf('{ detail: "Each rule is tested, but every rule is not documented." },'))).toHaveLength(1)
+  it('finds a claim in a source string and across a JSX link', () => {
+    expect(nearClaims(sourceTextOf('const step = { detail: "Each rule is tested, but every rule is not documented." }'))).toHaveLength(1)
+    expect(nearClaims(sourceTextOf('const p = <p>Every <Link href="/r">rule</Link> is tested.</p>'))).toEqual(['Every rule is tested.'])
   })
 
-  it('excuses only an exact reviewed sentence, and says how to add one', () => {
+  it('excuses a reviewed sentence in page text and in a source string', () => {
     for (const sentence of REVIEWED) {
       expectOnlyReviewedClaims(sentence)
-      expect(() => expectOnlyReviewedClaims(sentence.replace(/\.$/, ', and CI agrees.'))).toThrow(/add it exactly as printed to REVIEWED/)
+      expectOnlyReviewedClaims(sourceTextOf(`const step = { detail: "${sentence}" }`))
     }
+  })
+
+  it('excuses only the exact sentence, and says how to add one', () => {
+    for (const sentence of REVIEWED) {
+      for (const text of [
+        sentence.replace(/\.$/, ', and CI agrees.'),
+        // The whole listed sentence inside a longer one.
+        `${sentence} and CI agrees.`,
+        `In short: ${sentence}`,
+        // A listed sentence, then one that is not.
+        `${sentence} Every rule is tested.`,
+      ]) {
+        expect(() => expectOnlyReviewedClaims(text), text).toThrow(/add it exactly as printed to REVIEWED/)
+      }
+    }
+  })
+
+  it('reports a list entry that no page uses', () => {
+    const pages = ['Every rule is tested. We publish the code.', 'Each module is verified in CI.']
+    expect(unusedEntries(['Every rule is tested.', 'Each module is verified in CI.'], pages)).toEqual([])
+    expect(unusedEntries(['Every rule is tested.', 'Each module is verified.', 'All rules are tested.'], pages)).toEqual(['Each module is verified.', 'All rules are tested.'])
   })
 
   for (const sentence of NEAR) {
@@ -293,12 +314,11 @@ describe('waiver and encoder-authorship claims', () => {
 
   // An entry whose sentence has left the pages must not wait to excuse it later.
   it('every reviewed sentence is still on a page', () => {
-    const found = nearClaims([
+    expect(unusedEntries(REVIEWED, [
       ...RENDERED.map(([, renderSurface]) => renderedText(renderSurface)),
       ...SOURCES.map(([, path]) => sourceText(path)),
       pdfText(),
-    ].join('\n'))
-    expect(REVIEWED.filter((sentence) => !found.includes(sentence))).toEqual([])
+    ])).toEqual([])
   })
 
   it('/verify lists the validation waivers as an open issue with their count', () => {
