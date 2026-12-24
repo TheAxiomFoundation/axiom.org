@@ -107,9 +107,16 @@ export function readableSourceFileLegalId(source: string): string | null {
 /** Encoding-only leaves ("block-1") that never exist as corpus nodes. */
 const ENCODING_LEAF = /^block-\d+$/i;
 
+/** Jurisdiction and path, split at the first colon: a path can hold another
+ *  ("us-la:statutes/47:297/4"). */
+function splitFileLegalId(fileLegalId: string): [string, string] {
+  const colon = fileLegalId.indexOf(":");
+  return [fileLegalId.slice(0, colon), fileLegalId.slice(colon + 1)];
+}
+
 export function humanizeCitation(fileLegalId: string): string {
   if (!fileLegalId.includes(":")) return fileLegalId;
-  const [jurisdiction, body] = fileLegalId.split(":") as [string, string];
+  const [jurisdiction, body] = splitFileLegalId(fileLegalId);
   const parts = body.split("/").filter(Boolean);
   if (parts.length === 0) return fileLegalId;
   const [kind, ...rest] = parts;
@@ -309,7 +316,7 @@ export function readableLawTarget(args: {
 
 export function axiomAppUrl(fileLegalId: string): string | null {
   if (!fileLegalId || !fileLegalId.includes(":")) return null;
-  const [jurisdiction, body] = fileLegalId.split(":") as [string, string];
+  const [jurisdiction, body] = splitFileLegalId(fileLegalId);
   const parts = body.split("/").filter(Boolean);
   if (parts.length < 1) return null;
   const [kind, ...rest] = parts;

@@ -204,6 +204,7 @@ describe("POST /api/axiom/runtime/run", () => {
       expect(line).toMatch(/^[\x20-\x7e]+$/);
       expect(line.length).toBeLessThan(1000);
       expect(line).not.toContain("41234");
+      expect(line).not.toContain("bad id 40");
     });
 
     // The runtime can refuse a colon, and one refused output refuses the

@@ -26,8 +26,9 @@ export function selectedMetadata(content: string, id: string): Fields | null {
 
 /** The published file on GitHub, anchored to the rule's line when the mirror text pins it to exactly one. */
 export function encodingGitHubUrl(root: string, id: string, content?: string): string | null {
-  const [jurisdiction, path] = root.split(":");
-  const url = jurisdiction && path ? ruleSpecBlobUrl(jurisdiction, `${path}.yaml`) : null;
+  const colon = root.indexOf(":"); // the first one: a path can hold another ("statutes/47:297/4")
+  const path = root.slice(colon + 1);
+  const url = colon > 0 && path ? ruleSpecBlobUrl(root.slice(0, colon), `${path}.yaml`) : null;
   const name = id.includes("#") ? id.split("#").at(-1) : null;
   if (!url || !name || content === undefined) return url;
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

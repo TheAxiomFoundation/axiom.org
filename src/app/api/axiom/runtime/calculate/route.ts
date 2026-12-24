@@ -59,7 +59,9 @@ const MEMBER_ID_RE = /^person_(?:[2-9]|1[0-2])$/;
 const MAX_MEMBERS = 11;
 const VARIABLE_RE = /^[\w.:#/–-]{1,1024}$/;
 // A file legal id: `us:statutes/7/2014/e/6/A` — no #fragment; run-by-root
-// roots a whole subtree, not a single rule.
+// roots a whole subtree, not a single rule. Narrower than the shared rule-id
+// pattern (src/lib/axiom/rule-id.ts) on purpose: the API and the engine still
+// refuse a colon in a root's path (TheAxiomFoundation/rulespec-us#1049).
 const ROOT_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]{1,200}$/;
 const MAX_VALUES = 64;
 const MAX_VARIABLES = 96;

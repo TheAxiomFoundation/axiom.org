@@ -4,6 +4,7 @@ import {
   runCalculate,
   isRuntimeApiConfigured,
 } from "@/lib/axiom/runtime/api";
+import { isCalculationRuleId, isRuleId } from "@/lib/axiom/rule-id";
 import {
   clientKey,
   getCachedRun,
@@ -14,8 +15,30 @@ import {
 export const dynamic = "force-dynamic";
 
 const SLUG_RE = /^[a-z0-9-]{1,64}$/;
-const LEGAL_ID_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]+#[\w-]+$/;
 const MAX_SECTION_RULES = 12;
+const MAX_LOGGED_IDS = 3;
+const MAX_LOGGED_ID_LENGTH = 100;
+
+/** One line per request for the section rules it names that are not rule ids.
+ *  The text is the caller's, so a few are shown, cut short and in ASCII. */
+function logDroppedRules(dropped: unknown[]) {
+  if (dropped.length === 0) return;
+  const shown = dropped
+    .filter((id): id is string => typeof id === "string")
+    .slice(0, MAX_LOGGED_IDS)
+    .map(
+      (id) =>
+        `"${id
+          .slice(0, MAX_LOGGED_ID_LENGTH)
+          .replace(
+            /[^\x20-\x7e]/g,
+            (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
+          )}"`
+    );
+  console.warn(
+    `[runtime-run] ${dropped.length} section rule ids dropped, not rule ids: ${shown.join(", ")}`
+  );
+}
 
 /**
  * Execute a package's canonical sample household — the first Run
@@ -60,13 +83,25 @@ export async function POST(request: Request) {
   // alongside the default outputs so the reading column can light up
   // with the values the section itself computed (default outputs are
   // composition-level and rarely trace back to the statute file).
-  const sectionRules = Array.isArray(body.section_rules)
-    ? (body.section_rules as unknown[])
-        .filter(
-          (id): id is string => typeof id === "string" && LEGAL_ID_RE.test(id)
-        )
-        .slice(0, MAX_SECTION_RULES)
+  const sentRules: unknown[] = Array.isArray(body.section_rules)
+    ? body.section_rules
     : [];
+  const ruleIds = sentRules.filter(
+    (id): id is string => typeof id === "string" && isRuleId(id)
+  );
+  logDroppedRules(
+    sentRules.filter((id) => typeof id !== "string" || !isRuleId(id))
+  );
+  // A calculation may still refuse the wider ids (a colon in the path, a
+  // council), so the narrower ones come first under the cap and can run
+  // without them.
+  const narrowRules = ruleIds
+    .filter(isCalculationRuleId)
+    .slice(0, MAX_SECTION_RULES);
+  const sectionRules = [
+    ...narrowRules,
+    ...ruleIds.filter((id) => !isCalculationRuleId(id)),
+  ].slice(0, MAX_SECTION_RULES);
 
   const cacheKey = `${jurisdiction}/${programId}|${[...sectionRules]
     .sort()
@@ -86,15 +121,23 @@ export async function POST(request: Request) {
   const baseVariables = Array.isArray(sample.variables)
     ? (sample.variables as string[])
     : detail.default_outputs;
-  const request_ =
-    sectionRules.length > 0
+  const requestWith = (rules: string[]) =>
+    rules.length > 0
       ? {
           ...sample,
-          variables: [...new Set([...baseVariables, ...sectionRules])],
+          variables: [...new Set([...baseVariables, ...rules])],
         }
       : detail.sample_request;
-  let result = await runCalculate(request_);
-  if (result && "uncertified" in result && sectionRules.length > 0) {
+  let result = await runCalculate(requestWith(sectionRules));
+  if (
+    (!result || "uncertified" in result) &&
+    sectionRules.length > narrowRules.length
+  ) {
+    // One refused variable refuses the whole calculation, so run what ran
+    // before the wider ids were let through.
+    result = await runCalculate(requestWith(narrowRules));
+  }
+  if (result && "uncertified" in result && narrowRules.length > 0) {
     // Certified serving refuses the WHOLE request when any explicit
     // variable is uncertified — the section's rules may lag the
     // ledger while the sample itself still runs. Retry once without
