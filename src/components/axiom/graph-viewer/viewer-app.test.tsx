@@ -2639,6 +2639,32 @@ it.each(["first", "last"])("types an input in Graph from the readiness read when
   expect(defaultRow()).toBeUndefined();
 });
 
+it.each([
+  { first: "names a default a re-read moves", reads: [[amountChoices(1, [1, 2])], [amountChoices(2, [1, 2])]], shown: ["—", "Tier 1", "Tier 2"] },
+  { first: "lists no inputs", reads: [[], [amountChoices(2, [1, 2])]], shown: ["default — Tier 2", "Tier 1"] },
+])("settles on the same choices in Graph and Run when the first readiness read $first and the inputs read fails after both", async ({ reads: [first, second], shown }) => {
+  composedGraph = taxUnitGraph(undefined);
+  openInputOnRun();
+  const inputs = Promise.withResolvers<RootInputSlot[]>();
+  vi.mocked(fetchRootInputs).mockImplementationOnce(() => inputs.promise);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(first!));
+  let refuse = false;
+  stubCalculate(() => (refuse ? refusedRelation() : computed()));
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("button", { name: "Dismiss results" });
+  const open = (name: string) => fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name }));
+  open("Graph");
+  await waitFor(() => expect(document.querySelector(".results-rerun")).not.toBeNull());
+  refuse = true;
+  await reReadAnswering(second!);
+  await act(async () => inputs.reject(new Error("inputs request failed")));
+  expect(optionsOf(answerSelect())).toEqual(shown);
+  open("Run");
+  const field = await screen.findByRole<HTMLSelectElement>("combobox", { name: /^Payment Amount/i });
+  expect(field.selectedOptions[0]?.text).toBe(shown[0]!.replace("default — ", ""));
+});
+
 it("keeps an applied choice's default out of sight once a re-read disagrees, and never shows the new one", async () => {
   composedGraph = taxUnitGraph(undefined);
   openInputOnRun();

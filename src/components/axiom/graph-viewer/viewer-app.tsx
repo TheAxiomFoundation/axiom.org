@@ -1982,14 +1982,14 @@ export function GraphViewerApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [program, reloadNonce]);
 
-  // The inputs read failed, so the readiness read's catalog is the one the
-  // scope applies: Graph and Run then type an input alike. From there it is
-  // like any applied read, and a later one can only withdraw its defaults.
+  // The inputs read failed, so the scope applies the first readiness read
+  // that lists inputs: Graph and Run then type an input alike. From there it
+  // is like any applied read: a later one only withdraws its defaults.
   const applyCatalogInstead = (reads: RootReads) => {
-    const checked = reads.checked;
-    if (!reads.inputsFailed || reads.applied !== undefined || checked === undefined) return;
-    reads.applied = checked;
-    setBaseInputMeta((current) => withRuntimeInputs(current, checked));
+    const { firstListed, checked } = reads;
+    if (!reads.inputsFailed || reads.applied !== undefined || firstListed === undefined) return;
+    reads.applied = firstListed;
+    setBaseInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, firstListed), firstListed, checked));
   };
 
   // Compose mode: fetch the on-demand graph for the focus legal id. The
@@ -2074,6 +2074,7 @@ export function GraphViewerApp({
         if (rootReads.current === reads && request > reads.latestSuccess) {
           reads.latestSuccess = request;
           reads.checked = catalog.inputs;
+          if (catalog.inputs.length > 0) reads.firstListed ??= catalog.inputs;
           const applied = reads.applied;
           if (applied !== undefined) {
             setBaseInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
@@ -4253,8 +4254,10 @@ export function withdrawMovedDefaults(
 type RootReads = {
   requests: number;
   latestSuccess: number;
-  /** The inputs read failed, so the first readiness read is applied instead. */
+  /** The inputs read failed, so `firstListed` is applied instead. */
   inputsFailed?: boolean;
+  /** The first successful readiness read that lists any input. */
+  firstListed?: RootInputSlot[];
   applied?: RootInputSlot[];
   checked?: RootInputSlot[];
 };
