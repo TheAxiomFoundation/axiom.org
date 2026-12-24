@@ -16,7 +16,7 @@ const APPLICATIONS = [
     n: "01",
     title: "Calculators that audit themselves",
     body:
-      "Tax software, benefit estimators, eligibility tools — all running off the same encoding, all able to point at the statute behind any number.",
+      "Tax software, benefit estimators, eligibility tools — all running off the same encoding, all able to point at the source each rule names.",
     actor: "for builders",
     demo: {
       label: "SNAP workflow checker",

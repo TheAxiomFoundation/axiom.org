@@ -51,7 +51,7 @@ export const layerTrust: Record<string, LayerTrust> = {
 
   "source-graph": {
     checkable: [
-      "Every rule names its source, so a claim can be traced back to the text it cites.",
+      "Every rule has a source line. Where it cites a legal text, you can trace the rule back to it.",
     ],
     open: [
       "That the slice faithfully represents the provision is a human judgment, checked by review rather than by a machine.",
