@@ -63,15 +63,17 @@ export default function ColoradoSnapQcReport() {
         <section className="mb-16">
           <h2 className="heading-sub mb-4">Why the error rate is now a budget line</h2>
           <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed mb-6">
-            Under 7 U.S.C. 2013(a)(2), as amended in 2025 and on December 23,
-            2026, states begin paying a share of SNAP benefit costs in fiscal
-            year 2030, which starts on October 1, 2029. Their payment error
-            rate sets the share: 0% below a 6% error rate, 5% from 6 to 8, 10%
-            from 8 to 10, and 15% at or above 10. Each year uses the rate from
-            three fiscal years before, so the first share rests on the rate
-            for fiscal year 2027, which ends on September 30, 2027. The rates
-            below are from earlier years. They show how close Colorado has
-            been to the boundaries, and they set no share.
+            Under 7 U.S.C. 2013(a)(2), states begin paying a share of SNAP
+            benefit costs in fiscal year 2030, which starts on October 1,
+            2029. The start had been 2028, with later dates for states with
+            high error rates, until the Farm, Food, and National Security Act
+            of 2026 was signed on December 23, 2026. A state&apos;s payment
+            error rate sets its share: 0% below a 6% error rate, 5% from 6 to
+            under 8, 10% from 8 to under 10, and 15% at or above 10. Each year
+            uses the rate from three fiscal years before, so the first share
+            rests on the rate for fiscal year 2027, which began on October 1,
+            2026. The rates below are from earlier years. They show how close
+            Colorado has been to the boundaries, and they set no share.
           </p>
           <div className="card-edition p-6">
             <StatRow
