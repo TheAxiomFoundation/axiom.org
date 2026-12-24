@@ -1690,7 +1690,7 @@ function MemberAnswers({ name }: { name: string | null }) {
   );
 }
 
-const InputNode = ({ data }: NodeProps) => {
+export const InputNode = ({ data }: NodeProps) => {
   const d = data as Extract<IrgNodeData, { kind: "input" }>;
   const status = d.source === "user" ? "selected" : "not selected";
   const pop = useHoverPopover();

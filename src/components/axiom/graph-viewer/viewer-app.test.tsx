@@ -72,10 +72,10 @@ vi.mock("./InteractiveRuleGraph", async () => {
   return {
   InputEditContext,
   initialCollapse: () => new Set(),
-  InteractiveRuleGraph: ({ onReady, traces }: { onReady?: () => void; traces: unknown }) => {
+  InteractiveRuleGraph: ({ onReady, traces, onLens, pinnedLegalId }: { onReady?: () => void; traces: unknown; onLens: (id: string) => void; pinnedLegalId: string | null }) => {
     useEffect(() => { onReady?.(); }, [onReady]);
     const defaults = useContext(InputEditContext)?.defaults;
-    return <><output data-testid="canvas-evidence">{JSON.stringify(traces)}</output><output data-testid="canvas-defaults">{JSON.stringify(defaults)}</output></>;
+    return <>{pinnedLegalId && <button onClick={() => onLens(pinnedLegalId)}>Isolate pinned</button>}<output data-testid="canvas-evidence">{JSON.stringify(traces)}</output><output data-testid="canvas-defaults">{JSON.stringify(defaults)}</output></>;
   },
   };
 });
@@ -994,6 +994,114 @@ it("returns to the list on browser Back, with nothing of the last pick on it", a
   await screen.findByRole("navigation", { name: "Workspace views" });
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Collection Overshadows Disclosed Rights");
   expect(graphTab()).toHaveAttribute("aria-current", "page");
+});
+
+const h1 = () => screen.getByRole("heading", { level: 1 });
+const pick = async (name: RegExp) => { fireEvent.click(within(await choice()).getByRole("button", { name })); };
+const backButton = () => screen.getByRole("button", { name: /^Back to/ });
+/** Clicks something that goes back and waits until the browser arrives. */
+const traverse = (go: () => void) => act(async () => {
+  const navigation = new Promise<void>((resolve) => { window.addEventListener("popstate", () => resolve(), { once: true }); });
+  go();
+  await navigation;
+});
+const findRule = (name: string) => {
+  fireEvent.click(screen.getByRole("button", { name: "Find a rule" }));
+  fireEvent.click(screen.getByRole("button", { name: `${name} Rule` }));
+};
+
+it.each(["pick", "link"])("headlines a run in Graph with the tied rule on screen after a %s", async (how) => {
+  openTiedFile(how === "link" ? `&selection=${encodeURIComponent(`${regF38}#dispute_collection_must_cease`)}` : "");
+  stubCalculate(() => Response.json({ outputs: { duplicative_dispute: false, collection_overshadows_disclosed_rights: false, dispute_collection_must_cease: true }, trace: [] }));
+  render(<GraphViewerApp />);
+  if (how === "pick") await pick(/^Dispute Collection Must Cease/);
+  const views = within(await screen.findByRole("navigation", { name: "Workspace views" }));
+  fireEvent.click(views.getByRole("button", { name: "Relationships" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("button", { name: "Run again" });
+  fireEvent.click(views.getByRole("button", { name: "Graph" }));
+  const headline = () => document.querySelector(".results-cell")?.textContent;
+  expect(h1()).toHaveTextContent("Dispute Collection Must Cease");
+  expect(headline()).toMatch(/^Dispute Collection Must CeaseYes$/i);
+  findRule("Collection Overshadows Disclosed Rights");
+  expect(headline()).toMatch(/^Collection Overshadows Disclosed RightsNo$/i);
+});
+
+it.each(["pick", "link"])("stays on the rule found after a %s once its card closes", async (how) => {
+  openTiedFile(how === "link" ? `&selection=${encodeURIComponent(`${regF38}#dispute_collection_must_cease`)}` : "");
+  stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  if (how === "pick") await pick(/^Dispute Collection Must Cease/);
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  findRule("Duplicative Dispute");
+  fireEvent.click(await screen.findByRole("button", { name: "Close inspector" }));
+  await settle();
+  expect(h1()).toHaveTextContent("Duplicative Dispute");
+  expect(new URL(window.location.href).searchParams.get("selection")).toBe(`${regF38}#duplicative_dispute`);
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  expect(screen.getByText(/that feed/)).toHaveTextContent("Duplicative Dispute");
+});
+
+it("walks the list as a step of the page's own Back button", async () => {
+  openTiedFile();
+  stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  await pick(/^Dispute Collection Must Cease/);
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  findRule("Duplicative Dispute");
+  expect(backButton()).toHaveAccessibleName("Back to previous rule");
+  await traverse(() => fireEvent.click(backButton()));
+  expect(h1()).toHaveTextContent("Dispute Collection Must Cease");
+  expect(backButton()).toHaveAccessibleName("Back to the list of rules");
+  await traverse(() => fireEvent.click(backButton()));
+  expect(await choiceNames()).toEqual(tiedNames);
+  // Forward opens the pick again, with the list still behind it.
+  await traverse(() => window.history.forward());
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  expect(h1()).toHaveTextContent("Dispute Collection Must Cease");
+  await traverse(() => fireEvent.click(backButton()));
+  // A second pick has the list behind it too, not the first pick.
+  await pick(/^Collection Overshadows/);
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  expect(backButton()).toHaveAccessibleName("Back to the list of rules");
+  await traverse(() => fireEvent.click(backButton()));
+  expect(await choiceNames()).toEqual(tiedNames);
+});
+
+it("moves focus to the picked rule's heading", async () => {
+  openTiedFile();
+  render(<GraphViewerApp />);
+  await pick(/^Dispute Collection Must Cease/);
+  await waitFor(() => expect(h1()).toHaveFocus());
+  expect(h1()).toHaveTextContent("Dispute Collection Must Cease");
+});
+
+it("carries no card, isolation or explanation of the last pick through the list", async () => {
+  openTiedFile();
+  stubCalculate(() => Response.json({ outputs: { dispute_collection_must_cease: true, collection_overshadows_disclosed_rights: true }, trace: [] }));
+  render(<GraphViewerApp />);
+  await pick(/^Dispute Collection Must Cease/);
+  fireEvent.click(await screen.findByRole("button", { name: "Isolate pinned" }));
+  expect(await screen.findByRole("navigation", { name: "Isolation trail" })).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  const result = within(await screen.findByRole("region", { name: "Result explanation" }));
+  fireEvent.click(result.getAllByRole("button", { name: /Written Dispute Submitted/ })[0]!);
+  await settle();
+  // Straight to the list, past the steps between.
+  await traverse(() => window.history.go(-3));
+  await choice();
+  const remembered: string[] = [];
+  const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (_key, value) { remembered.push(value); });
+  await pick(/^Collection Overshadows/);
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  await settle();
+  setItem.mockRestore();
+  expect(screen.queryByRole("navigation", { name: "Isolation trail" })).not.toBeInTheDocument();
+  expect(remembered.filter((value) => value.startsWith("[") && value.includes("#dispute_collection_must_cease"))).toEqual([]);
+  expect(new URL(window.location.href).searchParams.get("focus")).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  expect(within(await screen.findByRole("region", { name: "Result explanation" })).getByRole("heading", { level: 3 })).toHaveTextContent("Collection Overshadows Disclosed Rights");
 });
 
 it("asks nothing when one rule leads or the link names a rule or an input", async () => {
