@@ -1132,8 +1132,11 @@ it("moves focus to the picked rule's heading", async () => {
   expect(h1()).toHaveTextContent("Dispute Collection Must Cease");
   expect(h1()).toHaveFocus();
   // Once: later renders leave the focus where the reader puts it.
-  fireEvent.click(screen.getByRole("button", { name: "Find a rule" }));
-  expect(screen.getByRole("textbox", { name: "Search this scope" })).toHaveFocus();
+  const tab = screen.getByRole("button", { name: "Relationships" });
+  tab.focus();
+  fireEvent.click(tab);
+  expect(tab).toHaveAttribute("aria-current", "page");
+  expect(tab).toHaveFocus();
 });
 
 it("carries no card or isolation of the last pick through the list", async () => {
