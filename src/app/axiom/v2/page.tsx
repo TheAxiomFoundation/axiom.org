@@ -136,7 +136,7 @@ function LibraryPreview() {
           </span>
         </span>
         <span className="inline-flex items-center gap-1 rounded-full border border-[rgba(22,101,52,0.25)] bg-[rgba(22,101,52,0.06)] px-2 py-0.5 text-[9px] font-medium text-[var(--color-success)]">
-          ✓ Verified
+          ✓ Executable
         </span>
       </div>
       <div className="mt-3 space-y-1.5">

@@ -13,19 +13,15 @@ vi.mock('geist/font/sans', () => ({ GeistSans: { variable: '--font-sans' } }))
 vi.mock('@/app/globals.css', () => ({}))
 
 import { metadata as rootMetadata } from '@/app/layout'
+import PortalPage from '@/app/axiom/v2/page'
 import OverviewPage, { metadata as overviewMetadata } from '@/app/overview/page'
 import { AUDIENCES, HERO } from '@/components/overview/overview-content'
 
 // The site tagline said the encodings are "cited, computable, and
-// verified". The code does not support "verified" as a property of the
-// encodings: axiom-oracles' rule_verification_summary.json (generated
-// 2026-09-28) puts 20,780 of 34,810 rulespec-us rules on no program
-// surface that a live comparison exercises, and the one declared API
-// parity case against PolicyEngine, first run on 2026-10-03, disagreed:
-// $547.48 against Axiom's $478 (axiom-api#253). The root metadata is
-// every page's fallback description and the share card's text, so it
-// never says "verified"; nor does /overview or the print source of its
-// PDF, which repeat the tagline.
+// verified", without saying what was checked. The root metadata is every
+// page's fallback description and the share card's text, so it never says
+// "verified"; nor does /overview or the print source of its PDF, which
+// repeat the tagline, nor the Library preview on the app's two-door page.
 const VERIFIED = /\bverified\b/i
 
 // Join text nodes with spaces: textContent glues adjacent elements
@@ -93,6 +89,12 @@ describe('site tagline claims', () => {
     const doc = printSource()
     const text = textOf(doc.body)
     expect(text).toContain('Computable law for all')
+    expect(text).not.toMatch(VERIFIED)
+  })
+
+  it('the Library preview never labels a rule verified', () => {
+    const text = textOf(render(<PortalPage />).container)
+    expect(text).toContain('Value of allotment')
     expect(text).not.toMatch(VERIFIED)
   })
 
