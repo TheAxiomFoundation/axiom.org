@@ -70,7 +70,7 @@ export const PAUSED_FILES: readonly PausedFile[] = [
   {
     root: "be-dg:statutes/family_benefits/amounts",
     reason:
-      "Runs that use our rules for family benefits in the German-speaking Community of Belgium are paused: the rules hold the amounts from before indexation and not the index factor, so monthly amounts are too low unless the right factor is entered.",
+      "Runs that use our rules for family benefits in the German-speaking Community of Belgium are paused: the amounts are from before indexation, so they are too low without the right index factor, and the monthly supplements are too low even with it.",
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/163",
   },
   {
