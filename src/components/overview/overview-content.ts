@@ -54,7 +54,7 @@ export const WHAT_WE_DO: readonly DoCard[] = [
     label: "Encode",
     title: "We turn the law into software",
     body:
-      "An encoder pipeline reads a statute and drafts its encoding in RuleSpec, the Axiom Foundation's format for computable law. Every value cites its authority, every clause carries its effective dates, and each time the encoder applies an encoding it leaves a signed manifest naming the source citation and the model.",
+      "An encoder pipeline reads a statute and drafts its encoding in RuleSpec, the Axiom Foundation's format for computable law. Every rule names its source, rule versions carry effective dates where the source gives one, and each time the encoder applies an encoding it leaves a signed manifest naming the source citation and the model.",
   },
   {
     n: "2",

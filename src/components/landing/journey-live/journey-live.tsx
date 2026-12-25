@@ -966,7 +966,7 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
             <article data-source className="jv-card jv-source" style={{ width: SOURCE_CARD.w, height: SOURCE_CARD.h }}>
               <span className="jv-kicker">One source</span>
               <h3 className="jv-source__title">Encoded, cited rules</h3>
-              <p className="jv-source__about">Every value tied to the provision it comes from, effective-dated, in versioned releases.</p>
+              <p className="jv-source__about">Every rule names the provision it comes from, with effective dates where the source gives one, in versioned releases.</p>
               <div className="jv-chips">
                 {["App", "API", "MCP", "Rust · Python · npm", "WASM"].map((c) => (
                   <span key={c} className="jv-chip-ui">
@@ -1135,7 +1135,7 @@ export function StaticStory({ base = "" }: { base?: string }) {
             <article className="js-card">
               <span className="jv-kicker">One source</span>
               <h4>Encoded, cited rules</h4>
-              <p>Every value tied to the provision it comes from, effective-dated, in versioned releases.</p>
+              <p>Every rule names the provision it comes from, with effective dates where the source gives one, in versioned releases.</p>
             </article>
             {USERS.map((g) => (
               <a key={g.who} href={href(g.href)} {...away} className="js-card js-user">

@@ -60,7 +60,7 @@ export function TheGapSection() {
               label: "Encoded",
               lines: [
                 "One source of truth",
-                "Every value cites a statute",
+                "Every rule names its source",
                 "Anyone can run, audit, or reform",
               ],
               highlight: true,
