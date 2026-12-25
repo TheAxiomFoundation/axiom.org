@@ -5,8 +5,9 @@ import { knownDifferences, knownDifferencesHref, otherDifferences } from "@/lib/
 
 describe("differences of programs without a list of their own", () => {
   it("numbers the rows in order, and each example shows two different results", () => {
-    expect(otherDifferences.rows.map((row) => row.n)).toEqual(otherDifferences.rows.map((_, i) => i + 1));
-    for (const row of otherDifferences.rows) {
+    const all = [...otherDifferences.rows, ...otherDifferences.rules];
+    expect(all.map((row) => row.n)).toEqual(all.map((_, i) => i + 1));
+    for (const row of all) {
       expect(row.law.length).toBeGreaterThan(0);
       expect(row.examples.length).toBeGreaterThan(0);
       for (const example of row.examples) expect(example.program).not.toBe(example.correct);
@@ -21,12 +22,23 @@ describe("differences of programs without a list of their own", () => {
     expect(knownDifferencesHref("us-tx/snap")).toBeNull();
   });
 
+  it("splits the rules by use: a program's result uses a rule, or none does", () => {
+    const { container } = render(<OpsOtherDifferencesPage />);
+    const rows = (id: string) => container.querySelectorAll(`section[aria-labelledby="${id}"] tbody tr`).length;
+    const read = otherDifferences.rules.filter((rule) => rule.read);
+    expect(rows("rules-read")).toBe(read.length);
+    expect(rows("rules-unread")).toBe(otherDifferences.rules.length - read.length);
+    // Only a rule that a program's result uses sends a program page here.
+    for (const rule of otherDifferences.rules) if (!rule.read) expect(rule.bundles).toEqual([]);
+    expect(knownDifferencesHref("us-ks/tanf")).toMatch(/other-programs#row-\d+$/);
+  });
+
   it("shows the amounts, what to do instead and the fix, and stays out of search", () => {
     const { container } = render(<OpsOtherDifferencesPage />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Other programs: where our rules and the law differ");
     const row = container.querySelector<HTMLElement>("#row-1")!;
     // Each link of a program page ends at a row of this page.
-    for (const id of otherDifferences.rows.flatMap((other) => other.bundles))
+    for (const id of [...otherDifferences.rows, ...otherDifferences.rules].flatMap((other) => other.bundles))
       expect(container.querySelector(`#${knownDifferencesHref(id)!.split("#")[1]}`)).not.toBeNull();
     expect(container).toHaveTextContent("This list is not complete");
     expect(row).toHaveTextContent("Program $298");

@@ -1,12 +1,56 @@
 import { ArrowLeft } from "lucide-react";
 import dashboard from "@/components/axiom/ops-dashboard.module.css";
 import flow from "@/components/ops/flow/flow.module.css";
-import type { OtherDifference } from "@/lib/axiom/known-differences";
+import type { otherDifferences, WrongLandedRule } from "@/lib/axiom/known-differences";
 import { Amounts, day, Law } from "./known-differences-page";
 import styles from "./known-differences.module.css";
 
+function RulesTable({ id, title, note, rules }: { id: string; title: string; note: string; rules: WrongLandedRule[] }) {
+  return (
+    <section className={styles.panel} aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
+      <p className={styles.reading}>
+        {rules.length} rules. {note}
+      </p>
+      <table className={styles.table}>
+        <thead>
+          <tr>
+            <th scope="col">Program and rule</th>
+            <th scope="col">What the rule does</th>
+            <th scope="col">What the law says</th>
+            <th scope="col">Example</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rules.map((row) => (
+            <tr key={row.n} id={`row-${row.n}`}>
+              <th scope="row">
+                <span className={styles.index}>{row.n}</span>
+                {row.program}
+                <span className={styles.cite}>{row.rule}</span>
+              </th>
+              <td data-label="What the rule does">{row.does}</td>
+              <td data-label="What the law says">
+                <Law points={row.law} />
+              </td>
+              <td data-label="Example">
+                {row.examples.map((example) => (
+                  <div key={example.household} className={styles.example}>
+                    {example.household}
+                    <Amounts example={example} label="Rule" />
+                  </div>
+                ))}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 /** Wrong results of programs without a list of their own, one row each. */
-export function OtherDifferencesPage({ rows }: { rows: OtherDifference[] }) {
+export function OtherDifferencesPage({ rows, rules, rulesCheckedOn }: typeof otherDifferences) {
   return (
     <div className={`${dashboard.dashboard} min-h-screen pt-28 pb-16`}>
       <div className={flow.wrap}>
@@ -68,6 +112,19 @@ export function OtherDifferencesPage({ rows }: { rows: OtherDifference[] }) {
             </tbody>
           </table>
         </section>
+
+        <RulesTable
+          id="rules-read"
+          title="Rules that give a wrong result, used by a program"
+          note={`Checked ${day(rulesCheckedOn)}. In the case of an example, do not rely on the program’s result. Each rule needs a new encoding. No fix date yet.`}
+          rules={rules.filter((rule) => rule.read)}
+        />
+        <RulesTable
+          id="rules-unread"
+          title="Rules that give a wrong result, used by no program result"
+          note={`Checked ${day(rulesCheckedOn)}. In the case of an example, do not rely on the rule’s result. Each rule needs a new encoding. No fix date yet.`}
+          rules={rules.filter((rule) => !rule.read)}
+        />
       </div>
     </div>
   );

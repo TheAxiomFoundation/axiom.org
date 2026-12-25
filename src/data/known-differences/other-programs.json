@@ -3,7 +3,11 @@
     {
       "n": 1,
       "checkedOn": "2026-12-24",
-      "bundles": ["us-ny/snap", "us-ca/snap", "us-co/snap"],
+      "bundles": [
+        "us-ny/snap",
+        "us-ca/snap",
+        "us-co/snap"
+      ],
       "program": "SNAP in Arizona, New York, California and Colorado (the four SNAP programs that the API serves)",
       "affected": "Households in benefit months from October 2026",
       "does": "Uses the amounts of fiscal year 2026 (October 2025 to September 2026) in each later month, without a warning about the year.",
@@ -12,10 +16,17 @@
           "text": "New amounts apply from October 1, 2026: maximum allotments, minimum benefit, standard deduction, shelter limit, homeless shelter deduction, income limits, and the resource limit for a household with an elderly or disabled member.",
           "cite": "USDA memorandum of August 21, 2026, “SNAP - Fiscal Year 2027 Cost-of-Living Adjustments”, pages 2 to 7"
         },
-        { "text": "Each State must review its utility allowances every year and adjust them to changes in costs.", "cite": "7 CFR 273.9(d)(6)(iii)(B)" }
+        {
+          "text": "Each State must review its utility allowances every year and adjust them to changes in costs.",
+          "cite": "7 CFR 273.9(d)(6)(iii)(B)"
+        }
       ],
       "examples": [
-        { "household": "November 2026, one person, no income", "program": "$298", "correct": "$306" },
+        {
+          "household": "November 2026, one person, no income",
+          "program": "$298",
+          "correct": "$306"
+        },
         {
           "household": "November 2026, two people, income $2,000 not from work, no housing costs, no categorical eligibility (California, Colorado)",
           "program": "Not eligible, $0",
@@ -26,13 +37,1323 @@
           "program": "$190",
           "correct": "$209"
         },
-        { "household": "November 2026, minimum benefit for one or two people (USDA sets $25; 8% of $306 rounds to $24)", "program": "$24", "correct": "$25" }
+        {
+          "household": "November 2026, minimum benefit for one or two people (USDA sets $25; 8% of $306 rounds to $24)",
+          "program": "$24",
+          "correct": "$25"
+        }
       ],
       "instead": "Do not use these programs for October 2026 or later.",
       "fix": {
         "work": "The Federal amounts of fiscal year 2027 are rules already; the new State utility allowances are not. A program for the new year is not built, and its minimum benefit needs its own correction.",
         "date": "No fix date yet"
       }
+    },
+    {
+      "n": 2,
+      "checkedOn": "2026-12-24",
+      "bundles": [
+        "us-ny/snap",
+        "us-ca/snap",
+        "us-co/snap"
+      ],
+      "program": "SNAP in New York, California and Colorado",
+      "affected": "Households of 18 or more people",
+      "does": "Adds the same amount for each person, with no limit.",
+      "law": [
+        {
+          "text": "The maximum allotment stops at 200% of the four-person amount: $1,789 + 2 × $994 = $3,777.",
+          "cite": "7 USC 2012(u)(2)(I)"
+        }
+      ],
+      "examples": [
+        {
+          "household": "January 2026, 18 people, no income",
+          "program": "$3,969",
+          "correct": "$3,777"
+        }
+      ],
+      "instead": "Do not use these programs for 18 or more people.",
+      "fix": {
+        "work": "Add the limit.",
+        "date": "No fix date yet"
+      }
+    }
+  ],
+  "rulesCheckedOn": "2026-12-24",
+  "rules": [
+    {
+      "n": 3,
+      "read": true,
+      "bundles": [
+        "us-az/tanf"
+      ],
+      "program": "Cash assistance (TANF), AZ: FAA5 CA Benefit Determination, Payments Under $10",
+      "rule": "ca_eligible_no_pay_case",
+      "does": "Compares an annual net payment with the $10 limit that applies to the monthly payment.",
+      "law": [
+        {
+          "text": "“payment amount under $10, the case is designated as eligible no pay”",
+          "cite": "us-az/manual/des/faa5/ca-benefit-determination/block-11"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Budgetary unit meeting all prospective eligibility requirements, with a net payment of $5 in each month of the year ($60 a year)",
+          "program": "60 < 10 is false, so ca_eligible_no_pay_case is false",
+          "correct": "Eligible no pay, because the payment amount is under $10"
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "read": true,
+      "bundles": [
+        "us-az/tanf"
+      ],
+      "program": "Cash assistance (TANF), AZ: FAA5 CA Benefit Determination, CA Needy Family Test",
+      "rule": "needy_family_criteria_met",
+      "does": "Returns false for cases on which the test is not conducted, as if they had failed it.",
+      "law": [
+        {
+          "text": "“CA Needy Family Test is not conducted on Kinship Foster Care (KFC) child only cases”",
+          "cite": "us-az/manual/des/faa5/ca-benefit-determination/block-4"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Kinship Foster Care child-only case: kinship_foster_care_child_only_case true, all family members registered, any family income",
+          "program": "false (criteria not met)",
+          "correct": "Test not conducted, so the case cannot fail the needy family criteria",
+          "note": "Both readers call this a close case. A likely fault, not a certain one: the text does not settle it."
+        }
+      ]
+    },
+    {
+      "n": 5,
+      "read": true,
+      "bundles": [
+        "us-az/tanf"
+      ],
+      "program": "Cash assistance (TANF), AZ: FAA5 CA Benefit Determination, CA Payment Standard Test",
+      "rule": "ca_prospective_eligibility_requirements_met",
+      "does": "Treats the two income tests as sufficient and omits the other required eligibility factors.",
+      "law": [
+        {
+          "text": "“Prospective eligibility consists of meeting required eligibility factors along with the following income tests”",
+          "cite": "us-az/manual/des/faa5/ca-benefit-determination/block-3"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Unit with needy_family_criteria_met true and net income 0, below the payment standard, but failing a required non-income factor (no eligible dependent child)",
+          "program": "true (prospective eligibility requirements met)",
+          "correct": "Not prospectively eligible",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 6,
+      "read": true,
+      "bundles": [
+        "us-ak/tanf"
+      ],
+      "program": "Cash assistance (TANF), AK: DPA ATAP Standards 2026, page 2, adult-included need standard table",
+      "rule": "ak_atap_need_standard",
+      "does": "General ATAP need standard always uses the adult-included table, also for child-only families.",
+      "law": [
+        {
+          "text": "“3 $2,821 $1,525 N/A $656”",
+          "cite": "us-ak/guidance/dpa/atap/standards/2026/page-4"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Child-only family, assistance_unit_size 3, January 2026",
+          "program": "$2,149",
+          "correct": "$1,525",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 7,
+      "read": true,
+      "bundles": [
+        "us-ak/tanf"
+      ],
+      "program": "Cash assistance (TANF), AK: DPA ATAP Standards 2026, page 2, adult-included max payment table",
+      "rule": "ak_atap_maximum_payment",
+      "does": "Applies the Adult Included table to every family, including Child Only units, which have lower maximum payments.",
+      "law": [
+        {
+          "text": "“1 $1,938 $1,048 N/A $452”",
+          "cite": "us-ak/guidance/dpa/atap/standards/2026/page-4"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Child Only family, January 2026, assistance_unit_size = 1",
+          "program": "$821",
+          "correct": "$452",
+          "note": "One of the two readers calls this a close case."
+        }
+      ]
+    },
+    {
+      "n": 8,
+      "read": true,
+      "bundles": [
+        "us-ak/tanf"
+      ],
+      "program": "Cash assistance (TANF), AK: DPA ATAP Standards 2026, page 2, adult-included 185% standard table",
+      "rule": "ak_atap_gross_income_limit",
+      "does": "Named as the general ATAP limit but always uses the Adult Included table, also for child-only units.",
+      "law": [
+        {
+          "text": "“3 $2,821 $1,525 N/A $656”",
+          "cite": "us-ak/guidance/dpa/atap/standards/2026/page-4"
+        }
+      ],
+      "examples": [
+        {
+          "household": "January 2026; child-only family, assistance_unit_size=3",
+          "program": "$3,975",
+          "correct": "$2,821 (185% standard, Child Only table, 1/1/2026)",
+          "note": "One of the two readers calls this a close case."
+        }
+      ]
+    },
+    {
+      "n": 9,
+      "read": true,
+      "bundles": [
+        "us-ar/tanf"
+      ],
+      "program": "Cash assistance (TANF), AR: TEA Policy Manual section 2361, maximum payment levels table",
+      "rule": "ar_tea_maximum_benefit",
+      "does": "Ignores the family cap, and raises a family size of zero to one, giving $81.",
+      "law": [
+        {
+          "text": "“prohibits payment to a child who is born while the mother is receiving TEA benefits”",
+          "cite": "us-ar/policy/dhs/tea/manual/2024/page-92"
+        }
+      ],
+      "examples": [
+        {
+          "household": "October 2024; mother now on SSI and excluded; only remaining child was born while she received TEA; case never closed; assistance_unit_size 0",
+          "program": "81",
+          "correct": "No payment for the capped child",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 10,
+      "read": true,
+      "bundles": [
+        "us-ar/tanf"
+      ],
+      "program": "Cash assistance (TANF), AR: TEA Policy Manual section 2362, Reduced Payment - Gross Income Trigger",
+      "rule": "ar_tea",
+      "does": "Named as the TEA benefit, but it pays on income eligibility alone and ignores all other eligibility requirements.",
+      "law": [
+        {
+          "text": "“Once all eligibility requirements have been established, including income eligibility”",
+          "cite": "us-ar/policy/dhs/tea/manual/2024/page-91; the denial rule stands in us-ar/policy/dhs/tea/manual/2024/page-95"
+        }
+      ],
+      "examples": [
+        {
+          "household": "January 2024; applicant family of 3; gross income $150, income eligible; adult refuses the Drug Screening Questionnaire without good cause",
+          "program": "$204",
+          "correct": "$0: the application is denied, so no payment is determined",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 11,
+      "read": true,
+      "bundles": [
+        "us-fl/tca"
+      ],
+      "program": "Cash assistance (TANF), FL: 2620.0111.01 Income Test and Benefit Determination (TCA), Step 3",
+      "rule": "tca_countable_earned_income_after_disregards",
+      "does": "Subtracts the $90 and also the full $200, although the $200 includes the $90.",
+      "law": [
+        {
+          "text": "“200 and 1/2 which includes the standard earned income disregard of $90”",
+          "cite": "us-fl/manual/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-20"
+        }
+      ],
+      "examples": [
+        {
+          "household": "January 2026; gross earnings $600, eligible for the $200 and 1/2 disregard, no other income",
+          "program": "$155 counted",
+          "correct": "$200 counted, so the benefit is $45 too high for a family of two or more (Tier I)"
+        }
+      ]
+    },
+    {
+      "n": 12,
+      "read": true,
+      "bundles": [
+        "us-ga/snap"
+      ],
+      "program": "SNAP, GA: 3615 Basic Considerations",
+      "rule": "dependent_care_expense_type_is_allowable",
+      "does": "Generic transportation alternative lets mileage through without the household-vehicle and AU-ownership conditions.",
+      "law": [
+        {
+          "text": "“The vehicle must belong to a member of the Supplemental Nutrition Assistance Program (SNAP) AU.”",
+          "cite": "us-ga/manual/dfcs/snap/3615/block-3"
+        }
+      ],
+      "examples": [
+        {
+          "household": "January 2025; mileage to the provider in a neighbor's car: expense_is_transportation_to_or_from_dependent_care_provider=true, expense_is_mileage_to_or_from_dependent_care_provider=true, at_least_one_household_vehicle_used_for_transportation=false, vehicle_belongs_to_snap_au_member=false, other type inputs false",
+          "program": "true",
+          "correct": "mileage not allowable (false)",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 13,
+      "read": true,
+      "bundles": [
+        "us-ga/snap"
+      ],
+      "program": "SNAP, GA: 3618 Requirements; Verification",
+      "rule": "homeless_shelter_deduction_eligible",
+      "does": "Treats the four example expenses as a closed list, though the text says it is not all inclusive.",
+      "law": [
+        {
+          "text": "“The list is not all inclusive”",
+          "cite": "us-ga/manual/dfcs/snap/3618/block-5"
+        }
+      ],
+      "examples": [
+        {
+          "household": "October 2025; homeless household pays $120 to a halfway house for temporary residence, third-party verified, no free shelter, none of the four listed payment types",
+          "program": "false, deduction $0",
+          "correct": "eligible (true), $199 deduction available",
+          "note": "One of the two readers calls this a close case."
+        }
+      ]
+    },
+    {
+      "n": 14,
+      "read": true,
+      "bundles": [
+        "us-ga/tanf"
+      ],
+      "program": "Cash assistance (TANF), GA: DFCS TANF 1605 block 14, Steps 11 through 13",
+      "rule": "cash_assistance_benefit_amount_after_financial_eligibility",
+      "does": "Net countable income is not rounded to the nearest dollar before it is subtracted from the SON.",
+      "law": [
+        {
+          "text": "“determining net countable income are rounded to the nearest dollar”",
+          "cite": "us-ga/manual/dfcs/tanf/1605/block-12"
+        }
+      ],
+      "examples": [
+        {
+          "household": "AU size 3, unearned income $200.60, no earned income, no deeming or allocation, SON trial budget not necessary",
+          "program": "424 - 200.60 = $223.40",
+          "correct": "Net income rounds to $201; deficit 424 - 201 = $223, below family maximum $280; benefit $223"
+        }
+      ]
+    },
+    {
+      "n": 15,
+      "read": true,
+      "bundles": [
+        "us-ga/tanf"
+      ],
+      "program": "Cash assistance (TANF), GA: DFCS TANF 1605 block 3, GIC financial eligibility test",
+      "rule": "financially_eligible_under_gross_income_ceiling",
+      "does": "The ceiling lookup stops at AU size 11; the +44 per additional member in Appendix A is never applied.",
+      "law": [
+        {
+          "text": "“must be equal to or less than the GIC for the AU size”",
+          "cite": "us-ga/manual/dfcs/tanf/1605/block-3"
+        }
+      ],
+      "examples": [
+        {
+          "household": "March 2026; au_size = 12; included income $1,600; deemed income $0; allocated income $0",
+          "program": "no valid result: gross_income_ceiling has no entry for 12",
+          "correct": "true: the ceiling for 12 is 1591 + 44 = $1,635, and $1,600 is not more",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 16,
+      "read": true,
+      "bundles": [
+        "us-ga/tanf"
+      ],
+      "program": "Cash assistance (TANF), GA: DFCS TANF 1605 block 4, SON financial eligibility test",
+      "rule": "financially_eligible_under_standard_of_need",
+      "does": "Net countable income is not rounded to the nearest dollar before the comparison with the SON.",
+      "law": [
+        {
+          "text": "“process of determining net countable income are rounded to the nearest dollar”",
+          "cite": "us-ga/manual/dfcs/tanf/1605/block-12"
+        }
+      ],
+      "examples": [
+        {
+          "household": "March 2026; AU size 2, SON 356, countable income before deductions 605.60, allowable_earned_income_deductions 250",
+          "program": "355.60 < 356: eligible",
+          "correct": "Net countable income 355.60 rounds to 356, which is not less than 356: ineligible",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 17,
+      "read": true,
+      "bundles": [
+        "us-in/tanf"
+      ],
+      "program": "Cash assistance (TANF), IN: 3050.10.00 Maximum Benefits (C), Maximum Benefits AG with a Recipient Parent and/or Caretaker chart effective 7/1/2025",
+      "rule": "cash_assistance_maximum_monthly_benefit_for_recipient_parent_or_caretaker_ag",
+      "does": "Table holds only sizes 1 and 6; sizes 2-5 and 7-10 from the continued chart are missing.",
+      "law": [
+        {
+          "text": "“3 $513 8 $1033”",
+          "cite": "us-in/manual/dfr/snap-tanf-program-policy-manual/page-300"
+        }
+      ],
+      "examples": [
+        {
+          "household": "AG with a recipient parent, participating_members = 3, July 2025",
+          "program": "No value; the table has no entry for 3",
+          "correct": "$513",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 18,
+      "read": true,
+      "bundles": [
+        "us-in/tanf"
+      ],
+      "program": "Cash assistance (TANF), IN: 3450.35.05 Benefit Calculation, $30 and 1/3 disregard",
+      "rule": "tanf_thirty_and_one_third_earned_income_disregard",
+      "does": "Computes $30 and 1/3 on full gross earnings, not on earnings remaining after the $90 work expense disregard.",
+      "law": [
+        {
+          "text": "“a work incentive disregard of $30 and 1/3rd is applied to the remaining earned income”",
+          "cite": "us-in/manual/dfr/snap-tanf-program-policy-manual/page-368"
+        }
+      ],
+      "examples": [
+        {
+          "household": "August 2025; one employed participating member; non_exempt_gross_earned_income=600; monthly_work_expense_disregard_amount=90; tanf_thirty_and_one_third_disregard_applies=true",
+          "program": "30+(570/3)=$220",
+          "correct": "$190 or $200 (the text leaves open whether $30 or 1/3 comes off first)"
+        }
+      ]
+    },
+    {
+      "n": 19,
+      "read": true,
+      "bundles": [
+        "us-in/tanf"
+      ],
+      "program": "Cash assistance (TANF), IN: 3450.35.05 Benefit Calculation Continuation, ongoing benefit amount",
+      "rule": "tanf_ongoing_monthly_benefit_entitlement",
+      "does": "Subtracts net countable income instead of 25% of gross earned income when income is below needs.",
+      "law": [
+        {
+          "text": "“disregarding 75% of the gross earned income and applying 25%”",
+          "cite": "us-in/manual/dfr/snap-tanf-program-policy-manual/page-370"
+        }
+      ],
+      "examples": [
+        {
+          "household": "March 2026; ongoing AG, parent and two children, grant $513, gross earned income $400, only the $90 work expense disregard applies, no other income",
+          "program": "513 - (400 - 90) = $203",
+          "correct": "513 - 25% of 400 = $413",
+          "note": "For this income level the manual says \"the benefits are determined as above\" and does not repeat the 75% rule. Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 20,
+      "read": true,
+      "bundles": [
+        "us-ks/tanf"
+      ],
+      "program": "Cash assistance (TANF), KS: KEE SM 7411, standardized tables for TANF eligibility and payment",
+      "rule": "ks_tanf_maximum_benefit",
+      "does": "Table II percentages are reductions of the shelter allowance; the module uses them as the share paid.",
+      "law": [
+        {
+          "text": "“plus a percentage reduction of the shelter allowance of 60% for one”",
+          "cite": "us-ks/manual/dcf/keesm/keesm7410/block-1"
+        }
+      ],
+      "examples": [
+        {
+          "household": "One person in the plan, shelter Group I, shared living with a person not in the budget plan, no Table I condition applies",
+          "program": "132 + 92 x 0.60 = 187.20 USD",
+          "correct": "132 + 92 x (1 - 0.60) = 168.80 USD",
+          "note": "Before any rounding in the official table."
+        }
+      ]
+    },
+    {
+      "n": 21,
+      "read": true,
+      "bundles": [
+        "us-ca/snap"
+      ],
+      "program": "SNAP, CA: ACIN I-46-25, page 3, FFY 2026 Standard Utility Allowance",
+      "rule": "snap_standard_utility_allowance",
+      "does": "No end date: the FFY 2026 amount continues after September 30, 2026.",
+      "law": [
+        {
+          "text": "“for the period of October 1, 2025, through September 30, 2026”",
+          "cite": "us-ca/guidance/cdss/acin-2025-i-46-25/page-1"
+        }
+      ],
+      "examples": [
+        {
+          "household": "October 2026: household has heating and cooling costs separate from rent or mortgage",
+          "program": "$663",
+          "correct": "The $663 is set only for October 2025 through September 2026. We do not have the text with the later amount",
+          "note": "This allowance is also part of the row on the four served SNAP programs (California). Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 22,
+      "read": true,
+      "bundles": [
+        "us/fiit"
+      ],
+      "program": "Income tax, federal: Rev. Proc. 2025-32 section 4.01",
+      "rule": "income_tax_bracket_1_threshold",
+      "does": "2026-only thresholds have no end date, so they also apply to taxable years beginning after 2026.",
+      "law": [
+        {
+          "text": "“For taxable years beginning in 2026, the tax rate tables under § 1 are as follows”",
+          "cite": "us/guidance/irs/rev-proc-2025-32/page-10"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Married couple filing jointly (filing_status 1), taxable year beginning January 1, 2027",
+          "program": "$24,800",
+          "correct": "$25,600 (us/guidance/irs/rev-proc-2026-35/page-5)",
+          "note": "One of three readers found no fault here. Both readers who name the fault call it a close case."
+        }
+      ]
+    },
+    {
+      "n": 23,
+      "read": true,
+      "bundles": [
+        "us/fiit"
+      ],
+      "program": "Earned income tax credit (income tax), federal: Rev. Proc. 2025-32 section 3.06(1)",
+      "rule": "eitc_earned_income_amounts",
+      "does": "No end date; amounts for taxable years beginning in 2026 continue into later years.",
+      "law": [
+        {
+          "text": "“For taxable years beginning in 2026, the following amounts are used”",
+          "cite": "us/guidance/irs/rev-proc-2025-32/page-14"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Taxpayer with one qualifying child, taxable year beginning January 1, 2027",
+          "program": "$13,020",
+          "correct": "$13,450 (us/guidance/irs/rev-proc-2026-35/page-10)",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 24,
+      "read": true,
+      "bundles": [
+        "us/fiit"
+      ],
+      "program": "Income tax, federal: Rev. Proc. 2025-32 section 3.10",
+      "rule": "amt_exemption_base_amount",
+      "does": "No end date: amounts stated only for taxable years beginning in 2026 continue to apply in later years.",
+      "law": [
+        {
+          "text": "“For taxable years beginning in 2026, the exemption amounts under § 55(d)(1) are”",
+          "cite": "us/guidance/irs/rev-proc-2025-32/page-16"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Joint return, taxable year beginning January 1, 2027; filing_status 1",
+          "program": "$140,200",
+          "correct": "$144,700 (us/guidance/irs/rev-proc-2026-35/page-11)",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 25,
+      "read": true,
+      "bundles": [],
+      "program": "SNAP, federal: USDA SNAP FY 2026 maximum allotments and deductions",
+      "rule": "snap_maximum_allotment",
+      "does": "The general name always uses the 48 States and DC table, with no condition on location.",
+      "law": [
+        {
+          "text": "“Hawaii Virgin Islands 1 $298 $385 $491 $598 $439 $506 $383”",
+          "cite": "us/guidance/usda/fns/snap-fy2026-cola/page-1"
+        }
+      ],
+      "examples": [
+        {
+          "household": "October 2025; household of 1 living in Hawaii",
+          "program": "$298",
+          "correct": "$506",
+          "note": "The amounts also have no end date: from October 2026 they are wrong for all States, for example $298 / $306 for one person in the 48 States (us/guidance/usda/fns/snap-fy2027-cola/page-4)."
+        }
+      ]
+    },
+    {
+      "n": 26,
+      "read": true,
+      "bundles": [],
+      "program": "SNAP, federal: USDA SNAP FY 2026 maximum allotments and deductions",
+      "rule": "snap_standard_deduction",
+      "does": "The general standard deduction always returns the 48 States and DC amount, also for Alaska, Guam, Hawaii and Virgin Islands.",
+      "law": [
+        {
+          "text": "“Table 2: Standard Deductions Alaska Guam $358 $420”",
+          "cite": "us/guidance/usda/fns/snap-fy2026-cola/page-2"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Household in Alaska, October 2025, household_size = 1",
+          "program": "$209",
+          "correct": "$358",
+          "note": "The amounts also have no end date: from October 2026 they are wrong for all States, for example $209 / $217 for one person in the 48 States (us/guidance/usda/fns/snap-fy2027-cola/page-6)."
+        }
+      ]
+    },
+    {
+      "n": 27,
+      "read": true,
+      "bundles": [
+        "us-al/snap",
+        "us-ca/snap",
+        "us-co/snap",
+        "us-fl/snap",
+        "us-ga/snap",
+        "us-ma/snap",
+        "us-nc/snap",
+        "us-ny/snap",
+        "us-sc/snap",
+        "us-tn/snap"
+      ],
+      "program": "SNAP, federal: USDA SNAP FY 2026 income eligibility standards",
+      "rule": "snap_net_income_limit_100_percent_fpl_48_states_dc",
+      "does": "No end date; FY 2026 limits continue after September 30, 2026.",
+      "law": [
+        {
+          "text": "“effective October 1, 2025, through September 30, 2026”",
+          "cite": "us/guidance/usda/fns/snap-fy2026-income-eligibility-standards/page-1"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Household of 1 in the 48 states, October 2026",
+          "program": "$1,305",
+          "correct": "$1,330 (us/guidance/usda/fns/snap-fy2027-cola/page-3)",
+          "note": "These limits are also part of the row on the four served SNAP programs. Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 28,
+      "read": false,
+      "bundles": [],
+      "program": "Cash assistance (TANF), AL: Appendix N, Section 2, Payment Computation, paragraph E",
+      "rule": "al_tanf_initial_month_payment",
+      "does": "Multiplies by the exact fraction instead of a decimal fraction taken to four places.",
+      "law": [
+        {
+          "text": "“Always convert to a decimal fraction (take to four places) prior to multiplying”",
+          "cite": "us-al/policy/dhr/public-assistance-payment-manual/appendix-n/section-2/page-20"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Application on the 21st; payment_standard 215, countable income 5, no sanction; net entitlement 210; proration days 10",
+          "program": "70",
+          "correct": "69 (0.3333 x 210 = 69.99, rounded down)"
+        }
+      ]
+    },
+    {
+      "n": 29,
+      "read": false,
+      "bundles": [],
+      "program": "Cash assistance (TANF), FL: 2620.0109.03 Standard Test after Application (TCA)",
+      "rule": "tca_eligibility_standard_test_computation_required_after_application",
+      "does": "Requires the test for cases that do not use the payment standard as financial criteria.",
+      "law": [
+        {
+          "text": "“applies only to cases that use the payment standard as the financial eligibility criteria”",
+          "cite": "us-fl/manual/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-20"
+        }
+      ],
+      "examples": [
+        {
+          "household": "TCA case at eligibility review: eligibility_review=true, assistance_case_uses_payment_standard_as_financial_eligibility_criteria=false, all other triggers=false",
+          "program": "true (computation required)",
+          "correct": "not required; the test does not apply to this case",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 30,
+      "read": false,
+      "bundles": [],
+      "program": "Cash assistance (TANF), FL: 2620.0202.01 Noncitizens Sponsored On or After 12/19/97",
+      "rule": "i_864_sponsor_and_spouse_income_deemed_for_tca",
+      "does": "Deeming does not end when the noncitizen has 40 qualifying work quarters; the list continues on page 22.",
+      "law": [
+        {
+          "text": "“can be credited with 40 qualifying work quarters”",
+          "cite": "us-fl/manual/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-22"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Noncitizen with I-864 signed 2005, 40 qualifying quarters credited, not naturalized, still in the country; sponsor_income 1000, sponsor_legal_spouse_income 0",
+          "program": "1000",
+          "correct": "0: sponsor income is no longer counted"
+        }
+      ]
+    },
+    {
+      "n": 31,
+      "read": false,
+      "bundles": [],
+      "program": "Cash assistance (TANF), GA: DFCS TANF 1615 block 5",
+      "rule": "standard_work_deduction",
+      "does": "Ignores the penalty that denies earned income deductions when new or increased earnings are reported late.",
+      "law": [
+        {
+          "text": "“The earned income deductions are not applied to an individual’s earnings if the AU fails”",
+          "cite": "us-ga/manual/dfcs/tanf/1615/block-8"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Employed AU member, $600 new earnings not reported within 10 days of first paycheck; determination at change, month the earnings are reported",
+          "program": "Deduction $250; countable earnings $350",
+          "correct": "Deduction $0; countable earnings $600",
+          "note": "One of the two readers calls this a close case."
+        }
+      ]
+    },
+    {
+      "n": 32,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, MA: 106 CMR 366.570",
+      "rule": "restored_lost_benefits_allotment",
+      "does": "Monthly output always gives the full lost amount, ignoring restoration in monthly installments.",
+      "law": [
+        {
+          "text": "“shall honor reasonable requests that the benefits be restored in monthly installments”",
+          "cite": "us-ma/regulation/106-cmr/366/570/block-1"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Household with amount_of_benefits_lost = 300 whose reasonable request for three monthly installments of 100 is honored; first installment month",
+          "program": "300 in that month",
+          "correct": "100 restored in that month",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 33,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, NC: FNS 210, page 7, Disqualified for Fraudulently Misrepresenting Identity and Residence",
+      "rule": "disqualified_for_fraudulent_identity_or_residence_misrepresentation",
+      "does": "The ten-year limit is never applied; the formula only checks that the parameter equals 10.",
+      "law": [
+        {
+          "text": "“in order to receive multiple Food and Nutrition Services benefits is disqualified for ten years”",
+          "cite": "us-nc/manual/dhhs/fns/fns-210-household-composition/page-7"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Recipient who misrepresented identity to get multiple benefits, disqualified January 2011 through December 2020; month January 2022",
+          "program": "Disqualified (true), with no end",
+          "correct": "Not disqualified: the ten years have ended"
+        }
+      ]
+    },
+    {
+      "n": 34,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, NC: FNS 227, Section 227, page 17, I-551 Category Codes - LPRs Exempt from Waiting Period",
+      "rule": "lpr_waiting_period_exemption_applies",
+      "does": "Table continues on page 18; the former Ukrainian parolee row is missing, so an exempt LPR gets false.",
+      "law": [
+        {
+          "text": "“Former Ukrainian Parolees (2/24/22-9/30/24) (Per documentation) NO”",
+          "cite": "us-nc/manual/dhhs/fns/fns-227-non-citizen-requirements/page-18"
+        }
+      ],
+      "examples": [
+        {
+          "household": "March 2026; LPR, documented former Ukrainian parolee (paroled May 2023); all nine module category inputs false",
+          "program": "false (exemption does not apply)",
+          "correct": "exempt: Waiting Period? NO",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 35,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, NC: FNS 300 Sources of Income, page 15, Pay Advances row",
+      "rule": "pay_advance_countable_as_earned_income",
+      "does": "An advance is not counted when the deduction is also entered for that month.",
+      "law": [
+        {
+          "text": "“Count when received. Do not count again when it is deducted from the next pay.”",
+          "cite": "us-nc/manual/dhhs/fns/fns-300-sources-of-income/page-15"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Weekly-paid worker, June: advance received June 3 and deducted from the June 10 pay; all three pay-advance inputs true",
+          "program": "false: the advance is not countable in June",
+          "correct": "The advance is counted once as earned income in June, when received",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 36,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, NC: FNS 310, budgeting when no pay was received yet",
+      "rule": "no_pay_anticipated_actual_budgeted_income",
+      "does": "Budgets actual income at recertification, where the text budgets only the converted monthly amount.",
+      "law": [
+        {
+          "text": "“Recertification: Budget the calculated and converted monthly amount for the first month”",
+          "cite": "us-nc/manual/dhhs/fns/fns-310-budgeting-new-changed-and-terminated-income/page-5"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Recertification, first month of new period; no pays received, pay anticipated; paid every two weeks; expected 32 hours/week, verified 33 hours for the pay, $10.23/hour",
+          "program": "Budgeted actual income of $337.59",
+          "correct": "Budget the converted amount, $1,407.65; the actual amount is not budgeted",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 37,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, NC: FNS 310.04 B.2, new income without a full pay after the DSS-8553 notice",
+      "rule": "budgeted_new_or_changed_income_after_dss_8553_notice",
+      "does": "Returns 0 for persons without a full representative pay, although their verified converted income must also be budgeted after the notice.",
+      "law": [
+        {
+          "text": "“Budget the calculated and converted amount the month following the expiration of the DSS-8553”",
+          "cite": "us-nc/manual/dhhs/fns/fns-310-budgeting-new-changed-and-terminated-income/page-6"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Person with new job during certification period; one partial check $184.44, no full pay; verified 32 hours weekly at $7.25, paid weekly, factor 4.3; month following DSS-8553 expiration",
+          "program": "0",
+          "correct": "$997.60 budgeted",
+          "note": "One of three readers named another fault. Both readers who name the fault call it a close case."
+        }
+      ]
+    },
+    {
+      "n": 38,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, NC: FNS 340.19(A), FNS 340.19(C)(2)",
+      "rule": "child_support_income_deduction",
+      "does": "Allows the full payment whoever pays it; the exclusion for ineligible students and proration for ineligible members are missing.",
+      "law": [
+        {
+          "text": "“paid by an ineligible student, do not allow the child support payment”",
+          "cite": "us-nc/manual/dhhs/fns/fns-340-deductions/page-28"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Ineligible student pays $200 in a month, court ordered, for a non-household child; anticipated; ordered and paid amounts verified",
+          "program": "$200 deduction",
+          "correct": "$0 deduction",
+          "note": "One of the two readers calls this a close case."
+        }
+      ]
+    },
+    {
+      "n": 39,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, NC: FNS 600 Section 600, Change",
+      "rule": "snap_case_closure_without_adverse_action_notice_required",
+      "does": "Covers only a deceased member; omits the household move, whose instruction opens this page.",
+      "law": [
+        {
+          "text": "“Household moves out of county or state: Update appropriate evidence and close the SNAP case.”",
+          "cite": "us-nc/manual/dhhs/fns/fns-600-simplified-nutritional-assistance-program-snap/page-5 and us-nc/manual/dhhs/fns/fns-600-simplified-nutritional-assistance-program-snap/page-6"
+        }
+      ],
+      "examples": [
+        {
+          "household": "October 2025: household moved out of state, no member deceased",
+          "program": "false",
+          "correct": "true: close the case, Notice of Adverse Action not required"
+        }
+      ]
+    },
+    {
+      "n": 40,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, TN: SNAP Policy 24.02 page 8, items 4 and 4.a",
+      "rule": "household_denied_for_refusal_to_cooperate",
+      "does": "Omits denial or termination for refusing to cooperate with a Quality Control reviewer.",
+      "law": [
+        {
+          "text": "“citing its refusal to cooperate as the reason for termination or denial of benefits”",
+          "cite": "us-tn/manual/dhs/snap/24-02/page-8"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Household clearly refuses to be interviewed by a state QC reviewer; household_refused_to_provide_required_verification = false; eligibility_counselor_unsure_refusal_or_failure = false",
+          "program": "false",
+          "correct": "true: benefits are terminated or denied for refusal to cooperate",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 41,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, TN: SNAP Strikers Policy 24.20, Policy items 1-2",
+      "rule": "person_considered_striker",
+      "does": "Omits non-striker exceptions d to i, which continue the same list on page 2.",
+      "law": [
+        {
+          "text": "“Employees who are exempt from the SNAP work registration requirement prior to the strike”",
+          "cite": "us-tn/manual/dhs/snap/24-20/page-2"
+        }
+      ],
+      "examples": [
+        {
+          "household": "August 2021; bargaining-unit employee involved in the strike, exempt from SNAP work registration before the strike for a non-employment reason; not fired, not resigned",
+          "program": "Considered a striker (true)",
+          "correct": "Not considered a striker"
+        }
+      ]
+    },
+    {
+      "n": 42,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, TN: SNAP Appeals and Fair Hearings Policy 24.23, Good Cause for Filing a Late Appeal item 1; Continuation of Benefits item 1",
+      "rule": "snap_benefits_may_be_continued_pending_hearing",
+      "does": "Omits the limits on continuation on the next page, such as expiry of the certification period.",
+      "law": [
+        {
+          "text": "“b. The certification period expires”",
+          "cite": "us-tn/manual/dhs/snap/24-23/page-3"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Household requested a hearing 5 days after advance notice of a reduction, no waiver; certification expired June 30; day July 5, hearing pending",
+          "program": "true: benefits may be continued",
+          "correct": "Continued benefits may end because the certification period expired",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 43,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, federal: 7 CFR 273.10(e)(1)(i)(I)",
+      "rule": "snap_excess_shelter_deduction_for_net_income",
+      "does": "Applies the 48-state/DC shelter cap of $744 to every household, including Alaska, Guam, Hawaii and Virgin Islands.",
+      "law": [
+        {
+          "text": "“$744 $1,189 $873 $1,003 $586”",
+          "cite": "us/guidance/usda/fns/snap-fy2026-cola/page-2"
+        }
+      ],
+      "examples": [
+        {
+          "household": "November 2025; Alaska household of 3, no elderly or disabled member, not homeless; snap_excess_shelter_cost 1000",
+          "program": "744",
+          "correct": "1000 (Alaska maximum is 1189)"
+        }
+      ]
+    },
+    {
+      "n": 44,
+      "read": false,
+      "bundles": [],
+      "program": "Cash assistance (TANF), FL: ESS Program Policy Manual 1420.1705.02, Legal Father and Natural Father (TCA)",
+      "rule": "information_on_each_parent_required",
+      "does": "No condition that the person applies for or receives TCA, and no good cause exception.",
+      "law": [
+        {
+          "text": "“Applicants for and recipients of Temporary Cash Assistance”",
+          "cite": "us-fl/manual/dcf/ess-program-policy-manual/1400-technical-requirements-fs-tca/page-62"
+        }
+      ],
+      "examples": [
+        {
+          "household": "A parent who neither applies for nor receives TCA; both a legal and a putative father exist",
+          "program": "true (required)",
+          "correct": "Not required: the cooperation duty covers only TCA applicants and recipients",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 45,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, FL: ESS Program Policy Manual 1610.0409, Conversion of Assets (FS)",
+      "rule": "verification_required_for_new_asset_after_conversion",
+      "does": "Applies to categorically eligible households, which the chapter's asset policies do not cover.",
+      "law": [
+        {
+          "text": "“The policies in this chapter apply only to standard filing units that are not categorically”",
+          "cite": "us-fl/manual/dcf/ess-program-policy-manual/1600-assets-fs-tca/page-4"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Any month; categorically eligible food stamp household, no member 60+ or disabled, sells car for cash: new_item_acquired_from_asset_sale_or_conversion true, new_asset_is_liquid true",
+          "program": "true",
+          "correct": "false: the chapter's asset policies do not apply to this household",
+          "note": "One of three readers found no fault here. Both readers who name the fault call it a close case."
+        }
+      ]
+    },
+    {
+      "n": 46,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, FL: 2610.0106.02 Minimum Benefit",
+      "rule": "initial_monthly_benefit_for_eligible_assistance_group",
+      "does": "Initial month benefit is not prorated from the date of eligibility before the $10 test.",
+      "law": [
+        {
+          "text": "“Prorate the initial month’s benefits from the date of eligibility.”",
+          "cite": "us-fl/manual/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-13"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Eligible three-person group, initial month, date of eligibility the 16th; maximum benefit 492, net monthly income 1600, so full monthly benefit 12",
+          "program": "12",
+          "correct": "0 (12 prorated from the 16th is about 6, below $10, so nothing is issued)",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 47,
+      "read": false,
+      "bundles": [],
+      "program": "Minnesota Supplemental Aid (MSA), MN: Combined Manual 0020.21, 2026 MSA Monthly Assistance Standards",
+      "rule": "mn_msa_assistance_standard",
+      "does": "Living alone test omits people with Federal Living Arrangement A due to homelessness or a presidential disaster declaration.",
+      "law": [
+        {
+          "text": "“due to a presidential disaster declaration and/or being homeless”",
+          "cite": "us-mn/manual/dhs/combined-manual/msa-revised-sections-2026-01/page-4"
+        }
+      ],
+      "examples": [
+        {
+          "household": "January 2026, single homeless person, SSI Federal Living Arrangement A, no own residence, no waiver, GRH plan, MSA Housing Assistance or separate household",
+          "program": "755.33",
+          "correct": "1055.00",
+          "note": "One of three readers named another fault."
+        }
+      ]
+    },
+    {
+      "n": 48,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, NC: FNS 810, page 10, D.4.b",
+      "rule": "recurring_ebt_debit_authorized",
+      "does": "Requires the head of household's signature; the sentence continued on page 11 also lets the spouse or authorized representative authorize.",
+      "law": [
+        {
+          "text": "“head of household’s spouse or authorized representative can provide authorization for the EBT debit”",
+          "cite": "us-nc/manual/dhhs/fns/fns-810-administrative-error-ae-claims/page-11"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Household, recurring EBT debit; written authorization given; DSS-8217 signed by the head of household's spouse and by the caseworker, not by the head",
+          "program": "false, because dss_8217_signed_by_head_of_household is false",
+          "correct": "authorized (true)"
+        }
+      ]
+    },
+    {
+      "n": 49,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, NC: FNS 820 IPV Claims, page 24, item 3",
+      "rule": "court_ordered_allotment_reduction_may_begin",
+      "does": "Omits the alternative that the court order itself specifies allotment reduction.",
+      "law": [
+        {
+          "text": "“If the court order specifies or the probation officer has the order amended”",
+          "cite": "us-nc/manual/dhhs/fns/fns-820-intentional-program-violation-ipv-claims/page-24"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Debtor with a court-ordered IPV claim; the original court order specifies allotment reduction; no amendment, so no verification of an amendment",
+          "program": "false",
+          "correct": "Allotment reduction may begin through a VRA with Payment Method R (true)",
+          "note": "One of the two readers calls this a close case."
+        }
+      ]
+    },
+    {
+      "n": 50,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, NC: Section 850.07(A)",
+      "rule": "dor_intercept_may_be_applied_to_target_claim",
+      "does": "Bars every Work First or Medicaid claim, even when the intercept is for that same program.",
+      "law": [
+        {
+          "text": "“Money intercepted by DOR is applied to all selected claims for a single program.”",
+          "cite": "us-nc/manual/dhhs/fns/fns-850-nc-debt-setoff-collection-dor-procedures/page-4"
+        }
+      ],
+      "examples": [
+        {
+          "household": "DOR intercept for Work First; target claim is a selected Work First claim of the same program",
+          "program": "false, because target_claim_is_work_first_claim is true",
+          "correct": "may be applied (true)"
+        }
+      ]
+    },
+    {
+      "n": 51,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, PA: Pennsylvania SNAP Handbook 516.2, weekly-pay and quarterly-income examples",
+      "rule": "destitute_due_to_only_terminated_income",
+      "does": "Declares any household destitute without requiring that all members are migrant or seasonal farm workers.",
+      "law": [
+        {
+          "text": "“All household members must be migrant or seasonal farm workers to be considered destitute.”",
+          "cite": "us-pa/manual/dhs/snap/516-migrant-or-seasonal-farm-workers-516-2-expedited-service-for-destitute-migrant-or-seasonal-farm-workers/block-1"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Household with no farm workers, applies August 20, 2026; weekly income stopped before application, none expected through September, no other income in August",
+          "program": "destitute (true)",
+          "correct": "not destitute",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 52,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, federal: USDA memorandum on alien eligibility, page 11, honorably discharged veterans",
+      "rule": "military_connection_veteran_limb",
+      "does": "Omits the requirement, stated before the page break, that the individual lawfully resides in a State.",
+      "law": [
+        {
+          "text": "“An individual who is lawfully residing in a State and is on active duty”",
+          "cite": "us/guidance/usda/fns/snap-obbb-alien-eligibility-implementation-memo/page-10"
+        }
+      ],
+      "examples": [
+        {
+          "household": "August 2025; veteran with Honorable discharge not because of immigration status, not lawfully residing in a State",
+          "program": "true",
+          "correct": "false: does not meet the military connection description",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 53,
+      "read": false,
+      "bundles": [],
+      "program": "SSI, federal: SI 00502.108, block-10, asylum condition and NOTE",
+      "rule": "category_2_c_asylum_path_satisfied",
+      "does": "Omits the requirement that the alien be a national of Cuba or Haiti.",
+      "law": [
+        {
+          "text": "“an alien must be a national of Cuba or Haiti and meet the requirements”",
+          "cite": "us/manual/ssa/poms/si/00502.108/block-6"
+        }
+      ],
+      "examples": [
+        {
+          "household": "October 2026; national of Honduras: is_alien true, asylum application pending with DHS true, final removal order false, EOIR application false",
+          "program": "True",
+          "correct": "Not a Category 2(C) Cuban/Haitian entrant",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 54,
+      "read": false,
+      "bundles": [],
+      "program": "SSI, federal: 42 USC 1382(e)(1)(B)",
+      "rule": "medical_facility_annual_benefit_payable",
+      "does": "Uses the fixed $1,752 for the spouse outside the facility, ignoring the greater amount determined under section 1382f.",
+      "law": [
+        {
+          "text": "“$1,752 (or, if greater, the amount determined under section 1382f of this title”",
+          "cite": "us/statute/42/1382"
+        }
+      ],
+      "examples": [
+        {
+          "household": "2026; individual in a Medicaid-paid facility all month, eligible spouse at home, no countable income, no (E) or (G) exception, section 1382f amount $11,928",
+          "program": "$2,112 ($360 + $1,752)",
+          "correct": "rate up to $12,288 per year ($360 + $11,928)"
+        }
+      ]
+    },
+    {
+      "n": 55,
+      "read": false,
+      "bundles": [],
+      "program": "SSI, federal: 42 USC 1382(e)(2)",
+      "rule": "failure_to_pursue_noticed_payments_disqualifies_person",
+      "does": "Uses >= 30, so the person is disqualified on day 30, while still within the 30 days.",
+      "law": [
+        {
+          "text": "“such person fails within 30 days to take all appropriate steps”",
+          "cite": "us/statute/42/1382/e/2"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Person notified of likely eligibility, days_elapsed_since_notice 30, appropriate steps not yet taken",
+          "program": "true",
+          "correct": "false: day 30 is still within the 30 days",
+          "note": "One of the two readers calls this a close case."
+        }
+      ]
+    },
+    {
+      "n": 56,
+      "read": false,
+      "bundles": [],
+      "program": "SSI, federal: 42 USC 1382f(a)(1)-(2)",
+      "rule": "amount_determined_under_section_1382f_for_section_1382_b_1",
+      "does": "Gives the increased amount for the month of the subchapter II increase, not only for later months.",
+      "law": [
+        {
+          "text": "“effective with respect to benefits for months after such month”",
+          "cite": "us/statute/42/1382f/a"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Annual rates, invented amounts: December with a 2% subchapter II increase effective that month, CPI basis; (b)(1) amount in effect $9,000; unrounded amount $9,000",
+          "program": "$9,180 for December",
+          "correct": "$9,000 for December; $9,180 only for months after December",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 57,
+      "read": false,
+      "bundles": [],
+      "program": "Social Security retirement benefits, federal: 42 USC 415(b)(2)(B)(iii)",
+      "rule": "elapsed_years_for_old_age_benefit_computation",
+      "does": "Does not exclude calendar years any part of which falls in a period of disability.",
+      "law": [
+        {
+          "text": "“such term excludes any calendar year any part of which is included in a period of disability”",
+          "cite": "us/statute/42/415/b"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Living person, age 21 in 1981, age 62 in 2022, period of disability covering 1990 through 1994, old-age benefits claimed 2022",
+          "program": "40 elapsed years",
+          "correct": "35 elapsed years (40 less 5 disability years)"
+        }
+      ]
+    },
+    {
+      "n": 58,
+      "read": false,
+      "bundles": [],
+      "program": "SNAP, AZ: Medical and Dental Care Fees",
+      "rule": "medical_dental_care_fee_allowable",
+      "does": "Has no condition that the fee belongs to a participant who is elderly or has a disability.",
+      "law": [
+        {
+          "text": "“allowable deduction for participants who are elderly or have a disability”",
+          "cite": "us-az/manual/des/faa5/na-medical-expenses-and-deduction/block-1"
+        }
+      ],
+      "examples": [
+        {
+          "household": "August 2026; dental fee of a participant aged 30 without a disability",
+          "program": "true (allowable)",
+          "correct": "not allowable",
+          "note": "Both readers call this a close case."
+        }
+      ]
     }
   ]
 }

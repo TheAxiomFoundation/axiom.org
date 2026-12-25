@@ -12,11 +12,11 @@ export const day = (iso: string) =>
 const withEntry = (rows: KnownDifference[]) =>
   `For ${rows.filter((row) => row.hasEntry).length} of them, an entry gives the correct result under the conditions stated.`;
 
-export function Amounts({ example }: { example: DifferenceExample }) {
+export function Amounts({ example, label = "Program" }: { example: DifferenceExample; label?: string }) {
   return (
     <span className={styles.amounts}>
       <span>
-        Program <b>{example.program}</b>
+        {label} <b>{example.program}</b>
       </span>
       <span>
         Correct <strong>{example.correct}</strong>

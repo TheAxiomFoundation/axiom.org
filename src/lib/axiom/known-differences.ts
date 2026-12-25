@@ -75,12 +75,26 @@ export interface OtherDifference {
   fix: { work: string; date: string };
 }
 
+/** One landed rule that gives a wrong result in the case of its example. */
+export interface WrongLandedRule {
+  n: number;
+  /** Whether a program's result uses the rule. */
+  read: boolean;
+  bundles: string[];
+  program: string;
+  /** The rule's output name on rulespec-us main. */
+  rule: string;
+  does: string;
+  law: LawPoint[];
+  examples: DifferenceExample[];
+}
+
 const LISTS: KnownDifferences[] = [usAzSnap];
 
 export const OTHER_DIFFERENCES_HREF = "/ops/known-differences/other-programs";
 
 /** The reviewed rows for programs without a list of their own. */
-export const otherDifferences: { rows: OtherDifference[] } = otherPrograms;
+export const otherDifferences: { rows: OtherDifference[]; rulesCheckedOn: string; rules: WrongLandedRule[] } = otherPrograms;
 
 /** The list for a program bundle, or null when there is none. */
 export function knownDifferences(bundleId: string): KnownDifferences | null {
@@ -93,6 +107,6 @@ export const knownDifferenceIds = (): string[] => LISTS.map((list) => list.id);
 /** The page of a bundle's list, else its first row among the other programs, or null when there is neither. */
 export function knownDifferencesHref(bundleId: string): string | null {
   if (knownDifferences(bundleId)) return `/ops/known-differences/${bundleId}`;
-  const row = otherDifferences.rows.find((other) => other.bundles.includes(bundleId));
+  const row = [...otherDifferences.rows, ...otherDifferences.rules].find((other) => other.bundles.includes(bundleId));
   return row ? `${OTHER_DIFFERENCES_HREF}#row-${row.n}` : null;
 }
