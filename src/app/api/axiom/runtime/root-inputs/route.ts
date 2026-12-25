@@ -7,9 +7,16 @@ import {
 } from "@/lib/axiom/runtime/relation-roles";
 import { NextResponse } from "next/server";
 import { runtimeProxyGet } from "@/lib/axiom/runtime/api";
+import { CALCULATION_PAUSED, pausedFileAmong, type PausedFile } from "@/lib/axiom/runtime/paused-files";
 import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 const ROOT_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]+(?:#[\w-]+)?$/;
+
+const refusePaused = ({ reason, issue }: PausedFile) =>
+  NextResponse.json(
+    { status: "error", error: { code: CALCULATION_PAUSED, message: reason, issue } },
+    { status: 422, headers: { "cache-control": "no-store" } }
+  );
 
 /** Input catalog passthrough for the run panel: every dataset slot of
  *  a compile-on-demand subtree with the dtype and screening default
@@ -24,6 +31,8 @@ async function handleGet(request: Request) {
       { status: 400 }
     );
   }
+  const listed = pausedFileAmong([root]);
+  if (listed) return refusePaused(listed);
   const { status, body } = await runtimeProxyGet(
     `/runtime/root-inputs?root=${encodeURIComponent(root)}`,
     { timeoutMs: 20_000, fresh: true }
@@ -32,6 +41,7 @@ async function handleGet(request: Request) {
     return NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
   }
   const scope = await compositionScope(root);
+  if (scope.paused) return refusePaused(scope.paused);
   // Several relations run only on a runtime that honors explicit roles
   // AND compiled exactly the relations the source declares: the scenario
   // sends one entry per declared relation, and any relation it leaves

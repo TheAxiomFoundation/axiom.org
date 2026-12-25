@@ -851,6 +851,8 @@ export function GraphViewerApp({
   }, [runPeriod]);
   // The capability probe's refusal, in the gate's or runtime's own words.
   const [runUnavailableReason, setRunUnavailableReason] = useState<string | null>(null);
+  // The public issue that refusal names, for a file whose runs are paused.
+  const [runUnavailableIssue, setRunUnavailableIssue] = useState<string | null>(null);
 
   // Load the full program registry once; countries and the per-country program
   // list are derived from it, so a newly compiled program appears here with no
@@ -2091,6 +2093,7 @@ export function GraphViewerApp({
     catalogFocusRef.current = composeFocus;
     setRunBlocked(null);
     setRunUnavailableReason(null);
+    setRunUnavailableIssue(null);
     setRunCatalogPending(Boolean(composeFocus));
     setRunCheckFailed(false);
     if (focusChanged) {
@@ -2132,6 +2135,7 @@ export function GraphViewerApp({
           rememberRunCapability(root, false);
           setComposeRunReady(false);
           setRunUnavailableReason(error.message);
+          setRunUnavailableIssue((error as Error & { issue?: string }).issue ?? null);
           // Run is gone: the corrective run error that asked for this
           // re-read no longer applies, so "Run unavailable" stands alone. A
           // newer error (another run, the partial-month guard) stays.
@@ -2997,6 +3001,7 @@ export function GraphViewerApp({
             runCheckFailed={runCheckUnanswered}
             onRetryRunCheck={() => setCatalogNonce((n) => n + 1)}
             runUnavailableReason={runBlocked ?? runUnavailableReason}
+            runUnavailableIssue={runUnavailableIssue}
             onRun={() => void runScenario()}
             runError={runError}
             running={running}
