@@ -11,7 +11,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import { formatCitationLabel, ReferencesPanel } from "./references-panel";
+import { citationTreeCrumb, formatCitationLabel, ReferencesPanel } from "./references-panel";
 
 const ref = (overrides: {
   direction?: "outgoing" | "incoming";
@@ -79,6 +79,16 @@ describe("formatCitationLabel", () => {
     expect(formatCitationLabel("us-nh/regulation/he-w-700/He-W 734.01/a")).toBe(
       "NH reg. He-W 734.01 (a)"
     );
+  });
+});
+
+describe("citationTreeCrumb", () => {
+  it.each([
+    ["us/statute/26/63", "US Federal › Statutes › Title 26 › § 63"],
+    ["us-co/statute/39/22", "CO › Statutes › Title 39 › § 22"],
+    ["us-ma/statute/62/6", "MA › Statutes › 62 › § 6"],
+  ])("says Title only where the law has Titles: %s", (path, crumb) => {
+    expect(citationTreeCrumb(path)).toBe(crumb);
   });
 });
 

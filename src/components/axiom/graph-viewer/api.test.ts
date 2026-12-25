@@ -9,10 +9,13 @@ import {
   fetchProgramGraph,
   fetchRootCatalog,
   fetchRootInputs,
+  resultsStopBeforeBenefit,
+  stopsBeforeBenefit,
   toLoadFailure,
 } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
+const foodPlan = "thrifty_food_plan_amount_for_budgetary_unit_size";
 
 it("marks a package's inputs without a default, so that none is shown for them", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: { entities: [{ entity: "Person", inputs: [
@@ -22,6 +25,54 @@ it("marks a package's inputs without a default, so that none is shown for them",
   ] }] } } })));
   expect((await fetchInputMeta({ jurisdiction: "us", programId: "snap" } as Parameters<typeof fetchInputMeta>[0])).unconfirmed)
     .toEqual({ is_student: true, rent: true });
+});
+
+it.each([["us-az", { [foodPlan]: "The maximum monthly SNAP allotment for the household’s size" }], ["us-ny", {}]])(
+  "marks the placeholder of the %s package, and no input of the same name elsewhere", async (jurisdiction, placeholders) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: { entities: [{ entity: "Household", inputs: [
+      { name: foodPlan, dtype: "decimal", default: 292 }, { name: "rent", dtype: "decimal", default: 0 },
+    ] }] } } })));
+    const meta = await fetchInputMeta({ jurisdiction, programId: "snap" });
+    expect(meta.placeholders).toEqual(placeholders);
+    expect(meta.unconfirmed).toEqual(Object.fromEntries(Object.keys(placeholders).map((name) => [name, true])));
+  });
+
+describe("the rule behind the final benefit", () => {
+  const benefit = "us-az:policies/des/benefit#na_regular_month_allotment";
+  const graphOf = (...ids: string[]) => ({ rules: ids.map((legalId) => ({ legalId })) }) as Awaited<ReturnType<typeof fetchProgramGraph>>;
+  const benefitRule = async (pkg: object) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: pkg } })));
+    return (await fetchInputMeta({ jurisdiction: "us-az", programId: "snap" })).benefitRule;
+  };
+  const output_aliases = { snap_benefit_amount: "na_regular_month_allotment", snap_net_income: "na_net_income" };
+
+  it("comes from the package, and is missed only while the graph lacks it", async () => {
+    const rule = await benefitRule({ output_aliases, outputs: [{ name: "snap_benefit_amount", legal_id: benefit }, { name: "na_regular_month_allotment", legal_id: benefit }] });
+    expect(rule).toBe(benefit);
+    expect(stopsBeforeBenefit(graphOf("us:statutes/7/2017#snap_net_income"), rule)).toBe(true);
+    // A rule of that name in another file is not the one behind the result.
+    expect(stopsBeforeBenefit(graphOf("us:other#na_regular_month_allotment"), rule)).toBe(true);
+    expect(stopsBeforeBenefit(graphOf("us:other#rent", benefit), rule)).toBe(false);
+  });
+  it("goes by name where the package gives no id", async () => {
+    const rule = await benefitRule({ output_aliases });
+    expect(stopsBeforeBenefit(graphOf("us:other#rent"), rule)).toBe(true);
+    expect(stopsBeforeBenefit(graphOf(benefit), rule)).toBe(false);
+  });
+  it.each([{}, { output_aliases: { snap_net_income: "na_net_income" } }, { outputs: [{ name: "snap_benefit_amount", legal_id: benefit }] }])(
+    "says nothing for a package without that entry: %j", async (pkg) => {
+      expect(stopsBeforeBenefit(graphOf("us:other#rent"), await benefitRule(pkg))).toBe(false);
+    });
+  it("is in a run's results under each of its names, returned or traced", () => {
+    const run = (outputs: Record<string, number | null>, ...traced: string[]) => ({ outputs, trace: traced.map((variable) => ({ variable, value: 298 })) });
+    expect(resultsStopBeforeBenefit(run({ snap_net_income: 0 }, "snap_net_income"), benefit)).toBe(true);
+    expect(resultsStopBeforeBenefit(run({ snap_benefit_amount: null }), benefit)).toBe(true);
+    for (const name of ["snap_benefit_amount", "na_regular_month_allotment", benefit]) {
+      expect(resultsStopBeforeBenefit(run({ [name]: 0 }), benefit)).toBe(false);
+      expect(resultsStopBeforeBenefit(run({}, name), benefit)).toBe(false);
+    }
+    expect(resultsStopBeforeBenefit(run({}), undefined)).toBe(false);
+  });
 });
 
 describe("root input readiness", () => {
@@ -164,5 +215,18 @@ describe("fetchInputMeta's default owners (#441)", () => {
     const program = { jurisdiction: "us", programId: "made-up" } as Parameters<typeof fetchInputMeta>[0];
     const { defaultEntities } = await fetchInputMeta(program);
     expect([...defaultEntities!]).toEqual([["rate", null], ["constructor", "Person"]]);
+  });
+
+  it("keeps a repeated name clear only when entity, type and default agree", async () => {
+    const program = { jurisdiction: "us", programId: "made-up" } as Parameters<typeof fetchInputMeta>[0];
+    const slot = { name: "in_city", dtype: "bool", default: false };
+    const entityOf = async (entities: unknown[]) => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: { entities } } })));
+      return (await fetchInputMeta(program)).defaultEntities!.get("in_city");
+    };
+    expect(await entityOf([{ entity: "Household", inputs: [slot, slot, slot] }])).toBe("Household");
+    expect(await entityOf([{ entity: "Household", inputs: [slot, { ...slot, default: true }, slot] }])).toBeNull();
+    expect(await entityOf([{ entity: "Household", inputs: [slot, { ...slot, dtype: "integer" }] }])).toBeNull();
+    expect(await entityOf([{ entity: "Household", inputs: [slot] }, { entity: "Person", inputs: [slot] }])).toBeNull();
   });
 });

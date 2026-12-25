@@ -1060,7 +1060,7 @@ export function percent(part: number, whole: number): number {
 
 /** What makes the one set of rules checkable: the dark box on Shared foundation 1/4. */
 export const FOUNDATION_TRAITS = [
-  "Every value is built to cite the provision it comes from",
+  "Every rule names its source",
   "Every change carries its effective date",
   "Every release is versioned, so you can see what changed",
 ] as const;
@@ -1097,14 +1097,14 @@ export const ONE_SET_OF_RULES = [
 /**
  * The encoding pipeline, a former Shared foundation slide (off the deck since the dry run, Oct 25; the journey covers it).
  * Copied from the InnovateUS deck (axiom-slides, public/decks/innovateus-2026-10,
- * slide 12; axiom.org/slides/innovateus-2026-10#12), wording unchanged. Each
+ * slide 12; axiom.org/slides/innovateus-2026-10#12), but for the citation line (#352). Each
  * step's small illustration lives with the slide; its text lives here.
  */
 export const ENCODING_PIPELINE = {
   heading: "The encoding pipeline",
   lead:
     "We take the law from its official sources, encode it rule by rule, and apply each rule only after its required checks pass. " +
-    "An AI judge flags issues for review. Every value keeps the citation it came from. " +
+    "An AI judge flags issues for review. Every rule names its source. " +
     "One artifact then serves every surface, from a chatbot to a government rules engine.",
   steps: [
     { name: "Intake", caption: "Hundreds of official sources", foot: "Goal: keep every version" },

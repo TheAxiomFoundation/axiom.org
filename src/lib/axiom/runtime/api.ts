@@ -314,9 +314,15 @@ export const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/
  * `{ uncertified: true }` instead of null. A 422 `missing_input`, an input
  * the request left out that has no default, surfaces as `missingInput`: its
  * name, or null when the message doesn't give one.
+ *
+ * Any other 422 (an output the package doesn't define, say) and a run the
+ * engine rejects (502 `runtime_error`) stay null, and `onRefused` is called,
+ * so a caller that can ask for less can do so. An engine timeout is a
+ * `runtime_error` too, and can't be told from a rejected run here.
  */
 export async function runCalculate(
-  request: unknown
+  request: unknown,
+  onRefused?: () => void
 ): Promise<CalculateResult | { uncertified: true } | { missingInput: string | null } | null> {
   if (!isRuntimeApiConfigured()) return null;
   const key = process.env.AXIOM_RUNTIME_API_KEY;
@@ -333,22 +339,25 @@ export async function runCalculate(
       cache: "no-store",
     });
     if (!response.ok) {
-      if (response.status === 422) {
+      if (response.status === 422 || response.status === 502) {
+        let code: string | undefined;
         try {
           const failure = (await response.json()) as {
             error?: { code?: string; message?: string };
           };
-          if (failure.error?.code === "uncertified_node") {
+          code = failure.error?.code;
+          if (response.status === 422 && code === "uncertified_node") {
             return { uncertified: true };
           }
-          if (failure.error?.code === "missing_input") {
+          if (response.status === 422 && code === "missing_input") {
             // The message opens with "Input" and the input's name.
-            const id = /^Input (\S+)/.exec(failure.error.message ?? "")?.[1];
+            const id = /^Input (\S+)/.exec(failure.error?.message ?? "")?.[1];
             return { missingInput: id ? inputNameOf(id) : null };
           }
         } catch {
-          // Unparseable 422 body — fall through to the generic null.
+          // Unparseable body — fall through to the generic null.
         }
+        if (response.status === 422 || code === "runtime_error") onRefused?.();
       }
       return null;
     }

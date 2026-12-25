@@ -64,6 +64,15 @@ export function pushStep(trail: Trail, next: TrailEntry): Trail {
   };
 }
 
+/** The id of a step that shows a file's list of tied rules, not a rule. */
+export const RULE_LIST = "";
+
+/** A rule picked from the list at `listHref`: the list is the step behind it. */
+export function pickStep(trail: Trail, listHref: string, picked: TrailEntry): Trail {
+  const list: TrailEntry = { id: RULE_LIST, view: "map", trail: [], url: listHref };
+  return pushStep({ ...arrive(trail, listHref).trail, current: list }, picked);
+}
+
 /** A correction to the current step (the graph settling, a refused
  *  view): same position, new location. */
 export function replaceStep(trail: Trail, next: TrailEntry): Trail {

@@ -30,6 +30,8 @@ body:has(.has-workspace) .nav-bar { display: none; }
   height: 70dvh; min-height: 560px; pointer-events: none;
 }
 .rule-workspace { max-width: 1440px; margin: auto; color: var(--color-ink); }
+/* The list of tied rules fills the canvas's place and scrolls inside it. */
+.rule-workspace.workspace-rule-choice { margin: 0 auto; min-height: 0; overflow: auto; }
 .rule-workspace button, .rule-workspace input { font: inherit; }
 .rule-workspace button { cursor: pointer; color: inherit; }
 .rule-workspace button:disabled { cursor: default; opacity: .5; }

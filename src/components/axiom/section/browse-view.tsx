@@ -1,3 +1,4 @@
+import { topLevelLabel } from "@/lib/axiom/top-level-label";
 import Link from "next/link";
 import { RefreshingUnavailable } from "@/components/unavailable/refreshing-unavailable";
 import type { BrowsePageData, EncodedEntry } from "@/lib/axiom/browse-page";
@@ -89,11 +90,18 @@ const DOC_TYPE_BLURBS: Readonly<Record<string, string>> = {
 };
 
 /** What one child of this level is, for count lines. */
-function childNoun(depth: number, sampleSegment: string | undefined): string {
+function childNoun(depth: number, sampleSegment: string | undefined, titles = false): string {
   if (sampleSegment?.startsWith("subpart")) return "subparts";
   if (depth === 1) return "collections";
-  if (depth === 2) return "titles";
+  if (depth === 2) return titles ? "titles" : "entries";
   return "sections";
+}
+
+/** Whether every row under a doc type is a Title, by its heading or number. */
+function listsTitles({ segments, nodes }: BrowsePageData): boolean {
+  const [jurisdiction, docType] = segments;
+  return nodes.every(({ label, segment }) =>
+    /^title\b/i.test(label) || topLevelLabel(jurisdiction, docType, segment) !== segment);
 }
 
 /** The numeral (or letter) that names a node in legal ordering:
@@ -242,18 +250,18 @@ function entryFallbackLabel(entry: EncodedEntry): string {
 
 /** A group the corpus has no heading for, named from its path. */
 function groupFallbackName(group: string): string {
-  const [, docType, ...rest] = group.split("/");
+  const [jurisdiction, docType, ...rest] = group.split("/");
   const slug = rest.at(-1);
   // An entry shallow enough to group under its doc type.
   if (!slug) return displayDocType(docType ?? "");
   if (slug === "composed") return "Composed pipelines";
-  // The finding list on this page names a bare-number volume "Title 26".
+  // The finding list on this page names a bare-number volume the same way.
   if (
     rest.length === 1 &&
     /^\d/.test(slug) &&
     (docType === "statute" || docType === "regulation")
   ) {
-    return `Title ${slug}`;
+    return topLevelLabel(jurisdiction!, docType, slug);
   }
   // Acronym-length segments read as initialisms (CMS, AAC), as the
   // browse loader names synthesized containers.
@@ -353,7 +361,7 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
   const baseHref = citationHref(data.segments);
   const depth = data.segments.length;
   const isRoot = depth === 1;
-  const noun = childNoun(depth, data.nodes[0]?.segment);
+  const noun = childNoun(depth, data.nodes[0]?.segment, depth === 2 && listsTitles(data));
   const encodedCount = data.nodes.filter((n) => n.hasRuleSpec).length;
   const sourceCredit = sourceCreditForJurisdiction(data.segments[0]);
 
@@ -375,7 +383,7 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
         {data.nodes.length > 0 && !data.hasMore && data.page === 0 && (
           <p className="mt-3 font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-muted)]">
             {data.nodes.length}{" "}
-            {data.nodes.length === 1 ? noun.replace(/s$/, "") : noun}
+            {data.nodes.length === 1 ? noun.replace(/ies$/, "y").replace(/s$/, "") : noun}
             {encodedCount > 0 && (
               <>
                 {" "}· <span className="text-[var(--color-accent)]">∀</span>{" "}
@@ -452,14 +460,15 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
             return data.nodes.map((node) => {
             const raw = displayLabel(node.label);
             // A label that just repeats the segment carries no
-            // information at the title level — name the volume.
+            // information at the title level — name the volume, where the
+            // law calls it a Title.
             const bareNumber = raw === node.segment && /^\d/.test(node.segment);
             let label =
               bareNumber &&
               depth === 2 &&
               (data.segments[1] === "statute" ||
                 data.segments[1] === "regulation")
-                ? `Title ${node.segment}`
+                ? topLevelLabel(data.segments[0]!, data.segments[1], node.segment)
                 : raw;
             const key = orderingKey(node.segment);
             const showKey = key !== null && label !== node.segment;

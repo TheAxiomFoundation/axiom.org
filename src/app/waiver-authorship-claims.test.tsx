@@ -222,7 +222,7 @@ describe('claim matcher', () => {
     "In September 2026, about 16,300 of our 34,810 US rules matched a signed manifest that names the encoder's apply step, and about 15,300 more (mostly the generated US tariff schedule) were signed in by manual attestation.",
     'When the encoder writes a module, the agent runs deterministic checks.',
     'The primary text every encoding points back to.',
-    'Every rule cites the provision of law it encodes, and modules carry companion tests.',
+    'Every rule has a source line, and modules carry companion tests.',
   ]
 
   it('reads a heading apart from the next paragraph', () => {
