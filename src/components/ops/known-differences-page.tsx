@@ -5,14 +5,14 @@ import styles from "./known-differences.module.css";
 import type { DifferenceExample, KnownDifference, KnownDifferences, LawPoint } from "@/lib/axiom/known-differences";
 import { bundleHref } from "@/lib/axiom/program-bundles";
 
-const day = (iso: string) =>
+export const day = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 /** "For 7 of them, an entry gives the correct result under the conditions stated." */
 const withEntry = (rows: KnownDifference[]) =>
   `For ${rows.filter((row) => row.hasEntry).length} of them, an entry gives the correct result under the conditions stated.`;
 
-function Amounts({ example }: { example: DifferenceExample }) {
+export function Amounts({ example }: { example: DifferenceExample }) {
   return (
     <span className={styles.amounts}>
       <span>
@@ -26,7 +26,7 @@ function Amounts({ example }: { example: DifferenceExample }) {
   );
 }
 
-function Law({ points }: { points: LawPoint[] }) {
+export function Law({ points }: { points: LawPoint[] }) {
   return points.map((point) => (
     <p key={point.text}>
       {point.text}

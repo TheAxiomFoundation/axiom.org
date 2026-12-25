@@ -180,8 +180,11 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
 - **Known differences from the law** (`src/data/known-differences/<bundle>.json`,
   one file per program, listed in `src/lib/axiom/known-differences.ts`): a
   reviewed list, not collected. `/ops/known-differences/<bundle id>` renders
-  it, and the bundle's page in the Program coverage tab links to it. Change an
-  amount, condition or citation only from a new review, and set `checkedOn`.
+  it, and the bundle's page in the Program coverage tab links to it. Known
+  differences of a program without its own list go in `other-programs.json`
+  (`/ops/known-differences/other-programs`); each row's `bundles` names the
+  bundle pages that link to it. Change an amount, condition or citation only
+  from a new review, and set `checkedOn`.
 - **Everything executable** (packages, graphs, calculate): the hosted
   axiom-api via `src/lib/axiom/runtime/api.ts`, server-side only.
 
