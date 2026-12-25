@@ -61,6 +61,7 @@ import {
   type CorpusModule,
 } from "./corpus-field";
 import corpusSubtreesJson from "./corpus-subtrees.json";
+import { PAUSED_FILES, pausedTargets } from "./runtime/paused-files";
 
 // JSON widens the census's `[number, number]` tuples to number[] —
 // the committed data is well-formed; narrow it once here.
@@ -437,6 +438,34 @@ describe("dust (all-standalone modules)", () => {
 });
 
 describe("door exclusions", () => {
+  it("offers no paused file, and none that takes one in", () => {
+    const paused = PAUSED_FILES[0]!.root;
+    const picked = computeFieldHighlights(
+      filterViewModules(
+        [
+          module({ target: paused, jurisdiction: "be", linkedRuleCount: 99 }),
+          module({ target: "be:statutes/total", jurisdiction: "be", linkedRuleCount: 98, imports: [paused] }),
+          module({ target: "be:statutes/other", jurisdiction: "be", linkedRuleCount: 37 }),
+        ],
+        "be",
+      ),
+    );
+    expect(picked.map((m) => m.target)).toEqual(["be:statutes/other"]);
+    const inCatalog = pausedTargets(corpusSubtrees.modules);
+    expect(PINNED_HIGHLIGHT_TARGETS.filter((target) => inCatalog.has(target))).toEqual([]);
+  });
+
+  it("marks a paused file of the view, also when the file between them is left out", () => {
+    const view = filterViewModules(corpusSubtrees.modules, "be");
+    const marked = view.filter((m) => m.paused).map((m) => m.target);
+    // It takes a listed file in through a file of one rule, which no view shows.
+    expect(view.map((m) => m.target)).not.toContain("be-bru:statutes/family_benefits/selected_amount");
+    expect(marked).toContain("be-bru:statutes/family_benefits/eligibility");
+    const paused = pausedTargets(corpusSubtrees.modules);
+    expect(marked).toEqual(view.map((m) => m.target).filter((target) => paused.has(target)));
+    expect(filterViewModules(corpusSubtrees.modules).some((m) => m.paused)).toBe(false);
+  });
+
   it("never offers the known non-compiling roots as doors", () => {
     const modules = [
       ...[...NON_COMPILING_ROOTS].map((target) =>

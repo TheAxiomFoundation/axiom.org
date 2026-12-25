@@ -8,6 +8,8 @@
  * deterministic — same census in, same field out.
  */
 
+import { pausedTargets } from "./runtime/paused-files";
+
 /** The TRUE intra-module structure, precomputed by the census:
  *  `n` rules, dep edges by rule index, and a layered layout in 0..1
  *  coords (roots at the top). */
@@ -37,6 +39,9 @@ export interface CorpusModule {
    *  their counts are defaults, not knowledge — they get no
    *  source-backed outline. */
   presumed?: boolean;
+  /** Runs of the file are paused, because it is listed in
+   *  runtime/paused-files or takes a listed file in. */
+  paused?: true;
 }
 
 export interface CorpusSubtreesFile {
@@ -117,12 +122,18 @@ export function filterViewModules(
   modules: CorpusModule[],
   country = "us",
 ): CorpusModule[] {
-  return modules.filter(
-    (module) =>
-      isCountryJurisdiction(module.jurisdiction, country) &&
-      module.ruleCount >= MIN_VIEW_RULE_COUNT &&
-      !isCompositionTarget(module.target),
-  );
+  // Marked on the whole list: the filter drops files that link others.
+  const paused = pausedTargets(modules);
+  return modules
+    .filter(
+      (module) =>
+        isCountryJurisdiction(module.jurisdiction, country) &&
+        module.ruleCount >= MIN_VIEW_RULE_COUNT &&
+        !isCompositionTarget(module.target),
+    )
+    .map((module) =>
+      paused.has(module.target) ? { ...module, paused: true as const } : module,
+    );
 }
 
 /** Draw order inside a cluster: statutes core, regulations around
@@ -215,11 +226,9 @@ export const DOORLESS_JURISDICTIONS: ReadonlySet<string> = new Set(["be-dg"]);
 export const PINNED_HIGHLIGHT_TARGETS: readonly string[] = [
   "us:statutes/26/32",
   // Belgium's flagship doors: verified composing statute modules
-  // (company-car benefit, the special social-security contribution,
-  // and the elderly income-guarantee payable amount).
+  // (company-car benefit and the special social-security contribution).
   "be:statutes/income_tax/benefits/company_car",
   "be:statutes/social_security/special_contribution",
-  "be:statutes/income_guarantee_for_elderly/payable_amount",
 ];
 
 export function computeFieldHighlights(
@@ -244,6 +253,8 @@ export function computeFieldHighlights(
   const picked: CorpusModule[] = [];
   let sizePicked = 0;
   for (const module of ranked) {
+    // A door opens a file that runs, and a paused one doesn't.
+    if (module.paused) continue;
     // Pinned doors ride along at their ranked position, outside the
     // count and the per-jurisdiction cap — never evicting a
     // size-based pick. Dust and non-compiling roots stay banned even
