@@ -11,7 +11,11 @@ describe("differences of programs without a list of their own", () => {
       expect(row.law.length).toBeGreaterThan(0);
       expect(row.examples.length).toBeGreaterThan(0);
       for (const example of row.examples) expect(example.program).not.toBe(example.correct);
-      for (const id of row.bundles) expect(knownDifferences(id)).toBeNull();
+      for (const id of row.bundles) {
+        expect(knownDifferences(id)).toBeNull();
+        // The names of the program pages, not of the program files.
+        expect(id).toMatch(/^us(-[a-z]{2})?\/(snap|medicaid|chip|tanf|ssi|ccdf|liheap|wic|ui|medicare|income_tax|eitc|ctc)$/);
+      }
     }
   });
 
@@ -22,13 +26,16 @@ describe("differences of programs without a list of their own", () => {
     expect(knownDifferencesHref("us-tx/snap")).toBeNull();
   });
 
-  it("splits the rules by use: a program's result uses a rule, or none does", () => {
+  it("splits the rules by effect on a program's result, and counts the runs", () => {
     const { container } = render(<OpsOtherDifferencesPage />);
     const rows = (id: string) => container.querySelectorAll(`section[aria-labelledby="${id}"] tbody tr`).length;
     const read = otherDifferences.rules.filter((rule) => rule.read);
     expect(rows("rules-read")).toBe(read.length);
     expect(rows("rules-unread")).toBe(otherDifferences.rules.length - read.length);
-    // Only a rule that a program's result uses sends a program page here.
+    const runs = otherDifferences.rules.filter((rule) => rule.run).length;
+    expect(container).toHaveTextContent(`${runs} of the ${otherDifferences.rules.length} rule results come from a run`);
+    expect(screen.getAllByText("Result from a run")).toHaveLength(runs);
+    // Only a rule whose error changes a program's result sends a program page here.
     for (const rule of otherDifferences.rules) if (!rule.read) expect(rule.bundles).toEqual([]);
     expect(knownDifferencesHref("us-ks/tanf")).toMatch(/other-programs#row-\d+$/);
   });

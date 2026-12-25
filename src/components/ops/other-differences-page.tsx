@@ -28,6 +28,7 @@ function RulesTable({ id, title, note, rules }: { id: string; title: string; not
                 <span className={styles.index}>{row.n}</span>
                 {row.program}
                 <span className={styles.cite}>{row.rule}</span>
+                {row.run && <span className={styles.cite}>Result from a run</span>}
               </th>
               <td data-label="What the rule does">{row.does}</td>
               <td data-label="What the law says">
@@ -113,15 +114,20 @@ export function OtherDifferencesPage({ rows, rules, rulesCheckedOn }: typeof oth
           </table>
         </section>
 
+        <p className={styles.reading}>
+          At least two AI readers compared each rule below with its source text. {rules.filter((rule) => rule.run).length} of
+          the {rules.length} rule results come from a run; the others come from reading the rule. A close case is one where a
+          careful reader could decide that the rule is right.
+        </p>
         <RulesTable
           id="rules-read"
-          title="Rules that give a wrong result, used by a program"
+          title="Rules with a likely wrong result in one case, used by a program"
           note={`Checked ${day(rulesCheckedOn)}. In the case of an example, do not rely on the program’s result. Each rule needs a new encoding. No fix date yet.`}
           rules={rules.filter((rule) => rule.read)}
         />
         <RulesTable
           id="rules-unread"
-          title="Rules that give a wrong result, used by no program result"
+          title="Rules with a likely wrong result in one case, which changes no program’s result"
           note={`Checked ${day(rulesCheckedOn)}. In the case of an example, do not rely on the rule’s result. Each rule needs a new encoding. No fix date yet.`}
           rules={rules.filter((rule) => !rule.read)}
         />
