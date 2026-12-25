@@ -430,7 +430,14 @@ async function browseLevel(
     // Same namespace guard for strays that would synthesize the
     // recovery container without a release-scope marker in the path.
     if (segments.length === 2 && nextSegment === "recovery") continue;
-    if (nextSegment === node.segment) {
+    // A loose row deep in a Title can end in the Title's own number (7 CFR
+    // 273.7 at us/regulation/7/273/7). It stands for the Title, not as it.
+    const looseInTitle =
+      segments.length === 2 &&
+      (segments[1] === "statute" || segments[1] === "regulation") &&
+      /^\d+$/.test(nextSegment) &&
+      path !== `${expectedPrefix}/${nextSegment}`;
+    if (nextSegment === node.segment && !looseInTitle) {
       // Correctly positioned (including deeper flattened rows).
       kept.push(node);
     } else if (nextSegment) {

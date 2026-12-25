@@ -97,6 +97,8 @@ export interface RunPayload {
     variable: string;
     value: unknown;
     instances?: Array<{ entity_id: string; value: unknown }>;
+    /** What the value comes from: the API lists the rule's own full id. */
+    sources?: string[];
   }>;
   provenance?: Pick<CalculateProvenance, "certificates"> | null;
   /** Unanswered inputs that took a default, where the runtime lists them. */
@@ -140,43 +142,6 @@ export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayl
       },
     }),
   };
-}
-
-/**
- * The values a run lit, by legal id and by bare name. A per-instance rule
- * (two people, two payments) shows one member's exact value, or every
- * member's joined ("1000 · 400", "✓ · ✗"); its null scalar output never
- * overwrites that, since null only means "no single value". Scalar outputs
- * fill in everything else.
- */
-export function runValueMaps(run: Pick<RunPayload, "outputs" | "trace">): {
-  valueByFragment: Map<string, unknown>;
-  valueByLegalId: Map<string, unknown>;
-} {
-  const valueByFragment = new Map<string, unknown>();
-  const valueByLegalId = new Map<string, unknown>();
-  const record = (variable: string, value: unknown) => {
-    if (variable.includes("#")) valueByLegalId.set(variable, value);
-    else valueByFragment.set(variable, value);
-  };
-  for (const entry of run.trace) {
-    const instanceValues = (entry.instances ?? []).map((item) => item.value);
-    const value =
-      entry.value ??
-      (instanceValues.length === 1
-        ? instanceValues[0]
-        : instanceValues.length > 1
-          ? instanceValues
-              .map((item) => (typeof item === "boolean" ? (item ? "✓" : "✗") : String(item ?? "—")))
-              .join(" · ")
-          : entry.value);
-    record(entry.variable, value);
-  }
-  for (const [name, value] of Object.entries(run.outputs)) {
-    if (value === null && (valueByLegalId.get(name) ?? valueByFragment.get(name)) !== undefined) continue;
-    record(name, value);
-  }
-  return { valueByFragment, valueByLegalId };
 }
 
 /** Refusals that describe the household as entered (members, roles), not

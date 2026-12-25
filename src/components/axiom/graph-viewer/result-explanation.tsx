@@ -11,7 +11,7 @@ import type { RunPayload } from "./run-request";
 
 export type ExplanationRun = Pick<RunPayload, "provenance"> & {
   outputs: Record<string, unknown>;
-  trace: Array<{ variable: string; value: unknown; instances?: Array<{ entity_id: string; value: unknown }>; dependencies?: Array<{ variable: string; entity_id: string; value: unknown }> }>;
+  trace: Array<{ variable: string; value: unknown; sources?: string[]; instances?: Array<{ entity_id: string; value: unknown }>; dependencies?: Array<{ variable: string; entity_id: string; value: unknown }> }>;
   submittedFacts?: Record<string, unknown>;
   /** Per-request answers copied when the run was submitted, by kind and key. */
   submittedInstances?: InstanceAnswers;
@@ -22,32 +22,59 @@ export function hasReportableValue(value: unknown): boolean {
   return value != null && (typeof value !== "object" || Object.values(value).some(hasReportableValue));
 }
 
-export function recordedEvidence(graph: ProgramGraph, run: ExplanationRun, id: string): { value: unknown; origin: string } | undefined {
+export type RecordedEvidence = { value: unknown; origin: string; /** A second, different answer the run recorded for the same node. */ other?: unknown };
+
+const sameAnswer = (a: unknown, b: unknown): boolean => {
+  if (JSON.stringify(a) === JSON.stringify(b)) return true;
+  // One answer for every instance is the same answer.
+  if (a !== null && typeof a === "object") return typeof b !== "object" && Object.values(a).every((item) => item === null || sameAnswer(item, b));
+  const number = (value: unknown) => typeof value === "number" || typeof value === "string" && value.trim() ? Number(value) : Number.NaN;
+  return number(a) === number(b);
+};
+
+/** The one place that decides which recorded answer is a node's own. In
+ * order: the output returned for it, its trace, the input submitted for it.
+ * Runs name records bare, so another file's rule of the same name can hold
+ * them. */
+export function recordedEvidence(graph: ProgramGraph, run: ExplanationRun, id: string): RecordedEvidence | undefined {
   const fragment = id.split("#").at(-1)!;
-  const visibleIds = [...graph.rules, ...graph.inputs, ...graph.relations].map((item) => item.legalId);
-  const matchingIds = [...visibleIds, ...(graph.hiddenRuleIds ?? [])].filter((legalId) => legalId.split("#").at(-1) === fragment);
-  const unique = matchingIds.length === 1 && matchingIds[0] === id;
-  const certificates = run.provenance?.certificates?.filter((item) => item.variable === fragment) ?? [];
-  const matchesProvenance = certificates.every((item) => item.legal_id === id);
-  // Certificates identify returned outputs. A bare trace still needs a
-  // unique graph name, and a certificate for a different rule rules it out.
-  const bareTraceAllowed = unique && matchesProvenance;
-  const bareOutputAllowed = matchesProvenance && (unique || certificates.length > 0);
-  const trace = run.trace.find((item) => item.variable === id) ??
-    (bareTraceAllowed ? run.trace.find((item) => item.variable === fragment) : undefined);
-  const key = Object.hasOwn(run.outputs, id) ? id : bareOutputAllowed && Object.hasOwn(run.outputs, fragment) ? fragment : undefined;
-  if (trace?.instances?.length) {
+  const outputOf = (name: string) => Object.hasOwn(run.outputs, name) ? [{ value: run.outputs[name] as unknown, origin: "Returned result" }] : [];
+  const traceOf = (name: string) => run.trace.filter((item) => item.variable === name).slice(0, 1).map((trace) => {
+    if (!trace.instances?.length) return { value: trace.value, origin: "Recorded by engine" };
     const instanceIds = Object.entries(run.submittedPersonIds ?? {});
-    const values = trace.instances.map(({ entity_id, value }) => [
+    return { value: Object.fromEntries(trace.instances.map(({ entity_id, value }) => [
       instanceIds.find(([, engineId]) => engineId === entity_id)?.[0] ?? entity_id,
       value,
-    ]);
-    return { value: Object.fromEntries(values), origin: "Recorded by engine" };
+    ])) as unknown, origin: "Recorded by engine" };
+  });
+  const bareOutput = outputOf(fragment);
+  const bareTrace = traceOf(fragment);
+  let bareOutputAllowed = false;
+  let bareTraceAllowed = false;
+  if (bareOutput.length + bareTrace.length > 0) {
+    const visibleIds = [...graph.rules, ...graph.inputs, ...graph.relations].map((item) => item.legalId);
+    const matchingIds = [...visibleIds, ...(graph.hiddenRuleIds ?? [])].filter((legalId) => legalId.split("#").at(-1) === fragment);
+    const unique = matchingIds.length === 1 && matchingIds[0] === id;
+    const certificates = run.provenance?.certificates?.filter((item) => item.variable === fragment) ?? [];
+    const matchesProvenance = certificates.every((item) => item.legal_id === id);
+    // Certificates identify returned outputs. A bare trace needs a unique
+    // graph name or this id as its one source, which then identifies the
+    // output too. A certificate or source for a namesake rules it out.
+    const sources = run.trace.find((item) => item.variable === fragment)?.sources ?? [];
+    const source = sources.length === 1 ? sources[0] : undefined;
+    const foreign = source !== undefined && source !== id && source.split("#")[1] === fragment;
+    bareTraceAllowed = matchesProvenance && !foreign && (unique || source === id);
+    bareOutputAllowed = bareTraceAllowed || (matchesProvenance && certificates.length > 0);
   }
-  if (key && (run.outputs[key] != null || !hasReportableValue(trace?.value))) {
-    return { value: run.outputs[key], origin: "Returned result" };
+  const records = [...outputOf(id), ...(bareOutputAllowed ? bareOutput : []), ...traceOf(id), ...(bareTraceAllowed ? bareTrace : [])];
+  const reported = records.filter((record) => hasReportableValue(record.value));
+  const [answer] = reported;
+  if (answer) {
+    const other = reported.find((record) => !sameAnswer(record.value, answer.value));
+    // The same answer, person by person, also says whose it is.
+    return other ? { ...answer, other: other.value } : reported.find((record) => typeof record.value === "object") ?? answer;
   }
-  if (trace) return { value: trace.value, origin: "Recorded by engine" };
+  if (records[0]) return records[0];
   const input = graph.inputs.find((item) => item.legalId === id);
   const inputName = input?.name.replace(/^input\./, "");
   if (inputName && input?.entity && Object.hasOwn(run.submittedInstances ?? {}, input.entity)) {
@@ -60,6 +87,26 @@ export function recordedEvidence(graph: ProgramGraph, run: ExplanationRun, id: s
   }
   if (inputName && Object.hasOwn(run.submittedFacts ?? {}, inputName)) return { value: run.submittedFacts![inputName], origin: "Submitted input" };
   return undefined;
+}
+
+/** Evidence as a canvas card shows it: every instance's value, and both
+ * answers when the run recorded two. */
+export function cardValue({ value, other }: RecordedEvidence): unknown {
+  const mark = (item: unknown) => typeof item === "boolean" ? (item ? "✓" : "✗") : String(item ?? "—");
+  const shown = (item: unknown) => {
+    if (item === null || typeof item !== "object") return item;
+    const instances = Object.values(item);
+    return instances.length === 1 ? instances[0] : instances.map(mark).join(" · ");
+  };
+  return other === undefined ? shown(value) : `${mark(shown(value))} / ${mark(shown(other))}`;
+}
+
+/** Says that a run recorded two different answers for one rule, and both. */
+export function EvidenceConflict({ graph, run, id }: { graph: ProgramGraph; run: ExplanationRun; id: string }) {
+  const evidence = recordedEvidence(graph, run, id);
+  if (evidence?.other === undefined) return null;
+  const name = graph.rules.find((rule) => rule.legalId === id)?.name ?? id;
+  return <p className="workspace-result-fallback" role="note">This run recorded two different answers for <strong>{humanizeRuleName(name)}</strong>: {format(evidence.value)} and {format(evidence.other)}.</p>;
 }
 
 /** Only literal parameter declarations are values; do not evaluate expressions or
@@ -282,6 +329,7 @@ export function ResultExplanation({ graph, run, rootId, stale, onRead, onGraph, 
     {stale && <p role="status">Inputs have changed. This explanation uses the previous run.</p>}
     {entityGroups.size > 0 && <div className="result-entity-context" aria-label="Result entity">{[...entityGroups].map(([type, ids]) => <label key={type}><span>{humanizeRuleName(type)}</span><select aria-label={`Selected ${humanizeRuleName(type)}`} value={chosenEntity(type)} onChange={event => setSelectedEntities(current => ({...current, [type]:event.target.value}))}>{[...ids].map(key => <option key={key} value={key}>{humanizeRuleName(key.replace(/[:_]/g, " "))}</option>)}</select></label>)}</div>}
     <h3 className="result-summary"><span>{label}</span><strong>{format(displayValue(id))}</strong></h3>
+    <EvidenceConflict graph={graph} run={run} id={id} />
     {(blockers.length > 0 || !evidence || evidence.value === 0 || evidence.value === false) && <div className="result-reason"><h4>{blockers.length ? "Failed required checks" : "Recorded result"}</h4>
       <p className="result-reason-description">{blockers.length ? "Recorded values checked against the displayed formula; not a complete causal trace." : resultReason(graph, run, id)}</p>
     </div>}

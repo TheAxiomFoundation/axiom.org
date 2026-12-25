@@ -157,6 +157,29 @@ describe("runtime api client", () => {
     expect(await runCalculate({})).toBeNull();
   });
 
+  it.each([
+    [422, "unknown_variable", 1, null],
+    [422, "uncertified_node", 0, { uncertified: true }],
+    [422, "missing_input", 0, { missingInput: null }],
+    [429, "rate_limited", 0, null],
+    [502, "runtime_error", 1, null],
+    [502, "uncertified_node", 0, null],
+    [502, "missing_input", 0, null],
+    [502, undefined, 0, null],
+    [503, "runtime_error", 0, null],
+  ])("reports a %i %s as a nameless refusal %i times", async (status, code, times, answer) => {
+    vi.stubEnv("AXIOM_RUNTIME_API_KEY", "k");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: { code } }), { status })
+      )
+    );
+    const onRefused = vi.fn();
+    expect(await runCalculate({}, onRefused)).toEqual(answer);
+    expect(onRefused).toHaveBeenCalledTimes(times);
+  });
+
   it("passes calculate provenance through on success", async () => {
     vi.stubEnv("AXIOM_RUNTIME_API_KEY", "test-key");
     const provenance = {

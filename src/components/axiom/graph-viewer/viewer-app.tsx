@@ -7,9 +7,10 @@ import { ConventionNote, RelationRoles } from "./relation-roles";
 import { RelationTuples } from "./relation-tuples";
 import { flattenRoles, instanceKindsOf, kindStem, MAX_KIND_INSTANCES, reconcileRoles, rolesForRun, type InstanceAnswers, type RelationDecl, type RoleMembership } from "@/lib/axiom/runtime/relation-roles";
 import { isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule } from "@/lib/axiom/runtime/run-period";
-import { ResultExplanation, hasReportableValue, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
+import { ResultExplanation, hasReportableValue, cardValue, EvidenceConflict, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
+import { RuleChoice } from "./rule-choice";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   InputEditContext,
@@ -57,11 +58,15 @@ import {
 import { LoadFailureNotice } from "./load-failure";
 import type { Country, DashboardSpec, LegalId, ParameterRule, ProgramGraph, ProgramRef, ProgramSummary, RuleNode, TraceNode } from "./types";
 import {
+  addressedNode,
   composeRootOutput,
   filterStandaloneRules,
   focusedComposeRule,
+  leadRuleFor,
+  tiedRootOutputs,
 } from "./compose-filter";
-import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, runValueMaps, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, type RunPayload } from "./run-request";
+import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
+import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, type RunPayload } from "./run-request";
 import { trackAxiomEvent } from "@/lib/analytics";
 import {
   DEFAULT_LAUNCHER_MODE,
@@ -204,6 +209,8 @@ export function GraphViewerApp({
     if (!runPeriodTextIncomplete) setRunError((current) => (current === RUN_PERIOD_INCOMPLETE ? null : current));
   }, [runPeriodTextIncomplete]);
   const [inspected, setInspected] = useState<IrgNodeData | null>(null);
+  // The run the open card was picked on: the value it carries is that run's.
+  const [inspectedRun, setInspectedRun] = useState<unknown>(null);
   // The inspector shares the exec panel's scroll with the results
   // section — bring it into view when a node is picked, or its card
   // opens below the fold.
@@ -310,6 +317,11 @@ export function GraphViewerApp({
       },
     });
   };
+  const inspectNode = (id: string) => {
+    if (walkRuleById.has(id)) inspectRule(id);
+    else if (walkInputById.has(id)) inspectInput(id);
+    else setInspected({ kind: "ruleRef", label: graph?.relations.find((item) => item.legalId === id)?.name ?? id, legalId: id, canExpand: false, isParameter: false, isOutput: false, verdictCls: "", value: "", isExpanded: false, showValues: false, meta: { kindLine: "Relation", legalId: id } });
+  };
   const closeLens = () => {
     setLensTrail([]);
     if (savedSelection.current) {
@@ -328,6 +340,7 @@ export function GraphViewerApp({
   const focusNode = (data: IrgNodeData) => {
     // The workspace records the step (URL + history) as the selection lands.
     setInspected(data);
+    setInspectedRun(runResult);
     trackNodeOpened(data.kind);
     // The graph coordinates selection layout and camera as one transition.
   };
@@ -568,24 +581,6 @@ export function GraphViewerApp({
         : null,
     [graph],
   );
-  // Relations the summit's dependency closure reads: compose links a
-  // relation reference as a rule dependency on its declaring node.
-  const summitRelations = useMemo(() => {
-    const found = new Set<string>();
-    if (!summitOutput) return found;
-    const seen = new Set<string>();
-    const stack = [summitOutput];
-    while (stack.length > 0) {
-      const current = stack.pop()!;
-      if (seen.has(current)) continue;
-      seen.add(current);
-      const rule = walkRuleById.get(current);
-      if (!rule) continue;
-      if (rule.kind === "relation") found.add(current);
-      stack.push(...rule.ruleDeps, ...(rule.relationDeps ?? []));
-    }
-    return found;
-  }, [summitOutput, walkRuleById]);
   const consumersOf = (legalId: string) =>
     (graph?.rules ?? []).filter(
       (rule) =>
@@ -597,11 +592,52 @@ export function GraphViewerApp({
     inspected && "legalId" in inspected && inspected.legalId
       ? inspected.legalId
       : null;
+  // ?compose=us:regulations/47-cfr/54/403[#rule] renders a graph composed
+  // on demand from the encodings mirror — for law that is encoded but not
+  // yet inside any compiled program package. Choosing a program or
+  // country exits compose mode back to the package registry.
+  const [composeFocus, setComposeFocus] = useState<string | null>(() =>
+    initialParam("compose"),
+  );
+  // The workspace URL also records automatic selections. Keep the explicit
+  // choices on the history entry so going back can distinguish the two.
+  const [entrySelections, setEntrySelections] = useState(linkEntrySelections);
+  // Among tied rules the summit is only the first one listed, so a tied
+  // file has no default rule: the rule on screen is the last one opened,
+  // its card open or closed. An input's or a parameter's card doesn't
+  // replace it. Every other view rests on its summit.
+  const tiedIds = useMemo(() => composeFocus && graph ? tiedRootOutputs(graph) : [], [composeFocus, graph]);
+  const rulesTie = tiedIds.length > 1;
+  const [lastRuleId, setLastRuleId] = useState<LegalId | null>(null);
+  if (inspectedLegalId && inspectedLegalId !== lastRuleId &&
+    (walkRuleById.get(inspectedLegalId)?.kind === "derived" || tiedIds.includes(inspectedLegalId))) setLastRuleId(inspectedLegalId);
+  const onScreenId = inspectedLegalId ?? (rulesTie ? lastRuleId : null);
+  // The rule results, relationships and the camera lead with. A tied file
+  // has none until the reader opens something.
+  const leadRuleId = rulesTie ? lastRuleId : summitOutput;
+  // Relations the lead rule's dependency closure reads: compose links a
+  // relation reference as a rule dependency on its declaring node.
+  const leadRelations = useMemo(() => {
+    const found = new Set<string>();
+    if (!leadRuleId) return found;
+    const seen = new Set<string>();
+    const stack = [leadRuleId];
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      if (seen.has(current)) continue;
+      seen.add(current);
+      const rule = walkRuleById.get(current);
+      if (!rule) continue;
+      if (rule.kind === "relation") found.add(current);
+      stack.push(...rule.ruleDeps, ...(rule.relationDeps ?? []));
+    }
+    return found;
+  }, [leadRuleId, walkRuleById]);
   // The rule the workspace shows: its heading, and the rule the Run form
   // and the Run view's result lead with.
   const workspaceSelectedId =
     graph && graph.rules.length > 0
-      ? inspectedLegalId || summitOutput || graph.terminalOutputs[0] || graph.rules[0]!.legalId
+      ? onScreenId || summitOutput || graph.terminalOutputs[0] || graph.rules[0]!.legalId
       : null;
   const inspectedConsumers = useMemo(
     () => (inspectedLegalId ? consumersOf(inspectedLegalId) : []),
@@ -677,26 +713,33 @@ export function GraphViewerApp({
       .filter((rule) => rule.inputDeps.includes(intentInput.legalId))
       .slice(0, 8);
   }, [intentInput, graph]);
-  // ?compose=us:regulations/47-cfr/54/403[#rule] renders a graph composed
-  // on demand from the encodings mirror — for law that is encoded but not
-  // yet inside any compiled program package. Choosing a program or
-  // country exits compose mode back to the package registry.
   const [graphControlsSlot, setGraphControlsSlot] = useState<HTMLElement | null>(
     null,
-  );
-  const [composeFocus, setComposeFocus] = useState<string | null>(() =>
-    initialParam("compose"),
   );
   const inputMeta = useMemo(() => catalogInputSlots?.focus === composeFocus
     ? withRunCatalog(baseInputMeta, catalogInputSlots.slots)
     : baseInputMeta, [baseInputMeta, catalogInputSlots, composeFocus]);
   // Compose can open on an own output when the graph lists no terminals.
-  const defaultComposeRule = useMemo(() => composeFocus && graph
+  const defaultComposeRule = useMemo(() => composeFocus && graph && !rulesTie
     ? summitOutput ?? composeRootOutput(graph)
-    : null, [composeFocus, graph, summitOutput]);
+    : null, [composeFocus, graph, summitOutput, rulesTie]);
   const composedGraphRef = useRef<ProgramGraph | null>(null);
   const openComposedGraph = useCallback((composed: ProgramGraph, focus: LegalId, selections: LegalId[]) => {
     const { graph: filteredGraph } = filterStandaloneRules(composed, focus, ...selections);
+    shownGraph.current = `compose:${focus}`;
+    setGraph(filteredGraph);
+    const rulesTie = tiedRootOutputs(filteredGraph).length > 1;
+    const named = rulesTie ? addressedNode(filteredGraph, [initialParam("selection"), ...selections, focus]) : null;
+    if (rulesTie && !named) {
+      // The reader picks first (RuleChoice): nothing opens, and Back from
+      // a pick leaves none of its view behind.
+      setLastRuleId(null);
+      setLensTrail([]);
+      setInspected(null);
+      setSelectedOutputs([]);
+      setWorkspaceView("map");
+      return;
+    }
     const rulesById = new Map(filteredGraph.rules.map((rule) => [rule.legalId, rule]));
     // Prefer outputs with a real computation to draw; fall back to
     // everything the focus file declares (a parameter-only section
@@ -711,19 +754,16 @@ export function GraphViewerApp({
     const root = composeRootOutput(filteredGraph);
     const picked = (derived.length > 0 ? derived : own).slice(0, 24);
     const ordered = root ? [root, ...picked.filter((id) => id !== root)] : picked;
-    const focused = focusedComposeRule(filteredGraph, pendingFocusRef.current);
+    // The canvas starts at the lead rule; the card opens on the named node.
+    const focused = named ? leadRuleFor(filteredGraph, named) : focusedComposeRule(filteredGraph, pendingFocusRef.current);
+    setLastRuleId(focused);
     if (focused) {
       pendingFocusRef.current = null;
-      openingRuleRef.current = focused;
+      openingRuleRef.current = named ?? focused;
     }
     graphJustLoaded.current = true;
-    shownGraph.current = `compose:${focus}`;
-    setGraph(filteredGraph);
     setSelectedOutputs(focused ? [focused, ...ordered.filter((id) => id !== focused)] : ordered);
   }, []);
-  // The workspace URL also records automatic selections. Keep the explicit
-  // choices on the history entry so going back can distinguish the two.
-  const [entrySelections, setEntrySelections] = useState(linkEntrySelections);
   const entrySelectionsRef = useRef(entrySelections);
   entrySelectionsRef.current = entrySelections;
   useEffect(() => {
@@ -743,23 +783,49 @@ export function GraphViewerApp({
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, [composeFocus, entrySelections, openComposedGraph]);
+  const ruleChoices = useMemo(
+    () => (composeFocus && graph && rulesTie && !addressedNode(graph, [...entrySelections, composeFocus]) ? tiedIds : []),
+    [composeFocus, graph, entrySelections, rulesTie, tiedIds],
+  );
+  const focusPicked = useRef(false);
+  // A pick is a history entry of its own, written as a link naming the
+  // rule: Back returns to the list, and the address opens the rule.
+  const chooseRule = (id: LegalId) => {
+    if (!composeFocus || !composedGraphRef.current) return;
+    const url = new URL(window.location.href);
+    const requested = url.searchParams.get("view");
+    const view = requested === "read" || requested === "structure" || requested === "run" ? requested : "map";
+    url.searchParams.set("selection", id);
+    const trailKey = fileLegalIdOf(composeFocus);
+    saveTrail(trailKey, pickStep(loadTrail(trailKey), window.location.href, { id, view, trail: [], url: url.toString() }));
+    focusPicked.current = true;
+    window.history.pushState({ ...window.history.state, axiomEntrySelections: [id] }, "", url.toString());
+    setEntrySelections([id]);
+    openComposedGraph(composedGraphRef.current, composeFocus, [id]);
+  };
   const chosenRuleId =
-    composeFocus && inspectedLegalId && (
-      inspectedLegalId !== defaultComposeRule ||
-      inspectedLegalId === composeFocus ||
-      entrySelections.includes(inspectedLegalId)
+    composeFocus && onScreenId && (
+      onScreenId !== defaultComposeRule ||
+      onScreenId === composeFocus ||
+      entrySelections.includes(onScreenId)
     )
-      ? inspectedLegalId
+      ? onScreenId
       : null;
-  // Run can narrow to the inputs connected to a chosen derived rule in a
-  // composed view. Program views and automatic selections keep the full form.
+  // The computed rule Run answers: the lead of a tied file, else the chosen
+  // one. Program views and automatic selections have none.
+  const askedRule = walkRuleById.get((rulesTie ? leadRuleId : chosenRuleId) ?? "");
+  const askedRuleId = askedRule?.kind === "derived" ? askedRule.legalId : null;
+  // The rule a run has to answer for. A file link that chooses none opens
+  // on the leading rule, which counts, though its Run form stays whole.
+  const answerRuleId = askedRuleId ?? (walkRuleById.get(defaultComposeRule ?? "")?.kind === "derived" ? defaultComposeRule : null);
+  // Run can narrow to the inputs connected to the asked rule.
   const inputFocus = useMemo<InputFocus | null>(() => {
-    if (!graph || !chosenRuleId) return null;
-    const names = inputsFeeding(graph, chosenRuleId);
-    const rule = walkRuleById.get(chosenRuleId);
+    if (!graph || !askedRuleId) return null;
+    const names = inputsFeeding(graph, askedRuleId);
+    const rule = walkRuleById.get(askedRuleId);
     if (!names || !rule) return null;
-    return { id: chosenRuleId, label: humanizeRuleName(rule.name), names };
-  }, [graph, chosenRuleId, walkRuleById]);
+    return { id: askedRuleId, label: humanizeRuleName(rule.name), names };
+  }, [graph, askedRuleId, walkRuleById]);
   const [composedFiles, setComposedFiles] = useState<LegalId[]>([]);
   const [composedTruncated, setComposedTruncated] = useState(false);
   // A successful input catalog enables Run. A refusal leaves the graph
@@ -1310,8 +1376,8 @@ export function GraphViewerApp({
     setScenario((current) =>
       Object.fromEntries(
         allScenarioFields
-          .map((field) => [field.name, current[field.name]] as const)
-          .filter(([, value]) => value !== undefined),
+          .filter((field) => Object.hasOwn(current, field.name))
+          .map((field) => [field.name, current[field.name]!]),
       ),
     );
   }, [allScenarioFields]);
@@ -1375,6 +1441,8 @@ export function GraphViewerApp({
       const traceRoots = (graph ? traceRootIds(graph) : []).filter((id) =>
         walkRuleById.has(id),
       );
+      // The rule the reader asks about first, so the cap never drops it.
+      if (answerRuleId) walk(answerRuleId);
       for (const id of traceRoots) walk(id);
       // Compose mode speaks the run-by-root shape (`{ root, facts }`);
       // package programs keep their coordinates. Same envelope back.
@@ -1561,7 +1629,7 @@ export function GraphViewerApp({
         return entity == null || /household|unit/i.test(entity);
       };
       const ordered = [...reachable].sort(
-        (a, b) => Number(isUnitScoped(b)) - Number(isUnitScoped(a)),
+        (a, b) => Number(b === answerRuleId) - Number(a === answerRuleId) || Number(isUnitScoped(b)) - Number(isUnitScoped(a)),
       );
       const allNames = [
         ...new Set(ordered.map((id) => id.split("#").pop() ?? id)),
@@ -2165,6 +2233,12 @@ export function GraphViewerApp({
     }
     return values;
   }, [inputCatalog, scenario, runModeActive, scopeInstanceKinds]);
+  // What may be called an unanswered input's default, on a card and beside
+  // a result: a sample never held for the run.
+  const runDefaults = useMemo(
+    () => Object.fromEntries(Object.entries(inputMeta.defaults).filter(([name]) => !isUnconfirmed(inputMeta, name))),
+    [inputMeta],
+  );
   const inputEditCtx = useMemo(
     () => ({
       answered: new Set([
@@ -2175,11 +2249,11 @@ export function GraphViewerApp({
           .map((input) => input.name),
       ]),
       values: inputEditValues,
-      // Registry defaults, so an unanswered card can say WHICH value
-      // held for the run — the default applies whether or not the
+      // Confirmed registry defaults, so an unanswered card can say WHICH
+      // value held for the run — the default applies whether or not the
       // question was asked.
       defaults: Object.fromEntries(
-        Object.entries(inputMeta.defaults).filter(
+        Object.entries(runDefaults).filter(
           (entry): entry is [string, number | boolean] =>
             typeof entry[1] === "number" || typeof entry[1] === "boolean",
         ),
@@ -2221,7 +2295,7 @@ export function GraphViewerApp({
           return { ...current, [name]: value };
         }),
     }),
-    [inputEditValues, scenario, inputMeta, personCatalog, extraMembers, memberScenario, instanceCatalog, scopeInstanceKeys],
+    [inputEditValues, scenario, runDefaults, personCatalog, extraMembers, memberScenario, instanceCatalog, scopeInstanceKeys],
   );
 
   const structureTraces = useMemo(
@@ -2242,72 +2316,69 @@ export function GraphViewerApp({
     }
     return scope;
   }, [selectedOutputs, structureTraces]);
-  // The headline result: ONLY the main node of whatever the canvas is
-  // currently showing — the computed value whose rule has the deepest
-  // dependency closure. Scope decides which node that is: on the full
-  // graph it's the final answer, and inside a lens it's the rule that
-  // lens is rooted on, because a subtree's root always closes over its
-  // own descendants. Intermediates stay on the canvas, where the
-  // execution layer already paints them; the grid never repeats them.
-  // Purely graph-driven; nothing is declared or curated. Shared with
+  // The headline result: one rule's own answer. A tied file's lead rule
+  // comes first, then the best ranked for what the canvas shows: the
+  // summit on the full graph, the rule a lens is rooted on inside it.
+  // Intermediates stay on the canvas, where the execution layer already
+  // paints them; the grid never repeats them. Shared with
   // the inspector, which skips re-printing a value that already sits
   // on a results cell in the same panel. Run outputs are keyed by the
   // rule's legal-id fragment, which is not always its display name —
   // so the headline carries the legalId and every consumer resolves
   // the rule through it.
-  const ruleByFragment = useMemo(() => {
-    const byFragment = new Map<
-      string,
-      NonNullable<ReturnType<typeof walkRuleById.get>>
-    >();
-    for (const rule of graph?.rules ?? []) {
-      const fragment = rule.legalId.split("#").pop() ?? "";
-      if (!byFragment.has(fragment)) byFragment.set(fragment, rule);
+  // Several files can hold a rule of one name.
+  const rulesByFragment = useMemo(() => {
+    const byFragment = new Map<string, LegalId[]>();
+    for (const { legalId } of graph?.rules ?? []) {
+      const fragment = legalId.split("#").pop() ?? "";
+      byFragment.set(fragment, [...(byFragment.get(fragment) ?? []), legalId]);
     }
     return byFragment;
   }, [graph]);
-  type ResultCandidate = { name: string; legalId: string | null; size: number };
+  type ResultCandidate = { name: string; legalId: string | null; size: number; value?: unknown };
   const compareResultCandidates = useCallback((a: ResultCandidate, b: ResultCandidate) => {
     // Graph ranks its in-scope summit first, then other visible rules,
-    // then the rest. A lens can change which outputs are in scope.
-    const priority = (id: string | null) => id && inScopeIds.has(id) ? (id === summitOutput ? 0 : 1) : 2;
+    // then the rest. A lens can change which outputs are in scope. In a
+    // tied file the rule on screen goes before them all.
+    const priority = (id: string | null) => rulesTie && id === leadRuleId ? -1 : id && inScopeIds.has(id) ? (id === summitOutput ? 0 : 1) : 2;
     return priority(a.legalId) - priority(b.legalId) || b.size - a.size || a.name.localeCompare(b.name);
-  }, [inScopeIds, summitOutput]);
-  const resultHeadline = useMemo(() => {
+  }, [inScopeIds, summitOutput, rulesTie, leadRuleId]);
+  // The one rule a bare name is read as: the rule on screen, else the best
+  // ranked. A namesake's result under that name would pass for its result.
+  const ruleReadAs = useCallback((name: string): LegalId | undefined => {
+    const [first, ...rest] = rulesByFragment.get(name) ?? [];
+    if (!first || rest.length === 0) return first;
+    const rank = (legalId: LegalId) => ({ name, legalId, size: closureSizeOf(legalId) });
+    return [first, ...rest].sort((a, b) => Number(b === workspaceSelectedId) - Number(a === workspaceSelectedId) || compareResultCandidates(rank(a), rank(b)))[0];
+  }, [rulesByFragment, workspaceSelectedId, closureSizeOf, compareResultCandidates]);
+  // The rules this run reported a value for as their own, best first.
+  const reportedRules = useMemo(() => {
+    if (!runResult || !graph) return [];
+    return graph.rules
+      .filter(({ legalId }) => hasReportableValue(recordedEvidence(graph, runResult, legalId)?.value))
+      .map(({ legalId }) => ({ name: legalId.split("#").at(-1)!, legalId, size: closureSizeOf(legalId) }))
+      .filter(({ name, legalId }) => ruleReadAs(name) === legalId)
+      .sort(compareResultCandidates);
+  }, [runResult, graph, closureSizeOf, compareResultCandidates, ruleReadAs]);
+  // That rule, when this run has no answer for it: Graph and Run say so,
+  // and both show the best answer there is.
+  const unreportedId = runResult && answerRuleId && !reportedRules.some(({ legalId }) => legalId === answerRuleId) ? answerRuleId : null;
+  const ranksRules = rulesTie || Boolean(unreportedId) || (answerRuleId !== null && answerRuleId === defaultComposeRule);
+  const resultHeadline = useMemo<ResultCandidate | null>(() => {
     if (!runResult) return null;
-    return Object.keys(runResult.outputs)
-      .filter((name) => !name.includes(":"))
-      .map((name) => {
-        const rule = ruleByFragment.get(name);
-        return {
-          name,
-          legalId: rule?.legalId ?? null,
-          size: rule ? closureSizeOf(rule.legalId) : 0,
-        };
+    if (ranksRules && reportedRules[0]) return reportedRules[0];
+    return Object.entries(runResult.outputs)
+      .filter(([name]) => !name.includes(":"))
+      .flatMap(([name, value]): ResultCandidate[] => {
+        const legalId = ruleReadAs(name);
+        if (!legalId || !graph) return [{ name, legalId: null, size: 0, value }];
+        return !ranksRules && recordedEvidence(graph, runResult, legalId) ? [{ name, legalId, size: closureSizeOf(legalId) }] : [];
       })
       .sort(compareResultCandidates)[0] ?? null;
-  }, [runResult, ruleByFragment, closureSizeOf, compareResultCandidates]);
+  }, [runResult, graph, ranksRules, reportedRules, ruleReadAs, closureSizeOf, compareResultCandidates]);
 
-  // Run leads with a reportable value attributed to the chosen derived rule.
-  // It can fall back to another attributed output using the Graph ranking.
-  const runExplanation = useMemo(() => {
-    if (!runResult || !graph) return null;
-    const selected = chosenRuleId ? walkRuleById.get(chosenRuleId) : undefined;
-    if (selected?.kind !== "derived") return { rootId: resultHeadline?.legalId ?? null, unreported: null };
-    const { outputs, trace } = runResult;
-    const isReportable = (id: string) => hasReportableValue(recordedEvidence(graph, runResult, id)?.value);
-    if (isReportable(selected.legalId)) {
-      return { rootId: selected.legalId, unreported: null };
-    }
-    const resultKeys = new Set([...Object.keys(outputs), ...trace.map(({ variable }) => variable)]);
-    const [headline] = graph.rules.flatMap(({ legalId }) => {
-      const name = legalId.split("#").at(-1)!;
-      if ((!resultKeys.has(legalId) && !resultKeys.has(name)) || !isReportable(legalId)) return [];
-      return [{ name, legalId, size: closureSizeOf(legalId) }];
-    }).sort(compareResultCandidates);
-    return { rootId: headline?.legalId ?? null, unreported: selected };
-  }, [runResult, graph, chosenRuleId, walkRuleById, resultHeadline, closureSizeOf, compareResultCandidates]);
-  const runExplanationRootId = runExplanation?.rootId ?? null;
+  const runExplanationRootId = answerRuleId && !unreportedId ? answerRuleId : resultHeadline?.legalId ?? null;
+  const fallbackNote = unreportedId && <p className="workspace-result-fallback" role="note">This run reported no value for <strong>{labelForRule(graph, unreportedId)}</strong>{runExplanationRootId && <>, so this shows <strong>{labelForRule(graph, runExplanationRootId)}</strong></>}.</p>;
 
   // Take me there — wherever "there" is: in-scope results fly in
   // place; out-of-scope results leave the lens and re-root on the
@@ -2391,8 +2462,7 @@ export function GraphViewerApp({
     }));
     // The opening card: whatever the flight lands on — the summit
     // when the graph names one, else the root-first selection.
-    if (linkedInput && summit === linkedId) inspectInput(summit);
-    else inspectRule(summit);
+    inspectNode(summit);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedOutputs, summitOutput]);
 
@@ -2451,16 +2521,14 @@ export function GraphViewerApp({
   }, [debouncedScenario, extraMembers, memberScenario, runResult, relationRoles, rootRelations, composeFocus, scopeInstanceKeys, runPeriod]);
 
   // Execution overlay: clone the structural traces and light them
-  // with the run's computed values (rules by durable id or bare
-  // fragment) and its submitted input values.
+  // with the run's computed values (each rule's own, see recordedEvidence)
+  // and its submitted input values.
   const liveTraces = useMemo(() => {
     if (!runResult)
       return {
         traces: structureTraces,
         executed: new Set<string>(),
-        valueOf: () => undefined as unknown,
       };
-    const { valueByFragment, valueByLegalId } = runValueMaps(runResult);
     // The canvas and Relationships resolve the same immutable run evidence.
     // Draft edits may mark it stale, but cannot change a previous result.
     const inputValues = new Map<string, unknown>();
@@ -2480,9 +2548,8 @@ export function GraphViewerApp({
     const light = (node: TraceNode): TraceNode => {
       const cached = seen.get(node);
       if (cached) return cached;
-      const fragment = node.legalId.split("#").pop() ?? "";
-      const ranValue =
-        valueByLegalId.get(node.legalId) ?? valueByFragment.get(fragment);
+      const evidence = graph && node.dtype !== "input" ? recordedEvidence(graph, runResult, node.legalId) : undefined;
+      const ranValue = evidence && cardValue(evidence);
       const inputValue =
         node.dtype === "input"
           ? inputValues.get(node.legalId)
@@ -2499,7 +2566,9 @@ export function GraphViewerApp({
       const next: TraceNode = {
         ...node,
         value:
-          value === undefined ? node.value : (value as TraceNode["value"]),
+          // An unanswered input's node holds the law file's sample, which
+          // the run never got: its card names the default, if there is one.
+          value !== undefined ? (value as TraceNode["value"]) : node.dtype === "input" ? null : node.value,
         inputSource:
           node.dtype === "input" &&
           submittedInputs.has(node.legalId)
@@ -2510,19 +2579,6 @@ export function GraphViewerApp({
       next.children = (node.children ?? []).map(light);
       return next;
     };
-    // Point lookup for anything that isn't a canvas card — the
-    // inspector's mini graph asks by legal id and gets the same value
-    // the canvas box would show, submitted answers included.
-    const valueOf = (legalId: string): unknown => {
-      const fragment = legalId.split("#").pop() ?? "";
-      const ran =
-        valueByLegalId.get(legalId) ?? valueByFragment.get(fragment);
-      if (ran !== undefined) return ran;
-      if (fragment.startsWith("input.")) {
-        return inputValues.get(legalId);
-      }
-      return undefined;
-    };
     return {
       traces: Object.fromEntries(
         Object.entries(structureTraces).map(([key, node]) => [
@@ -2531,7 +2587,6 @@ export function GraphViewerApp({
         ]),
       ),
       executed,
-      valueOf,
     };
   }, [structureTraces, runResult, graph]);
 
@@ -2545,12 +2600,12 @@ export function GraphViewerApp({
     // But when a card is already open in the inspector the user is
     // mid-thought there — answering a question from the graph must
     // not yank the camera back to the summit.
-    if (summitOutput && !inspected) {
+    if (leadRuleId && !inspected) {
       setFlyTarget((current) => ({
-        legalId: summitOutput,
+        legalId: leadRuleId,
         nonce: (current?.nonce ?? 0) + 1,
       }));
-      inspectRule(summitOutput);
+      inspectRule(leadRuleId);
     }
     const timer = window.setTimeout(() => setPlaneFresh(false), 2600);
     return () => window.clearTimeout(timer);
@@ -2612,8 +2667,8 @@ export function GraphViewerApp({
                   roles={relationRoles}
                   running={running}
                   onChange={(relation, ids) => setRelationRoles(current => ({ ...current, [relation]: ids }))}
-                  inUse={summitRelations}
-                  usedBy={summitOutput ? humanize(summitOutput.split("#").pop() ?? summitOutput) : undefined}
+                  inUse={leadRelations}
+                  usedBy={leadRuleId ? humanize(leadRuleId.split("#").pop() ?? leadRuleId) : undefined}
                 />
                 <RelationTuples
                   relations={rootRelations.relations}
@@ -2726,6 +2781,15 @@ export function GraphViewerApp({
   const openingWorkspace = launcher !== "open" && !error && (
     (!graph && (programsLoading || Boolean(composeFocus))) || loading || (workspaceView === "map" && spec && Object.keys(structureTraces).length > 0 && readyGraphKey !== graphKey)
   );
+  // The picked row is gone: focus the opened rule's heading, once the
+  // canvas is ready and the page is no longer inert.
+  useEffect(() => {
+    if (!focusPicked.current || openingWorkspace) return;
+    const heading = document.querySelector<HTMLElement>(".rule-workspace:not(.workspace-rule-choice) h1");
+    if (!heading) return;
+    focusPicked.current = false;
+    heading.focus({ preventScroll: true });
+  });
 
   return (
     <div className="graph-viewer-root has-workspace" data-workspace-view={workspaceView} data-run-stage={showRunResult ? "result" : "inputs"} data-graph-mounted={graphMounted}>
@@ -2752,7 +2816,7 @@ export function GraphViewerApp({
               row ABOVE the plane, flush with the plane's left edge —
               compose AND program views, every host (/axiom overlay,
               standalone /axiom/graph, /app). */}
-          {launcher === "closed" && (!graph || loading || graph.rules.length === 0) && (
+          {launcher === "closed" && (!graph || loading || graph.rules.length === 0 || ruleChoices.length > 0) && (
             <button
               type="button"
               className="back-to-overview"
@@ -2816,7 +2880,7 @@ export function GraphViewerApp({
               IN the flex line with the graph's controls rather than
               floating over the canvas beside it — one band, one
               baseline, one gap, no negative offsets to keep in sync. */}
-          {runResult && !running ? (
+          {ruleChoices.length > 0 ? null : runResult && !running ? (
             // A live run owns the row's end — the pill replaces the
             // Run button until the execution layer is dismissed.
             <div
@@ -2844,7 +2908,7 @@ export function GraphViewerApp({
             </button>
           ) : null}
         </div>
-        {graph && !loading && graph.rules.length > 0 && launcher === "closed" && (
+        {graph && !loading && graph.rules.length > 0 && launcher === "closed" && ruleChoices.length === 0 && (
           <RuleWorkspace
             explanationTrail={explanationTrail}
             onExplanationTrailChange={setExplanationTrail}
@@ -2854,9 +2918,10 @@ export function GraphViewerApp({
             rootTarget={composeFocus ? fileLegalIdOf(composeFocus) : undefined}
             selectedId={workspaceSelectedId ?? graph.rules[0]!.legalId}
             onSelect={(id) => {
-              if (walkRuleById.has(id)) inspectRule(id);
-              else if (walkInputById.has(id)) inspectInput(id);
-              else setInspected({ kind: "ruleRef", label: graph.relations.find((item) => item.legalId === id)?.name ?? id, legalId: id, canExpand: false, isParameter: false, isOutput: false, verdictCls: "", value: "", isExpanded: false, showValues: false, meta: { kindLine: "Relation", legalId: id } });
+              inspectNode(id);
+              // A long tie's canvas starts with 24 rules: add the one that
+              // holds the node opened.
+              if (rulesTie && !inScopeIds.has(id)) setSelectedOutputs([...new Set([leadRuleFor(graph, id), ...selectedOutputs])]);
             }}
             view={workspaceView}
             onViewChange={(view) => {
@@ -2885,12 +2950,15 @@ export function GraphViewerApp({
               const input = graph.inputs.find(item => item.legalId === id);
               if (!input || !(input.name in inputMeta.dtypes)) return null;
               const name = input.name;
-              const fallback = inputMeta.defaults[name];
+              const unconfirmed = isUnconfirmed(inputMeta, name);
+              const fallback = unconfirmed ? undefined : ownValue(inputMeta.defaults, name);
+              const options = ownValue(inputMeta.options, name) as number[] | undefined;
+              const labels = ownValue(inputMeta.optionLabels, name) as Record<number, string> | undefined;
               const instanceKind = input.entity && scopeInstanceKinds.includes(input.entity) ? input.entity : null;
               const members = selectedMember !== undefined ? [selectedMember] : input.entity === "Person" ? [null, ...extraMembers] : instanceKind ? scopeInstanceKeys[instanceKind] ?? [] : [null];
               if (members.length === 0) return <p className="run-hint">No {humanize(kindStem(instanceKind ?? "item"))} instances in this scenario yet. Add one on the Run tab.</p>;
               return <div className="relationship-inputs">{members.map(member => {
-                const draft = member ? memberScenario[member]?.[name] : scenario[name];
+                const draft = ownValue(member ? memberScenario[member] : scenario, name) as number | boolean | undefined;
                 const effective = draft ?? fallback;
                 const change = (next: number | boolean | undefined) => {
                   const update = (current: Record<string, number | boolean>) => {
@@ -2903,16 +2971,16 @@ export function GraphViewerApp({
                 };
                 return <label key={member ?? "household"}><span>{members.length > 1 ? member ? memberLabel(member) : "Person 1" : humanize(name)}</span>
                   {inputMeta.dtypes[name] === "bool" ? <select disabled={running} value={effective === true ? "true" : effective === false ? "false" : ""} onChange={event => change(event.target.value === "" ? undefined : event.target.value === "true")}>
-                    {typeof effective !== "boolean" && <option value="">—</option>}<option value="false">false</option><option value="true">true</option>
-                  </select> : inputMeta.options?.[name] ? <select disabled={running} value={typeof effective === "number" ? effective : ""} onChange={event => change(event.target.value === "" ? undefined : Number(event.target.value))}>
-                    {typeof effective !== "number" && <option value="">—</option>}{inputMeta.options[name]!.map(option => <option key={option} value={option}>{inputMeta.optionLabels?.[name]?.[option] ?? String(option)}</option>)}
+                    {(unconfirmed || typeof effective !== "boolean") && <option value="">—</option>}<option value="false">false</option><option value="true">true</option>
+                  </select> : options ? <select disabled={running} value={typeof effective === "number" ? effective : ""} onChange={event => change(event.target.value === "" ? undefined : Number(event.target.value))}>
+                    {(unconfirmed || typeof effective !== "number") && <option value="">—</option>}{options.map(option => <option key={option} value={option}>{labels?.[option] ?? String(option)}</option>)}
                   </select> : <input disabled={running} type="number" step="any" value={typeof effective === "number" ? effective : ""} onChange={event => change(event.target.value === "" ? undefined : event.target.valueAsNumber)} />}
                 </label>;
               })}</div>;
             }}
             scenario={scenarioFlowUI}
             graphControls={<div className="graph-controls-slot" ref={setGraphControlsSlot} />}
-            valueOf={(id) => graph ? inputAwareEvidence(graph, runResult, id, inputMeta.defaults) : undefined}
+            valueOf={(id) => graph ? inputAwareEvidence(graph, runResult, id, runDefaults) : undefined}
             hasRun={Boolean(runResult)}
             showRunResult={showRunResult}
             stale={resultsStale}
@@ -2925,7 +2993,7 @@ export function GraphViewerApp({
             planeFresh ? "plane-fresh" : ""
           }`}
         >
-          {running && (
+          {running && ruleChoices.length === 0 && (
             <div className="run-spinner" role="status" aria-label="Computing">
               <span className="run-spinner-ring" />
               <span className="run-spinner-text">computing…</span>
@@ -2935,7 +3003,7 @@ export function GraphViewerApp({
               otherwise silence reads as success. Outside Graph this stage
               is hidden (and inert once visited): Relationships and Run
               show the error themselves. */}
-          {runError && workspaceView === "map" && !runPanelOpen && !running && (
+          {runError && ruleChoices.length === 0 && workspaceView === "map" && !runPanelOpen && !running && (
             <div
               className="run-error run-error-floating"
               role="alert"
@@ -2984,6 +3052,13 @@ export function GraphViewerApp({
                 </div>
               );
             })()
+          ) : composeFocus && ruleChoices.length > 0 ? (
+            <RuleChoice
+              key={composeFocus}
+              file={fileLegalIdOf(composeFocus)}
+              rules={ruleChoices.map((id) => walkRuleById.get(id)!)}
+              onPick={chooseRule}
+            />
           ) : workspaceView !== "map" && !graphMounted ? null : spec && Object.keys(structureTraces).length > 0 ? (
             <InputEditContext.Provider value={inputEditCtx}>
             <InteractiveRuleGraph
@@ -3022,7 +3097,7 @@ export function GraphViewerApp({
         {/* One right-docked panel is the execution home: run results on
             top, the selected node's card below, sharing one scroll —
             nothing floats over the graph itself. */}
-        {((workspaceView === "run" && showRunResult) || (workspaceView === "map" && (runResult || inspected))) && (
+        {ruleChoices.length === 0 && ((workspaceView === "run" && showRunResult) || (workspaceView === "map" && (runResult || inspected))) && (
           <aside
             ref={execPanelRef}
             className="exec-panel"
@@ -3046,16 +3121,18 @@ export function GraphViewerApp({
                 ×
               </button>
             </div>
+            {fallbackNote}
+            {workspaceView !== "run" && graph && resultHeadline?.legalId && <EvidenceConflict graph={graph} run={runResult} id={resultHeadline.legalId} />}
             {workspaceView !== "run" && <div className="results-grid">
               {(() => {
                 // The cell is a door to its node on the canvas.
                 if (!resultHeadline) return null;
                 const { name, legalId: headlineId } = resultHeadline;
-                const value = runResult.outputs[name];
-                const rule = headlineId ? walkRuleById.get(headlineId) : undefined;
+                const evidence = graph && headlineId ? recordedEvidence(graph, runResult, headlineId) : undefined;
+                const value = evidence ? cardValue({ ...evidence, other: undefined }) : resultHeadline.value;
                 return (
                     <div className="results-cell">
-                      <span className="results-label">{humanize(name)}</span>
+                      <span className="results-label">{headlineId ? labelForRule(graph, headlineId) : humanizeRuleName(name)}</span>
                       <span className="results-value">
                         {typeof value === "boolean"
                           ? value
@@ -3069,12 +3146,11 @@ export function GraphViewerApp({
                 );
               })()}
             </div>}
-            {!composeFocus && <p className="workspace-result-fallback" role="note">In this run, {UNANSWERED_FACTS}.
+            <p className="workspace-result-fallback" role="note">In this run, {UNANSWERED_FACTS}.
               {(runResult.defaulted_inputs?.length ?? 0) > 0 && <> Unanswered facts it may have used: {[...new Set(runResult.defaulted_inputs!.map(({ name, value }) => `${humanizeRuleName(name)} (${String(value)})`))].join(", ")}.</>}
               {(runResult.missingInputs?.length ?? 0) > 0 && <> Some rules were left out, because at least one of them needs an answer for {runResult.missingInputs!.map(humanizeRuleName).join(", ")}.</>}
-            </p>}
+            </p>
             {workspaceView === "run" && graph && <>
-              {runExplanation?.unreported && <p className="workspace-result-fallback" role="note">This run reported no value for <strong>{humanizeRuleName(runExplanation.unreported.name)}</strong>{runExplanationRootId && <>, so this shows <strong>{humanizeRuleName(walkRuleById.get(runExplanationRootId)?.name ?? runExplanationRootId)}</strong></>}.</p>}
               {runExplanationRootId ? <ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={runExplanationRootId} graph={graph} run={runResult} rootId={runExplanationRootId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {
                 inspectRule(id); setWorkspaceView("structure"); setRunPanelOpen(false);
               }} onGraph={(id) => {
@@ -3253,12 +3329,12 @@ export function GraphViewerApp({
             // The card's computed value from the live run — the same
             // number the canvas box shows, whichever door opened this
             // inspector (canvas click or flow-panel row).
-            const liveFragment = legalId ? (legalId.split("#").pop() ?? "") : "";
-            const liveRaw = runResult
-              ? (runResult.trace.find(
-                  (entry) => entry.variable === liveFragment,
-                )?.value ?? runResult.outputs[liveFragment])
-              : undefined;
+            const evidence = runResult && graph && legalId ? recordedEvidence(graph, runResult, legalId) : undefined;
+            const liveRaw = evidence && cardValue(evidence);
+            // Who answered an input: in the run on screen, else in the form.
+            const inputStanding = (runResult ? hasReportableValue(evidence?.value) : input && inputEditCtx.answered.has(input.name))
+              ? "by your scenario"
+              : runResult && input && ownValue(runDefaults, input.name) != null ? "by its default" : "unanswered";
             const liveValue =
               liveRaw === undefined || liveRaw === null
                 ? null
@@ -3348,13 +3424,13 @@ export function GraphViewerApp({
                     className={`lens-crumb ${index === lensTrail.length - 1 ? "is-current" : ""}`}
                     onClick={() => jumpLens(index)}
                   >
-                    {humanize(id.split("#").pop() ?? id)}
+                    {labelForRule(graph, id)}
                   </button>
                 ))}
               </nav>
             )}
             <h2 className="node-inspector-title">
-              {humanize("label" in inspected ? (inspected.label ?? "") : "")}
+              {humanizeRuleName("label" in inspected ? (inspected.label ?? "") : "")}
             </h2>
             {parameterValue ? (
               <p className="parameter-value">
@@ -3374,7 +3450,9 @@ export function GraphViewerApp({
                 "value" in inspected &&
                 inspected.value &&
                 "showValues" in inspected &&
-                inspected.showValues
+                inspected.showValues &&
+                !input &&
+                inspectedRun === runResult
                   ? inspected.value
                   : null;
               const shown = cardValue ?? liveValue;
@@ -3397,6 +3475,7 @@ export function GraphViewerApp({
                 </p>
               );
             })()}
+            {runResult && graph && rule && resultHeadline?.legalId !== rule.legalId && <EvidenceConflict graph={graph} run={runResult} id={rule.legalId} />}
             {/* Answer rows stay in the open for question nodes; the
                 rest of the metadata lives in the Details disclosure
                 further down. */}
@@ -3404,12 +3483,8 @@ export function GraphViewerApp({
             <dl className="node-inspector-meta">
               {"kind" in inspected && inspected.kind === "input" ? (
                 <>
-                  <dt>Answered</dt>
-                  <dd>
-                    {inspected.source === "user"
-                      ? "by your scenario"
-                      : "by its default"}
-                  </dd>
+                  <dt>{inputStanding === "unanswered" ? "Question" : "Answered"}</dt>
+                  <dd>{inputStanding}</dd>
                 </>
               ) : null}
               {(() => {
@@ -3527,7 +3602,7 @@ export function GraphViewerApp({
             consumers.length > 0 ? (
               (() => {
                 const miniValue = (id: string): string | null => {
-                  const raw = graph ? inputAwareEvidence(graph, runResult, id, inputMeta.defaults) : undefined;
+                  const raw = graph ? inputAwareEvidence(graph, runResult, id, runDefaults) : undefined;
                   if (raw === undefined || raw === null) return null;
                   if (typeof raw === "boolean")
                     return raw ? "✓ true" : "✗ false";
@@ -3538,7 +3613,7 @@ export function GraphViewerApp({
                 const deps = [
                   ...(rule?.ruleDeps ?? []).map((depId) => ({
                     id: depId,
-                    label: humanize(
+                    label: humanizeRuleName(
                       walkRuleById.get(depId)?.name ??
                         depId.split("#").pop() ??
                         depId,
@@ -3565,7 +3640,7 @@ export function GraphViewerApp({
                           ? "✓ true"
                           : "✗ false"
                         : raw.toLocaleString("en-US", { maximumFractionDigits: 6 });
-                    const fallback = inputMeta.defaults[bareName];
+                    const fallback = runDefaults[bareName];
                     const answered =
                       miniValue(depId) ??
                       ((typeof fromScenario === "number" || typeof fromScenario === "boolean")
@@ -3573,7 +3648,7 @@ export function GraphViewerApp({
                         : null);
                     return {
                     id: depId,
-                    label: humanize(bareName),
+                    label: humanizeRuleName(bareName),
                     kind: "question" as const,
                     value:
                       answered ??
@@ -3597,7 +3672,7 @@ export function GraphViewerApp({
                 ];
                 const uses = consumers.map((consumer) => ({
                   id: consumer.legalId,
-                  label: humanize(consumer.name),
+                  label: humanizeRuleName(consumer.name),
                   kind: "rule" as const,
                   value: miniValue(consumer.legalId),
                   hint: inScopeIds.has(consumer.legalId)
@@ -3611,7 +3686,7 @@ export function GraphViewerApp({
                 return (
                   <InspectorMiniGraph
                     center={{
-                      label: humanize(
+                      label: humanizeRuleName(
                         "label" in inspected ? (inspected.label ?? "") : "",
                       ),
                       value: legalId ? miniValue(legalId) : null,
@@ -3859,7 +3934,7 @@ function isGraphableOutputRule(rule: RuleNode): boolean {
 
 function labelForRule(graph: ProgramGraph | null, legalId: LegalId): string {
   const rule = graph?.rules.find((candidate) => candidate.legalId === legalId);
-  return humanize(rule?.name ?? legalId.split("#").pop() ?? legalId);
+  return humanizeRuleName(rule?.name ?? legalId.split("#").pop() ?? legalId);
 }
 
 function humanize(value: string): string {
@@ -4004,17 +4079,23 @@ function InputOutlineBranch({
 }
 
 /**
- * The input registry. `unconfirmed` marks census samples and defaults
- * withdrawn after conflicting catalog reads.
+ * The input registry. `unconfirmed` marks inputs without a default, census
+ * samples and defaults withdrawn after conflicting catalog reads.
  */
 type InputMeta = RuntimeInputMeta & {
-  unconfirmed?: Record<string, true>;
   presentation?: Record<string, { category?: string; order?: number; label?: string }>;
 };
 
 /** Own keys only: an input may be named `constructor`. */
 function ownValue(record: Record<string, unknown> | undefined, key: string): unknown {
   return record && Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+/** Whether a name's registry value may not be called its default: there is
+ *  none, it is a sample, two reads disagree on it, or several entities share
+ *  the name. */
+function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed" | "defaultEntities">, name: string): boolean {
+  return ownValue(meta.unconfirmed, name) === true || meta.defaultEntities?.get(name) === null;
 }
 
 /** A composed view's registry before the runtime catalog loads. */
@@ -4036,6 +4117,7 @@ export function censusInputMeta(
 
 /** Settle the catalog defaults the same way for applying and comparing them. */
 function settledRootDefault(slot: RootInputSlot): RootInputSlot["default"] {
+  if (slot.required || slot.no_default || slot.default == null) return undefined;
   if (slot.dtype === "bool") return Boolean(slot.default);
   if (slot.dtype === "integer" || slot.dtype === "decimal") return Number(slot.default) || 0;
   return slot.default;
@@ -4046,8 +4128,8 @@ export function withRuntimeInputs(
   current: InputMeta,
   slots: RootInputSlot[],
 ): InputMeta {
-  if (slots.length === 0) return current;
   const defaultEntities = new Map<string, string | null>();
+  const seen = new Map<string, RootInputSlot>();
   const merged = {
     dtypes: { ...current.dtypes },
     defaults: { ...current.defaults },
@@ -4062,9 +4144,15 @@ export function withRuntimeInputs(
     const numeric = slot.dtype === "integer" || slot.dtype === "decimal";
     // Text/date slots can't travel the run wire (facts are number|boolean).
     if (slot.dtype !== "bool" && !numeric) continue;
-    defaultEntities.set(slot.name, defaultEntities.has(slot.name) ? null : slot.entity);
+    // As in fetchInputMeta: an unchanged repeat of a name leaves it clear.
+    const earlier = seen.get(slot.name);
+    const clear = !earlier || (defaultEntities.get(slot.name) === slot.entity &&
+      earlier.dtype === slot.dtype && settledRootDefault(earlier) === settledRootDefault(slot));
+    defaultEntities.set(slot.name, clear ? slot.entity : null);
+    seen.set(slot.name, slot);
     merged.defaults[slot.name] = settledRootDefault(slot);
-    delete merged.unconfirmed[slot.name];
+    if (merged.defaults[slot.name] === undefined) merged.unconfirmed[slot.name] = true;
+    else delete merged.unconfirmed[slot.name];
     if (slot.dtype === "bool") {
       merged.dtypes[slot.name] = "bool";
     } else {
@@ -4084,14 +4172,18 @@ export function withRuntimeInputs(
 
 /**
  * Run uses the ready catalog's types and choices. An unchanged control
- * keeps its applied default while a moved default is unconfirmed.
+ * keeps its applied default. A default the two reads disagree on stays
+ * unconfirmed.
  */
 function withRunCatalog(applied: InputMeta, slots: RootInputSlot[]): InputMeta {
   const checked = withRuntimeInputs(applied, slots);
+  // No first read, so nothing to disagree with.
+  if (!applied.defaultEntities) return checked;
   for (const { name } of slots) {
-    if (!applied.defaultEntities?.has(name) || checked.dtypes[name] !== applied.dtypes[name]) continue;
-    const before = applied.options?.[name] ?? [];
-    const after = checked.options?.[name] ?? [];
+    if (isUnconfirmed(applied, name)) checked.unconfirmed![name] = true;
+    if (!applied.defaultEntities.has(name) || checked.dtypes[name] !== applied.dtypes[name]) continue;
+    const before = (ownValue(applied.options, name) ?? []) as number[];
+    const after = (ownValue(checked.options, name) ?? []) as number[];
     if (before.length === after.length && before.every((option, index) => option === after[index])) {
       checked.defaults[name] = applied.defaults[name];
     }
@@ -4112,8 +4204,8 @@ function rootSlotsByName(slots: RootInputSlot[]): Map<string, RootInputSlot[]> {
 /**
  * Marks names unconfirmed when the two catalog reads differ. A successful
  * empty read withdraws every applied name. The inspector falls back to its
- * node sample and blank non-plain number fields lose the hint. Selects and
- * plain fields still use the applied registry.
+ * node sample, blank number fields lose the hint or value, selects start
+ * at "—", and canvas cards name no value.
  */
 export function withdrawMovedDefaults(
   current: InputMeta,
@@ -4157,7 +4249,7 @@ function confirmedInputDefault(
   meta: DefaultMeta,
 ): unknown {
   if (entity == null || meta.defaultEntities?.get(name) !== entity ||
-    ownValue(meta.unconfirmed, name) === true) return undefined;
+    isUnconfirmed(meta, name)) return undefined;
   return ownValue(meta.defaults, name);
 }
 
@@ -4195,8 +4287,11 @@ function statedDefault(name: string, meta: InputMeta): number | boolean | undefi
  * everything else is a number field. A blank non-plain number field
  * names a finite, nonzero, confirmed default in its placeholder.
  * A plain number field uses its numeric default when unanswered.
+ * An unconfirmed value is never shown as the default: selects offer every
+ * answer after "—", and a plain number field stays blank.
  * `undefined` from onChange means "back to the default" — the caller
- * removes the entry from the scenario.
+ * removes the entry from the scenario, except the Run form, which keeps
+ * a stated default.
  */
 export function AnswerControl({
   name,
@@ -4221,28 +4316,14 @@ export function AnswerControl({
 }) {
   // Own keys only, as in `ownValue`: an input may be named `constructor`.
   const dtype = ownValue(meta.dtypes, name);
-  const fallback = ownValue(meta.defaults, name);
-  // An input without a default starts blank and offers every answer.
-  const noDefault = fallback === undefined && ownValue(meta.unconfirmed, name) === true;
+  const unconfirmed = isUnconfirmed(meta, name);
+  const fallback = unconfirmed ? undefined : ownValue(meta.defaults, name);
   if (dtype === "bool") {
     // Two options only: the default (named) and its opposite — a
     // separate "false" when the default IS false would be the same
     // answer twice. Explicitly picking the default value collapses
     // into "default".
-    const presumed = Boolean(fallback);
-    if (noDefault) {
-      return (
-        <select
-          className={selectClassName}
-          value={value === undefined ? "" : String(value)}
-          onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value === "true")}
-        >
-          <option value="">—</option>
-          <option value="false">false</option>
-          <option value="true">true</option>
-        </select>
-      );
-    }
+    const presumed = unconfirmed ? undefined : Boolean(fallback);
     return (
       <select
         className={selectClassName}
@@ -4255,8 +4336,8 @@ export function AnswerControl({
           )
         }
       >
-        <option value="">{plainDefaults ? String(presumed) : `default — ${String(presumed)}`}</option>
-        <option value={String(!presumed)}>{String(!presumed)}</option>
+        <option value="">{presumed === undefined ? "—" : plainDefaults ? String(presumed) : `default — ${String(presumed)}`}</option>
+        {[false, true].filter((option) => option !== presumed).map((option) => <option key={String(option)} value={String(option)}>{String(option)}</option>)}
       </select>
     );
   }
@@ -4265,8 +4346,7 @@ export function AnswerControl({
   if (domain) {
     // Same rule for closed domains: the default's own entry folds into
     // the "default" option instead of appearing twice.
-    const presumed = noDefault ? undefined : Number(fallback) || 0;
-    const blank = presumed === undefined ? "—" : (labels?.[presumed] ?? String(presumed));
+    const presumed = unconfirmed ? undefined : Number(fallback) || 0;
     return (
       <select
         className={selectClassName}
@@ -4281,7 +4361,7 @@ export function AnswerControl({
           )
         }
       >
-        <option value="">{plainDefaults || noDefault ? blank : `default — ${blank}`}</option>
+        <option value="">{presumed === undefined ? "—" : plainDefaults ? (labels?.[presumed] ?? String(presumed)) : `default — ${(labels?.[presumed] ?? String(presumed))}`}</option>
         {domain
           .filter((option) => option !== presumed)
           .map((option) => (

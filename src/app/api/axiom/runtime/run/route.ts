@@ -4,6 +4,7 @@ import {
   runCalculate,
   isRuntimeApiConfigured,
 } from "@/lib/axiom/runtime/api";
+import { isCalculationRuleId, isRuleId } from "@/lib/axiom/rule-id";
 import {
   clientKey,
   getCachedRun,
@@ -14,8 +15,39 @@ import {
 export const dynamic = "force-dynamic";
 
 const SLUG_RE = /^[a-z0-9-]{1,64}$/;
-const LEGAL_ID_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]+#[\w-]+$/;
 const MAX_SECTION_RULES = 12;
+const MAX_LOGGED_IDS = 3;
+const MAX_LOGGED_ID_LENGTH = 100;
+/** The API answers 400 to a variable longer than this. */
+const MAX_ID_LENGTH = 200;
+const ID_SHAPE_RE = /^[a-z]{2}(?:-[\w-]*)?:[^\s#]+#\S+$/i;
+
+/** One line for the section rules a run leaves out, if any: how many, and the
+ *  first few that are shaped like a rule id and no longer than one. The text is the caller's, so
+ *  nothing else of it is shown, and an id is cut short and kept in ASCII. */
+function logLeftOut(leftOut: unknown[], reason: string) {
+  if (leftOut.length === 0) return;
+  const shown = leftOut
+    .filter(
+      (id): id is string =>
+        typeof id === "string" &&
+        id.length <= MAX_ID_LENGTH &&
+        ID_SHAPE_RE.test(id)
+    )
+    .slice(0, MAX_LOGGED_IDS)
+    .map((id) => {
+      const ascii = id
+        .slice(0, MAX_LOGGED_ID_LENGTH)
+        .replace(
+          /[^\x20-\x7e]/g,
+          (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`
+        );
+      return `"${ascii}"`;
+    });
+  console.warn(
+    `[runtime-run] section rule ids left out, ${reason}: ${leftOut.length} (${shown.join(", ")})`
+  );
+}
 
 /**
  * Execute a package's canonical sample household — the first Run
@@ -60,13 +92,32 @@ export async function POST(request: Request) {
   // alongside the default outputs so the reading column can light up
   // with the values the section itself computed (default outputs are
   // composition-level and rarely trace back to the statute file).
-  const sectionRules = Array.isArray(body.section_rules)
-    ? (body.section_rules as unknown[])
-        .filter(
-          (id): id is string => typeof id === "string" && LEGAL_ID_RE.test(id)
-        )
-        .slice(0, MAX_SECTION_RULES)
+  const sentRules: unknown[] = Array.isArray(body.section_rules)
+    ? body.section_rules
     : [];
+  const ruleIds = [...new Set(sentRules.filter(isRuleId))];
+  // A calculation may still refuse the wider ids (a colon in the path, a
+  // council), so the narrower ones come first under the limit and can run
+  // without them.
+  const isWider = (id: string) => !isCalculationRuleId(id);
+  const fitting = ruleIds.filter((id) => id.length <= MAX_ID_LENGTH);
+  const ordered = [
+    ...fitting.filter(isCalculationRuleId),
+    ...fitting.filter(isWider),
+  ];
+  const sectionRules = ordered.slice(0, MAX_SECTION_RULES);
+  logLeftOut(
+    sentRules.filter((id) => !isRuleId(id)),
+    "not rule ids"
+  );
+  logLeftOut(
+    ruleIds.filter((id) => id.length > MAX_ID_LENGTH),
+    `longer than ${MAX_ID_LENGTH} characters`
+  );
+  logLeftOut(
+    ordered.slice(MAX_SECTION_RULES),
+    `over the limit of ${MAX_SECTION_RULES}`
+  );
 
   const cacheKey = `${jurisdiction}/${programId}|${[...sectionRules]
     .sort()
@@ -86,20 +137,46 @@ export async function POST(request: Request) {
   const baseVariables = Array.isArray(sample.variables)
     ? (sample.variables as string[])
     : detail.default_outputs;
-  const request_ =
-    sectionRules.length > 0
+  const requestWith = (rules: string[]) =>
+    rules.length > 0
       ? {
           ...sample,
-          variables: [...new Set([...baseVariables, ...sectionRules])],
+          variables: [...new Set([...baseVariables, ...rules])],
         }
       : detail.sample_request;
-  let result = await runCalculate(request_);
-  if (result && !("outputs" in result) && sectionRules.length > 0) {
-    // The runtime refuses the WHOLE request when any explicit variable
-    // is uncertified or reads an input the sample leaves out and the
-    // package gives no default — the section's rules may lag the
-    // ledger while the sample itself still runs. Retry once without
-    // them so the reader keeps its outputs, just unlit.
+  // The sample's own variables stay in every run; only the rest can go.
+  const added = sectionRules.filter((id) => !baseVariables.includes(id));
+  const narrowRules = added.filter(isCalculationRuleId);
+  const widerRules = added.filter(isWider);
+  // One variable the runtime won't run stops the whole request, and it need
+  // not say which one, so each step leaves out a whole group. The next call:
+  //
+  //   sent                  uncertified or       another 422, or
+  //                         missing input        502 runtime_error
+  //   wider (and narrower)  narrower, or the     the same
+  //                         sample if none
+  //   narrower only         the sample           none: 502
+  //   the sample            none: 422 or 502     none: 502
+  //
+  // So there are three calls at most, no two alike. An engine timeout is a
+  // `runtime_error` too, and can't be told apart. Our own timeout, a rate
+  // limit or any other API error ends the run.
+  let refused = false;
+  let result = await runCalculate(requestWith(added), () => {
+    refused = true;
+  });
+  if (
+    widerRules.length > 0 &&
+    (refused || (result && !("outputs" in result)))
+  ) {
+    logLeftOut(widerRules, "the API gave no result with them");
+    result = await runCalculate(requestWith(narrowRules));
+  }
+  if (result && !("outputs" in result) && narrowRules.length > 0) {
+    // The section's rules may lag the certified ledger, or read an input the
+    // sample leaves out and the package gives no default, while the sample
+    // itself still runs, so the reader keeps its outputs, just unlit.
+    logLeftOut(narrowRules, "the API gave no result with them");
     result = await runCalculate(detail.sample_request);
   }
   if (result && "uncertified" in result) {
