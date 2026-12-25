@@ -772,3 +772,4 @@ body:has(.has-workspace) .nav-bar { display: none; }
 .graph-viewer-root .irg-wrap[data-lod="far"] .irg-hidden-inputs { display: none; }
 
 .graph-viewer-root .irg-conflict-mark { display: inline-flex; vertical-align: -1px; margin-left: 6px; color: var(--color-warning); }
+.workspace-run-unavailable a { color: var(--color-accent); }

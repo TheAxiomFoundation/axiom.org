@@ -100,7 +100,7 @@ function SourceReader({ rule, id, consumers }: { rule?: RuleNode; id: string; co
   </section>;
 }
 
-export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, runUnavailableReason = null, headerSlot = null, subjectExtras = null, conflictsPanel = null, runError = null, graphNote = null }: {
+export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, runUnavailableReason = null, runUnavailableIssue = null, headerSlot = null, subjectExtras = null, conflictsPanel = null, runError = null, graphNote = null }: {
   graph: ProgramGraph; rootTarget?: string; selectedId: string; onSelect: (id: string) => void;
   view: WorkspaceView; onViewChange: (view: WorkspaceView) => void;
   scopeLabel: string; truncated: boolean; runReady: boolean; scenario: ReactNode;
@@ -120,6 +120,8 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   /** Why this scope cannot run (the runtime's or the gate's own words);
    *  shown wherever the Run affordance would otherwise just vanish. */
   runUnavailableReason?: string | null;
+  /** The public issue about it, linked after the reason. */
+  runUnavailableIssue?: string | null;
   /** The app header's slot for the view tabs: given, the tabs render
    *  there, so the header and the tabs are one row. */
   headerSlot?: HTMLElement | null;
@@ -295,7 +297,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
       <div className="workspace-subject-text"><h1 tabIndex={-1}>{label(selectedId)}</h1>
         <div className="workspace-citation"><span>{rule?.source ? humanizeSource(rule.source) : "Source not specified"}</span>
           {truncated && <small className="workspace-partial" title="This graph is partial; more relationships may exist.">Partial graph</small>}
-          {!runReady && runUnavailableReason && <details className="workspace-run-unavailable" role="status"><summary><CircleAlert size={13} aria-hidden="true" />Run unavailable</summary><div className="workspace-run-unavailable-reason"><strong>Run unavailable.</strong> {runUnavailableReason}</div></details>}
+          {!runReady && runUnavailableReason && <details className="workspace-run-unavailable" role="status"><summary><CircleAlert size={13} aria-hidden="true" />Run unavailable</summary><div className="workspace-run-unavailable-reason"><strong>Run unavailable.</strong> {runUnavailableReason}{runUnavailableIssue && <> <a href={runUnavailableIssue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></>}</div></details>}
           {subjectExtras}
         </div>
         {view === "run" && showRunResult && runCatalogStatus}

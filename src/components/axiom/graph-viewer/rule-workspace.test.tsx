@@ -38,6 +38,18 @@ describe("rule workspace", () => {
     expect(screen.queryByText(reason)).toBeNull();
     expect(screen.getByRole("button", { name: "Run" })).toBeTruthy();
   });
+  it("links the public issue after the reason, where the refusal names one", () => {
+    const issue = "https://github.com/TheAxiomFoundation/rulespec-be/issues/174";
+    const props = { graph, selectedId: "result", onSelect: vi.fn(), view: "map" as WorkspaceView, onViewChange: vi.fn(), scopeLabel: "Test", truncated: false, runUnavailableReason: "Runs are paused.", scenario: null, hasRun: false, stale: false, valueOf: () => undefined };
+    const { rerender } = render(<RuleWorkspace {...props} runReady={false} />);
+    const line = () => within(screen.getByText("Run unavailable.").closest<HTMLElement>("[role=status]")!);
+    expect(line().queryByRole("link")).toBeNull();
+    rerender(<RuleWorkspace {...props} runReady={false} runUnavailableIssue={issue} />);
+    expect(line().getByRole("link", { name: /^See the issue on GitHub/ })).toHaveAttribute("href", issue);
+    // A scope that can run links no issue.
+    rerender(<RuleWorkspace {...props} runReady runUnavailableIssue={issue} />);
+    expect(screen.queryByRole("link", { name: /^See the issue on GitHub/ })).toBeNull();
+  });
   it("lands a link asking for Run in Run while the run check is still out", () => {
     window.history.replaceState({}, "", "/app?selection=result&view=run");
     const onViewChange = vi.fn();

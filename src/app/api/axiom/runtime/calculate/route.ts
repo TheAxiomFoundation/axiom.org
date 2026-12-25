@@ -20,6 +20,7 @@ import {
   isRuntimeApiConfigured,
 } from "@/lib/axiom/runtime/api";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
+import { CALCULATION_PAUSED } from "@/lib/axiom/runtime/paused-files";
 import { parseRunPeriod } from "@/lib/axiom/runtime/run-period";
 import { clientKey, isRateLimited } from "../run/limiter";
 
@@ -169,6 +170,12 @@ export async function POST(request: Request) {
       period = parsed;
     }
     const scope = await compositionScope(root);
+    if (scope.paused) {
+      return NextResponse.json(
+        { error: CALCULATION_PAUSED, message: scope.paused.reason },
+        { status: 422, headers: { "cache-control": "no-store" } }
+      );
+    }
     const readiness = scope.readiness;
     if (readiness !== "ready" && readiness !== "roles_required") return NextResponse.json({error:readiness}, {status:readiness === "relationships_unsupported" ? 422 : 503, headers:{"cache-control":"no-store"}});
     const { sanitized: facts, rejected: droppedFacts } = sanitizeValues(
