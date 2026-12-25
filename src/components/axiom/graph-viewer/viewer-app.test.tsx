@@ -3039,8 +3039,8 @@ it("keeps both known errors in place through a phone-width run and names only im
   vi.stubGlobal("innerWidth", 375);
   const issue = "https://github.com/TheAxiomFoundation/rulespec-be/issues/157";
   const knownErrors = [
-    { file: fixture.root, text: "The highest refundable credit per child is 570 euros here. A law of December 2025 made it 550 from income of 2025 on.", issue, rules: ["cap"] },
-    { file: "be:statutes/income_tax/movable_withholding/rates", text: "Up to 1,050 euros of a person's savings interest a year stays untaxed here. A law of December 2025 made it 1,020 from income of 2025 on.", issue, rules: ["exemption"] },
+    { file: fixture.root, text: "The highest refundable credit per child is 570 euros here. A law of December 2025 made it 550 for income of 2025 and 2026.", issue, rules: ["cap"] },
+    { file: "be:statutes/income_tax/movable_withholding/rates", text: "Up to 1,050 euros of a person's savings interest a year stays untaxed here. A law of December 2025 made it 1,020 for income of 2025 and 2026.", issue, rules: ["exemption"] },
   ];
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, knownErrors });
   window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=run`);
