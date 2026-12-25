@@ -126,6 +126,13 @@ describe("a selected rule's inputs", () => {
     expect(shown()).toEqual(["dispute_received", "written_dispute"]);
   });
 
+  it("always shows an input the run waits for, though the selected rule doesn't read it", () => {
+    const waited = facts.map(field => field.name === "model_form" ? { ...field, hint: "The form that was sent" } : field);
+    render(<HouseholdComposer {...props} fields={waited} focus={focus} />);
+    expect(shown()).toEqual(["dispute_received", "written_dispute", "model_form"]);
+    expect(screen.getByText("The form that was sent")).toBeInTheDocument();
+  });
+
   it("preserves declared categories when Show all puts feeding inputs first", () => {
     const categoryLists = fc.shuffledSubarray(["Disputes", "Requests", "Disclosure"], { minLength: 1 });
     fc.assert(fc.property(categoryLists, (categories) => {

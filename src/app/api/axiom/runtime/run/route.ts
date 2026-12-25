@@ -5,6 +5,7 @@ import {
   isRuntimeApiConfigured,
 } from "@/lib/axiom/runtime/api";
 import { isCalculationRuleId, isRuleId } from "@/lib/axiom/rule-id";
+import { placeholderInputsOf, sampleAnswers } from "@/lib/axiom/runtime/placeholder-inputs";
 import {
   clientKey,
   getCachedRun,
@@ -132,6 +133,14 @@ export async function POST(request: Request) {
   const detail = await getRuntimePackage(jurisdiction, programId);
   if (!detail?.sample_request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
+  }
+  // As on the calculate route: no result worked out from a placeholder. Here
+  // the sample household has to state the answer.
+  const unanswered = placeholderInputsOf({ jurisdiction, programId }, detail)
+    .filter((entry) => !sampleAnswers(detail.sample_request, entry))
+    .map(({ name }) => name);
+  if (unanswered.length > 0) {
+    return NextResponse.json({ error: "missing_input", inputs: unanswered }, { status: 422 });
   }
   const sample = detail.sample_request as Record<string, unknown>;
   const baseVariables = Array.isArray(sample.variables)

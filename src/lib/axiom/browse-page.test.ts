@@ -336,6 +336,44 @@ describe("getBrowsePageData", () => {
     ]);
   });
 
+  it.each([
+    ["us-ma", "62", "62"],
+    ["us-co", "39", "Title 39"],
+  ])("names %s's volume %s as its law does, folded or mislabeled", async (jurisdiction, volume, label) => {
+    const path = `${jurisdiction}/statute/${volume}`;
+    for (const node of [
+      orphan("6", "Section 6", `${path}/6`),
+      { ...orphan(volume, `${volume} § 6 Exemptions`, path), hasChildren: true },
+    ]) {
+      loadTreeNodesMock.mockResolvedValue({ nodes: [node], hasMore: false });
+      const data = (await getBrowsePageData([jurisdiction, "statute"])) as BrowsePageData;
+      expect(data.nodes.map((row) => [row.segment, row.label])).toEqual([[volume, label]]);
+    }
+  });
+
+  it.each([["us-oh", "5747.02"], ["us-ia", "422.7"]])("keeps the label of a section stored at the first level: %s %s", async (jurisdiction, section) => {
+    const label = `§ ${section} — Tax levied`;
+    loadTreeNodesMock.mockResolvedValue({ nodes: [orphan(section, label, `${jurisdiction}/statute/${section}`)], hasMore: false });
+    const data = (await getBrowsePageData([jurisdiction, "statute"])) as BrowsePageData;
+    expect(data.nodes[0]!.label).toBe(label);
+  });
+
+  it("keeps the label of a section one level down, where no row is a volume", async () => {
+    const label = "26 U.S.C. § 32 Earned income";
+    loadTreeNodesMock.mockResolvedValue({ nodes: [orphan("32", label, "us/statute/26/32")], hasMore: false });
+    const data = (await getBrowsePageData(["us", "statute", "26"])) as BrowsePageData;
+    expect(data.nodes.map((row) => [row.segment, row.label])).toEqual([["32", label]]);
+  });
+
+  it("keeps the word the stored data gives a chapter", async () => {
+    loadTreeNodesMock.mockResolvedValue({
+      nodes: [{ ...orphan("62", "Chapter 62 — Taxation of incomes", "us-ma/statute/62"), hasChildren: true }],
+      hasMore: false,
+    });
+    const data = (await getBrowsePageData(["us-ma", "statute"])) as BrowsePageData;
+    expect(data.nodes[0]!.label).toBe("Chapter 62 — Taxation of incomes");
+  });
+
   it("folds an orphan that ends in its Title's own number", async () => {
     // 7 CFR 273.7 is stored at us/regulation/7/273/7.
     const work = orphan("7", "Work provisions", "us/regulation/7/273/7");
@@ -819,6 +857,11 @@ describe("browsePageHref", () => {
 });
 
 describe("browseTitle", () => {
+  it("says Title only where the law has Titles", () => {
+    expect(browseTitle(["us", "statute", "26"])).toBe("Title 26 · Statutes · US Federal");
+    expect(browseTitle(["us-ma", "statute", "62"])).toBe("62 · Statutes · Massachusetts");
+    expect(browseTitle(["us-co", "statute", "39"])).toBe("Title 39 · Statutes · Colorado");
+  });
   it("names a jurisdiction from the seed, falling back to the raw slug", () => {
     // browseTitle reads resolveAxiomPath().jurisdiction?.label, which comes
     // from JURISDICTIONS_SEED, so a seeded slug is the difference between

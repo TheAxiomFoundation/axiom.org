@@ -31,15 +31,20 @@ export async function writeWithRetries(
 }
 
 /**
- * Replace each synced module's materialized rules: delete a batch of
- * modules' rows, then upsert their current rows in payload-budgeted
- * chunks. Batching the module predicates keeps requests bounded while
- * modules that now cite nothing also lose their old rows. Resolves to
- * the number of rows upserted.
+ * Replace each synced module's materialized rules: upsert every module's
+ * current rows in payload-budgeted chunks, and only then delete the rows of
+ * those modules this run did not write. No old row goes before the last new
+ * one is written, so a reader never finds a rule missing that is still in a
+ * file this run read, not even one that moved from one file to another. A
+ * run that stops part way leaves old rows beside new ones, not a hole, until
+ * the next one. The deletes are batched by module, so modules that now cite
+ * nothing also lose their old rows. `startedAt` is the run's start; no row
+ * it writes is stamped earlier. Resolves to the number of rows upserted.
  */
 export async function replaceRuleCitations(
   supabase,
   indexedFiles,
+  startedAt,
   {
     write = writeWithRetries,
     moduleChunkSize,
@@ -49,19 +54,9 @@ export async function replaceRuleCitations(
 ) {
   let upserted = 0;
   for (let i = 0; i < indexedFiles.length; i += moduleChunkSize) {
-    const moduleChunk = indexedFiles.slice(i, i + moduleChunkSize);
-    const moduleCitationPaths = moduleChunk.map(
-      ({ fileRow }) => fileRow.citation_path,
-    );
-    await write(`rule citation reset at module chunk ${i}`, () =>
-      supabase
-        .from("rule_citations")
-        .delete()
-        .in("module_citation_path", moduleCitationPaths),
-    );
-    const citationRows = moduleChunk.flatMap(
-      ({ ruleCitationRows }) => ruleCitationRows,
-    );
+    const citationRows = indexedFiles
+      .slice(i, i + moduleChunkSize)
+      .flatMap(({ ruleCitationRows }) => ruleCitationRows);
     for (const chunk of budgetedChunks(citationRows, rowChunkSize, chunkBudgetBytes)) {
       await write(
         `rule citation upsert at module chunk ${i}, row ${upserted}`,
@@ -72,6 +67,18 @@ export async function replaceRuleCitations(
       );
       upserted += chunk.length;
     }
+  }
+  for (let i = 0; i < indexedFiles.length; i += moduleChunkSize) {
+    const moduleCitationPaths = indexedFiles
+      .slice(i, i + moduleChunkSize)
+      .map(({ fileRow }) => fileRow.citation_path);
+    await write(`rule citation cleanup at module chunk ${i}`, () =>
+      supabase
+        .from("rule_citations")
+        .delete()
+        .in("module_citation_path", moduleCitationPaths)
+        .lt("synced_at", startedAt),
+    );
   }
   return upserted;
 }

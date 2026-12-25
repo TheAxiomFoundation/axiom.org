@@ -263,12 +263,12 @@ describe("BrowseView", () => {
     render(
       <BrowseView
         data={makeData({
-          segments: ["us-xx"],
+          segments: ["us-de"],
           encodedEntries: [
-            entry("us-xx/regulation/26/1", "us-xx/regulation/26"),
-            entry("us-xx/statute/26/32", "us-xx/statute/26"),
+            entry("us-de/regulation/26/1", "us-de/regulation/26"),
+            entry("us-de/statute/26/32", "us-de/statute/26"),
             // Out of order on purpose: grouping is keyed, not adjacent.
-            entry("us-xx/regulation/26/2", "us-xx/regulation/26"),
+            entry("us-de/regulation/26/2", "us-de/regulation/26"),
           ],
         })}
       />
@@ -283,8 +283,34 @@ describe("BrowseView", () => {
     expect(groups[1]).toHaveTextContent(/^statuteTitle 26/);
     expect(screen.getByText("§ 32").closest("a")).toHaveAttribute(
       "href",
-      "/us-xx/statute/26/32"
+      "/us-de/statute/26/32"
     );
+  });
+
+  it.each([
+    ["us", "7", "Title 7", "1 title"],
+    ["us-ma", "62", "62", "1 entry"],
+    ["us-co", "39", "Title 39", "1 title"],
+  ])("names a volume stored without a heading as the law does: %s/statute/%s", (jurisdiction, segment, label, count) => {
+    const node = { segment, label: segment, hasChildren: true, nodeType: "title" as const };
+    render(<BrowseView data={makeData({ segments: [jurisdiction, "statute"], nodes: [node] })} />);
+    const link = screen.getByTestId("browse-list").querySelector("a")!;
+    expect(link).toHaveTextContent(label);
+    if (label === segment) expect(link).not.toHaveTextContent("Title");
+    expect(screen.getByText(count)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["us/statute", [["7", "Title 7 — Agriculture"], ["26", "26"]], "2 titles"],
+    ["us-ne/regulation", [["title-475", "Title 475"], ["title-477", "Title 477"]], "2 titles"],
+    ["us-ma/statute", [["62", "62"], ["118E", "Chapter 118E"]], "2 entries"],
+    // Ohio's sections stored beside its Titles.
+    ["us-oh/statute", [["57", "57"], ["5747.02", "§ 5747.02 — Tax levied"]], "2 entries"],
+    ["us/guidance", [["cms", "CMS"], ["irs", "IRS"]], "2 entries"],
+  ])("counts the rows of %s as titles only where each is one", (path, rows, count) => {
+    const nodes = rows.map(([segment, label]) => ({ segment, label, hasChildren: true, nodeType: "title" as const }));
+    render(<BrowseView data={makeData({ segments: path.split("/"), nodes })} />);
+    expect(screen.getByText(count)).toBeInTheDocument();
   });
 
   it("cites UK and Canadian paths the way a reader would", () => {

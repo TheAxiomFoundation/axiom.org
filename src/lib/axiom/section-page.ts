@@ -16,6 +16,7 @@ import { getProvisionByCitationPath } from "@/lib/axiom/navigation-index/read";
 import { NAVIGATION_NODES_VIEW } from "@/lib/axiom/navigation-index/table";
 import type { NavigationNodeRow } from "@/lib/axiom/navigation-index/types";
 import { parseRuleSpec } from "@/lib/axiom/rulespec/doc";
+import { moduleSourcePaths } from "@/lib/axiom/rulespec/source-citations";
 import { isGatedJurisdiction } from "@/lib/axiom/rulespec/index-visibility";
 import {
   getProvisionCoverage,
@@ -974,20 +975,28 @@ export async function rulespecSourceCitationPath(
     for (const row of data ?? []) {
       const yaml = (row as { raw_yaml: string | null }).raw_yaml;
       if (!yaml) continue;
-      // The encoder emits both spellings: singular scalar
-      // (`corpus_citation_path: us/...`) and plural list
-      // (`corpus_citation_paths:` followed by `- us/...` items). Read
-      // the scalar, else the first list item.
-      // Same-line value only: an empty scalar followed by another key
-      // must not capture the next line's token as a path.
-      const single = yaml.match(
-        /corpus_citation_path:[ \t]*["']?([\w./-]+)["']?/,
+      const { singular, plural } = moduleSourcePaths(parseRuleSpec(yaml));
+      // The first path the text names. Same-line value only: an empty scalar
+      // must not capture the next line. A path can hold a colon
+      // (us-la/statute/47:297.4), an en dash (us/statute/42/1396u–1) or
+      // single spaces (us-ak/.../7 AAC 45.280): cut short there, it names
+      // other law.
+      const named = yaml.match(
+        /corpus_citation_path:[ \t]*["']?([\w./:\u2013-]+(?: [\w./:\u2013-]+)*)["']?/,
+      )?.[1];
+      // The module's own declaration comes first, singular or the legacy
+      // plural list, so a rule's import never speaks for the module. A list
+      // need not start with the main source: the path named first stands
+      // when the list holds it, else the list's first item does.
+      const declared =
+        singular ?? plural.find((path) => path === named) ?? plural[0];
+      if (declared) return declared;
+      // A module that declares none, or doesn't parse, is read as text.
+      if (named) return named;
+      const listed = yaml.match(
+        /corpus_citation_paths:\s*\n\s*-\s*["']?([\w./:\u2013-]+(?: [\w./:\u2013-]+)*)["']?/,
       );
-      if (single?.[1]) return single[1];
-      const plural = yaml.match(
-        /corpus_citation_paths:\s*\n\s*-\s*["']?([\w./-]+)["']?/,
-      );
-      if (plural?.[1]) return plural[1];
+      if (listed?.[1]) return listed[1];
     }
   }
   return null;

@@ -11,7 +11,7 @@ import { ResultExplanation, hasReportableValue, cardValue, EvidenceConflict, inp
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
 import { RuleChoice } from "./rule-choice";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   InputEditContext,
   InteractiveRuleGraph,
@@ -47,6 +47,8 @@ import {
   fetchRootCatalog,
   fetchRootInputs,
   fetchInputMeta,
+  resultsStopBeforeBenefit,
+  stopsBeforeBenefit,
   fetchProgramGraph,
   programKey,
   programRefFromSummary,
@@ -66,7 +68,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, type RunPayload } from "./run-request";
+import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
 import { trackAxiomEvent } from "@/lib/analytics";
 import {
   DEFAULT_LAUNCHER_MODE,
@@ -1329,21 +1331,39 @@ export function GraphViewerApp({
         : []),
     ];
   }, [inputOutline, selectedLevers, runBrowseSearch, composeFocus]);
-  const scenarioFields = useMemo(
-    () =>
-      inputCatalog.map((input) => ({
-        name: input.name,
-        label: inputMeta.presentation?.[input.name]?.label ?? input.name,
-        category: inputMeta.presentation?.[input.name]?.category,
-        order: inputMeta.presentation?.[input.name]?.order,
-        sample: input.sample,
-        entity: input.entity,
-      })),
-    [inputCatalog, inputMeta.presentation],
-  );
+  // What a program's run waits for, by name, with what belongs there.
+  const placeholders = composeFocus ? undefined : inputMeta.placeholders;
+  const scenarioFields = useMemo(() => {
+    const catalogued = new Set(inputCatalog.map((input) => input.name));
+    return [
+      ...inputCatalog,
+      // The run waits for these answers even where no rule of the graph reads
+      // the input, so the form asks for them from the package's own list.
+      ...Object.keys(placeholders ?? {})
+        .filter((name) => !catalogued.has(name))
+        .map((name) => ({ name, sample: 0, entity: inputMeta.defaultEntities?.get(name) ?? null })),
+    ].map((input) => ({
+      name: input.name,
+      label: inputMeta.presentation?.[input.name]?.label ?? input.name,
+      category: inputMeta.presentation?.[input.name]?.category,
+      order: inputMeta.presentation?.[input.name]?.order,
+      hint: ownValue(placeholders, input.name) as string | undefined,
+      sample: input.sample,
+      entity: input.entity,
+    }));
+  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, placeholders]);
 
   const allScenarioFields = scenarioFields;
   useEffect(() => { setExplanationTrail([]); }, [composeFocus, selectedPackageKey]);
+
+  // A run belongs to the file or program it was started on. Leaving that one
+  // ends the run: its answer, error or refusal is dropped when it arrives,
+  // and Run is free at once for what opened next.
+  const visit = useRef(0);
+  useLayoutEffect(() => () => {
+    visit.current += 1;
+    setRunning(false);
+  }, [composeFocus, selectedPackageKey]);
 
   const programResetKey = selectedPackageKey ?? composedProgram?.programId;
   useEffect(() => {
@@ -1382,6 +1402,9 @@ export function GraphViewerApp({
     );
   }, [allScenarioFields]);
 
+  // A program can start an input at a placeholder: no run goes out on it.
+  const unansweredPlaceholder = unansweredPlaceholderMessage(placeholders, scenario);
+
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
     // Package execution needs the selected package's graph. Composed
@@ -1394,11 +1417,20 @@ export function GraphViewerApp({
       setRunError(RUN_PERIOD_INCOMPLETE);
       return;
     }
+    if (unansweredPlaceholder) {
+      setRunError(unansweredPlaceholder);
+      return;
+    }
     // Executing a run outgrows the tour — end it rather than talking
     // over the results.
     window.dispatchEvent(new Event("axiom:tour-end"));
     setRunning(true);
     setRunError(null);
+    const startedOn = visit.current;
+    // Called after a wait, before the run touches the page or asks again.
+    const stopIfLeft = () => {
+      if (visit.current !== startedOn) throw new Error("the page moved on");
+    };
     const runRoles =
       composeFocus && rootRelations.mode === "explicit"
         ? rolesForRun(rootRelations.relations, relationRoles, ["person_1", ...extraMembers], scopeInstanceKeys)
@@ -1487,6 +1519,7 @@ export function GraphViewerApp({
       // Inputs without a default that a program's requests stopped at.
       const missingInputs = new Set<string>();
       const attempt = async (variables: string[]) => {
+        stopIfLeft();
         refusal.coverage = null;
         const root = asksForRoot(variables);
         if (root && rootAnswer && refusal.seen) {
@@ -1501,6 +1534,7 @@ export function GraphViewerApp({
           // A hung request must never strand the Run buttons disabled.
           signal: AbortSignal.timeout(30_000),
         });
+        stopIfLeft();
         // The root endpoint vanished mid-session (deploy rollback):
         // fold the affordance back away instead of error-looping.
         // With extra members aboard, a 404 more likely means the
@@ -1579,6 +1613,7 @@ export function GraphViewerApp({
               // The server's relation set moved since the grid loaded:
               // re-read the catalog so the grid shows the relations a run
               // must answer (answers for relations still declared are kept).
+              stopIfLeft();
               const message = payload.message ?? "The runtime refused this scenario as entered.";
               if (payload.error === "relation_roles_required" || payload.error === "unknown_relation") {
                 correctiveRunErrorRef.current = message;
@@ -1745,6 +1780,7 @@ export function GraphViewerApp({
       // until the root itself computes at it.
       if (refusal.seen && !outputsOnly) outputsOnly = await runRootOutputs();
       if (!response) response = outputsOnly ?? (await runOutputsOnly());
+      stopIfLeft();
       lastRunRequest.current = requestBody(askedFor.get(response) ?? []);
       let data = (await response.json()) as RunPayload;
       if (overflowNames.length > 0) {
@@ -1755,6 +1791,7 @@ export function GraphViewerApp({
           // Rate limited or refused: the primary batch stands alone.
         }
       }
+      stopIfLeft();
       // Scenario key → engine instance id: people by household order, and
       // per-request instances (payments) as the runtime echoed them.
       const allocatedIds = Object.values(
@@ -1774,6 +1811,7 @@ export function GraphViewerApp({
       setEditingRunInputs(false);
       trackRun("ok");
     } catch (err) {
+      if (visit.current !== startedOn) return;
       if (err instanceof Error && err.name === "RunBlockedError") {
         // A refusal, not a failure: the styled run-blocked state
         // carries the API's message; no generic error on top.
@@ -1794,7 +1832,7 @@ export function GraphViewerApp({
         trackRun("error");
       }
     } finally {
-      setRunning(false);
+      if (visit.current === startedOn) setRunning(false);
     }
   };
 
@@ -1982,6 +2020,16 @@ export function GraphViewerApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [program, reloadNonce]);
 
+  // The inputs read failed, so the scope applies the first readiness read
+  // that lists inputs: Graph and Run then type an input alike. From there it
+  // is like any applied read: a later one only withdraws its defaults.
+  const applyCatalogInstead = (reads: RootReads) => {
+    const { firstListed, checked } = reads;
+    if (!reads.inputsFailed || reads.applied !== undefined || firstListed === undefined) return;
+    reads.applied = firstListed;
+    setBaseInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, firstListed), firstListed, checked));
+  };
+
   // Compose mode: fetch the on-demand graph for the focus legal id. The
   // server narrows ownOutputs to the focus rule when a #fragment is given.
   useEffect(() => {
@@ -2012,7 +2060,12 @@ export function GraphViewerApp({
             const checked = reads.checked;
             setBaseInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, slots), slots, checked));
           })
-          .catch(() => { /* The independent readiness probe controls Run. */ });
+          .catch(() => {
+            // The independent readiness probe controls Run.
+            if (cancelled) return;
+            reads.inputsFailed = true;
+            applyCatalogInstead(reads);
+          });
       })
       .catch((err) => {
         if (!cancelled) setError(reportLoadFailure(err));
@@ -2059,9 +2112,12 @@ export function GraphViewerApp({
         if (rootReads.current === reads && request > reads.latestSuccess) {
           reads.latestSuccess = request;
           reads.checked = catalog.inputs;
+          if (catalog.inputs.length > 0) reads.firstListed ??= catalog.inputs;
           const applied = reads.applied;
           if (applied !== undefined) {
             setBaseInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
+          } else {
+            applyCatalogInstead(reads);
           }
         }
         if (cancelled) return;
@@ -2935,6 +2991,7 @@ export function GraphViewerApp({
             }}
             scopeLabel={composeFocus ? humanizeCitation(fileLegalIdOf(composeFocus)) : effectiveProgram?.displayName ?? "Program"}
             truncated={composedTruncated}
+            graphNote={!composeFocus && stopsBeforeBenefit(graph, baseInputMeta.benefitRule) ? "This graph stops before the final benefit." : null}
             runReady={runAffordanceReady}
             runChecking={runChecking}
             runCheckFailed={runCheckUnanswered}
@@ -2959,7 +3016,8 @@ export function GraphViewerApp({
               if (members.length === 0) return <p className="run-hint">No {humanize(kindStem(instanceKind ?? "item"))} instances in this scenario yet. Add one on the Run tab.</p>;
               return <div className="relationship-inputs">{members.map(member => {
                 const draft = ownValue(member ? memberScenario[member] : scenario, name) as number | boolean | undefined;
-                const effective = draft ?? fallback;
+                // As in AnswerControl: a number answers a yes/no input too.
+                const effective = draft === undefined ? fallback : inputMeta.dtypes[name] === "bool" ? Boolean(draft) : draft;
                 const change = (next: number | boolean | undefined) => {
                   const update = (current: Record<string, number | boolean>) => {
                     const result = { ...current };
@@ -3122,6 +3180,7 @@ export function GraphViewerApp({
               </button>
             </div>
             {fallbackNote}
+            {workspaceView === "run" && !composeFocus && resultsStopBeforeBenefit(runResult, baseInputMeta.benefitRule) && <p className="workspace-result-fallback" role="note">These results stop before the final benefit.</p>}
             {workspaceView !== "run" && graph && resultHeadline?.legalId && <EvidenceConflict graph={graph} run={runResult} id={resultHeadline.legalId} />}
             {workspaceView !== "run" && <div className="results-grid">
               {(() => {
@@ -4236,6 +4295,10 @@ export function withdrawMovedDefaults(
 type RootReads = {
   requests: number;
   latestSuccess: number;
+  /** The inputs read failed, so `firstListed` is applied instead. */
+  inputsFailed?: boolean;
+  /** The first successful readiness read that lists any input. */
+  firstListed?: RootInputSlot[];
   applied?: RootInputSlot[];
   checked?: RootInputSlot[];
 };
@@ -4324,10 +4387,13 @@ export function AnswerControl({
     // answer twice. Explicitly picking the default value collapses
     // into "default".
     const presumed = unconfirmed ? undefined : Boolean(fallback);
+    // A number typed while the card still asked for one stays the answer.
+    // The runtime reads any number but 0 as true, so the card shows that.
+    const answer = value === undefined ? undefined : Boolean(value);
     return (
       <select
         className={selectClassName}
-        value={value === undefined || value === presumed ? "" : String(value)}
+        value={answer === undefined || answer === presumed ? "" : String(answer)}
         onChange={(event) =>
           onChange(
             event.target.value === ""
@@ -4376,6 +4442,7 @@ export function AnswerControl({
   // comparison. A blank non-plain field names a finite, nonzero,
   // confirmed default and otherwise keeps the caller's placeholder.
   const confirmed = confirmedInputDefault(name, entity, meta);
+  const hint = ownValue(meta.placeholders, name) as string | undefined;
   const presumedNumber =
     typeof confirmed === "number" && Number.isFinite(confirmed) && confirmed !== 0
       ? confirmed
@@ -4385,7 +4452,8 @@ export function AnswerControl({
       type="number"
       className={inputClassName}
       step={dtype === "integer" ? 1 : "any"}
-      placeholder={presumedNumber !== null && !plainDefaults ? `default — ${presumedNumber}` : placeholder}
+      title={hint}
+      placeholder={hint ? "needed" : presumedNumber !== null && !plainDefaults ? `default — ${presumedNumber}` : placeholder}
       value={typeof value === "number" ? String(value) : plainDefaults && typeof fallback === "number" ? String(fallback) : ""}
       onChange={(event) =>
         onChange(

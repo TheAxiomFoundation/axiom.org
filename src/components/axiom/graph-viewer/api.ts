@@ -1,5 +1,7 @@
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
+import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import type { RelationDecl } from "@/lib/axiom/runtime/relation-roles";
+import type { RunPayload } from "./run-request";
 import type {
   Country,
   LegalId,
@@ -211,9 +213,46 @@ export interface InputMeta {
   defaultEntities?: ReadonlyMap<string, string | null>;
   /** Inputs whose default must not be shown, such as those without one. */
   unconfirmed?: Record<string, true>;
+  /** Inputs whose default is a placeholder: a run needs an answer. By name,
+   *  what belongs there. */
+  placeholders?: Record<string, string>;
   options?: Record<string, number[]>;
   optionLabels?: Record<string, Record<number, string>>;
+  /** The rule behind the program's final benefit: its legal id, or its bare
+   *  name where the package gives no id. */
+  benefitRule?: string;
 }
+
+/** The result name every SNAP package maps to its final benefit rule. */
+const BENEFIT_RESULT = "snap_benefit_amount";
+
+interface PackageOutputs {
+  outputs?: Array<{ name: string; legal_id?: string }>;
+  output_aliases?: Record<string, string>;
+}
+
+function benefitRuleOf(pkg: PackageOutputs | undefined): string | undefined {
+  const aliases = pkg?.output_aliases ?? {};
+  const rule = Object.hasOwn(aliases, BENEFIT_RESULT) ? aliases[BENEFIT_RESULT] : undefined;
+  return rule && (pkg?.outputs?.find(({ name }) => name === rule)?.legal_id ?? rule);
+}
+
+/** Whether a program's graph lacks the rule behind its final benefit. */
+export function stopsBeforeBenefit(graph: ProgramGraph, benefitRule: string | undefined): boolean {
+  if (!benefitRule) return false;
+  return !graph.rules.some((rule) => benefitRule.includes("#")
+    ? rule.legalId === benefitRule
+    : rule.legalId.split("#").pop() === benefitRule);
+}
+
+/** Whether a run's results leave out the final benefit. A run asks for the
+ *  program's default results and its graph's rules, which need not name it. */
+export function resultsStopBeforeBenefit(run: Pick<RunPayload, "outputs" | "trace">, benefitRule: string | undefined): boolean {
+  if (!benefitRule) return false;
+  const names = [BENEFIT_RESULT, benefitRule, benefitRule.split("#").pop()!];
+  return !names.some((name) => run.outputs[name] != null || run.trace.some(({ variable }) => variable === name));
+}
+
 export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
   const url = `${trimSlash(API_BASE)}/runtime/packages/${encodeURIComponent(
     program.jurisdiction,
@@ -223,7 +262,7 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
     if (!response.ok) return { dtypes: {}, defaults: {} };
     const json = (await response.json()) as {
       data?: {
-        package?: {
+        package?: PackageOutputs & {
           entities?: Array<{
             entity: string;
             inputs?: Array<{ name: string; dtype?: string; default?: unknown; required?: boolean; no_default?: boolean; choices?: Array<{ value: number; label: string }> }>;
@@ -254,7 +293,11 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
         }
       }
     }
-    return { dtypes, defaults, defaultEntities, unconfirmed, options, optionLabels };
+    const placeholders = Object.fromEntries(
+      placeholderInputsOf(program, json.data?.package).map(({ name, hint }) => [name, hint]),
+    );
+    for (const name of Object.keys(placeholders)) unconfirmed[name] = true;
+    return { dtypes, defaults, defaultEntities, unconfirmed, placeholders, options, optionLabels, benefitRule: benefitRuleOf(json.data?.package) };
   } catch {
     return { dtypes: {}, defaults: {} };
   }
