@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
 import corpusSubtrees from "@/lib/axiom/corpus-subtrees.json";
-import { PAUSED_FILES, pausedFileAmong } from "@/lib/axiom/runtime/paused-files";
+import { PAUSED_FILES } from "@/lib/axiom/runtime/paused-files";
 
 const { compose, calculate } = vi.hoisted(() => ({ compose: vi.fn(), calculate: vi.fn() }));
 vi.mock("@/lib/axiom/runtime/api", async (original) => ({
@@ -21,6 +21,12 @@ import { POST } from "./route";
 const modules: Array<{ target: string; jurisdiction: string; imports: string[] }> = corpusSubtrees.modules;
 const importsOf = new Map(modules.map(({ target, imports }) => [target, imports]));
 const belgian = modules.filter(({ jurisdiction }) => /^be(-|$)/.test(jurisdiction)).map(({ target }) => target);
+// Every file that a run of the root reads, as compose lists them.
+const closureOf = (root: string) => {
+  const files = new Set([root]);
+  for (const file of files) for (const id of importsOf.get(file) ?? []) files.add(id);
+  return [...files];
+};
 const isListed = (target: string) => PAUSED_FILES.some(({ root }) => root === target);
 
 const run = (root: string) => {
@@ -32,7 +38,7 @@ const run = (root: string) => {
 };
 
 beforeEach(() => {
-  compose.mockReset().mockImplementation(async (root: string) => ({ status: 200, body: { data: { files: [root, ...(importsOf.get(root) ?? [])] } } }));
+  compose.mockReset().mockImplementation(async (root: string) => ({ status: 200, body: { data: { files: closureOf(root) } } }));
   calculate.mockReset().mockResolvedValue({ kind: "ok", result: { outputs: { total: 1 }, trace: [] } });
 });
 
@@ -61,6 +67,15 @@ it("runs every other Belgian file of the saved catalog, except one that takes a 
     if (response.status === 422) refused.push(target);
     else expect(response.status, target).toBe(200);
   }
-  expect(refused).toEqual(others.filter((target) => pausedFileAmong(importsOf.get(target)!)));
+  expect(refused.sort()).toEqual([
+    "be-bru:statutes/family_benefits/eligibility",
+    "be-bru:statutes/family_benefits/selected_amount",
+    "be-dg:statutes/family_benefits/eligibility",
+    "be-vlg:statutes/family_benefits/eligibility",
+    "be-wal:statutes/family_benefits/eligibility",
+    "be:statutes/family_benefits/regional_routing",
+    "be:statutes/income_guarantee_for_elderly/payable_amount",
+    "be:statutes/social_integration/payable_amount",
+  ]);
   expect(calculate).toHaveBeenCalledTimes(others.length - refused.length);
 });

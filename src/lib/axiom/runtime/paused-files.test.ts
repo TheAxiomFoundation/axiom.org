@@ -32,6 +32,30 @@ describe("pausedFileAmong", () => {
   });
 });
 
+describe("the list", () => {
+  it("holds these files with these issues", () => {
+    expect(Object.fromEntries(PAUSED_FILES.map(({ root, issue }) => [root, Number(issue!.split("/").pop())]))).toEqual({
+      "be:regulations/social_security/self_employed/contributions": 170,
+      "be:regulations/health_insurance/incapacity/indemnity_rates": 173,
+      "be:statutes/disability/allowances": 174,
+      "be-bru:statutes/disability/elderly_care_allowance": 190,
+      "be-vlg:statutes/family_benefits/amounts": 163,
+      "be-bru:statutes/family_benefits/basic_amounts": 163,
+      "be-wal:statutes/family_benefits/amounts": 163,
+      "be-dg:statutes/family_benefits/amounts": 163,
+      "be:statutes/social_integration/minimum_income_amounts": 185,
+      "be:regulations/social_integration/earned_income_disregards": 185,
+      "be:regulations/social_integration/resource_calculation": 203,
+      "be:statutes/income_guarantee_for_elderly/resources": 183,
+      "be:regulations/pensions/workers/retirement_and_survivor": 178,
+      "be:statutes/income_tax/individual/joint_assessment": 180,
+      "be:regulations/career_break/parental_leave/allowance_amounts": 191,
+      "be:regulations/social_security/workers/remuneration_base": 196,
+      "be:statutes/social_security/workers/contribution_rates": 206,
+    });
+  });
+});
+
 describe("pausedTargets", () => {
   const listed = PAUSED_FILES.map(({ root }) => root);
   it.each(PAUSED_FILES)("adds a file that takes $root in, and a file that takes that one in", ({ root }) => {
@@ -49,6 +73,7 @@ describe("pausedTargets", () => {
     expect(added.sort()).toEqual([
       "be-bru:statutes/family_benefits/eligibility",
       "be-bru:statutes/family_benefits/selected_amount",
+      "be-dg:statutes/family_benefits/eligibility",
       "be-vlg:statutes/family_benefits/eligibility",
       "be-wal:statutes/family_benefits/eligibility",
       "be:statutes/family_benefits/regional_routing",

@@ -2,8 +2,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CorpusLibrary, libraryEntries } from "./corpus-library";
 import { readRecentRules, readRunCapabilities, rememberRule, rememberRunCapability } from "./library-state";
-import type { CorpusModule } from "@/lib/axiom/corpus-field";
-import { PAUSED_FILES } from "@/lib/axiom/runtime/paused-files";
+import { filterViewModules, type CorpusModule } from "@/lib/axiom/corpus-field";
+import corpusSubtrees from "@/lib/axiom/corpus-subtrees.json";
 
 vi.mock("./library-bubbles", () => ({ LibraryBubbles: ({ modules: suppliedModules, onPick }: { modules: CorpusModule[]; onPick: (target: string) => void }) => <><button onClick={() => onPick(suppliedModules[0]!.target)}>Pick first</button><div data-testid="filtered-map">{suppliedModules.map((item) => item.target).join(",")}</div></> }));
 const modules: CorpusModule[] = [
@@ -31,12 +31,11 @@ describe("law library", () => {
     expect(screen.getByTestId("filtered-map").textContent).toBe(modules[0]!.target);
   });
   it("doesn't say that a paused file can run, or one that takes it in, after an earlier run", () => {
-    const paused = PAUSED_FILES[0]!.root;
-    const rows: CorpusModule[] = [
-      { ...modules[0]!, target: paused },
-      { ...modules[0]!, target: "be:statutes/total", imports: [paused] },
-      { ...modules[0]!, target: "be:statutes/other", imports: [] },
-    ].map((row) => ({ ...row, jurisdiction: "be" }));
+    const paused = "be:statutes/disability/allowances";
+    const linked = "be-bru:statutes/family_benefits/eligibility";
+    const plain = "be:statutes/income_tax/benefits/company_car";
+    const rows = filterViewModules(corpusSubtrees.modules as unknown as CorpusModule[], "be").filter(({ target }) => [paused, linked, plain].includes(target));
+    expect(rows).toHaveLength(3);
     for (const { target } of rows) rememberRunCapability(target, true);
     render(<CorpusLibrary {...props} modules={rows} country="be" countries={[{ id: "be", label: "Belgium" }]} />);
     expect(rows.every(({ target }) => readRunCapabilities()[target]?.available)).toBe(true);

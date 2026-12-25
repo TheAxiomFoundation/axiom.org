@@ -61,6 +61,12 @@ export const PAUSED_FILES: readonly PausedFile[] = [
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/163",
   },
   {
+    root: "be-dg:statutes/family_benefits/amounts",
+    reason:
+      "Runs that use our rules for family benefits in the German-speaking Community of Belgium are paused: the monthly amounts are from before indexation, so they are too low.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/163",
+  },
+  {
     root: "be:statutes/social_integration/minimum_income_amounts",
     reason:
       "Runs that use our rules for the Belgian integration income are paused: the yearly amounts are out of date, so they are too low.",
@@ -126,8 +132,8 @@ export function pausedFileAmong(ids: readonly string[]): PausedFile | undefined 
 }
 
 /** The files of a catalog that are listed or take a listed file in, also
- *  through another file. Pages use it so that they offer no run that the
- *  calculate route would refuse. */
+ *  through another file. Give it the whole catalog: a list that leaves
+ *  files out can lose the link between two others. */
 export function pausedTargets(modules: readonly { target: string; imports?: readonly string[] }[]): Set<string> {
   const paused = new Set(PAUSED_FILES.map(({ root }) => root));
   for (let before = -1; before !== paused.size; ) {
