@@ -3034,3 +3034,29 @@ it("ranks a file's qualified false trace over a lower true sibling when its qual
   const explanation = await screen.findByRole("region", { name: "Result explanation" });
   expect(within(explanation).getByRole("heading", { level: 3 })).toHaveTextContent(/^Duplicative Dispute\s*False$/);
 });
+
+it("keeps both known errors in place through a phone-width run and names only imported files", async () => {
+  vi.stubGlobal("innerWidth", 375);
+  const issue = "https://github.com/TheAxiomFoundation/rulespec-be/issues/157";
+  const knownErrors = [
+    { file: fixture.root, text: "The highest refundable credit per child is 570 euros here. A law of December 2025 made it 550 for income of 2025 and 2026.", issue, rules: ["cap"] },
+    { file: "be:statutes/income_tax/movable_withholding/rates", text: "Up to 1,050 euros of a person's savings interest a year stays untaxed here. A law of December 2025 made it 1,020 for income of 2025 and 2026.", issue, rules: ["exemption"] },
+  ];
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, knownErrors });
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=run`);
+  stubCalculate(() => computedCredit(42));
+  render(<GraphViewerApp />);
+  const notes = (await screen.findAllByText("Known error.")).map(el => el.closest("p")!);
+  expect(notes).toHaveLength(2);
+  expect(notes[0]).toHaveTextContent("Known error. " + knownErrors[0].text);
+  expect(notes[1]).toHaveTextContent("Income Tax — Movable Withholding — Rates (Belgium)");
+  expect(notes[1]).toHaveTextContent(knownErrors[1].text);
+  for (const note of notes) {
+    expect(note.closest('[role="status"]')).toBeTruthy();
+    expect(within(note).getByRole("link")).toHaveAttribute("href", issue);
+  }
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("region", { name: "Result explanation" });
+  expect(screen.getAllByText("Known error.")).toHaveLength(2);
+  screen.getAllByText("Known error.").forEach((el, i) => expect(el.closest("p")).toBe(notes[i]));
+});

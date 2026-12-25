@@ -237,3 +237,9 @@ describe("fetchInputMeta's default owners (#441)", () => {
     expect(await entityOf([{ entity: "Household", inputs: [slot] }, { entity: "Person", inputs: [slot] }])).toBeNull();
   });
 });
+
+it("reads known errors before the first calculation", async () => {
+  const knownErrors = [{ file: "be:example", text: "Wrong amount.", issue: "https://github.com/example", rules: ["amount"] }];
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { inputs: [], known_errors: knownErrors } })));
+  expect((await fetchRootCatalog("be:example")).knownErrors).toEqual(knownErrors);
+});

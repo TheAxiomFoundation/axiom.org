@@ -1,4 +1,5 @@
 "use client";
+import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { NodeMetadata } from "./node-metadata";
 
 import { HouseholdComposer, type InputFocus } from "./household-composer";
@@ -412,7 +413,7 @@ export function GraphViewerApp({
   // and default — the single source of truth for answer controls.
   // `options` and labels come from explicit enum metadata.
   const [baseInputMeta, setBaseInputMeta] = useState<InputMeta>({ dtypes: {}, defaults: {} });
-  const [catalogInputSlots, setCatalogInputSlots] = useState<{ focus: string; slots: RootInputSlot[] } | null>(null);
+  const [catalogInputSlots, setCatalogInputSlots] = useState<{ focus: string; slots: RootInputSlot[]; knownErrors?: KnownError[] } | null>(null);
   // Whose graph is on screen: a package key, `compose:<focus>`, or null.
   const shownGraph = useRef<string | null>(null);
   // A composed scope's catalog reads: the slots that wrote its defaults,
@@ -2124,7 +2125,7 @@ export function GraphViewerApp({
           }
         }
         if (cancelled) return;
-        setCatalogInputSlots({ focus: composeFocus, slots: catalog.inputs });
+        setCatalogInputSlots({ focus: composeFocus, slots: catalog.inputs, knownErrors: catalog.knownErrors });
         setRootRelations({ relations: catalog.relations, mode: catalog.relationMembership });
         if (!focusChanged) setRelationRoles((current) => reconcileRoles(current, catalog.relations));
         rememberRunCapability(root, true);
@@ -3001,6 +3002,7 @@ export function GraphViewerApp({
             runCheckFailed={runCheckUnanswered}
             onRetryRunCheck={() => setCatalogNonce((n) => n + 1)}
             runUnavailableReason={runBlocked ?? runUnavailableReason}
+            knownErrors={catalogInputSlots?.focus === composeFocus ? catalogInputSlots.knownErrors : undefined}
             runUnavailableIssue={runUnavailableIssue}
             onRun={() => void runScenario()}
             runError={runError}

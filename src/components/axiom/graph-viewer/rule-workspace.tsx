@@ -1,8 +1,9 @@
 "use client";
 
+import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, GitBranch, LoaderCircle, Network, Play, Search, X } from "lucide-react";
-import { axiomAppUrlForCitation, humanizeRuleName, humanizeSource, readableLawTarget } from "./citations";
+import { axiomAppUrlForCitation, humanizeCitation, humanizeRuleName, humanizeSource, readableLawTarget } from "./citations";
 import type { ProgramGraph, RuleNode } from "./types";
 import { MemberCountBreakdown } from "./member-count-breakdown";
 import { declaredParameterValue, recordedTableRow, type ExplanationRun } from "./result-explanation";
@@ -99,7 +100,7 @@ function SourceReader({ rule, id, consumers }: { rule?: RuleNode; id: string; co
   </section>;
 }
 
-export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, runUnavailableReason = null, runUnavailableIssue = null, runError = null, graphNote = null }: {
+export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, knownErrors, runUnavailableReason = null, runUnavailableIssue = null, runError = null, graphNote = null }: {
   graph: ProgramGraph; rootTarget?: string; selectedId: string; onSelect: (id: string) => void;
   view: WorkspaceView; onViewChange: (view: WorkspaceView) => void;
   scopeLabel: string; truncated: boolean; runReady: boolean; scenario: ReactNode;
@@ -121,6 +122,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   runUnavailableReason?: string | null;
   /** The public issue about it, linked after the reason. */
   runUnavailableIssue?: string | null;
+  knownErrors?: KnownError[];
   /** The last run's error, shown beside Run scenario: the graph stage's
    *  copy is hidden outside Graph. */
   runError?: string | null;
@@ -285,6 +287,12 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
       </div>
     </nav>
     {!runReady && runUnavailableReason && <p className="workspace-run-unavailable" role="status"><Play size={14} aria-hidden /><span><strong>Run unavailable.</strong> {runUnavailableReason}{runUnavailableIssue && <> <a href={runUnavailableIssue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></>}</span></p>}
+    {/* A result that stays on the page keeps its note, also after a refused run. */}
+    {(runReady || hasRun) && !!knownErrors?.length && <div className="workspace-known-errors">{knownErrors.map(({ file, text, issue }) => (
+      <p key={file} className="workspace-run-unavailable" role="status">
+        <span><strong>Known error.</strong> {file !== rootTarget && <>In {humanizeCitation(file)}: </>}{text} <a href={issue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></span>
+      </p>
+    ))}</div>}
     <div className="workspace-subject">
       <div className="workspace-return-actions">
         {onOverview && <button type="button" className="workspace-button" data-testid="back-to-overview" onClick={onOverview} title="Back to the corpus overview">Overview</button>}

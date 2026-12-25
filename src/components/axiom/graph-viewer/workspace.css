@@ -373,6 +373,13 @@ body:has(.has-workspace) .nav-bar { display: none; }
   .graph-viewer-root.has-workspace[data-workspace-view="run"] .run-actions { position: sticky; bottom: 0; background: var(--color-paper); padding: 12px 0; margin-bottom: 0; z-index: 1; }
   .graph-viewer-root.has-workspace[data-workspace-view="run"] .workspace-search { position: absolute; z-index: 20; top: 104px; left: 32px; right: 32px; max-height: 50dvh; overflow: auto; background: var(--color-paper); }
   .graph-viewer-root.has-workspace[data-workspace-view="run"] .workspace-stale { grid-column: 2; grid-row: 3; align-self: end; margin: 0; background: var(--color-paper); }
+  /* Known errors take a row of their own above the heading. Without one, no row is added. */
+  .graph-viewer-root.has-workspace[data-workspace-view="run"]:has(.workspace-known-errors) .viewer-panel { grid-template-rows: auto auto auto auto minmax(0, 1fr); }
+  .graph-viewer-root.has-workspace[data-workspace-view="run"]:has(.workspace-known-errors) .workspace-known-errors { grid-column: 1 / -1; grid-row: 3; }
+  .graph-viewer-root.has-workspace[data-workspace-view="run"]:has(.workspace-known-errors) .workspace-subject,
+  .graph-viewer-root.has-workspace[data-workspace-view="run"]:has(.workspace-known-errors) .workspace-stale { grid-row: 4; }
+  .graph-viewer-root.has-workspace[data-workspace-view="run"]:has(.workspace-known-errors) .workspace-run,
+  .graph-viewer-root.has-workspace[data-workspace-view="run"]:has(.workspace-known-errors) .exec-panel { grid-row: 5; }
 }
 @media (min-width: 761px) and (max-width: 1100px) {
   .graph-viewer-root.has-workspace .workspace-run .run-columns { grid-template-columns: 1fr; }

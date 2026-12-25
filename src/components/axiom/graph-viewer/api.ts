@@ -1,3 +1,4 @@
+import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import type { RelationDecl } from "@/lib/axiom/runtime/relation-roles";
@@ -361,6 +362,7 @@ export interface RootInputSlot {
 // panel types its controls from this. A successful catalog establishes
 // compile readiness, not household/scenario correctness.
 export interface RootCatalog {
+  knownErrors?: KnownError[];
   inputs: RootInputSlot[];
   /** Source-declared data relations in the closure. */
   relations: RelationDecl[];
@@ -377,7 +379,7 @@ export async function fetchRootCatalog(root: string): Promise<RootCatalog> {
   const url = `${trimSlash(API_BASE)}/runtime/root-inputs?root=${encodeURIComponent(root)}`;
   const response = await apiFetch(url, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
   const json = await response.json().catch(() => null) as {
-    data?: { inputs?: RootInputSlot[]; relations?: RelationDecl[]; relation_membership?: string };
+    data?: { inputs?: RootInputSlot[]; known_errors?: KnownError[]; relations?: RelationDecl[]; relation_membership?: string };
     error?: { code?: string; message?: string; issue?: string };
     meta?: { request_id?: string };
   } | null;
@@ -421,7 +423,7 @@ export async function fetchRootCatalog(root: string): Promise<RootCatalog> {
   if (relationMembership === "explicit" && relations.length === 0) {
     throw new Error("The runtime returned an incomplete relationship catalog. Try again later.");
   }
-  return { inputs: json.data.inputs, relations, relationMembership };
+  return { inputs: json.data.inputs, relations, relationMembership, knownErrors: json.data.known_errors };
 }
 
 export function displayNameForProgram(program: ProgramSummary | ProgramRef): string {
