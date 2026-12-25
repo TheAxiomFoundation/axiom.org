@@ -287,11 +287,12 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
       </div>
     </nav>
     {!runReady && runUnavailableReason && <p className="workspace-run-unavailable" role="status"><Play size={14} aria-hidden /><span><strong>Run unavailable.</strong> {runUnavailableReason}{runUnavailableIssue && <> <a href={runUnavailableIssue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></>}</span></p>}
-    {runReady && knownErrors?.map(({ file, text, issue }) => (
+    {/* A result that stays on the page keeps its note, also after a refused run. */}
+    {(runReady || hasRun) && !!knownErrors?.length && <div className="workspace-known-errors">{knownErrors.map(({ file, text, issue }) => (
       <p key={file} className="workspace-run-unavailable" role="status">
         <span><strong>Known error.</strong> {file !== rootTarget && <>In {humanizeCitation(file)}: </>}{text} <a href={issue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></span>
       </p>
-    ))}
+    ))}</div>}
     <div className="workspace-subject">
       <div className="workspace-return-actions">
         {onOverview && <button type="button" className="workspace-button" data-testid="back-to-overview" onClick={onOverview} title="Back to the corpus overview">Overview</button>}

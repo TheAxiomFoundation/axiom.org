@@ -42,13 +42,15 @@ beforeEach(() => {
 const issue = "https://github.com/TheAxiomFoundation/rulespec-be/issues/157";
 const child = {
   file: "be:statutes/income_tax/individual/tax_free_amount_tax",
-  text: "The highest refundable credit per child is 570 euros here. A law of December 2025 made it 550 for income of 2025.",
+  text: "The highest refundable credit per child is 570 euros here. A law of December 2025 made it 550 from income of 2025 on.",
   issue,
+  rules: ["belgium_pit_article_134_child_tax_credit_cap_per_child"],
 };
 const savings = {
   file: "be:statutes/income_tax/movable_withholding/rates",
-  text: "The savings interest that stays untaxed is 1,050 euros here. A law of December 2025 made it 1,020 for income of 2025.",
+  text: "Up to 1,050 euros of a person's savings interest a year stays untaxed here. A law of December 2025 made it 1,020 from income of 2025 on.",
   issue,
+  rules: ["belgium_regulated_savings_deposit_interest_exemption_amount"],
 };
 
 it.each([
@@ -58,7 +60,9 @@ it.each([
 ])("keeps results and identifies known errors for $root", async ({ root, notes }) => {
   const response = await run(root);
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({ outputs: { total: 1 }, known_errors: notes });
+  const body = await response.json();
+  expect(body.outputs).toEqual({ total: 1 });
+  expect(body.known_errors).toEqual(notes);
 });
 
 it("uses the complete composition through a one-rule file, once per error in list order", async () => {

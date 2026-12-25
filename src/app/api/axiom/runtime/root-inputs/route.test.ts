@@ -124,7 +124,7 @@ it('refuses a file that takes a listed one in', async () => {
 });
 
 it("adds the composition's known errors to the input catalog only when present", async () => {
-  const known_errors = [{ file: "be:example", text: "Wrong amount.", issue: "https://github.com/example" }];
+  const known_errors = [{ file: "be:example", text: "Wrong amount.", issue: "https://github.com/example", rules: ["amount"] }];
   vi.mocked(runtimeProxyGet).mockResolvedValue({ status: 200, body: { data: { inputs: [] } } });
   vi.mocked(compositionScope).mockResolvedValueOnce({ readiness: "ready", relations: [], knownErrors: known_errors });
   expect((await (await GET(request())).json()).data.known_errors).toEqual(known_errors);

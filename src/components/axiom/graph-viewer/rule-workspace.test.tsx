@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { clearReaderCache } from "./reader-cache";
 import { useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -49,6 +50,32 @@ describe("rule workspace", () => {
     // A scope that can run links no issue.
     rerender(<RuleWorkspace {...props} runReady runUnavailableIssue={issue} />);
     expect(screen.queryByRole("link", { name: /^See the issue on GitHub/ })).toBeNull();
+  });
+  it("keeps a known error beside a result after a refused run, and shows none before the first run of a refused file", () => {
+    const knownErrors = [{ file: "test", text: "The cap is 570 euros here.", issue: "https://github.com/example", rules: ["cap"] }];
+    const props = { graph, selectedId: "result", onSelect: vi.fn(), view: "map" as WorkspaceView, onViewChange: vi.fn(), scopeLabel: "Test", truncated: false, scenario: null, stale: false, valueOf: () => undefined, knownErrors };
+    const { rerender } = render(<RuleWorkspace {...props} runReady={false} hasRun={false} />);
+    expect(screen.queryByText("Known error.")).toBeNull();
+    rerender(<RuleWorkspace {...props} runReady={false} hasRun />);
+    expect(screen.getByText("Known error.").closest("[role=status]")).toHaveTextContent("The cap is 570 euros here.");
+    rerender(<RuleWorkspace {...props} runReady hasRun={false} />);
+    expect(screen.getByText("Known error.")).toBeTruthy();
+    const { container } = render(<RuleWorkspace {...props} runReady hasRun knownErrors={[]} />);
+    expect(container.querySelector(".workspace-known-errors")).toBeNull();
+  });
+  it("puts known errors above the heading, the form and the result on a wide screen", () => {
+    // jsdom lays nothing out, so this reads the rows that the stylesheet gives.
+    const css = readFileSync("src/components/axiom/graph-viewer/workspace.css", "utf8");
+    const row = (name: string, notes: boolean) => {
+      const rules = css.split("}").filter((block) => block.includes("grid-row") && block.includes(` .${name}`) && block.includes('[data-workspace-view="run"]') && block.includes(":has(.workspace-known-errors)") === notes);
+      expect(rules).toHaveLength(1);
+      return Number(/grid-row: (\d)/.exec(rules[0])?.[1]);
+    };
+    expect(row("workspace-known-errors", true)).toBeGreaterThan(row("workspace-views", false));
+    for (const name of ["workspace-subject", "workspace-stale", "workspace-run", "exec-panel"]) {
+      expect(row(name, true)).toBe(row(name, false) + 1);
+      expect(row(name, true)).toBeGreaterThan(row("workspace-known-errors", true));
+    }
   });
   it("lands a link asking for Run in Run while the run check is still out", () => {
     window.history.replaceState({}, "", "/app?selection=result&view=run");
