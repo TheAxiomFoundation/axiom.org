@@ -1,0 +1,38 @@
+{
+  "checkedOn": "2026-12-24",
+  "rows": [
+    {
+      "n": 1,
+      "bundles": ["us-ny/snap", "us-ca/snap", "us-co/snap"],
+      "program": "SNAP in Arizona, New York, California and Colorado (the four SNAP programs that the API serves)",
+      "affected": "Households in benefit months from October 2026",
+      "does": "Uses the amounts of fiscal year 2026 (October 2025 to September 2026) in each later month, without a warning about the year.",
+      "law": [
+        {
+          "text": "New amounts apply from October 1, 2026: maximum allotments, minimum benefit, standard deduction, shelter limit, homeless shelter deduction, income limits, and the resource limit for a household with an elderly or disabled member.",
+          "cite": "USDA memorandum of August 21, 2026, “SNAP - Fiscal Year 2027 Cost-of-Living Adjustments”, pages 2 to 7"
+        },
+        { "text": "Each State reviews its utility allowances every year.", "cite": "7 CFR 273.9(d)(6)(iii)(B)" }
+      ],
+      "examples": [
+        { "household": "November 2026, one person, no income", "program": "$298", "correct": "$306" },
+        {
+          "household": "November 2026, two people, income $2,000 not from work, no housing costs, no categorical eligibility (California, Colorado)",
+          "program": "Not eligible, $0",
+          "correct": "$27"
+        },
+        {
+          "household": "November 2026, two people, earnings $2,000, rent $900, no other costs (California)",
+          "program": "$190",
+          "correct": "$209"
+        },
+        { "household": "Minimum benefit for one or two people", "program": "$24", "correct": "$25" }
+      ],
+      "instead": "Do not use these programs for October 2026 or later.",
+      "fix": {
+        "work": "The amounts of fiscal year 2027 are rules already. A program for the new year is not built, and its minimum benefit needs its own correction.",
+        "date": "No fix date yet"
+      }
+    }
+  ]
+}
