@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { topLevelLabel } from "@/lib/axiom/top-level-label";
 import type { RuleReference } from "@/lib/supabase";
 import type { InlineReference } from "@/lib/axiom/inline-references";
 
@@ -74,7 +75,7 @@ export function citationTreeCrumb(path: string): string {
   if (rest.length > 0) {
     crumbs.push(
       docType === "statute" || docType === "regulation"
-        ? `Title ${rest[0]}`
+        ? topLevelLabel(jurisdiction, docType, rest[0])
         : rest[0].toUpperCase()
     );
   }

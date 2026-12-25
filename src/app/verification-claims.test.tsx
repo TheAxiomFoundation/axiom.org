@@ -286,15 +286,30 @@ describe('encoder record claims', () => {
 // #352. A rule names a source; a value need not cite one of its own. On
 // rulespec-us main b5411cb4 (2026-12-24) all 36,404 parameter, derived and
 // derived_relation rules carry a source field, and known-missing-money-atoms.yaml
-// allows 118 monetary values with no proof atom citing a provision. So copy may
-// say "every rule names its source", never "every value cites its source".
+// allows 118 monetary values with no proof atom citing a provision. Every
+// parameter and derived rule in the other countries' repositories carries a
+// source field too. So copy may say "every rule names its source", never "every
+// value cites its source".
 const VALUE = String.raw`(?:every|each|all|any)(?: (?!rules?\b)\w+){0,2} (?:values?|numbers?|figures?|amounts?|rates?|parameters?)\b`
-const CITES = String.raw`(?:cit(?:es?|ing|ations?)|(?:is|are) (?:built to cite|cited|sourced|grounded)|trac(?:es?|ing|eable)|traced (?:back )?to|tied to|(?:points?|links?) (?:at|to|back)|(?:names?|has|have|carr(?:y|ies)|keeps?) (?:\w+ ){1,3}?(?:sources?|citations?|legal id|provision|statute))\b`
+const CITES = String.raw`(?:cit(?:es?|ing|ations?)|(?:is|are) (?:built to cite|cited|sourced|grounded)|trac(?:es?|ing|eable)|traced (?:back )?to|tied to|(?:points?|links?) (?:at|to|back)|(?:names?|has|have|carr(?:y|ies)|keeps?|with) (?:\w+ ){1,3}?(?:sources?|citations?|legal id|provision|statute))\b`
 const VALUE_CITATION = new RegExp(
   String.raw`(?<!\bnot )\b${VALUE}[^.;\n]{0,40}?\b${CITES}[^.,;\n]*|\b(?:cite|source|citation)s?\b[^.;\n]{0,20} for ${VALUE}[^.,;\n]*`,
   'gi',
 )
-const valueCitationClaims = (text: string) => (text.match(VALUE_CITATION) ?? []).map((claim) => claim.trim())
+// Some rules' source lines name our own step or an agency page, not a provision
+// (us/policies/usda/snap/state-plan-composition.yaml, for one). Each part below
+// has a sample in the first test that fails without it.
+const RULE_CITATION = new RegExp(
+  [
+    String.raw`(?<!\bnot )\b(?:every|each|all) (?:(?:[\w-]+ )?rules? (?:cites?|traces?|(?:is |are |can be )?(?:traced|linked)|(?:link|point)s? (?:back )?to)|part of a rule can be traced)\b[^.,;\n]*`,
+    String.raw`\brules, each (?:traced|linked) (?:back )?to\b[^.,;\n]*`,
+    String.raw`\ba claim can be traced (?:back )?to\b[^.,;\n]*`,
+    String.raw`\bbehind (?:any|every|each) (?:number|value|figure)\b`,
+  ].join('|'),
+  'gi',
+)
+const valueCitationClaims = (text: string) =>
+  [VALUE_CITATION, RULE_CITATION].flatMap((pattern) => text.match(pattern) ?? []).map((claim) => claim.trim())
 
 // True where they stand, so each is let through whole and only in its file.
 // The first three speak of one module, 7 USC 2017(a), whose rules each carry a
@@ -307,8 +322,9 @@ const SCOPED: [file: string, claim: string][] = [
   ['public/tariff/paper/web/index.html', 'every operative number on the evaluated witness paths traces to one of them'],
   ['src/lib/stack-trust.ts', 'Every displayed value links to the provision it came from and the release it was computed in'],
 ]
-// Copy that open pull request #454 rewrites. Delete this list once #454 lands:
-// until then it lets these exact claims through, in these files, and no others.
+// Copy that open pull request #454 rewrites. Whichever of the two lands second
+// deletes this list: the test fails on an entry the copy no longer holds. Until
+// then it lets these exact claims through, in these files, and no others.
 const PENDING_454: [file: string, claim: string][] = [
   ['src/app/about/page.tsx', 'Every value cites its statute'],
   ['src/app/overview/page.tsx', 'Every value points at the authority it came from'],
@@ -338,12 +354,54 @@ describe('citation claims', () => {
       'Every value is grounded in statute',
       'Every rate cites its statute',
       'We cite a source for every value',
+      'All policy values must come from named definitions with statute citations.',
+      'Any figure citing the law',
+      'Every value with citations',
+      'All amounts have a provision',
+      'All values carry a source',
+      'Every parameter keeps its statute',
+      'Each number is sourced from law',
+      'Every value tracing to the law',
+      'Every value is traceable',
+      'Every value traced to the law',
+      'Every value tied to the law',
+      'Every value points at the law',
+      'All values link back to the law',
+      'Every rule cites the provision of law it encodes',
+      'Every part of a rule can be traced back to its primary source.',
+      'Every encoded rule cites a statute',
+      'Every published rule traces to its source',
+      'Every US rule cites its provision',
+      'Every single rule cites a statute',
+      'All machine-readable rules trace to a statute',
+      'All rules cite a statute',
+      'Every rule is traced to a provision',
+      'All rules are traced to a provision',
+      'Every rule can be traced to a statute',
+      'Every rule traced to its provision',
+      'Every rule is linked to its provision',
+      'Every rule links to its source',
+      'Each rule links back to a statute',
+      'Every rule points to the statute it encodes',
+      'All rules point to a statute',
+      'Machine-readable rules, each linked back to the exact provisions it encodes.',
+      'Rules, each traced to a provision',
+      'Every rule names its source, so a claim can be traced back to the text it cites.',
+      'A claim can be traced to its source',
+      'all able to point at the statute behind any number',
+      'The law behind every value',
+      'The statute behind each figure',
     ]) expect(valueCitationClaims(claim), claim).toHaveLength(1)
     for (const copy of [
       'Every rule names its source',
+      'Every rule has a source line. Where it cites a legal text, you can trace the rule back to it.',
+      'Machine-readable rules, each with a source line.',
+      'Policy values come from named definitions, and each rule names its source.',
       'Encoded US values cite the provision they came from',
       'Every value is a number. Rules cite a statute.',
+      'Every rule with values has a source',
       'Not every value cites its source',
+      'Not every rule cites a provision',
       'All figures cited are from USDA',
     ]) expect(valueCitationClaims(copy), copy).toEqual([])
   })
@@ -355,7 +413,8 @@ describe('citation claims', () => {
       ...[...publicHtmlFiles(join(root, 'public')), join(root, 'pdf/overview/axiom-overview.html')]
         .map((path) => [path, htmlCopy(readFileSync(path, 'utf8'))] as const),
     ].flatMap(([path, text]) => valueCitationClaims(text).map((claim) => `${relative(root, path).split('\\').join('/')}: ${claim}`))
-      .filter((hit) => !allowed.has(hit))
-    expect(hits).toEqual([])
+    expect(hits.filter((hit) => !allowed.has(hit))).toEqual([])
+    const stale = [...allowed].filter((claim) => !hits.includes(claim))
+    expect(stale, 'delete these from SCOPED or PENDING_454: the copy no longer says them').toEqual([])
   }, 60_000)
 })

@@ -100,7 +100,7 @@ function SourceReader({ rule, id, consumers }: { rule?: RuleNode; id: string; co
   </section>;
 }
 
-export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, runUnavailableReason = null, headerSlot = null, subjectExtras = null, conflictsPanel = null, runError = null }: {
+export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, runUnavailableReason = null, headerSlot = null, subjectExtras = null, conflictsPanel = null, runError = null, graphNote = null }: {
   graph: ProgramGraph; rootTarget?: string; selectedId: string; onSelect: (id: string) => void;
   view: WorkspaceView; onViewChange: (view: WorkspaceView) => void;
   scopeLabel: string; truncated: boolean; runReady: boolean; scenario: ReactNode;
@@ -131,6 +131,8 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   /** The last run's error, shown beside Run scenario: the graph stage's
    *  copy is hidden outside Graph. */
   runError?: string | null;
+  /** What the graph as a whole leaves out, on the views that show it. */
+  graphNote?: string | null;
   onOverview?: () => void;
   valueOf: (id: string) => unknown; hasRun: boolean; showRunResult?: boolean; stale: boolean;
 }) {
@@ -302,6 +304,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
     </div>
     {view !== "run" && view !== "structure" && hasRun && stale && <p className="workspace-stale" role="status">Inputs have changed since the last run. Run again to update the results.</p>}
     {view === "read" && conflictsPanel}
+    {graphNote && (view === "map" || view === "structure") && <p className="workspace-footnote" role="note">{graphNote}</p>}
     {view === "read" && <SourceReader key={selectedId} rule={rule} id={selectedId} consumers={consumers} />}
     {view === "structure" && <section className="workspace-structure" aria-label="Immediate dependencies">
       <div className="workspace-section-heading"><h2>Direct relationships</h2>{onRun && runReady && <div className="workspace-run-actions">{hasRun && stale && <span className="workspace-stale-inline" role="status">Inputs changed · run again to update</span>}<button className={`workspace-button${hasRun && stale && !running ? " workspace-run-needed" : ""}`} disabled={running} onClick={onRun}>{running ? "Running…" : hasRun ? "Run again" : "Run scenario"}</button></div>}</div>

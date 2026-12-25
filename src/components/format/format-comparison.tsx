@@ -556,7 +556,7 @@ export function FormatComparison() {
             {
               icon: <FormulaIcon className="w-5 h-5" />,
               title: "No magic numbers",
-              desc: "Only small integers (-1 to 3) allowed in formulas. All policy values must come from named definitions with statute citations.",
+              desc: "Only small integers (-1 to 3) allowed in formulas. Policy values come from named definitions, and each rule names its source.",
             },
             {
               icon: <ImportIcon className="w-5 h-5" />,
