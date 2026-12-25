@@ -632,6 +632,71 @@ describe("resolveSection childless-leaf lift", () => {
   });
 });
 
+describe("resolveSection climb through en-dash ancestors (#413)", () => {
+  /** Serves these rows, and `under` as the rows below each path. */
+  const serve = (rows: Rule[], under: Record<string, Rule[]> = {}) => {
+    getProvisionByCitationPathMock.mockImplementation(
+      async (path: string) => rows.find((row) => row.citation_path === path) ?? null
+    );
+    fromMock.mockImplementation(() => {
+      const query = chain({ data: [], error: null });
+      query.gte = vi.fn((_column: string, from: string) =>
+        chain({ data: under[from.replace(/\/$/, "")] ?? [], error: null })
+      );
+      return query;
+    });
+  };
+  const section = "us/statute/42/1395w–113";
+  const requested = ["us", "statute", "42", "1395w-113", "z", "9"];
+
+  it("stops at the en-dash section, not at the title above it", async () => {
+    serve([rule("us/statute/42", { body: null }), rule(section, { body: "(z) Definitions." })]);
+    expect(await resolveSection(requested)).toMatchObject({
+      citationPath: section,
+      requestedPath: requested.join("/"),
+      focusAnchor: "z",
+    });
+  });
+
+  it("prefers a deeper en-dash row to a shallower typed one, and the typed row at one depth", async () => {
+    const typed = "us/statute/42/1395w-113";
+    serve([rule(typed, { body: "Typed." }), rule(`${section}/z`, { body: "(9) Nine." })]);
+    expect(await resolveSection(requested)).toMatchObject({ citationPath: `${section}/z`, focusAnchor: "9" });
+    serve([rule(typed, { body: "Typed." }), rule(section, { body: "Stored." })]);
+    expect(await resolveSection(requested)).toMatchObject({ citationPath: typed, focusAnchor: null });
+  });
+
+  it("focuses a subsection stored with an en dash", async () => {
+    serve([rule(section, { body: "Text." })], { [section]: [rule(`${section}/a–1`)] });
+    expect(await resolveSection(["us", "statute", "42", "1395w-113", "a-1", "9"])).toMatchObject({
+      citationPath: section,
+      focusAnchor: "a–1",
+    });
+  });
+
+  it("still refuses a title that holds neither spelling", async () => {
+    serve([rule("us/statute/42", { body: null })]);
+    expect(await resolveSection(requested)).toBeNull();
+  });
+
+  it("still refuses a title whose section is stored only as subsections", async () => {
+    serve([rule("us/statute/42", { body: null })], { "us/statute/42": [rule(`${section}/a`)] });
+    expect(await resolveSection(requested)).toBeNull();
+  });
+
+  it("focuses (a–1), not (a)(1), under an en-dash section", async () => {
+    serve([rule(section, { body: "Text." })], { [section]: [rule(`${section}/a/1`), rule(`${section}/a–1/2`)] });
+    expect(await resolveSection(["us", "statute", "42", "1395w-113", "a-1", "9"])).toMatchObject({ focusAnchor: "a–1" });
+  });
+
+  it("reads each ancestor of a path without a hyphen once", async () => {
+    serve([]);
+    await resolveSection(["us", "statute", "26", "32", "z", "9"]);
+    const reads = getProvisionByCitationPathMock.mock.calls.map(([path]) => path);
+    expect(reads.filter((path) => path === "us/statute/26/32")).toHaveLength(1);
+  });
+});
+
 describe("resolveSection policy-adjacent fallbacks (#191)", () => {
   it("crosswalks a policy path to its manual-classified corpus home", async () => {
     getProvisionByCitationPathMock.mockImplementation(async (path: string) =>

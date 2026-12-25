@@ -947,6 +947,15 @@ describe("ancestor walk-up (request deeper than the encoded file)", () => {
     );
   });
 
+  it("escapes a quote or a backslash in an ancestor the client will quote", async () => {
+    configureMirror();
+    mirrorQueryCalls.length = 0;
+    await getSectionEncoding("rule-1", 'us/statute/42/a"),\\b/c');
+    expect(
+      mirrorQueryCalls.filter((call) => call.method === "in").map((call) => call.args),
+    ).toEqual([["citation_path", ['us/statute/42/a\\"),\\\\b', "us/statute/42"]]]);
+  });
+
   it("merges ancestor rules citing a deep path with the files below it", async () => {
     // /us/statute/26/32/c: earned_income lives in 32/c/2.yaml below the
     // path, eitc_qualifying_child cites 32(c)(3) from the section file

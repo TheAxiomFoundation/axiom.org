@@ -9,7 +9,7 @@ import { MemberCountBreakdown } from "./member-count-breakdown";
 import { declaredParameterValue, recordedTableRow, type ExplanationRun } from "./result-explanation";
 import { RecordedFormula } from "./recorded-formula";
 import { ParameterTableView } from "./parameter-table";
-import { arrive, EMPTY_TRAIL, loadTrail, locationHref, pushStep, replaceStep, saveTrail, type Trail, type TrailLocation } from "./workspace-trail";
+import { arrive, EMPTY_TRAIL, loadTrail, locationHref, pushStep, replaceStep, RULE_LIST, saveTrail, type Trail, type TrailLocation } from "./workspace-trail";
 import { rememberRule } from "./library-state";
 import { CitationNavigationContext, RuleBody } from "@/components/axiom/rule-body";
 import { peekReader, readReader } from "./reader-cache";
@@ -289,8 +289,8 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   return <div className="rule-workspace">
     {headerSlot ? createPortal(views, headerSlot) : views}
     <div className="workspace-subject">
-      <button className="workspace-back" disabled={!trail.past.length && !onOverview} aria-label={trail.past.at(-1)?.view !== undefined && trail.past.at(-1)?.view !== view ? "Back to previous view" : trail.past.length ? "Back to previous rule" : onOverview ? "Back to library" : "Back to previous rule"} title="Back" onClick={back}><ArrowLeft size={16} /></button>
-      <div className="workspace-subject-text"><h1>{label(selectedId)}</h1>
+      <button className="workspace-back" disabled={!trail.past.length && !onOverview} aria-label={trail.past.at(-1)?.id === RULE_LIST ? "Back to the list of rules" : trail.past.at(-1)?.view !== undefined && trail.past.at(-1)?.view !== view ? "Back to previous view" : trail.past.length ? "Back to previous rule" : onOverview ? "Back to library" : "Back to previous rule"} title="Back" onClick={back}><ArrowLeft size={16} /></button>
+      <div className="workspace-subject-text"><h1 tabIndex={-1}>{label(selectedId)}</h1>
         <div className="workspace-citation"><span>{rule?.source ? humanizeSource(rule.source) : "Source not specified"}</span>
           {truncated && <small className="workspace-partial" title="This graph is partial; more relationships may exist.">Partial graph</small>}
           {!runReady && runUnavailableReason && <details className="workspace-run-unavailable" role="status"><summary><CircleAlert size={13} aria-hidden="true" />Run unavailable</summary><div className="workspace-run-unavailable-reason"><strong>Run unavailable.</strong> {runUnavailableReason}</div></details>}

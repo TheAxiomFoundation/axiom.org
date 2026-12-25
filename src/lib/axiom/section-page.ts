@@ -1118,11 +1118,22 @@ export async function resolveSection(
     }
   }
   if (!root) {
+    // Each ancestor as typed, then in its en-dash spelling (#413): the
+    // deeper match wins, and the typed spelling wins a tie, as in
+    // resolveCitationPath.
+    const dashSegments = enDashCitationSegments([slug, ...ruleSegments]).slice(1);
     for (let end = ruleSegments.length - 1; end >= 2; end--) {
-      const candidate = [slug, ...ruleSegments.slice(0, end)].join("/");
-      const rule = await getProvisionByCitationPath(candidate).catch(
-        () => null,
-      );
+      let candidate = "";
+      let rule: Rule | null = null;
+      for (const spelled of new Set(
+        [ruleSegments, dashSegments].map((parts) =>
+          [slug, ...parts.slice(0, end)].join("/"),
+        ),
+      )) {
+        candidate = spelled;
+        rule = await getProvisionByCitationPath(spelled).catch(() => null);
+        if (rule) break;
+      }
       if (rule) {
         // Only focus the anchor when it really exists under the
         // ancestor. When it doesn't: a body-bearing section still
@@ -1130,23 +1141,31 @@ export async function resolveSection(
         // "(3)" vs "3." — and Source links append them best-effort),
         // so render it unfocused; a bodyless container keeps the hard
         // 404 — rendering Title 7 for a missing …/7/2011 would lie.
-        const anchor = ruleSegments[end];
         const subtree = await getSubtreeProvisions(candidate);
-        const anchored = anchorExistsUnder(rule, candidate, anchor, subtree);
-        if (!anchored && !rule.body) {
+        const found = rule;
+        const typedAnchor = ruleSegments[end];
+        // Only an ancestor found by its en-dash spelling is asked for the
+        // en-dash anchor: under a title, that anchor would match a section
+        // the climb didn't find.
+        const typed = candidate === [slug, ...ruleSegments.slice(0, end)].join("/");
+        const anchor =
+          (typed ? [typedAnchor] : [dashSegments[end], typedAnchor]).find((spelled) =>
+            anchorExistsUnder(found, candidate, spelled, subtree),
+          ) ?? null;
+        if (anchor === null && !rule.body) {
           return null;
         }
-        if (!anchored && process.env.NODE_ENV !== "production") {
+        if (anchor === null && process.env.NODE_ENV !== "production") {
           // #190: silent focus no-ops are undiagnosable — say which
           // cited anchor found no home under the resolved section.
           console.warn(
-            `[reader] focus anchor "${anchor}" (from ${requestedPath}) ` +
+            `[reader] focus anchor "${typedAnchor}" (from ${requestedPath}) ` +
               `not found under ${candidate} — rendering unfocused`,
           );
         }
         root = rule;
         citationPath = candidate;
-        focusAnchor = anchored ? anchor : null;
+        focusAnchor = anchor;
         prefetchedSubtree = subtree;
         break;
       }

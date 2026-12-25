@@ -209,6 +209,8 @@ export interface InputMeta {
   defaults: Record<string, unknown>;
   /** A bare-name default can be shown only for the sole slot that wrote it. */
   defaultEntities?: ReadonlyMap<string, string | null>;
+  /** Inputs whose default must not be shown, such as those without one. */
+  unconfirmed?: Record<string, true>;
   options?: Record<string, number[]>;
   optionLabels?: Record<string, Record<number, string>>;
 }
@@ -224,11 +226,12 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
         package?: {
           entities?: Array<{
             entity: string;
-            inputs?: Array<{ name: string; dtype?: string; default?: unknown; choices?: Array<{ value: number; label: string }> }>;
+            inputs?: Array<{ name: string; dtype?: string; default?: unknown; required?: boolean; no_default?: boolean; choices?: Array<{ value: number; label: string }> }>;
           }>;
         };
       };
     };
+    const unconfirmed: Record<string, true> = {};
     const dtypes: Record<string, string> = {};
     const defaults: Record<string, unknown> = {};
     const defaultEntities = new Map<string, string | null>();
@@ -236,16 +239,22 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
     const optionLabels: Record<string, Record<number, string>> = {};
     for (const entity of json.data?.package?.entities ?? []) {
       for (const input of entity.inputs ?? []) {
-        dtypes[input.name] = input.dtype ?? "number";
+        const dtype = input.dtype ?? "number";
+        // A name listed again is unclear only when its entity, type or
+        // default differs: SNAP packages repeat some names unchanged.
+        const clear = !defaultEntities.has(input.name) ||
+          (defaultEntities.get(input.name) === entity.entity && dtypes[input.name] === dtype && defaults[input.name] === input.default);
+        defaultEntities.set(input.name, clear ? entity.entity : null);
+        dtypes[input.name] = dtype;
         defaults[input.name] = input.default;
-        defaultEntities.set(input.name, defaultEntities.has(input.name) ? null : entity.entity);
+        if (input.required || input.no_default) unconfirmed[input.name] = true;
         if (input.choices?.length) {
           options[input.name] = input.choices.map(choice => choice.value);
           optionLabels[input.name] = Object.fromEntries(input.choices.map(choice => [choice.value, choice.label]));
         }
       }
     }
-    return { dtypes, defaults, defaultEntities, options, optionLabels };
+    return { dtypes, defaults, defaultEntities, unconfirmed, options, optionLabels };
   } catch {
     return { dtypes: {}, defaults: {} };
   }
@@ -290,7 +299,10 @@ export async function fetchComposedGraph(focus: string): Promise<ComposedGraph> 
 export interface RootInputSlot {
   name: string;
   dtype: string;
-  default: string | number | boolean;
+  /** Left out for an input without a default, marked `required` or `no_default`. */
+  default?: string | number | boolean;
+  required?: boolean;
+  no_default?: boolean;
   entity: string;
   category?: string;
   order?: number;

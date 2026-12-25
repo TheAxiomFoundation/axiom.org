@@ -7,10 +7,16 @@ import {
   humanizeSource,
   isReadableLawFile,
   isReadableLawSource,
-  citationTailSegments,
   readableLawTarget,
   readableSourceFileLegalId,
 } from "./citations";
+
+describe("a citation path that holds a colon", () => {
+  it("keeps the whole section number in the link and the citation", () => {
+    expect(axiomAppUrl("us-la:statutes/47:297/4")).toBe("/us-la/statute/47:297/4");
+    expect(humanizeCitation("us-la:statutes/47:297/4")).toBe("Louisiana Code § 47:297.4");
+  });
+});
 
 describe("axiomAppUrlForCitation", () => {
   it("appends the cited subsection as path segments", () => {
@@ -255,92 +261,107 @@ describe("readable-law gate (#191)", () => {
   });
 });
 
-describe("citationTailSegments (#190 tolerant matcher)", () => {
-  const base = (path: string) => path.split("/").filter(Boolean);
+describe("the subsection a citation adds to the file's address", () => {
+  const NJ = "us-nj:statutes/54a:4-7";
+  const LA = "us-la:statutes/47:297/4";
+  const CFR = "us:regulations/7-cfr/273/10";
+  const link = (file: string, citation: string) =>
+    axiomAppUrlForCitation(file, citation)!.slice(axiomAppUrl(file)!.length);
 
-  it("prefers the run attached to the file's own section", () => {
-    // Trailing co-citation used to defeat the parser entirely.
-    expect(
-      citationTailSegments(
-        base("/us/statute/26/152"),
-        "26 USC 152(c)(1)(E), 6013"
-      )
-    ).toEqual(["c", "1", "E"]);
-    // Multi-citation: the primary run wins, not the last one.
-    expect(
-      citationTailSegments(
-        base("/us/statute/26/21"),
-        "26 USC 21(a)(2)(A), 21(g)(3)"
-      )
-    ).toEqual(["a", "2", "A"]);
+  it.each([
+    ["us:statutes/26/152", "26 USC 152(c)(1)(E)", "/c/1/E"],
+    ["us:statutes/26/21", "26 U.S.C. § 21 (a) ( 2 ) as amended", "/a/2"],
+    ["us:statutes/26/21", "26 USC 21(a1)(viii)(aaa)", "/a1/viii/aaa"],
+    ["us:statutes/26/21", "26 USC 21(e-1)(1-F)", "/e-1/1-F"],
+    ["us:statutes/26/21", "Title 26, section 21(b).", "/b"],
+    ["us:statutes/26/21", "us:statutes/26/21(b)", "/b"],
+    ["us:statutes/42/1396u–1", "42 USC 1396u-1(a)", "/a"],
+    [CFR, "7 CFR § 273.10(e)(2)(ii)(A)", "/e/2/ii/A"],
+    ["us-ca:statutes/wic/11450", "Welfare and Institutions Code § 11450(a)(1)", "/a/1"],
+    ["us-co:regulations/10-ccr-2506-1/4.207", "10 CCR 2506-1 § 4.207(a) (Colorado)", "/a"],
+    ["us-ny:statutes/tax/606", "TAX § 606(d) (New York)", "/d"],
+    ["us-ak:regulations/aac/title-7/chapter-45/45-280-resource-limit", "7 AAC 45.280(b)", "/b"],
+    ["us-tn:regulations/1240-01/04/16/block-1", "1240 01 § 04.16(block-1)(b)", "/b"],
+    ["us-ia:statutes/422/12C", "422.12C(3)", "/3"],
+    ["uk:regulations/uksi/2013/376/36", "reg. 36(1)(za)", "/1/za"],
+    ["be:statutes/family_benefits/amounts", "be/statute/family_benefits/amounts(2)", "/2"],
+    ["us:regulations/42-cfr/435/120/ssi-group", "42 CFR § 435.120(ssi-group)(b)", "/b"],
+    ["us:regulations/42-cfr/435/120/ssi-group", "us/regulation/42-cfr/435/120/ssi-group(b)", "/b"],
+    // A section number that holds a colon, however it is spelled.
+    [NJ, "54a:4-7(a)", "/a"],
+    [NJ, "N.J.S.A. 54A:4-7(a)(2)", "/a/2"],
+    ["us-nj:statutes/54a/4-7", "54a:4-7(a)", "/a"],
+    [LA, "47:297.4(A)", "/A"],
+    [LA, "us-la/statute/47:297/4(A)", "/A"],
+    ["us-la:statutes/47:297.4", "us-la/statute/47:297/4(A)", "/A"],
+    ["us-co:statutes/39/39-22-104", "39-22-104(1.7)(a)", "/1.7/a"],
+    // What the address already has is not doubled.
+    ["us:statutes/42/415/b", "42 USC 415(b)(b)(2)", "/b/2"],
+    ["us-ny:regulations/18-nycrr/387/14/a/5", "18 NYCRR 387.14(a)(5)", ""],
+    ["us-ny:regulations/18-nycrr/387/14/a/5", "us-ny/regulation/18-nycrr/387/14/a/5(i)", "/i"],
+    ["us-co:statutes/39/39-22-104/3/a", "39-22-104(3)(a)(I)", "/I"],
+    [`${NJ}/a`, "54A:4-7(a)(2)", "/2"],
+  ])("%s cited as %s adds %j", (file, citation, added) => {
+    expect(link(file, citation)).toBe(added);
   });
 
-  it("does not match a section number inside a longer designator", () => {
-    expect(
-      citationTailSegments(
-        base("/us/statute/26/21"),
-        "26 USC 121(a), 21(b)"
-      )
-    ).toEqual(["b"]);
-    expect(
-      citationTailSegments(
-        base("/us/statute/26/21"),
-        "Tax year 2021(a); 26 USC 21(c)"
-      )
-    ).toEqual(["c"]);
+  it.each([
+    // Two sections, or two subsections.
+    [NJ, "54a:4-7(a), 54a:4-8(b)"],
+    [NJ, "54A:4-7 and 54A:4-8(b)"],
+    [LA, "47:32.4(B), 47:297.4(A)"],
+    ["us-la:statutes/47:297.4", "us-la/statute/47:297/4(A), us-la/statute/47:32/4(B)"],
+    [`${NJ}/a`, "54A:4-7(b), 54A:4-7(a)(2)"],
+    ["us:statutes/26/152", "26 USC 152(c)(1)(E), 6013"],
+    ["us:statutes/26/21", "26 USC 21(a)(2)(A), 21(g)(3)"],
+    ["us:statutes/26/21", "26 USC 121(a), 21(b)"],
+    ["us:statutes/26/21", "26 USC 26, 21(b)"],
+    ["us:statutes/26/21", "sections 26 and 21(b)"],
+    ["us:statutes/26/21", "26 USC 21(e)(3)-(4)"],
+    ["us:statutes/26/21", "26, 21(b)"],
+    ["us:statutes/26/21", "26 & 21(b)"],
+    ["us:statutes/26/21", "26 USC 21(b) or c"],
+    ["us:statutes/26/21", "26 USC 21(b) et seq."],
+    ["us:statutes/26/21", "26 USC 21(a-c)"],
+    ["us:statutes/26/21", "26 USC 21(a)(1-3)"],
+    ["us:statutes/26/21", "26 USC 21(a)(1)(ii-iv)"],
+    ["us:statutes/26/21", "26 USC 21(a)(1)(i)-iv"],
+    // Another section, code or place.
+    ["us:statutes/26/21", "26 USC 121(a)"],
+    ["us:statutes/26/21", "Tax year 2021; 26 USC 21(c)"],
+    ["us:statutes/26/21", "21 USC 21(a)"],
+    ["us:statutes/26/21", "section 21(c) of the Social Security Act"],
+    ["us:statutes/26/21", "section 21(c), under the Social Security Act"],
+    ["us:statutes/26/21", "26 CFR 21(a)"],
+    [CFR, "7 USC 273.10(e)"],
+    ["us:statutes/26/21", "us/regulation/26/21(a)"],
+    [CFR, "us/statute/7/273/10(e)"],
+    ["us-ny:regulations/18-nycrr/387/12/f/3/iii", "us-ny/regulation/18-nycrr/387/12/f/3/vii(B)"],
+    [LA, "us-tx/statute/47:297/4(A)"],
+    ["us:statutes/7/2014", "Section X(e)(6)"],
+    [CFR, "10(e)"],
+    [LA, "4(A)"],
+    [LA, "47:297(4)(a)"],
+    // A subsection that doesn't fit the address, or may repeat its end.
+    [`${NJ}/a`, "54A:4-7(b)(2)"],
+    ["us:statutes/26/223/b", "us/statute/26/223/b(b)(2)"],
+    // No subsection at all.
+    ["us:statutes/26/21", "26 USC 21"],
+    ["us:statutes/26/21", "26 USC 21 (as amended) text"],
+    ["us:statutes/26/21", "26 USC 21(2024)"],
+    ["us:statutes/26/21", "26 USC 21(e/../../etc)"],
+    ["us:statutes/26/21", "26 USC 21(a"],
+    ["us-co:regulations/10-ccr-2506-1/4.207.3", "10 CCR 2506-1 § 4.207.3 (Colorado)"],
+  ])("%s cited as %s stays the file's own address", (file, citation) => {
+    expect(link(file, citation)).toBe("");
   });
 
-  it("tolerates whitespace between groups and around designators", () => {
-    expect(
-      citationTailSegments(
-        base("/us-ny/regulation/18-nycrr/387/14"),
-        "18 NYCRR 387.14 (a) (5)"
-      )
-    ).toEqual(["a", "5"]);
-  });
-
-  it("falls back to a trailing run when no base segment is cited", () => {
-    expect(
-      citationTailSegments(base("/us/statute/7/2014"), "Section X(e)(6)")
-    ).toEqual(["e", "6"]);
-    expect(
-      citationTailSegments(base("/us/statute/7/2014"), "no parens at all")
-    ).toBeNull();
-  });
-
-  it("rejects URL-hostile runs", () => {
-    expect(
-      citationTailSegments(base("/us/statute/26/32"), "32(see note *)")
-    ).toBeNull();
-  });
-});
-
-describe("axiomAppUrlForCitation focus links (#190)", () => {
-  it("keeps deep focus for co-cited and multi-cited sources", () => {
-    expect(
-      axiomAppUrlForCitation("us:statutes/26/152", "26 USC 152(c)(1)(E), 6013")
-    ).toBe("/us/statute/26/152/c/1/E");
-    expect(
-      axiomAppUrlForCitation("us:statutes/26/21", "26 USC 21(a)(2)(A), 21(g)(3)")
-    ).toBe("/us/statute/26/21/a/2/A");
-  });
-
-  it("focuses the bounded section when a longer section is cited first", () => {
-    expect(
-      axiomAppUrlForCitation(
-        "us:statutes/26/21",
-        "26 USC 121(a), 21(b)"
-      )
-    ).toBe("/us/statute/26/21/b");
-  });
-
-  it("still dedupes overlap with an already-deep file id", () => {
-    expect(
-      axiomAppUrlForCitation(
-        "us-ny:regulations/18-nycrr/387/14/a/5",
-        "18 NYCRR 387.14(a)(5)"
-      )
-    ).toBe("/us-ny/regulation/18-nycrr/387/14/a/5");
+  it("reads no citation too long to name one section", () => {
+    for (const text of ["1", " ", "(", "()", "a.", "(a) "]) {
+      const start = performance.now();
+      expect(link(NJ, text.repeat(100_000) + "54a:4-7(a)")).toBe("");
+      expect(performance.now() - start).toBeLessThan(500);
+    }
   });
 });
 
@@ -471,7 +492,7 @@ describe("readableLawTarget (#190 question nodes)", () => {
     ).toBeNull();
   });
 
-  it("borrowed citations produce a focused reader link", () => {
+  it("a borrowed citation of two paragraphs links to the whole section", () => {
     const target = readableLawTarget({
       legalId: "axiom:us-package#legally_separated_under_decree",
       ruleSource: null,
@@ -480,7 +501,7 @@ describe("readableLawTarget (#190 question nodes)", () => {
       consumers,
     })!;
     expect(axiomAppUrlForCitation(target.fileLegalId, target.citation)).toBe(
-      "/us/statute/26/21/e/3"
+      "/us/statute/26/21"
     );
   });
 });

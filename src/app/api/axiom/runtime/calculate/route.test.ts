@@ -17,6 +17,7 @@ const {
 }));
 
 vi.mock("@/lib/axiom/runtime/api", () => ({
+  inputNameOf: (id: string) => id,
   getRuntimePackage: getRuntimePackageMock,
   runCalculate: runCalculateMock,
   runCalculateRoot: runCalculateRootMock,
@@ -193,7 +194,7 @@ describe("POST /api/axiom/runtime/calculate (run-by-root)", () => {
   });
 
   it("rejects malformed roots without touching the upstream", async () => {
-    for (const root of ["statutes/7/2014", "us:", "us:stat utes", 7, "x:#a"]) {
+    for (const root of ["statutes/7/2014", "us:", "us:stat utes", 7, "x:#a", "us-la:statutes/47:297/4"]) {
       const response = await POST(post({ root }));
       expect(response.status).toBe(400);
       expect((await response.json()).error).toBe("invalid_root");

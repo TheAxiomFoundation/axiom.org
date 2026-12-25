@@ -1,4 +1,4 @@
-import { fileLegalIdOf } from "./citations";
+import { fileLegalIdOf, humanizeRuleName } from "./citations";
 import type { LegalId, ProgramGraph } from "./types";
 import type { CalculateProvenance } from "@/lib/axiom/runtime/api";
 
@@ -97,8 +97,22 @@ export interface RunPayload {
     variable: string;
     value: unknown;
     instances?: Array<{ entity_id: string; value: unknown }>;
+    /** What the value comes from: the API lists the rule's own full id. */
+    sources?: string[];
   }>;
   provenance?: Pick<CalculateProvenance, "certificates"> | null;
+  /** Unanswered inputs that took a default, where the runtime lists them. */
+  defaulted_inputs?: Array<{ name: string; value: unknown }>;
+}
+
+/** What an unanswered fact counts as, for the Run form and its result. */
+export const UNANSWERED_FACTS = "unanswered facts count as zero or false, unless the program sets another default";
+
+/** Names the unanswered inputs a program can't run without. */
+export function missingInputMessage(names: string[]): string {
+  return names.length > 0
+    ? `This program has no default for ${names.map(humanizeRuleName).join(", ")}. Answer it and run again.`
+    : "This program needs a fact that has no default, and the runtime didn't name it.";
 }
 
 /**
@@ -110,8 +124,10 @@ export interface RunPayload {
 export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayload {
   const traced = new Set(primary.trace.map((entry) => entry.variable));
   const provenance = primary.provenance ?? extra.provenance;
+  const defaulted = [...(primary.defaulted_inputs ?? []), ...(extra.defaulted_inputs ?? [])];
   return {
     ...primary,
+    ...(defaulted.length > 0 && { defaulted_inputs: defaulted }),
     outputs: { ...extra.outputs, ...primary.outputs },
     trace: [...primary.trace, ...extra.trace.filter((entry) => !traced.has(entry.variable))],
     ...(provenance && {
@@ -128,47 +144,11 @@ export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayl
   };
 }
 
-/**
- * The values a run lit, by legal id and by bare name. A per-instance rule
- * (two people, two payments) shows one member's exact value, or every
- * member's joined ("1000 · 400", "✓ · ✗"); its null scalar output never
- * overwrites that, since null only means "no single value". Scalar outputs
- * fill in everything else.
- */
-export function runValueMaps(run: Pick<RunPayload, "outputs" | "trace">): {
-  valueByFragment: Map<string, unknown>;
-  valueByLegalId: Map<string, unknown>;
-} {
-  const valueByFragment = new Map<string, unknown>();
-  const valueByLegalId = new Map<string, unknown>();
-  const record = (variable: string, value: unknown) => {
-    if (variable.includes("#")) valueByLegalId.set(variable, value);
-    else valueByFragment.set(variable, value);
-  };
-  for (const entry of run.trace) {
-    const instanceValues = (entry.instances ?? []).map((item) => item.value);
-    const value =
-      entry.value ??
-      (instanceValues.length === 1
-        ? instanceValues[0]
-        : instanceValues.length > 1
-          ? instanceValues
-              .map((item) => (typeof item === "boolean" ? (item ? "✓" : "✗") : String(item ?? "—")))
-              .join(" · ")
-          : entry.value);
-    record(entry.variable, value);
-  }
-  for (const [name, value] of Object.entries(run.outputs)) {
-    if (value === null && (valueByLegalId.get(name) ?? valueByFragment.get(name)) !== undefined) continue;
-    record(name, value);
-  }
-  return { valueByFragment, valueByLegalId };
-}
-
 /** Refusals that describe the household as entered (members, roles), not
  *  the scope: they surface as a run error and leave Run available. */
 const USER_FIXABLE_REFUSALS = new Set([
   "invalid_household",
+  "missing_input",
   "relation_roles_required",
   "unknown_member",
   "unknown_relation",

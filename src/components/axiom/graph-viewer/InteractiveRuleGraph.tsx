@@ -1725,7 +1725,7 @@ function MemberAnswers({ name }: { name: string | null }) {
   );
 }
 
-const InputNode = ({ data }: NodeProps) => {
+export const InputNode = ({ data }: NodeProps) => {
   const d = data as Extract<IrgNodeData, { kind: "input" }>;
   const status = d.source === "user" ? "selected" : "not selected";
   const pop = useHoverPopover();
@@ -1772,14 +1772,14 @@ const InputNode = ({ data }: NodeProps) => {
         <div className="irg-value">{d.value}</div>
       )}
       {/* Honesty on the card: after a run, an unanswered question
-          names the default that held — the engine always fills every
-          slot, asked or not, so a downstream "No" can trace to a
-          default rather than an answer. */}
+          names the default that held, so a downstream "No" can trace
+          to a default rather than an answer. Without a known default
+          it only says that nobody answered. */}
       {d.showValues && settable && !isAnswered && (
         <div className="irg-default-chip">
           {inputName && defaults && inputName in defaults
             ? `default — ${String(defaults[inputName])}`
-            : "using default"}
+            : "unanswered"}
         </div>
       )}
       {showAction && (

@@ -6,6 +6,7 @@ import {
   synthesiseJurisdiction,
 } from "@/lib/axiom/jurisdictions-seed";
 import { chapterlessSectionAlias } from "@/lib/axiom/citation-path-aliases";
+import { inListValue } from "@/lib/axiom/citation-path";
 import { browseRootLevels } from "@/lib/axiom/browse-root-levels";
 
 export type NodeType =
@@ -811,7 +812,7 @@ export async function getSectionNodes(
         supabaseCorpus
           .from("current_provisions")
           .select("*")
-          .in("citation_path", wantedPaths)
+          .in("citation_path", wantedPaths.map(inListValue))
           .order("citation_path"),
         TREE_QUERY_TIMEOUT_MS,
         null

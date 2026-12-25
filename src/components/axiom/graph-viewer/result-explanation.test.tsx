@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import fc from "fast-check";
 import { filterStandaloneRules } from "./compose-filter";
-import { inputAwareEvidence, recordedEvidence, relevantInputs, resultReason, resultBlockers, ResultExplanation, type ExplanationRun } from "./result-explanation";
+import { cardValue, inputAwareEvidence, recordedEvidence, relevantInputs, resultReason, resultBlockers, ResultExplanation, type ExplanationRun } from "./result-explanation";
 import type { ProgramGraph, RuleNode } from "./types";
 const rule = (legalId: string): RuleNode => ({ legalId, name: legalId.split("#").at(-1)!, fileLegalId: "law", kind: "derived", entity: null, dtype: null, period: null, unit: null, source: null, ruleDeps: [], inputDeps: [], relationDeps: [] });
 const graph: ProgramGraph = { rules: [{...rule("law#result"), ruleDeps:["law#condition","law#missing"], formula:"if condition: 5 else: 0"},rule("law#condition")], inputs:[],relations:[],ownOutputs:[],terminalOutputs:[] };
@@ -24,6 +24,16 @@ describe("execution evidence", () => {
  });
  it("does not guess between duplicate fragments", () => {
   expect(recordedEvidence({...graph,rules:[...graph.rules,rule("other#condition")]},run,"law#condition")).toBeUndefined();
+ });
+ it("takes a bare record as its rule's own only from a single source with the rule's full id", () => {
+  const twins = { ...graph, rules: [...graph.rules, rule("other#condition")] };
+  const value = (on: ProgramGraph, sources: string[]) => recordedEvidence(on, { outputs: { condition: true }, trace: [{ variable: "condition", value: true, sources }] }, "law#condition")?.value;
+  expect(value(twins, ["law#condition"])).toBe(true);
+  expect(value(twins, ["law#condition", "other#condition"])).toBeUndefined();
+  expect(value(twins, ["other#condition"])).toBeUndefined();
+  // Another file's id also rules it out where this graph has no namesake; a citation doesn't.
+  expect(value(graph, ["other#condition"])).toBeUndefined();
+  expect(value(graph, ["7 USC 2014"])).toBe(true);
  });
  it("preserves evidence ownership when standalone namesakes are hidden", () => {
   const selected = "law#duplicate";
@@ -51,8 +61,16 @@ describe("execution evidence", () => {
    const trace = [{ variable: id, value }];
    expect(recordedEvidence(graph, { outputs: { condition: null }, trace }, id)).toEqual({ value, origin: "Recorded by engine" });
    expect(recordedEvidence(graph, { outputs: { [id]: null }, trace }, id)).toEqual({ value, origin: "Recorded by engine" });
-   expect(recordedEvidence(graph, { outputs: { condition: 0 }, trace }, id)).toEqual({ value: 0, origin: "Returned result" });
+   expect(recordedEvidence(graph, { outputs: { condition: 0 }, trace }, id)).toEqual({ value: 0, origin: "Returned result", ...(value !== 0 && { other: value }) });
   }), { seed: 435, numRuns: 25, examples: [[false], [0], [""]] });
+ });
+ it("shows one person's answer as theirs, and agrees with it in either form", () => {
+  const trace = [{ variable: "condition", value: null, instances: [{ entity_id: "person1", value: 7 }, { entity_id: "person2", value: null }] }];
+  expect(recordedEvidence(graph, { outputs: { condition: "7.00" }, trace }, "law#condition")).toEqual({ value: { person1: 7, person2: null }, origin: "Recorded by engine" });
+ });
+ it("puts every instance, and both of two answers, on a card", () => {
+  const card = (value: unknown, other?: unknown) => cardValue({ value, other, origin: "" });
+  expect([card({ a: 1000, b: 400 }), card({ a: true, b: false }), card({ a: 7 }), card(null), card(false, true)]).toEqual(["1000 · 400", "✓ · ✗", 7, null, "✗ / ✓"]);
  });
  it("keeps entity identities attached to values", () => {
   expect(recordedEvidence(graph,{...run,trace:[{variable:"condition",value:null,instances:[{entity_id:"person1",value:false},{entity_id:"person2",value:true}]}]},"law#condition")?.value).toEqual({person1:false,person2:true});
