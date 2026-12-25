@@ -249,7 +249,7 @@
       ],
       "examples": [
         {
-          "household": "October 2024; the mother is now on SSI and not in the family size; the only other child was born while she received TEA; the case never closed",
+          "household": "October 2024; the mother is now on SSI and not in the family size; the only child left was born while she received TEA, so the family size is 0; the case never closed",
           "program": "$81",
           "correct": "no payment for this child",
           "note": "Both readers call this a close case."
@@ -323,7 +323,7 @@
       ],
       "examples": [
         {
-          "household": "January 2025; mileage to the care provider in a neighbor’s car",
+          "household": "January 2025; mileage to the care provider in a neighbor’s car, entered as transportation and as mileage",
           "program": "allowed",
           "correct": "not allowed",
           "note": "Both readers call this a close case."
@@ -333,7 +333,7 @@
     {
       "n": 13,
       "read": true,
-      "run": true,
+      "run": false,
       "bundles": [
         "us-ga/snap"
       ],
@@ -350,7 +350,7 @@
         {
           "household": "October 2025; a homeless household pays $120 to a halfway house, verified; no free shelter; none of the four listed payment types",
           "program": "no deduction",
-          "correct": "$199 deduction",
+          "correct": "eligible for the $199 deduction",
           "note": "One of the two readers calls this a close case."
         }
       ]
@@ -512,7 +512,7 @@
       ],
       "program": "Cash assistance (TANF), KS: KEE SM 7411, standardized tables for TANF eligibility and payment",
       "rule": "ks_tanf_maximum_benefit",
-      "does": "Table II percentages are reductions of the shelter allowance; the module uses them as the share paid.",
+      "does": "The percentages of Table II are reductions of the shelter allowance; the rule uses them as the part that is paid.",
       "law": [
         {
           "text": "“plus a percentage reduction of the shelter allowance of 60% for one”",
@@ -521,7 +521,7 @@
       ],
       "examples": [
         {
-          "household": "One person, shelter group I, shares the home with a person who is not in the plan",
+          "household": "One person, shelter group I, shares the home with a person who is not in the plan; no exception of Table I applies",
           "program": "$132 + $92 × 0.60 = $187.20",
           "correct": "$132 + $92 × (1 - 0.60) = $168.80",
           "note": "Before any rounding in the official table."
@@ -548,7 +548,7 @@
         {
           "household": "October 2026; household with heating and cooling costs separate from the rent",
           "program": "$663",
-          "correct": "not $663, which is set only for October 2025 to September 2026. We do not have the text with the later amount",
+          "correct": "not known: $663 is set only for October 2025 to September 2026, and we do not have the text with the later amount",
           "note": "This allowance is also part of the row on the four served SNAP programs (California). Both readers call this a close case."
         }
       ]
@@ -725,7 +725,7 @@
       ],
       "examples": [
         {
-          "household": "Application on the 21st; payment standard $215, countable income $5, so 10 days of $210",
+          "household": "Example amounts: application on the 21st; payment standard $215, countable income $5, so 10 days of $210",
           "program": "$70",
           "correct": "$69 (0.3333 × $210 = $69.99, rounded down)"
         }
@@ -829,7 +829,7 @@
       "bundles": [],
       "program": "SNAP, NC: FNS 210, page 7, Disqualified for Fraudulently Misrepresenting Identity and Residence",
       "rule": "disqualified_for_fraudulent_identity_or_residence_misrepresentation",
-      "does": "The ten-year limit is never applied; the formula only checks that the parameter equals 10.",
+      "does": "Never applies the limit of ten years.",
       "law": [
         {
           "text": "“in order to receive multiple Food and Nutrition Services benefits is disqualified for ten years”",
@@ -860,7 +860,7 @@
       ],
       "examples": [
         {
-          "household": "March 2026; lawful permanent resident, before that a Ukrainian parolee (May 2023)",
+          "household": "March 2026; lawful permanent resident, before that a Ukrainian parolee (May 2023), with documents",
           "program": "not exempt from the waiting period",
           "correct": "exempt from the waiting period",
           "note": "Both readers call this a close case."
@@ -906,7 +906,7 @@
       ],
       "examples": [
         {
-          "household": "Recertification, first month; no pay received yet; pay every two weeks at $10.23 an hour, 32 hours expected, 33 hours verified",
+          "household": "Recertification, first month; no pay received yet; pay every two weeks at $10.23 an hour; 32 hours a week expected; 33 hours verified for the first pay",
           "program": "actual income of $337.59 in the budget",
           "correct": "the converted monthly amount of $1,407.65 in the budget",
           "note": "Both readers call this a close case."
@@ -976,7 +976,7 @@
       "examples": [
         {
           "household": "October 2025; the household moved to another State; no member died",
-          "program": "the case does not close under this rule",
+          "program": "no closure without a notice under this rule",
           "correct": "the case closes, and no notice of adverse action is needed"
         }
       ]
@@ -997,8 +997,8 @@
       ],
       "examples": [
         {
-          "household": "The household clearly refuses an interview with a State quality control reviewer",
-          "program": "benefits continue",
+          "household": "The household clearly refuses an interview with a State quality control reviewer, but did not refuse to give verification",
+          "program": "not denied for refusal to cooperate",
           "correct": "benefits are denied or ended",
           "note": "Both readers call this a close case."
         }
@@ -1020,7 +1020,7 @@
       ],
       "examples": [
         {
-          "household": "August 2021; a worker in the unit on strike, exempt from SNAP work registration before the strike for a reason other than work; not fired, did not resign",
+          "household": "August 2021; a worker who takes part in the strike, exempt from SNAP work registration before the strike for a reason other than work; not fired, did not resign",
           "program": "a striker",
           "correct": "not a striker"
         }
@@ -1042,7 +1042,7 @@
       ],
       "examples": [
         {
-          "household": "Hearing requested 5 days after the notice of a reduction; the certification period ended on June 30; benefit for July",
+          "household": "Hearing requested 5 days after the notice of a reduction; the certification period ended on June 30; benefit for July; the household did not give up continued benefits",
           "program": "benefits can continue",
           "correct": "benefits can end, because the certification period ended",
           "note": "Both readers call this a close case."
@@ -1157,7 +1157,7 @@
       ],
       "examples": [
         {
-          "household": "January 2026; a homeless single person in the federal SSI category for people who live alone, with no housing support plan or waiver",
+          "household": "January 2026; a homeless single person in SSI Federal Living Arrangement A, with no housing support plan, waiver or MSA housing assistance",
           "program": "$755.33",
           "correct": "$1,055.00",
           "note": "One of three readers named another fault."
@@ -1180,7 +1180,7 @@
       ],
       "examples": [
         {
-          "household": "Repeated debit from the benefit card; written permission; the form is signed by the spouse of the head of household and by the caseworker",
+          "household": "Repeated debit from the benefit card; written permission; the form is signed by the spouse of the head of household and by the caseworker, and not by the head",
           "program": "not authorized",
           "correct": "authorized"
         }
@@ -1316,7 +1316,7 @@
       ],
       "examples": [
         {
-          "household": "2026; one spouse in a facility paid by Medicaid for the full month, the other at home; no countable income",
+          "household": "2026; a couple eligible for SSI, one spouse in a facility paid by Medicaid for the full month, the other at home; no countable income; no exception applies",
           "program": "$2,112 a year ($360 + $1,752)",
           "correct": "a rate of up to $12,288 a year ($360 + $11,928, the 2026 amount under section 1382f)"
         }
@@ -1329,7 +1329,7 @@
       "bundles": [],
       "program": "SSI, federal: 42 USC 1382(e)(2)",
       "rule": "failure_to_pursue_noticed_payments_disqualifies_person",
-      "does": "Uses >= 30, so the person is disqualified on day 30, while still within the 30 days.",
+      "does": "Counts day 30 as late, although the person has 30 days.",
       "law": [
         {
           "text": "“such person fails within 30 days to take all appropriate steps”",
@@ -1361,7 +1361,7 @@
       ],
       "examples": [
         {
-          "household": "Example amounts for a year: $9,000, with a 2% increase from December",
+          "household": "Example amounts for a year: $9,000; Social Security benefits increase by 2% in December",
           "program": "$9,180 for December",
           "correct": "$9,000 for December, and $9,180 only for later months",
           "note": "Both readers call this a close case."
@@ -1385,8 +1385,8 @@
       "examples": [
         {
           "household": "A person aged 21 in 1981 and 62 in 2022, with a period of disability from 1990 through 1994, claims in 2022",
-          "program": "40 years",
-          "correct": "35 years"
+          "program": "40 years counted",
+          "correct": "35 years counted"
         }
       ]
     },
@@ -1407,7 +1407,7 @@
       "examples": [
         {
           "household": "August 2026; dental fee of a person aged 30 without a disability",
-          "program": "true (allowable)",
+          "program": "allowable",
           "correct": "not allowable",
           "note": "Both readers call this a close case."
         }
