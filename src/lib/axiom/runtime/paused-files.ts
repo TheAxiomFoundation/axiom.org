@@ -110,6 +110,12 @@ export const PAUSED_FILES: readonly PausedFile[] = [
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/180",
   },
   {
+    root: "be:statutes/income_tax/individual/tax_reductions_and_credits",
+    reason:
+      "Runs that use this set of Belgian income tax reductions and credits are paused: a later law cut or ended some reductions from the same year on, so several results are too high, and the credit for own funds of the self-employed is too low.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/157",
+  },
+  {
     root: "be:regulations/career_break/parental_leave/allowance_amounts",
     reason:
       "Runs that use our rules for Belgian parental leave allowances are paused: they can count more than twelve months of leave in a year, so some yearly amounts are too high.",
