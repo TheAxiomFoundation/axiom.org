@@ -42,6 +42,13 @@ export const PAUSED_FILES: readonly PausedFile[] = [
       "Runs that use our rules for the Brussels care allowance for older people are paused: the minimum age in the rules is out of date, so they can count a person as entitled who is too young.",
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/190",
   },
+  // It chooses among the four schemes below, so it has its own sentence.
+  {
+    root: "be:statutes/family_benefits/regional_routing",
+    reason:
+      "Runs that use our rules for choosing among Belgium's four family benefit schemes are paused: the amounts they take in are from before indexation, so results can be too low.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/163",
+  },
   {
     root: "be-vlg:statutes/family_benefits/amounts",
     reason:
@@ -63,7 +70,7 @@ export const PAUSED_FILES: readonly PausedFile[] = [
   {
     root: "be-dg:statutes/family_benefits/amounts",
     reason:
-      "Runs that use our rules for family benefits in the German-speaking Community of Belgium are paused: the monthly amounts are from before indexation, so they are too low.",
+      "Runs that use our rules for family benefits in the German-speaking Community of Belgium are paused: the amounts are from before indexation, so they are too low without the right index factor, and the monthly supplements are too low even with it.",
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/163",
   },
   {
@@ -117,7 +124,7 @@ export const PAUSED_FILES: readonly PausedFile[] = [
   {
     root: "be:statutes/social_security/workers/contribution_rates",
     reason:
-      "Runs that use this set of Belgian workers' contribution rates are paused: the rates are from an older law, not the ones in force today, so contributions are too low.",
+      "Runs that use this set of Belgian workers' contribution rates are paused: the rates are from an older law, not the ones in force today, so workers' own contributions are too low.",
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/206",
   },
 ];

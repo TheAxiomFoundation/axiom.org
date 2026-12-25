@@ -231,6 +231,8 @@ export const PINNED_HIGHLIGHT_TARGETS: readonly string[] = [
   "be:statutes/social_security/special_contribution",
 ];
 
+/** The doors for a list of files. It leaves out the paused files that
+ *  filterViewModules marks, so give it that function's result. */
 export function computeFieldHighlights(
   modules: CorpusModule[],
   count = HIGHLIGHT_COUNT,
