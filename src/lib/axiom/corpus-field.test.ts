@@ -61,6 +61,7 @@ import {
   type CorpusModule,
 } from "./corpus-field";
 import corpusSubtreesJson from "./corpus-subtrees.json";
+import { PAUSED_FILES, pausedTargets } from "./runtime/paused-files";
 
 // JSON widens the census's `[number, number]` tuples to number[] —
 // the committed data is well-formed; narrow it once here.
@@ -437,6 +438,18 @@ describe("dust (all-standalone modules)", () => {
 });
 
 describe("door exclusions", () => {
+  it("offers no paused file, and none that takes one in", () => {
+    const paused = PAUSED_FILES[0]!.root;
+    const picked = computeFieldHighlights([
+      module({ target: paused, jurisdiction: "be", linkedRuleCount: 99 }),
+      module({ target: "be:statutes/total", jurisdiction: "be", linkedRuleCount: 98, imports: [paused] }),
+      module({ target: "us:statutes/26/21", linkedRuleCount: 37 }),
+    ]);
+    expect(picked.map((m) => m.target)).toEqual(["us:statutes/26/21"]);
+    const inCatalog = pausedTargets(corpusSubtrees.modules);
+    expect(PINNED_HIGHLIGHT_TARGETS.filter((target) => inCatalog.has(target))).toEqual([]);
+  });
+
   it("never offers the known non-compiling roots as doors", () => {
     const modules = [
       ...[...NON_COMPILING_ROOTS].map((target) =>

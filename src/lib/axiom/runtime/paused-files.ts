@@ -42,6 +42,78 @@ export const PAUSED_FILES: readonly PausedFile[] = [
       "Runs that use our rules for the Brussels care allowance for older people are paused: the minimum age in the rules is out of date, so they can count a person as entitled who is too young.",
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/190",
   },
+  {
+    root: "be-vlg:statutes/family_benefits/amounts",
+    reason:
+      "Runs that use our rules for Flemish family benefits are paused: the monthly amounts are from before indexation, so they are too low.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/163",
+  },
+  {
+    root: "be-bru:statutes/family_benefits/basic_amounts",
+    reason:
+      "Runs that use our rules for Brussels family benefits are paused: the monthly amounts are from before indexation, so they are too low.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/163",
+  },
+  {
+    root: "be-wal:statutes/family_benefits/amounts",
+    reason:
+      "Runs that use our rules for Walloon family benefits are paused: the monthly amounts are from before indexation, so they are too low.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/163",
+  },
+  {
+    root: "be:statutes/social_integration/minimum_income_amounts",
+    reason:
+      "Runs that use our rules for the Belgian integration income are paused: the yearly amounts are out of date, so they are too low.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/185",
+  },
+  {
+    root: "be:regulations/social_integration/earned_income_disregards",
+    reason:
+      "Runs that use our rules for pay beside the Belgian integration income are paused: the part of pay that doesn't count is from before indexation, so it is too low.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/185",
+  },
+  {
+    root: "be:regulations/social_integration/resource_calculation",
+    reason:
+      "Runs that use our rules for resources beside the Belgian integration income are paused: they take mortgage interest off in full, though the law limits it to half of the counted property income.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/203",
+  },
+  {
+    root: "be:statutes/income_guarantee_for_elderly/resources",
+    reason:
+      "Runs that use our rules for the Belgian income guarantee for older people are paused: they don't divide a couple's resources between the two, so a couple can get too little.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/183",
+  },
+  {
+    root: "be:regulations/pensions/workers/retirement_and_survivor",
+    reason:
+      "Runs that use our rules for Belgian workers' pensions are paused: the cap for the minimum pension right is from before indexation, so some pensions are too low.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/178",
+  },
+  {
+    root: "be:statutes/income_tax/individual/joint_assessment",
+    reason:
+      "Runs that use our rules for the Belgian joint tax assessment are paused: they can move too much income to the partner who earns less, so some couples' tax is too low.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/180",
+  },
+  {
+    root: "be:regulations/career_break/parental_leave/allowance_amounts",
+    reason:
+      "Runs that use our rules for Belgian parental leave allowances are paused: they can count more than twelve months of leave in a year, so some yearly amounts are too high.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/191",
+  },
+  {
+    root: "be:regulations/social_security/workers/remuneration_base",
+    reason:
+      "Runs that use our rules for the pay on which Belgian workers' contributions are due are paused: when a gift passes the limit, they count only the part above it, though for most gifts all of it counts.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/196",
+  },
+  {
+    root: "be:statutes/social_security/workers/contribution_rates",
+    reason:
+      "Runs that use this set of Belgian workers' contribution rates are paused: the rates are from an older law, not the ones in force today, so contributions are too low.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/206",
+  },
 ];
 
 /** The refusal's code, from every route that refuses a paused file. */
@@ -51,4 +123,18 @@ export const CALCULATION_PAUSED = "calculation_paused";
 export function pausedFileAmong(ids: readonly string[]): PausedFile | undefined {
   const files = new Set(ids.map((id) => id.split("#")[0]));
   return PAUSED_FILES.find(({ root }) => files.has(root));
+}
+
+/** The files of a catalog that are listed or take a listed file in, also
+ *  through another file. Pages use it so that they offer no run that the
+ *  calculate route would refuse. */
+export function pausedTargets(modules: readonly { target: string; imports?: readonly string[] }[]): Set<string> {
+  const paused = new Set(PAUSED_FILES.map(({ root }) => root));
+  for (let before = -1; before !== paused.size; ) {
+    before = paused.size;
+    for (const { target, imports } of modules) {
+      if (imports?.some((id) => paused.has(id))) paused.add(target);
+    }
+  }
+  return paused;
 }

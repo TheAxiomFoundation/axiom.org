@@ -5,6 +5,7 @@ import { ArrowRight, Clock3, Search, SlidersHorizontal } from "lucide-react";
 import { LibrarySearchResults } from "./library-search-results";
 import { LibraryBubbles } from "./library-bubbles";
 import type { CorpusModule } from "@/lib/axiom/corpus-field";
+import { pausedTargets } from "@/lib/axiom/runtime/paused-files";
 import { humanizeCitation, humanizeRuleName, jurisdictionLabel } from "./citations";
 import { LIBRARY_EVENT, readRecentRules, readRunCapabilities, type RecentRule, type RunCapability } from "./library-state";
 import type { LauncherMode } from "./launcher-mode";
@@ -62,6 +63,7 @@ export function CorpusLibrary({ modules, active, mode, onModeChange, onPick, cou
   }, []);
   useEffect(() => { setLimit(40); }, [query, jurisdiction, country]);
   const entries = useMemo(() => libraryEntries(modules ?? []), [modules]);
+  const paused = useMemo(() => pausedTargets(modules ?? []), [modules]);
   const byTarget = useMemo(() => new Map(entries.map((entry) => [entry.module.target, entry])), [entries]);
   const jurisdictions = [...new Set(entries.map((entry) => entry.module.jurisdiction))].sort((a, b) => jurisdictionLabel(a).localeCompare(jurisdictionLabel(b)));
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -125,7 +127,7 @@ export function CorpusLibrary({ modules, active, mode, onModeChange, onPick, cou
               <h3>{jurisdictionLabel(id)}</h3>
               <div className="library-document-columns" aria-hidden="true"><span>Rule</span><span>Citation</span><span>Source type</span></div>
               {rows.map(entry => <button className="library-document-row" key={entry.module.target} onClick={() => open(entry.module.target)}>
-                <span className="library-document-title"><strong>{entry.title}</strong>{runs[entry.module.target]?.available && <small>Run available</small>}</span>
+                <span className="library-document-title"><strong>{entry.title}</strong>{runs[entry.module.target]?.available && !paused.has(entry.module.target) && <small>Run available</small>}</span>
                 <span className="library-document-citation">{entry.citation}</span><span className="library-document-type">{documentLabel(entry.module.bucket)}</span>
               </button>)}
             </section>)}</div>

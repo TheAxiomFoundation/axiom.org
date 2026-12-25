@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import corpusSubtrees from "@/lib/axiom/corpus-subtrees.json";
-import { PAUSED_FILES, pausedFileAmong } from "./paused-files";
+import { PAUSED_FILES, pausedFileAmong, pausedTargets } from "./paused-files";
 
 const catalog = corpusSubtrees.modules.map(({ target }) => target);
 
@@ -29,5 +29,31 @@ describe("pausedFileAmong", () => {
   });
   it("finds nothing among no files", () => {
     expect(pausedFileAmong([])).toBeUndefined();
+  });
+});
+
+describe("pausedTargets", () => {
+  const listed = PAUSED_FILES.map(({ root }) => root);
+  it.each(PAUSED_FILES)("adds a file that takes $root in, and a file that takes that one in", ({ root }) => {
+    // The outer file comes first, so one pass over the files isn't enough.
+    const paused = pausedTargets([
+      { target: "be:outer", imports: ["be:inner"] },
+      { target: "be:inner", imports: ["be:other", root] },
+      { target: "be:other", imports: [] },
+      { target: "be:plain" },
+    ]);
+    expect([...paused].sort()).toEqual([...listed, "be:inner", "be:outer"].sort());
+  });
+  it("adds these files of the saved catalog", () => {
+    const added = [...pausedTargets(corpusSubtrees.modules)].filter((target) => !listed.includes(target));
+    expect(added.sort()).toEqual([
+      "be-bru:statutes/family_benefits/eligibility",
+      "be-bru:statutes/family_benefits/selected_amount",
+      "be-vlg:statutes/family_benefits/eligibility",
+      "be-wal:statutes/family_benefits/eligibility",
+      "be:statutes/family_benefits/regional_routing",
+      "be:statutes/income_guarantee_for_elderly/payable_amount",
+      "be:statutes/social_integration/payable_amount",
+    ]);
   });
 });
