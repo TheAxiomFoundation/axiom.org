@@ -335,6 +335,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         outputs: outcome.result.outputs,
+        known_errors: scope.knownErrors,
         trace: outcome.result.trace ?? [],
         // The month this run computed, when the request named one; null
         // means the runtime's own default month.

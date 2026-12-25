@@ -122,3 +122,12 @@ it('refuses a file that takes a listed one in', async () => {
  expect(response.headers.get('cache-control')).toBe('no-store');
  expect((await response.json()).error).toEqual({code:'calculation_paused', message:paused.reason, issue:paused.issue});
 });
+
+it("adds the composition's known errors to the input catalog only when present", async () => {
+  const known_errors = [{ file: "be:example", text: "Wrong amount.", issue: "https://github.com/example" }];
+  vi.mocked(runtimeProxyGet).mockResolvedValue({ status: 200, body: { data: { inputs: [] } } });
+  vi.mocked(compositionScope).mockResolvedValueOnce({ readiness: "ready", relations: [], knownErrors: known_errors });
+  expect((await (await GET(request())).json()).data.known_errors).toEqual(known_errors);
+  vi.mocked(compositionScope).mockResolvedValueOnce({ readiness: "ready", relations: [] });
+  expect(await (await GET(request())).text()).toBe('{"data":{"inputs":[],"relations":[],"relation_membership":"convention"}}');
+});
