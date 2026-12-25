@@ -73,7 +73,6 @@ it("runs every other Belgian file of the saved catalog, except one that takes a 
     "be-dg:statutes/family_benefits/eligibility",
     "be-vlg:statutes/family_benefits/eligibility",
     "be-wal:statutes/family_benefits/eligibility",
-    "be:statutes/family_benefits/regional_routing",
     "be:statutes/income_guarantee_for_elderly/payable_amount",
     "be:statutes/social_integration/payable_amount",
   ]);

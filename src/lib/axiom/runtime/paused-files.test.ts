@@ -39,6 +39,7 @@ describe("the list", () => {
       "be:regulations/health_insurance/incapacity/indemnity_rates": 173,
       "be:statutes/disability/allowances": 174,
       "be-bru:statutes/disability/elderly_care_allowance": 190,
+      "be:statutes/family_benefits/regional_routing": 163,
       "be-vlg:statutes/family_benefits/amounts": 163,
       "be-bru:statutes/family_benefits/basic_amounts": 163,
       "be-wal:statutes/family_benefits/amounts": 163,
@@ -49,6 +50,7 @@ describe("the list", () => {
       "be:statutes/income_guarantee_for_elderly/resources": 183,
       "be:regulations/pensions/workers/retirement_and_survivor": 178,
       "be:statutes/income_tax/individual/joint_assessment": 180,
+      "be:statutes/income_tax/individual/tax_reductions_and_credits": 157,
       "be:regulations/career_break/parental_leave/allowance_amounts": 191,
       "be:regulations/social_security/workers/remuneration_base": 196,
       "be:statutes/social_security/workers/contribution_rates": 206,
@@ -76,7 +78,6 @@ describe("pausedTargets", () => {
       "be-dg:statutes/family_benefits/eligibility",
       "be-vlg:statutes/family_benefits/eligibility",
       "be-wal:statutes/family_benefits/eligibility",
-      "be:statutes/family_benefits/regional_routing",
       "be:statutes/income_guarantee_for_elderly/payable_amount",
       "be:statutes/social_integration/payable_amount",
     ]);
