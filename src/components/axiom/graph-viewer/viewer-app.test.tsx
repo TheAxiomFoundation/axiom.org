@@ -935,7 +935,7 @@ it.each(["plain", "recent"] as const)("uses the current %s entry's selection whe
 
     try {
       await screen.findByRole("button", { name: "Run" });
-      fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+      fireEvent.click(screen.getByRole("button", { name: "Library" }));
       fireEvent.click(screen.getByRole("button", { name: "Open provision" }));
       fireEvent.click(await screen.findByRole("button", { name: "Run" }));
       await screen.findByRole("button", { name: "Run scenario" });
@@ -980,7 +980,7 @@ it("restores the Run entry's explicit selection on browser Back after reopening 
       const runHref = window.location.href;
       fireEvent.click(relationships());
       expect(new URL(window.location.href).searchParams.get("view")).toBe("structure");
-      fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+      fireEvent.click(screen.getByRole("button", { name: "Library" }));
       fireEvent.click(screen.getByRole("button", { name: "Open provision" }));
       await screen.findByRole("button", { name: "Run" });
       expect(graphTab()).toHaveAttribute("aria-current", "page");
@@ -1038,7 +1038,7 @@ it("lists a file's tied rules in its own order and presents none as chosen", asy
   expect(screen.queryByTestId("canvas-evidence")).not.toBeInTheDocument();
   expect(new URL(window.location.href).searchParams.has("selection")).toBe(false);
   expect(readRecentRules()).toEqual([]);
-  expect(screen.getByRole("button", { name: "← Overview" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Library" })).toBeInTheDocument();
 });
 
 it("treats a pick as if the link had named the rule", async () => {
@@ -2352,7 +2352,7 @@ it.each(["fails", "outlives the active scope"] as const)("uses an earlier succes
   // the earlier visit even though the focus string matches again.
   overviewFile = fixture.root;
   overviewRecent = { target: fixture.root, selection: fixture.input, title: "Payment amount", view: "map", visitedAt: 0 };
-  fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+  fireEvent.click(screen.getByRole("button", { name: "Library" }));
   const current = [amountSlot(9)];
   vi.mocked(fetchRootInputs).mockResolvedValueOnce(current);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(current));
@@ -2749,7 +2749,7 @@ const secondFile = "us:statutes/26/24";
 async function openAnother(target = secondFile, file = graph) {
   composedGraph = JSON.parse(JSON.stringify(file).replaceAll(fixture.root, target)) as ProgramGraph;
   overviewFile = target;
-  fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+  fireEvent.click(screen.getByRole("button", { name: "Library" }));
   fireEvent.click(await screen.findByRole("button", { name: "Open provision" }));
   fireEvent.click(await screen.findByRole("button", { name: "Run" }));
 }

@@ -20,6 +20,7 @@ import {
   cachedResolveSection,
 } from "@/lib/axiom/corpus-page-reads";
 import { SectionReader } from "@/components/axiom/section/section-reader";
+import { conflictsForCitationPaths } from "@/lib/axiom/source-conflicts";
 import { SectionSkeleton } from "@/components/axiom/section/section-skeleton";
 import {
   browsePageHref,
@@ -130,13 +131,17 @@ async function SectionBody({
     CACHED_SECTION_READS,
   );
   if (!data) notFound();
+  // Known source conflicts in this section (an empty list when the
+  // table is unavailable; the page renders the same).
+  const sectionPath = data.root.citation_path;
+  const sourceConflicts = sectionPath ? (await conflictsForCitationPaths([sectionPath]))[sectionPath] ?? [] : [];
 
   const jsonLd = buildLegislationJsonLd(readerMetadata(resolution));
 
   return (
     <>
       {jsonLd && <JsonLd data={jsonLd} />}
-      <SectionReader data={data} highlightRule={highlightRule} />
+      <SectionReader data={data} highlightRule={highlightRule} sourceConflicts={sourceConflicts} />
     </>
   );
 }
