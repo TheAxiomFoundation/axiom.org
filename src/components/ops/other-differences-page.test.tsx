@@ -25,6 +25,10 @@ describe("differences of programs without a list of their own", () => {
     const { container } = render(<OpsOtherDifferencesPage />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Other programs: where our rules and the law differ");
     const row = container.querySelector<HTMLElement>("#row-1")!;
+    // Each link of a program page ends at a row of this page.
+    for (const id of otherDifferences.rows.flatMap((other) => other.bundles))
+      expect(container.querySelector(`#${knownDifferencesHref(id)!.split("#")[1]}`)).not.toBeNull();
+    expect(container).toHaveTextContent("This list is not complete");
     expect(row).toHaveTextContent("Program $298");
     expect(row).toHaveTextContent("Correct $306");
     expect(row).toHaveTextContent("Do not use these programs for October 2026 or later.");

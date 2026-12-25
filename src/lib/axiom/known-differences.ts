@@ -63,6 +63,7 @@ export interface KnownDifferences {
 /** One wrong result of a program or rule that has no list of its own. */
 export interface OtherDifference {
   n: number;
+  checkedOn: string;
   /** The program bundles whose page links to this row, as in us-ny/snap. */
   bundles: string[];
   program: string;
@@ -79,7 +80,7 @@ const LISTS: KnownDifferences[] = [usAzSnap];
 export const OTHER_DIFFERENCES_HREF = "/ops/known-differences/other-programs";
 
 /** The reviewed rows for programs without a list of their own. */
-export const otherDifferences: { checkedOn: string; rows: OtherDifference[] } = otherPrograms;
+export const otherDifferences: { rows: OtherDifference[] } = otherPrograms;
 
 /** The list for a program bundle, or null when there is none. */
 export function knownDifferences(bundleId: string): KnownDifferences | null {

@@ -6,7 +6,7 @@ import { Amounts, day, Law } from "./known-differences-page";
 import styles from "./known-differences.module.css";
 
 /** Wrong results of programs without a list of their own, one row each. */
-export function OtherDifferencesPage({ checkedOn, rows }: { checkedOn: string; rows: OtherDifference[] }) {
+export function OtherDifferencesPage({ rows }: { rows: OtherDifference[] }) {
   return (
     <div className={`${dashboard.dashboard} min-h-screen pt-28 pb-16`}>
       <div className={flow.wrap}>
@@ -17,7 +17,8 @@ export function OtherDifferencesPage({ checkedOn, rows }: { checkedOn: string; r
           <p className={flow.eyebrow}>Axiom / Operations / Known differences</p>
           <h1 className={flow.title}>Other programs: where our rules and the law differ</h1>
           <p className={styles.meta}>
-            Checked {day(checkedOn)}. Arizona SNAP has <a href="/ops/known-differences/us-az/snap">its own list</a>.
+            This list is not complete: these programs can have other differences from the law. Arizona SNAP has{" "}
+            <a href="/ops/known-differences/us-az/snap">its own list</a>.
           </p>
         </header>
 
@@ -41,6 +42,7 @@ export function OtherDifferencesPage({ checkedOn, rows }: { checkedOn: string; r
                     <span className={styles.index}>{row.n}</span>
                     {row.program}
                     <span className={styles.cite}>{row.affected}</span>
+                    <span className={styles.cite}>Checked {day(row.checkedOn)}</span>
                   </th>
                   <td data-label="What the program does">{row.does}</td>
                   <td data-label="What the law says">
