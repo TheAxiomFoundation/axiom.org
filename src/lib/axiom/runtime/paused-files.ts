@@ -46,7 +46,7 @@ export const PAUSED_FILES: readonly PausedFile[] = [
   {
     root: "be:statutes/family_benefits/regional_routing",
     reason:
-      "Runs that use our rules for family benefits in all of Belgium are paused: the rules for all four schemes hold the amounts from before indexation, so results can be too low.",
+      "Runs that use our rules for choosing among Belgium's four family benefit schemes are paused: the amounts they take in are from before indexation, so results can be too low.",
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/163",
   },
   {
@@ -70,7 +70,7 @@ export const PAUSED_FILES: readonly PausedFile[] = [
   {
     root: "be-dg:statutes/family_benefits/amounts",
     reason:
-      "Runs that use our rules for family benefits in the German-speaking Community of Belgium are paused: the rules hold the amounts from before indexation and not the index factor, so results are too low unless the right factor is entered.",
+      "Runs that use our rules for family benefits in the German-speaking Community of Belgium are paused: the rules hold the amounts from before indexation and not the index factor, so monthly amounts are too low unless the right factor is entered.",
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/163",
   },
   {
