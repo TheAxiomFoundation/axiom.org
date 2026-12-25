@@ -99,7 +99,7 @@ function SourceReader({ rule, id, consumers }: { rule?: RuleNode; id: string; co
   </section>;
 }
 
-export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, runUnavailableReason = null, runError = null, graphNote = null }: {
+export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, runUnavailableReason = null, runUnavailableIssue = null, runError = null, graphNote = null }: {
   graph: ProgramGraph; rootTarget?: string; selectedId: string; onSelect: (id: string) => void;
   view: WorkspaceView; onViewChange: (view: WorkspaceView) => void;
   scopeLabel: string; truncated: boolean; runReady: boolean; scenario: ReactNode;
@@ -119,6 +119,8 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   /** Why this scope cannot run (the runtime's or the gate's own words);
    *  shown wherever the Run affordance would otherwise just vanish. */
   runUnavailableReason?: string | null;
+  /** The public issue about it, linked after the reason. */
+  runUnavailableIssue?: string | null;
   /** The last run's error, shown beside Run scenario: the graph stage's
    *  copy is hidden outside Graph. */
   runError?: string | null;
@@ -282,7 +284,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
         </> : <button ref={searchButtonRef} className="workspace-nav-search" onClick={() => setNavigatorOpen(true)} aria-expanded={false}><Search size={16} /> Find a rule</button>}
       </div>
     </nav>
-    {!runReady && runUnavailableReason && <p className="workspace-run-unavailable" role="status"><Play size={14} aria-hidden /><span><strong>Run unavailable.</strong> {runUnavailableReason}</span></p>}
+    {!runReady && runUnavailableReason && <p className="workspace-run-unavailable" role="status"><Play size={14} aria-hidden /><span><strong>Run unavailable.</strong> {runUnavailableReason}{runUnavailableIssue && <> <a href={runUnavailableIssue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></>}</span></p>}
     <div className="workspace-subject">
       <div className="workspace-return-actions">
         {onOverview && <button type="button" className="workspace-button" data-testid="back-to-overview" onClick={onOverview} title="Back to the corpus overview">Overview</button>}

@@ -378,7 +378,7 @@ export async function fetchRootCatalog(root: string): Promise<RootCatalog> {
   const response = await apiFetch(url, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
   const json = await response.json().catch(() => null) as {
     data?: { inputs?: RootInputSlot[]; relations?: RelationDecl[]; relation_membership?: string };
-    error?: { code?: string; message?: string };
+    error?: { code?: string; message?: string; issue?: string };
     meta?: { request_id?: string };
   } | null;
   // An outage is not a verdict on the source: it gets the calm sentence and
@@ -403,12 +403,14 @@ export async function fetchRootCatalog(root: string): Promise<RootCatalog> {
       composition_in_closure: "This source depends on a program assembly that cannot run as an individual provision.",
       relationships_unsupported: "This source relates people to units in a way a scenario cannot represent yet.",
     };
-    const error = new Error(
+    const error: Error & { issue?: string } = new Error(
       (typeof reason?.message === "string" && reason.message.trim()) ||
       fallback[reason?.code ?? ""] ||
       `The runtime could not check this source (${response.status}). Try again later.`,
     );
     if (response.status === 422) error.name = "RunUnavailableError";
+    // The public issue about a paused file.
+    if (typeof reason?.issue === "string") error.issue = reason.issue;
     throw error;
   }
   if (!Array.isArray(json?.data?.inputs)) {

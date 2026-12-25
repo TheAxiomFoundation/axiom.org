@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fc from "fast-check";
+import { PAUSED_FILES } from "@/lib/axiom/runtime/paused-files";
 import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
 import { GraphViewerApp } from "./viewer-app";
@@ -658,6 +659,41 @@ it("leaves a view=run link for Graph once the run check refuses the scope", asyn
   expect(runTab()).not.toBeInTheDocument();
   expect(screen.getByText("Run unavailable.")).toBeInTheDocument();
   expect(screen.queryByText("Checking whether this scope can run…")).not.toBeInTheDocument();
+});
+
+// Every address a visitor can open a file's Run by. A law page links the file.
+it.each(PAUSED_FILES.flatMap(({ root, reason, issue }) => {
+  const rule = `${root}#credit`;
+  const addresses: Array<{ form: string; query: Record<string, string> }> = [
+    { form: "the file", query: { compose: root } },
+    { form: "a rule in it", query: { compose: rule } },
+    { form: "the file with view=run", query: { compose: root, view: "run" } },
+    { form: "a rule with view=run", query: { compose: root, selection: rule, view: "run" } },
+  ];
+  return addresses.map((address) => ({ ...address, root, reason, issue }));
+}))("says why runs of $root are paused, opened by $form", async ({ query, root, reason, issue }) => {
+  composedGraph = JSON.parse(JSON.stringify(graph).replaceAll(fixture.root, root)) as ProgramGraph;
+  window.history.replaceState({}, "", `/app?${new URLSearchParams(query)}`);
+  const refusal = Object.assign(new Error(reason), { name: "RunUnavailableError", issue });
+  vi.mocked(fetchRootInputs).mockRejectedValueOnce(refusal);
+  vi.mocked(fetchRootCatalog).mockRejectedValueOnce(refusal);
+  const requests = stubCalculate(() => computed());
+  render(<GraphViewerApp />);
+  const line = (await screen.findByText("Run unavailable.")).closest<HTMLElement>("[role=status]")!;
+  expect(line).toHaveTextContent(reason);
+  expect(within(line).getByRole("link")).toHaveAttribute("href", issue);
+  // The graph opens in place of Run, and the page offers no run.
+  await waitFor(() => expect(graphTab()).toHaveAttribute("aria-current", "page"));
+  expect(screen.queryByRole("button", { name: /^Run/ })).not.toBeInTheDocument();
+  // Reading and the relationships stay, and offer no run either.
+  const views = within(screen.getByRole("navigation", { name: "Workspace views" }));
+  expect(views.getByRole("button", { name: "Read" })).toBeEnabled();
+  fireEvent.click(views.getByRole("button", { name: "Relationships" }));
+  expect(await screen.findByRole("region", { name: "Immediate dependencies" })).toBeInTheDocument();
+  expect(screen.getByText("Run unavailable.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Run/ })).not.toBeInTheDocument();
+  expect(fetchRootCatalog).toHaveBeenLastCalledWith(root);
+  expect(requests).toEqual([]);
 });
 
 it("keeps a view=run link in Run, with a retry, when the run check cannot answer", async () => {

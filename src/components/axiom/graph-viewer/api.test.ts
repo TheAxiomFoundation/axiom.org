@@ -96,6 +96,13 @@ describe("root input readiness", () => {
     )));
     await expect(fetchRootInputs("us:statutes/42/402/a")).rejects.toThrow("An imported source cannot compile.");
   });
+  it("keeps the public issue that a paused file's refusal names", async () => {
+    const issue = "https://github.com/TheAxiomFoundation/rulespec-be/issues/174";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(
+      { error: { code: "calculation_paused", message: "Runs are paused.", issue } }, { status: 422 },
+    )));
+    await expect(fetchRootCatalog("be:statutes/disability/allowances")).rejects.toMatchObject({ name: "RunUnavailableError", message: "Runs are paused.", issue });
+  });
   it.each([
     [400, "invalid_root", "source identifier"],
     [404, "root_not_found", "serving catalog"],

@@ -1,4 +1,5 @@
 import { compositionScope } from "@/lib/axiom/runtime/composition-readiness";
+import { PAUSED_FILES } from "@/lib/axiom/runtime/paused-files";
 import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import { beforeEach, expect, it, vi } from 'vitest';
 import { GET } from './route';
@@ -101,4 +102,23 @@ it('offers Run for 26 USC 22 only when the runtime allocates payments per reques
  expect(data.relation_membership).toBe('explicit');
  expect(data.instance_kinds).toEqual([{entity:'Payment',id_template:'payment:1:{index}'}]);
  expect(data.relations.find((relation: {name: string}) => relation.name === 'section_22_payment_of_tax_unit')).toMatchObject({instanceEntity:'Payment', instanceSlot:1, unitEntity:'TaxUnit'});
+});
+
+it.each(PAUSED_FILES)('refuses $root, and a rule in it, before it asks the runtime', async ({root, reason, issue}) => {
+ for (const address of [root, `${root}#some_rule`]) {
+  const response = await GET(new Request(`http://localhost/api/axiom/runtime/root-inputs?root=${encodeURIComponent(address)}`));
+  expect(response.status).toBe(422);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect((await response.json()).error).toEqual({code:'calculation_paused', message:reason, issue});
+ }
+ expect(runtimeProxyGet).not.toHaveBeenCalled();
+});
+it('refuses a file that takes a listed one in', async () => {
+ const paused = PAUSED_FILES[0]!;
+ vi.mocked(runtimeProxyGet).mockResolvedValue({status:200,body:{status:'ok',data:{inputs:[]}}});
+ vi.mocked(compositionScope).mockResolvedValueOnce({readiness:'paused',relations:[],paused});
+ const response = await GET(request());
+ expect(response.status).toBe(422);
+ expect(response.headers.get('cache-control')).toBe('no-store');
+ expect((await response.json()).error).toEqual({code:'calculation_paused', message:paused.reason, issue:paused.issue});
 });

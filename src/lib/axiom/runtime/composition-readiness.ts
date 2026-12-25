@@ -1,10 +1,16 @@
 import { load, CORE_SCHEMA } from "js-yaml";
 import { supabaseEncodings } from "@/lib/supabase";
 import { cachedCompose } from "./compose-cache";
+import { pausedFileAmong, type PausedFile } from "./paused-files";
 import { classifyRelations, describeRelation, type RelationDecl } from "./relation-roles";
 
-export type Readiness = "ready" | "roles_required" | "relationships_unsupported" | "unavailable";
-export interface CompositionScope { readiness: Readiness; relations: RelationDecl[] }
+export type Readiness = "ready" | "roles_required" | "relationships_unsupported" | "paused" | "unavailable";
+export interface CompositionScope {
+  readiness: Readiness;
+  relations: RelationDecl[];
+  /** With "paused": the listed file the root is, or takes in. */
+  paused?: PausedFile;
+}
 const cache = new Map<string, {expires: number; value: CompositionScope}>();
 
 /** Inspect source declarations because compose can omit relations. The
@@ -31,7 +37,11 @@ export function relationshipsSupported(relations: Array<{supported: boolean; ins
   return relations.length <= 1 && relations.every(relation => relation.supported && !relation.instanceEntity);
 }
 
+const pausedScope = (paused: PausedFile): CompositionScope => ({readiness: "paused", relations: [], paused});
+
 export async function compositionScope(root: string): Promise<CompositionScope> {
+  const listed = pausedFileAmong([root]);
+  if (listed) return pausedScope(listed);
   const existing = cache.get(root);
   if (existing && existing.expires > Date.now()) return existing.value;
   const unavailable: CompositionScope = {readiness: "unavailable", relations: []};
@@ -39,6 +49,9 @@ export async function compositionScope(root: string): Promise<CompositionScope> 
     const response = await cachedCompose(root);
     const data = (response.body as {data?: {files?: string[]; truncated?: boolean; graph?: {relations?: unknown[]}}})?.data;
     if (response.status !== 200 || !data || data.truncated || !data.files?.length) return unavailable;
+    // An import counts whichever of the file's rules it reads.
+    const imported = pausedFileAmong(data.files);
+    if (imported) return pausedScope(imported);
     // Compose omits relations today (always []); if it ever reports them,
     // their shape is unverified here, so the scope fails closed until this
     // check learns to read them. Source declarations below are the verdict.
