@@ -62,6 +62,12 @@ export const PAUSED_FILES: readonly PausedFile[] = [
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/163",
   },
   {
+    root: "be-bru:statutes/family_benefits/social_supplements",
+    reason:
+      "Runs that use our rules for Brussels family benefits are paused: the monthly amounts are from before indexation, so they are too low.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/163",
+  },
+  {
     root: "be-wal:statutes/family_benefits/amounts",
     reason:
       "Runs that use our rules for Walloon family benefits are paused: the monthly amounts are from before indexation, so they are too low.",

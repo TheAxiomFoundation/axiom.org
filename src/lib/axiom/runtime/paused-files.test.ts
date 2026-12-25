@@ -42,6 +42,7 @@ describe("the list", () => {
       "be:statutes/family_benefits/regional_routing": 163,
       "be-vlg:statutes/family_benefits/amounts": 163,
       "be-bru:statutes/family_benefits/basic_amounts": 163,
+      "be-bru:statutes/family_benefits/social_supplements": 163,
       "be-wal:statutes/family_benefits/amounts": 163,
       "be-dg:statutes/family_benefits/amounts": 163,
       "be:statutes/social_integration/minimum_income_amounts": 185,
