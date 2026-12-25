@@ -50,6 +50,7 @@ describe("the list", () => {
       "be:statutes/income_guarantee_for_elderly/resources": 183,
       "be:regulations/pensions/workers/retirement_and_survivor": 178,
       "be:statutes/income_tax/individual/joint_assessment": 180,
+      "be:statutes/income_tax/individual/tax_reductions_and_credits": 157,
       "be:regulations/career_break/parental_leave/allowance_amounts": 191,
       "be:regulations/social_security/workers/remuneration_base": 196,
       "be:statutes/social_security/workers/contribution_rates": 206,
