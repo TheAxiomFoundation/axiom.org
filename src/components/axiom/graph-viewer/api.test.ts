@@ -58,6 +58,11 @@ it("carries why a package withholds the final benefit, and asks for no input tha
   expect(held.benefitWithheld).toBe(reason);
   expect(held.placeholders).toEqual({});
   expect(held.unconfirmed).toEqual({});
+  // The net income's reason follows where it is another one.
+  served([{ outputs: ["na_net_income", "snap_net_income"], reason: "Made-up reason two." }, { outputs: ["snap_benefit_amount"], reason }]);
+  expect((await meta()).benefitWithheld).toBe(`${reason}. Made-up reason two`);
+  served([{ outputs: ["snap_benefit_amount", "snap_net_income"], reason }]);
+  expect((await meta()).benefitWithheld).toBe(reason);
   for (const withheld of [undefined, [], [{ outputs: ["other"], reason }]]) {
     served(withheld);
     const other = await meta();

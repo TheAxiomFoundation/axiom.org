@@ -2,7 +2,7 @@ import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import type { RelationDecl } from "@/lib/axiom/runtime/relation-roles";
-import { isReadAnew, SNAP_BENEFIT, withheldReason, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
+import { benefitWithheldReason, isReadAnew, SNAP_BENEFIT, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 import type { RunPayload } from "./run-request";
 import type {
   Country,
@@ -224,7 +224,8 @@ export interface InputMeta {
   /** The rule behind the program's final benefit: its legal id, or its bare
    *  name where the package gives no id. */
   benefitRule?: string;
-  /** Why the package gives no final benefit, where it withholds it. */
+  /** Why the package gives no final benefit, where it withholds it, and why
+   *  no net income, where that has a reason of its own. */
   benefitWithheld?: string;
 }
 
@@ -261,7 +262,7 @@ export function resultsStopBeforeBenefit(run: Pick<RunPayload, "outputs" | "trac
 export function listedWithheldReason(programs: ProgramSummary[], program: ProgramRef | null): string | undefined {
   const listed = program && programs.find((item) => programKey(item) === programKey(program));
   if (listed?.status !== "partial") return undefined;
-  return withheldReason(listed, SNAP_BENEFIT) ?? "This program gives no answer for some of its results";
+  return benefitWithheldReason(listed) ?? "This program gives no answer for some of its results";
 }
 
 /** A package's details; without `defaultEntities` where they can't be loaded.
@@ -310,7 +311,7 @@ export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { f
       placeholderInputsOf(program, json.data?.package).map(({ name, hint }) => [name, hint]),
     );
     for (const name of Object.keys(placeholders)) unconfirmed[name] = true;
-    const withheld = withheldReason(json.data?.package, SNAP_BENEFIT);
+    const withheld = benefitWithheldReason(json.data?.package);
     return {
       dtypes, defaults, defaultEntities, unconfirmed, placeholders, options, optionLabels,
       benefitRule: benefitRuleOf(json.data?.package),

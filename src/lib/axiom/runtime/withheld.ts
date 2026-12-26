@@ -8,8 +8,10 @@ export interface WithheldOutputs {
   reason: string;
 }
 
-/** The result every SNAP package names for its final benefit. */
+/** The results every SNAP package names for its final benefit and its net
+ *  income. */
 export const SNAP_BENEFIT = "snap_benefit_amount";
+const SNAP_NET_INCOME = "snap_net_income";
 
 /**
  * Packages whose details and results are read anew each time, by program key.
@@ -37,6 +39,16 @@ export function splitWithheld(
     else byReason.set(reason, [...(byReason.get(reason) ?? []), id]);
   }
   return { answered, withheld: [...byReason].map(([reason, outputs]) => ({ outputs, reason })) };
+}
+
+/** Why a package gives no final benefit, and why it gives no net income where
+ *  it withholds that too, for a reason of its own. Null where it gives the
+ *  benefit. */
+export function benefitWithheldReason(pkg: { withheld?: WithheldOutputs[] } | null | undefined): string | null {
+  const benefit = withheldReason(pkg, SNAP_BENEFIT);
+  if (benefit === null) return null;
+  const reasons = [benefit, withheldReason(pkg, SNAP_NET_INCOME) ?? benefit].map((reason) => reason.replace(/\.$/, ""));
+  return [...new Set(reasons)].join(". ");
 }
 
 /** Why a package gives no answer for an output, or null where it gives one. */
