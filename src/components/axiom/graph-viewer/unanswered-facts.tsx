@@ -2,12 +2,14 @@
 
 import { useMemo } from "react";
 import { humanizeRuleName } from "./citations";
-import { inputsFeeding } from "./feeding-inputs";
-import { UNANSWERED_FACTS, type RunPayload } from "./run-request";
+import { relevantInputs } from "./result-explanation";
+import type { RunPayload } from "./run-request";
 import type { ProgramGraph } from "./types";
 
 /** How many facts the sentence names before it counts the rest. */
 const NAMED = 6;
+
+const bareName = (name: string) => name.replace(/^input\./, "");
 
 /** A name inside a sentence: `applicable_budget_standard` → "applicable budget
  *  standard". Acronyms keep their capitals. */
@@ -20,39 +22,36 @@ const inSentence = (name: string) =>
 const spoken = (value: unknown) => (typeof value === "boolean" ? (value ? "yes" : "no") : String(value));
 
 /**
- * Under the result of one file's run: the facts nobody answered, with the value
- * that stood in for each. Only those that feed `ruleId`, the rule whose result
- * this is; the form asks for no others. A rule can skip a branch, so it says
- * that the result may have used them. Without a list, the general sentence.
+ * Below the result of one file's run, in addition to the general sentence:
+ * facts nobody answered, with the default that filled each. Only inputs that
+ * `ruleId`, the rule on screen, depends on, by name and entity. The list can be
+ * incomplete, so the words never say that these are all.
  */
 export function UnansweredFacts({ graph, run, ruleId }: {
   graph: ProgramGraph | null;
   run: Pick<RunPayload, "defaulted_inputs">;
   ruleId: string | null;
 }) {
-  const feeding = useMemo(() => (graph && ruleId ? inputsFeeding(graph, ruleId) : null), [graph, ruleId]);
-  if (!run.defaulted_inputs) return <p className="workspace-result-fallback" role="note">In this run, {UNANSWERED_FACTS}.</p>;
-  // A run's second request lists the same facts again.
-  const listed = new Map(run.defaulted_inputs.map((input) => [`${input.record ?? ""}:${input.name}`, input]));
-  const facts = [...listed]
-    .filter(([, { name }]) => !feeding || feeding.has(name))
-    .map(([key, { name, value, record }]) => ({
-      key,
-      label: `${inSentence(name)}${record ? ` for ${record.replace(/_/g, " ")}` : ""}`,
-      value: spoken(value),
-    }));
-  if (facts.length === 0) return null;
-  const rest = facts.length - NAMED;
-  const parts = facts.slice(0, NAMED).map(({ label, value }) => `${label} (${value})`);
+  const own = useMemo(() => {
+    const ids = new Set(graph && ruleId ? relevantInputs(graph, ruleId) : []);
+    return new Set((graph?.inputs ?? []).filter(({ legalId, entity }) => entity && ids.has(legalId)).map(({ name, entity }) => `${entity}:${bareName(name)}`));
+  }, [graph, ruleId]);
+  // Keyed by label: a run's second request lists the same facts again.
+  const facts = new Map(
+    (run.defaulted_inputs ?? [])
+      .filter(({ name, entity }) => own.has(`${entity}:${bareName(name)}`))
+      .map(({ name, value, record }) => [`${inSentence(bareName(name))}${record ? ` for ${record.replace(/_/g, " ")}` : ""}`, spoken(value)] as const),
+  );
+  if (facts.size === 0) return null;
+  const rest = facts.size - NAMED;
+  const parts = [...facts].slice(0, NAMED).map(([label, value]) => `${label} (${value})`);
   if (rest > 0) parts.push(`${rest} more`);
   const named = [parts.slice(0, -1).join(", "), parts.at(-1)].filter(Boolean).join(" and ");
-  const count = `${facts.length} ${facts.length === 1 ? "fact" : "facts"}`;
-  const where = !feeding ? "in this run" : facts.length === 1 ? "that feeds this result" : "that feed this result";
   return <>
-    <p className="workspace-result-fallback" role="note">{`You did not answer ${count} ${where}. Unanswered facts it may have used: ${named}.`}</p>
+    <p className="workspace-result-fallback" role="note">{`Unanswered facts filled with a default in this run include: ${named}.`}</p>
     {rest > 0 && <details className="workspace-unanswered">
-      <summary>All {facts.length} unanswered facts</summary>
-      <ul>{facts.map(({ key, label, value }) => <li key={key}>{`${label}: ${value}`}</li>)}</ul>
+      <summary>These {facts.size} facts</summary>
+      <ul>{[...facts].map(([label, value]) => <li key={label}>{`${label}: ${value}`}</li>)}</ul>
     </details>}
   </>;
 }

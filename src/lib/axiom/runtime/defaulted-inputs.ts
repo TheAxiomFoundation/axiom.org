@@ -1,14 +1,15 @@
-import { runtimeProxyGet } from "./api";
-import type { InstanceAnswers } from "./relation-roles";
+import { inputNameOf, runtimeProxyGet } from "./api";
+import type { InstanceAnswers, RelationDecl, RoleMembership } from "./relation-roles";
 
 type Answers = Record<string, number | boolean>;
 
-/** An input that the request left out, with the default the runtime put in its
- *  place. `record` names the added person or the instance (a payment) whose
- *  input it is; without it, it is the first person's or the unit's. */
+/** An input that the visitor left blank, with the default the runtime put in
+ *  its place. `record` names the person or the instance (a payment) whose input
+ *  it is; without it, it is the unit's or the only person's. */
 export interface DefaultedInput {
   name: string;
   value: number | boolean | string;
+  entity: string;
   record?: string;
 }
 
@@ -34,58 +35,132 @@ const ALSO_ANSWERS: Record<string, string[]> = {
   primary_member_is_us_citizen: ["member_is_us_citizen"],
 };
 
-const isAnswered = (answers: Answers, name: string) =>
-  Object.hasOwn(answers, name) ||
-  Object.entries(ALSO_ANSWERS).some(([fact, names]) => names.includes(name) && Object.hasOwn(answers, fact));
-
-type InputList = Awaited<ReturnType<typeof runtimeProxyGet>>;
-const kept = new Map<string, { expires: number; read: Promise<InputList> }>();
-
-/** The runtime's list of a file's inputs. One read serves a minute: a single
- *  run can take several requests, and each read counts against the limit that
- *  all visitors share. A failed read isn't kept. */
-export function readInputList(root: string): Promise<InputList> {
-  const earlier = kept.get(root);
-  if (earlier && earlier.expires > Date.now()) return earlier.read;
-  const read = runtimeProxyGet(`/runtime/root-inputs?root=${encodeURIComponent(root)}`, { fresh: true }).then((answer) => {
-    if (answer.status !== 200) kept.delete(root);
-    return answer;
-  });
-  if (kept.size >= 100) kept.delete(kept.keys().next().value!);
-  kept.set(root, { read, expires: Date.now() + 60_000 });
-  return read;
+export interface InputList {
+  inputs: unknown[];
+  /** The entity kinds that the request allocates one by one, such as payments. */
+  kinds: Set<unknown>;
 }
 
+/** The runtime's list of a file's inputs, or null when it can't be read. */
+export function inputListOf(answer: { status: number; body: unknown } | undefined): InputList | null {
+  const data = (answer?.body as { data?: { inputs?: unknown; instance_kinds?: unknown } } | null | undefined)?.data;
+  const kinds = data?.instance_kinds ?? [];
+  if (answer?.status !== 200 || !Array.isArray(data?.inputs) || !Array.isArray(kinds)) return null;
+  return { inputs: data.inputs, kinds: new Set(kinds.map((kind: { entity?: unknown } | null) => kind?.entity)) };
+}
+
+const kept = new Map<string, { expires: number; list: Promise<InputList | null> }>();
+
+/** Reads that list. One read serves a minute: a single run can take several
+ *  requests, and each read counts against the limit that all visitors share.
+ *  An unreadable list isn't kept. */
+export function readInputList(root: string): Promise<InputList | null> {
+  const earlier = kept.get(root);
+  if (earlier && earlier.expires > Date.now()) return earlier.list;
+  const read = async () => inputListOf(await runtimeProxyGet(`/runtime/root-inputs?root=${encodeURIComponent(root)}`, { fresh: true }));
+  const list = read().catch(() => null).then((readable) => {
+    if (!readable) kept.delete(root);
+    return readable;
+  });
+  if (kept.size >= 100) kept.delete(kept.keys().next().value!);
+  kept.set(root, { list, expires: Date.now() + 60_000 });
+  return list;
+}
+
+/** The list if it is there by `deadline`, else null: it never holds a result back. */
+export async function listBy(list: Promise<InputList | null>, deadline: number): Promise<InputList | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now()));
+  });
+  try {
+    return await Promise.race([list, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** One listed input, or null when it is malformed or never gets a default. */
+function slotOf(item: Record<string, unknown>): { entity: string; value: DefaultedInput["value"] } | null {
+  const { dtype, entity, default: value, required, no_default } = item;
+  if (required || no_default || typeof entity !== "string" || !entity) return null;
+  const fits = dtype === "bool" ? typeof value === "boolean"
+    : dtype === "integer" || dtype === "decimal" ? Number.isFinite(value)
+    : (dtype === "text" || dtype === "date") && typeof value === "string";
+  return fits ? { entity, value: value as DefaultedInput["value"] } : null;
+}
+
+/** The names a record of the request holds, also those that weren't sent on:
+ *  past the limit on values, or not a number or yes-or-no. */
+const namesIn = (record: unknown) =>
+  new Set(record && typeof record === "object" ? Object.keys(record).map(inputNameOf) : []);
+
 /**
- * The inputs a run of one file filled in, by comparing the runtime's list with
- * the answers sent: the runtime fills them in without saying so. Whether a rule
- * then read one can't be told from this. Null when the list can't be read.
+ * Blank inputs that the runtime filled with a default. It doesn't say which, so
+ * this compares its list with the request. The answer can be incomplete, and an
+ * empty one doesn't mean that nothing was blank: only what is certain is listed.
  */
 export function defaultedInputs(
-  list: InputList,
-  { facts, people = {}, instances = {} }: { facts: Answers; people?: Record<string, Answers>; instances?: InstanceAnswers }
-): DefaultedInput[] | null {
-  const data = (list.body as { data?: { inputs?: unknown; instance_kinds?: unknown } } | null)?.data;
-  if (list.status !== 200 || !Array.isArray(data?.inputs)) return null;
-  const kinds = new Set(
-    (Array.isArray(data.instance_kinds) ? data.instance_kinds : []).map((kind) => (kind as { entity?: unknown } | null)?.entity)
-  );
-  // An answered household size is the number of people the runtime counts:
-  // anybody added past it takes no part.
-  const size = typeof facts.household_size === "number" ? Math.max(1, Math.floor(facts.household_size)) : Infinity;
-  const added = Object.entries(people).slice(0, size - 1);
-  const defaulted: DefaultedInput[] = [];
-  for (const item of data.inputs as unknown[]) {
+  list: InputList | null,
+  { body, facts, people = {}, instances = {}, relations, roles }: {
+    /** The request as it came. */
+    body: { facts?: unknown; people?: unknown; instances?: unknown };
+    /** What was sent on. */
+    facts: Answers;
+    people?: Record<string, Answers>;
+    instances?: InstanceAnswers;
+    /** The file's relations, and who belongs to each. Without `roles`, everybody
+     *  belongs to the one relation there is. */
+    relations: RelationDecl[];
+    roles?: RoleMembership;
+  }
+): DefaultedInput[] {
+  if (!list) return [];
+  // A name listed twice counts only if every entry is sound and has the same default.
+  const slots = new Map<string, Array<ReturnType<typeof slotOf>>>();
+  for (const item of list.inputs) {
     const slot = (item ?? {}) as Record<string, unknown>;
-    // The runtime fills in nothing for these.
-    if (slot.required || slot.no_default) continue;
-    const { name, entity, default: value } = slot;
-    if (typeof name !== "string" || (typeof value !== "number" && typeof value !== "boolean" && typeof value !== "string")) return null;
-    const records: Array<[string | null, Answers]> = kinds.has(entity)
-      ? Object.entries(instances[String(entity)] ?? {})
-      : [[null, facts], ...(entity === "Person" ? added : [])];
-    for (const [record, answers] of records) {
-      if (!isAnswered(answers, name)) defaulted.push({ name, value, ...(record !== null && { record }) });
+    if (typeof slot.name !== "string") continue;
+    const name = inputNameOf(slot.name);
+    slots.set(name, [...(slots.get(name) ?? []), slotOf(slot)]);
+  }
+
+  /** Whether the record belongs to every relation of its kind. An added person
+   *  needs one; the first person also stands for the unit itself. */
+  const takesPart = (kind: string, record: string) => {
+    const own = relations.filter((relation) => (kind === "Person" ? relation.personSlot !== undefined : relation.instanceEntity === kind));
+    if (own.length === 0) return record === "person_1";
+    return !roles || own.every((relation) => roles[relation.legalId]?.includes(record));
+  };
+  // The runtime counts no more people than an answered household size.
+  const sizes = [facts, ...Object.values(people), ...Object.values(instances).flatMap((byKey) => Object.values(byKey))]
+    .flatMap((record) => (typeof record.household_size === "number" ? [record.household_size] : []));
+  const added = Object.keys(people).slice(0, Math.max(1, Math.floor(Math.min(Infinity, ...sizes))) - 1);
+  const several = Object.keys(people).length > 0 || sizes.some((size) => size > 1);
+  const recordsOf = (kind: string): Array<{ record?: string; names: Set<string> }> => {
+    if (list.kinds.has(kind)) {
+      const given = (body.instances as Record<string, Record<string, unknown>> | undefined)?.[kind];
+      return Object.keys(instances[kind] ?? {})
+        .filter((record) => takesPart(kind, record))
+        .map((record) => ({ record, names: namesIn(given?.[record]) }));
+    }
+    if (kind !== "Person") return [{ names: namesIn(body.facts) }];
+    return ["person_1", ...added].filter((record) => takesPart(kind, record)).map((record) => ({
+      ...(several && { record }),
+      names: namesIn(record === "person_1" ? body.facts : (body.people as Record<string, unknown>)[record]),
+    }));
+  };
+
+  const defaulted: DefaultedInput[] = [];
+  for (const [name, listed] of slots) {
+    const first = listed[0];
+    if (!first || !listed.every((slot) => slot?.value === first.value)) continue;
+    const answered = (names: Set<string>) =>
+      names.has(name) || Object.entries(ALSO_ANSWERS).some(([fact, also]) => also.includes(name) && names.has(fact));
+    for (const entity of new Set(listed.map((slot) => slot!.entity))) {
+      for (const { record, names } of recordsOf(entity)) {
+        if (!answered(names)) defaulted.push({ name, value: first.value, entity, ...(record && { record }) });
+      }
     }
   }
   return defaulted;

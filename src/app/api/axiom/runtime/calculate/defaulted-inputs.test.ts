@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compositionScope } from "@/lib/axiom/runtime/composition-readiness";
 import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 
@@ -27,6 +27,9 @@ const listOf = (inputs: unknown, data: Record<string, unknown> = {}) => ({ statu
 const standard: Slot = { name: "applicable_budget_standard", dtype: "decimal", default: 0, entity: "TanfUnit" };
 const student: Slot = { name: "is_student", dtype: "bool", default: false, entity: "Person" };
 const age: Slot = { name: "age", dtype: "integer", default: 0, entity: "Person" };
+const blankStandard = { name: "applicable_budget_standard", value: 0, entity: "TanfUnit" };
+const blankStudent = { name: "is_student", value: false, entity: "Person" };
+const blankAge = { name: "age", value: 0, entity: "Person" };
 
 // The route keeps a file's list for a minute: every test runs a file of its own.
 let root = "";
@@ -38,6 +41,28 @@ const post = async (body: Record<string, unknown>) => {
 };
 const run = (body: Record<string, unknown> = {}) => post({ root, facts: {}, variables: [], ...body });
 
+const relationOf = (name: string, args: string[]) =>
+  describeRelation({ name, kind: "data_relation", data_relation: { arity: 2, arguments: args } }, root);
+/** One relation of people, which everybody belongs to. */
+const withMembers = () =>
+  vi.mocked(compositionScope).mockResolvedValue({ readiness: "ready", relations: [relationOf("member_of_tax_unit", ["TaxUnit", "Person"])] });
+/** Relations whose members the request names, listed by the runtime as it lists them. */
+const withRoles = (inputs: Slot[], ...declared: Array<[string, string[]]>) => {
+  const relations = declared.map(([name, args]) => relationOf(name, args));
+  vi.mocked(compositionScope).mockResolvedValue({ readiness: "roles_required", relations });
+  proxyGet.mockResolvedValue(listOf(inputs, {
+    relation_membership: ["convention", "explicit"],
+    instance_kinds: relations.flatMap(({ instanceEntity }) => (instanceEntity ? [{ entity: instanceEntity, id_template: "payment:1:{index}" }] : [])),
+    relations: relations.map(({ relationId, arguments: args, instanceEntity }) => ({
+      name: relationId, slot_entities: args, tuple: ["household:1", instanceEntity ? "payment:1:{index}" : "person:1:{index}"], explicit: true,
+    })),
+  }));
+};
+const computed = (allocated?: string[]) => ({
+  kind: "ok", result: { outputs: { benefit: 1 }, trace: [] }, relationMembership: "explicit",
+  allocatedInstances: allocated ? { Payment: Object.fromEntries(allocated.map((key, index) => [key, `payment:1:${index + 1}`])) } : null,
+});
+
 beforeEach(() => {
   root = `us-fl:policies/manual/page-${(files += 1)}`;
   vi.mocked(compositionScope).mockReset().mockResolvedValue({ readiness: "ready", relations: [] });
@@ -46,18 +71,19 @@ beforeEach(() => {
   getPackage.mockReset();
   proxyGet.mockReset().mockResolvedValue(listOf([standard, student]));
 });
+afterEach(() => { vi.useRealTimers(); });
 
 it("lists a blank amount and a blank yes-or-no with the values that stood in", async () => {
   const { status, body } = await run();
   expect(status).toBe(200);
   expect(body.outputs).toEqual({ benefit: 1 });
-  expect(body.defaulted_inputs).toEqual([{ name: "applicable_budget_standard", value: 0 }, { name: "is_student", value: false }]);
+  expect(body.defaulted_inputs).toEqual([blankStandard, blankStudent]);
   expect(proxyGet.mock.calls).toEqual([[`/runtime/root-inputs?root=${encodeURIComponent(root)}`, { fresh: true }]]);
 });
 
-it("doesn't list an explicit 0 or an explicit no", async () => {
-  expect((await run({ facts: { applicable_budget_standard: 0 } })).body.defaulted_inputs).toEqual([{ name: "is_student", value: false }]);
-  expect((await run({ facts: { applicable_budget_standard: 0, is_student: false } })).body.defaulted_inputs).toEqual([]);
+it("doesn't list an explicit 0 or an explicit no, and then sends no list", async () => {
+  expect((await run({ facts: { applicable_budget_standard: 0 } })).body.defaulted_inputs).toEqual([blankStudent]);
+  expect((await run({ facts: { applicable_budget_standard: 0, is_student: false } })).body).not.toHaveProperty("defaulted_inputs");
 });
 
 it("gives 1 for a blank number where the runtime puts 1, never 0 by assumption", async () => {
@@ -68,94 +94,181 @@ it("gives 1 for a blank number where the runtime puts 1, never 0 by assumption",
     standard,
   ]));
   expect((await run()).body.defaulted_inputs).toEqual([
-    { name: "household_size", value: 1 },
-    { name: "months_divisor", value: 1 },
-    { name: "applicable_budget_standard", value: 0 },
+    { name: "household_size", value: 1, entity: "Household" },
+    { name: "months_divisor", value: 1, entity: "Household" },
+    blankStandard,
   ]);
-  expect((await run({ facts: { household_size: 1 } })).body.defaulted_inputs).not.toContainEqual({ name: "household_size", value: 1 });
 });
 
 it("gives a default that isn't 0 as it is, and leaves out inputs that are never filled in", async () => {
   proxyGet.mockResolvedValue(listOf([
-    { name: "household_size", dtype: "integer", default: 1, entity: "Household" },
     { name: "is_resident", dtype: "bool", default: true, entity: "Person" },
     { name: "pay_frequency", dtype: "text", default: "monthly", entity: "Person" },
     { name: "is_dependent", dtype: "bool", required: true, entity: "Person" },
     { name: "poverty_line", dtype: "decimal", no_default: true, entity: "Household" },
   ]));
   expect((await run()).body.defaulted_inputs).toEqual([
-    { name: "household_size", value: 1 },
-    { name: "is_resident", value: true },
-    { name: "pay_frequency", value: "monthly" },
+    { name: "is_resident", value: true, entity: "Person" },
+    { name: "pay_frequency", value: "monthly", entity: "Person" },
   ]);
 });
 
-it("counts every added person by themselves, and the unit's inputs once", async () => {
+it("counts every person by themselves, person 1 by that name, and the unit's inputs once", async () => {
+  withMembers();
   proxyGet.mockResolvedValue(listOf([age, standard, student]));
-  const { body } = await run({ facts: { age: 40, applicable_budget_standard: 303 }, people: { person_2: { is_student: true }, person_3: {} } });
+  const { body } = await run({ facts: { age: 40 }, people: { person_2: { is_student: true }, person_3: {} } });
   expect(body.defaulted_inputs).toEqual([
-    { name: "age", value: 0, record: "person_2" },
-    { name: "age", value: 0, record: "person_3" },
-    { name: "is_student", value: false },
-    { name: "is_student", value: false, record: "person_3" },
+    { ...blankAge, record: "person_2" },
+    { ...blankAge, record: "person_3" },
+    blankStandard,
+    { ...blankStudent, record: "person_1" },
+    { ...blankStudent, record: "person_3" },
   ]);
-});
-
-it("names nobody whom the runtime doesn't count", async () => {
-  proxyGet.mockResolvedValue(listOf([age]));
-  const people = { person_2: {}, person_3: {} };
-  expect((await run({ facts: { household_size: 2, age: 40 }, people })).body.defaulted_inputs).toEqual([{ name: "age", value: 0, record: "person_2" }]);
-  expect((await run({ facts: { household_size: 0, age: 40 }, people })).body.defaulted_inputs).toEqual([]);
-});
-
-it("counts every payment by itself, from the list it has already read", async () => {
-  const relation = (name: string, args: string[]) =>
-    describeRelation({ name, kind: "data_relation", data_relation: { arity: 2, arguments: args } }, root);
-  const relations = [relation("payment_of_tax_unit", ["TaxUnit", "Payment"])];
-  vi.mocked(compositionScope).mockResolvedValue({ readiness: "roles_required", relations });
-  proxyGet.mockResolvedValue(listOf([{ name: "payment_amount", dtype: "decimal", default: 0, entity: "Payment" }], {
-    relation_membership: ["convention", "explicit"],
-    instance_kinds: [{ entity: "Payment", id_template: "payment:1:{index}" }],
-    relations: [{ name: relations[0]!.relationId, slot_entities: ["TaxUnit", "Payment"], tuple: ["household:1", "payment:1:{index}"], explicit: true }],
-  }));
-  const allocated = (...keys: string[]) => calculate.mockResolvedValueOnce({
-    kind: "ok", result: { outputs: {}, trace: [] }, relationMembership: "explicit",
-    allocatedInstances: { Payment: Object.fromEntries(keys.map((key, index) => [key, `payment:1:${index + 1}`])) },
-  });
-  allocated("payment_1", "payment_2");
-  const roles = { [`${root}#payment_of_tax_unit`]: ["payment_1", "payment_2"] };
-  const paid = await run({ relations: roles, instances: { Payment: { payment_1: { payment_amount: 0 }, payment_2: {} } } });
-  expect(paid.body.defaulted_inputs).toEqual([{ name: "payment_amount", value: 0, record: "payment_2" }]);
-  expect(proxyGet).toHaveBeenCalledTimes(1);
-  // No payment, so no payment's amount was filled in.
-  allocated();
-  const none = await run({ relations: { [`${root}#payment_of_tax_unit`]: [] } });
-  expect(none.body.defaulted_inputs).toEqual([]);
 });
 
 it("doesn't call an input blank that the runtime filled from a fact of another name", async () => {
   proxyGet.mockResolvedValue(listOf([{ ...age, name: "member_age" }, student]));
-  expect((await run({ facts: { age: 70 } })).body.defaulted_inputs).toEqual([{ name: "is_student", value: false }]);
+  expect((await run({ facts: { age: 70 } })).body.defaulted_inputs).toEqual([blankStudent]);
 });
 
-it.each([
-  ["the read fails", { status: 502, body: { status: "error", error: { code: "upstream_unreachable" } } }],
-  ["the answer holds no list", { status: 200, body: { status: "ok", data: {} } }],
-  ["an input has neither a default nor a mark", listOf([standard, { name: "is_student", dtype: "bool", entity: "Person" }])],
-])("still gives the result, without a list, when %s", async (_, answer) => {
-  proxyGet.mockResolvedValue(answer);
-  const { status, body } = await run();
-  expect(status).toBe(200);
-  expect(body.outputs).toEqual({ benefit: 1 });
-  expect(body).not.toHaveProperty("defaulted_inputs");
+describe("lists only what is certain", () => {
+  it("leaves out a name that two entities share with different defaults", async () => {
+    const rate = { name: "rate", dtype: "decimal" };
+    proxyGet.mockResolvedValue(listOf([{ ...rate, default: 1, entity: "Person" }, { ...rate, default: 2, entity: "TaxUnit" }, student]));
+    expect((await run()).body.defaulted_inputs).toEqual([blankStudent]);
+    // One default for both is certain, for each entity.
+    root += "-same";
+    proxyGet.mockResolvedValue(listOf([{ ...rate, default: 1, entity: "Person" }, { ...rate, default: 1, entity: "TaxUnit" }]));
+    expect((await run()).body.defaulted_inputs).toEqual([{ name: "rate", value: 1, entity: "Person" }, { name: "rate", value: 1, entity: "TaxUnit" }]);
+  });
+
+  it("leaves out a person whom the request keeps out of the relation", async () => {
+    withRoles([age], ["members", ["TaxUnit", "Person"]]);
+    calculate.mockResolvedValue(computed());
+    const people = { person_2: {}, person_3: {} };
+    const only = await run({ facts: { age: 40 }, people, relations: { [`${root}#members`]: ["person_1"] } });
+    expect(only.status).toBe(200);
+    expect(only.body).not.toHaveProperty("defaulted_inputs");
+    const two = await run({ facts: { age: 40 }, people, relations: { [`${root}#members`]: ["person_1", "person_3"] } });
+    expect(two.body.defaulted_inputs).toEqual([{ ...blankAge, record: "person_3" }]);
+  });
+
+  it("asks for a place in every relation of people, since the rule may read either", async () => {
+    withRoles([age], ["qualifying_child", ["TaxUnit", "Person"]], ["exemption_individual", ["TaxUnit", "Person"]]);
+    calculate.mockResolvedValue(computed());
+    const { body } = await run({ people: { person_2: {} }, relations: { [`${root}#qualifying_child`]: ["person_2"], [`${root}#exemption_individual`]: ["person_1", "person_2"] } });
+    expect(body.defaulted_inputs).toEqual([{ ...blankAge, record: "person_2" }]);
+  });
+
+  it("leaves out an added person in a file that relates no people", async () => {
+    proxyGet.mockResolvedValue(listOf([age]));
+    expect((await run({ facts: { age: 40 }, people: { person_2: {} } })).body).not.toHaveProperty("defaulted_inputs");
+  });
+
+  it("leaves out a payment that isn't linked, and counts a linked one by itself, from the list already read", async () => {
+    withRoles([{ name: "payment_amount", dtype: "decimal", default: 0, entity: "Payment" }], ["payment_of_tax_unit", ["TaxUnit", "Payment"]]);
+    calculate.mockResolvedValue(computed(["payment_1", "payment_2"]));
+    const instances = { Payment: { payment_1: { payment_amount: 0 }, payment_2: {} } };
+    const linked = await run({ instances, relations: { [`${root}#payment_of_tax_unit`]: ["payment_1", "payment_2"] } });
+    expect(linked.body.defaulted_inputs).toEqual([{ name: "payment_amount", value: 0, entity: "Payment", record: "payment_2" }]);
+    expect(proxyGet).toHaveBeenCalledTimes(1);
+    const unlinked = await run({ instances, relations: { [`${root}#payment_of_tax_unit`]: ["payment_1"] } });
+    expect(unlinked.status).toBe(200);
+    expect(unlinked.body).not.toHaveProperty("defaulted_inputs");
+  });
+
+  it("names nobody for a household size that is larger than the people sent", async () => {
+    proxyGet.mockResolvedValue(listOf([age]));
+    calculate.mockResolvedValue({ kind: "ok", result: { outputs: { people: 2 }, trace: [{ variable: "people", value: 2 }] } });
+    const { status, body } = await run({ facts: { household_size: 2, age: 31 } });
+    expect(status).toBe(200);
+    expect(body).not.toHaveProperty("defaulted_inputs");
+  });
+
+  it("names nobody whom the runtime doesn't count, for a household size smaller than the people sent", async () => {
+    withMembers();
+    proxyGet.mockResolvedValue(listOf([age]));
+    const people = { person_2: {}, person_3: {} };
+    expect((await run({ facts: { household_size: 2, age: 40 }, people })).body.defaulted_inputs).toEqual([{ ...blankAge, record: "person_2" }]);
+    expect((await run({ facts: { household_size: 0, age: 40 }, people })).body).not.toHaveProperty("defaulted_inputs");
+    expect((await run({ facts: { age: 40 }, people: { ...people, person_2: { household_size: 1 } } })).body).not.toHaveProperty("defaulted_inputs");
+  });
+
+  it("doesn't call an answer blank that the limit of 64 or its form kept from the runtime", async () => {
+    proxyGet.mockResolvedValue(listOf([{ name: "rents", dtype: "bool", default: false, entity: "Household" }, student]));
+    const answers = Object.fromEntries(Array.from({ length: 64 }, (_, index) => [`amount_${index + 1}`, index]));
+    const { body } = await run({ facts: { ...answers, rents: true } });
+    const sent = (calculate.mock.calls[0]![0] as { facts: Record<string, unknown> }).facts;
+    expect(Object.keys(sent)).toHaveLength(64);
+    expect(sent).not.toHaveProperty("rents");
+    expect(body.defaulted_inputs).toEqual([blankStudent]);
+    expect((await run({ facts: { rents: "yes" } })).body.defaulted_inputs).toEqual([blankStudent]);
+    expect((await run({ facts: { "input.rents": true } })).body.defaulted_inputs).toEqual([blankStudent]);
+  });
+
+  it.each([
+    ["no entity", { entity: undefined }],
+    ["a mark that isn't true or false", { required: "false" }],
+    ["a default of another type", { default: "0" }],
+    ["no type", { dtype: undefined }],
+    ["no default", { default: undefined }],
+  ])("leaves out an input listed with %s, and names the others", async (_, broken) => {
+    withMembers();
+    proxyGet.mockResolvedValue(listOf([{ ...age, ...broken }, null, "age", standard]));
+    const { status, body } = await run({ facts: { age: 40 }, people: { person_2: {} } });
+    expect(status).toBe(200);
+    expect(body.defaulted_inputs).toEqual([blankStandard]);
+  });
 });
 
-it("reads the list once for the requests of one run, and again after a failed read", async () => {
-  proxyGet.mockResolvedValueOnce({ status: 502, body: {} });
+describe("never lets the list cost the answer", () => {
+  it("answers without the list when the request has used up its time", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = Date.now();
+    // 27 seconds for the file's relations and one for the run; the list never comes.
+    vi.mocked(compositionScope).mockImplementation(async () => { vi.setSystemTime(start + 27_000); return { readiness: "ready", relations: [] }; });
+    calculate.mockImplementation(async () => { vi.setSystemTime(start + 28_000); return { kind: "ok", result: { outputs: { benefit: 1 }, trace: [] } }; });
+    proxyGet.mockReturnValue(new Promise(() => {}));
+    const { status, body } = await run();
+    expect(status).toBe(200);
+    expect(body.outputs).toEqual({ benefit: 1 });
+    expect(body).not.toHaveProperty("defaulted_inputs");
+    expect(Date.now() - start).toBe(28_000);
+  });
+
+  it("waits only as long as the request has left", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = Date.now();
+    calculate.mockImplementation(async () => { vi.setSystemTime(start + 24_970); return { kind: "ok", result: { outputs: { benefit: 1 }, trace: [] } }; });
+    proxyGet.mockReturnValue(new Promise(() => {}));
+    expect((await run()).body).not.toHaveProperty("defaulted_inputs");
+  });
+
+  it("waits for a list that comes a little after the result", async () => {
+    proxyGet.mockImplementation(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); return listOf([student]); });
+    expect((await run()).body.defaulted_inputs).toEqual([blankStudent]);
+  });
+
+  it.each([
+    ["the read fails", () => Promise.resolve({ status: 502, body: { status: "error", error: { code: "upstream_unreachable" } } })],
+    ["the read throws", () => Promise.reject(new Error("down"))],
+    ["the answer holds no list", () => Promise.resolve({ status: 200, body: { status: "ok", data: {} } })],
+  ])("still gives the result, without a list, when %s", async (_, answer) => {
+    proxyGet.mockImplementation(answer);
+    const { status, body } = await run();
+    expect(status).toBe(200);
+    expect(body.outputs).toEqual({ benefit: 1 });
+    expect(body).not.toHaveProperty("defaulted_inputs");
+  });
+});
+
+it("keeps a list for the requests of one run, but not one it couldn't read", async () => {
+  proxyGet.mockResolvedValueOnce({ status: 502, body: {} }).mockResolvedValueOnce(listOf(null));
   expect((await run()).body).not.toHaveProperty("defaulted_inputs");
-  expect((await run()).body).toHaveProperty("defaulted_inputs");
-  expect((await run({ facts: { is_student: true } })).body.defaulted_inputs).toEqual([{ name: "applicable_budget_standard", value: 0 }]);
-  expect(proxyGet).toHaveBeenCalledTimes(2);
+  expect((await run()).body).not.toHaveProperty("defaulted_inputs");
+  expect((await run()).body.defaulted_inputs).toEqual([blankStandard, blankStudent]);
+  expect((await run({ facts: { is_student: true } })).body.defaulted_inputs).toEqual([blankStandard]);
+  expect(proxyGet).toHaveBeenCalledTimes(3);
 });
 
 it("leaves a refusal as it was", async () => {

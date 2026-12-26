@@ -9,6 +9,7 @@ import {
   upstreamRelationsMatch,
   type InstanceAnswers,
   type InstanceKeys,
+  type RoleMembership,
 } from "@/lib/axiom/runtime/relation-roles";
 import { NextResponse } from "next/server";
 import {
@@ -22,7 +23,7 @@ import {
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import { CALCULATION_PAUSED } from "@/lib/axiom/runtime/paused-files";
 import { parseRunPeriod } from "@/lib/axiom/runtime/run-period";
-import { defaultedInputs, readInputList } from "@/lib/axiom/runtime/defaulted-inputs";
+import { defaultedInputs, inputListOf, listBy, readInputList, type InputList } from "@/lib/axiom/runtime/defaulted-inputs";
 import { clientKey, isRateLimited } from "../run/limiter";
 
 export const dynamic = "force-dynamic";
@@ -99,6 +100,9 @@ const VARIABLE_RE = /^[\w.:#/–-]{1,1024}$/;
 const ROOT_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]{1,200}$/;
 const MAX_VALUES = 64;
 const MAX_VARIABLES = 96;
+/** How long after its arrival a request may still wait for the list of inputs.
+ *  The page gives up on a request after 30 seconds. */
+const INPUT_LIST_BUDGET_MS = 25_000;
 
 /**
  * Scenario execution for the Plane. The caller names a program,
@@ -110,6 +114,7 @@ const MAX_VARIABLES = 96;
  * the allotment table).
  */
 export async function POST(request: Request) {
+  const arrived = Date.now();
   if (!isRuntimeApiConfigured()) {
     return NextResponse.json(
       { error: "runtime_unconfigured" },
@@ -215,7 +220,7 @@ export async function POST(request: Request) {
     // another tax unit), so the scenario must state each person's roles,
     // and the runtime must confirm it applied them instead.
     let relations: Array<{ name: string; tuples: string[][] }> | undefined;
-    let catalog: Awaited<ReturnType<typeof runtimeProxyGet>> | undefined;
+    let inputList: Promise<InputList | null> | undefined;
     // Per-request instances (payments): every kind the scope's relations
     // allocate travels, `{}` for none, so the runtime never stands a flat
     // fact in for an instance the scenario did not create.
@@ -261,7 +266,7 @@ export async function POST(request: Request) {
       // running (a cached catalog could itself be stale): a probe the
       // client skipped, a stale root-inputs response or mirror/runtime
       // drift all land here.
-      catalog = await runtimeProxyGet(
+      const catalog = await runtimeProxyGet(
         `/runtime/root-inputs?root=${encodeURIComponent(root)}`,
         { timeoutMs: 20_000, fresh: true }
       );
@@ -284,10 +289,11 @@ export async function POST(request: Request) {
           { status: 422, headers: { "cache-control": "no-store" } }
         );
       }
+      inputList = Promise.resolve(inputListOf(catalog));
     }
-    // The runtime fills in each unanswered input's default and doesn't say so.
-    // Its list of the file's inputs, read beside the run, shows which.
-    const inputList = catalog ?? readInputList(root);
+    // The runtime fills blank inputs with defaults and doesn't say which. Its
+    // list of the file's inputs, read beside the run, shows some of them.
+    inputList ??= readInputList(root);
     const outcome = await runCalculateRoot({
       root,
       facts,
@@ -337,14 +343,21 @@ export async function POST(request: Request) {
         { status: 422, headers: { "cache-control": "no-store" } }
       );
     }
-    const defaulted = defaultedInputs(await inputList, { facts, people, instances });
+    const defaulted = defaultedInputs(await listBy(inputList, arrived + INPUT_LIST_BUDGET_MS), {
+      body,
+      facts,
+      people,
+      instances,
+      relations: scope.relations,
+      ...(relations ? { roles: body.relations as RoleMembership } : {}),
+    });
     return NextResponse.json(
       {
         outputs: outcome.result.outputs,
         known_errors: scope.knownErrors,
         trace: outcome.result.trace ?? [],
-        // Left out when the list can't be read; empty when nothing was blank.
-        ...(defaulted ? { defaulted_inputs: defaulted } : {}),
+        // Never a full list: left out, it doesn't mean that nothing was blank.
+        ...(defaulted.length > 0 ? { defaulted_inputs: defaulted } : {}),
         // The month this run computed, when the request named one; null
         // means the runtime's own default month.
         period: period ?? null,

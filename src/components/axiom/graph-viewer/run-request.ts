@@ -101,9 +101,10 @@ export interface RunPayload {
     sources?: string[];
   }>;
   provenance?: Pick<CalculateProvenance, "certificates"> | null;
-  /** Unanswered inputs that took a default, where the answer lists them.
-   *  `record`: the added person or the instance whose input it is. */
-  defaulted_inputs?: Array<{ name: string; value: unknown; record?: string }>;
+  /** Unanswered inputs that took a default, where the answer lists them. A
+   *  single file's list can be incomplete. It gives the input's entity and, for
+   *  one of several, the person or the instance (`record`). */
+  defaulted_inputs?: Array<{ name: string; value: unknown; entity?: string; record?: string }>;
 }
 
 /** What an unanswered fact counts as, for the Run form and its result. */
@@ -139,7 +140,7 @@ export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayl
   const defaulted = [...(primary.defaulted_inputs ?? []), ...(extra.defaulted_inputs ?? [])];
   return {
     ...primary,
-    ...((primary.defaulted_inputs || extra.defaulted_inputs) && { defaulted_inputs: defaulted }),
+    ...(defaulted.length > 0 && { defaulted_inputs: defaulted }),
     outputs: { ...extra.outputs, ...primary.outputs },
     trace: [...primary.trace, ...extra.trace.filter((entry) => !traced.has(entry.variable))],
     ...(provenance && {

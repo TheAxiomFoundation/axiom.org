@@ -3213,12 +3213,11 @@ export function GraphViewerApp({
                 );
               })()}
             </div>}
-            {composeFocus
-              ? <UnansweredFacts graph={graph} run={runResult} ruleId={workspaceView === "run" ? explanationTrail.at(-1) ?? runExplanationRootId : resultHeadline?.legalId ?? null} />
-              : <p className="workspace-result-fallback" role="note">In this run, {UNANSWERED_FACTS}.
-                {(runResult.defaulted_inputs?.length ?? 0) > 0 && <> Unanswered facts it may have used: {[...new Set(runResult.defaulted_inputs!.map(({ name, value }) => `${humanizeRuleName(name)} (${String(value)})`))].join(", ")}.</>}
-                {(runResult.missingInputs?.length ?? 0) > 0 && <> Some rules were left out, because at least one of them needs an answer for {runResult.missingInputs!.map(humanizeRuleName).join(", ")}.</>}
-              </p>}
+            <p className="workspace-result-fallback" role="note">In this run, {UNANSWERED_FACTS}.
+              {!composeFocus && (runResult.defaulted_inputs?.length ?? 0) > 0 && <> Unanswered facts it may have used: {[...new Set(runResult.defaulted_inputs!.map(({ name, value }) => `${humanizeRuleName(name)} (${String(value)})`))].join(", ")}.</>}
+              {(runResult.missingInputs?.length ?? 0) > 0 && <> Some rules were left out, because at least one of them needs an answer for {runResult.missingInputs!.map(humanizeRuleName).join(", ")}.</>}
+            </p>
+            {composeFocus && <UnansweredFacts graph={graph} run={runResult} ruleId={workspaceView === "run" ? explanationTrail.at(-1) ?? runExplanationRootId : resultHeadline?.legalId ?? null} />}
             {workspaceView === "run" && graph && <>
               {runExplanationRootId ? <ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={runExplanationRootId} graph={graph} run={runResult} rootId={runExplanationRootId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {
                 inspectRule(id); setWorkspaceView("structure"); setRunPanelOpen(false);
