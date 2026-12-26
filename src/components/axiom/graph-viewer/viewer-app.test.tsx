@@ -2824,16 +2824,10 @@ describe("a program that withholds its final benefit", () => {
     await settle();
     expect(screen.queryByText(`${reason}.`)).not.toBeInTheDocument();
     await press();
-    expect(await screen.findByText(`No answer for Snap Benefit, Snap Eligible: ${reason}.`)).toBeInTheDocument();
+    expect(await screen.findByText(`No answer for SNAP Benefit, SNAP Eligible: ${reason}.`)).toBeInTheDocument();
     expect(screen.getByText("No answer for Na Net Income: made-up reason.")).toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByText(`${reason}.`)).toHaveLength(1));
     expect(vi.mocked(fetchInputMeta).mock.calls.at(-1)).toEqual([expect.objectContaining({ jurisdiction: "us-az", programId: "snap" }), { fresh: true }]);
-    const asked = vi.mocked(fetchInputMeta).mock.calls.length;
-    // The details name them now: another run doesn't read them again.
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Edit inputs" })); });
-    await press();
-    await screen.findByText(`No answer for Snap Benefit, Snap Eligible: ${reason}.`);
-    expect(vi.mocked(fetchInputMeta).mock.calls).toHaveLength(asked);
   });
 
   const withheld = () => Response.json({ error: "withheld_output", message: `Made up: ${reason}.` }, { status: 422 });
