@@ -11,6 +11,34 @@ export interface WithheldOutputs {
 /** The result every SNAP package names for its final benefit. */
 export const SNAP_BENEFIT = "snap_benefit_amount";
 
+/**
+ * Packages whose details and results are read anew each time, by program key.
+ * The runtime is about to withhold outputs of theirs: a kept copy could show
+ * an amount the package no longer gives, or refuse a run over an input the
+ * form no longer asks for.
+ */
+const READ_ANEW: ReadonlySet<string> = new Set(["us-az/snap"]);
+
+export function isReadAnew({ jurisdiction, programId }: { jurisdiction: string; programId: string }): boolean {
+  return READ_ANEW.has(`${jurisdiction}/${programId}`);
+}
+
+/** Requested outputs, by name or legal id: the ones a package answers for, and
+ *  the ones it withholds, with why. */
+export function splitWithheld(
+  pkg: { withheld?: WithheldOutputs[] } | null | undefined,
+  requested: string[],
+): { answered: string[]; withheld: WithheldOutputs[] } {
+  const answered: string[] = [];
+  const byReason = new Map<string, string[]>();
+  for (const id of requested) {
+    const reason = withheldReason(pkg, id.slice(id.lastIndexOf("#") + 1));
+    if (reason === null) answered.push(id);
+    else byReason.set(reason, [...(byReason.get(reason) ?? []), id]);
+  }
+  return { answered, withheld: [...byReason].map(([reason, outputs]) => ({ outputs, reason })) };
+}
+
 /** Why a package gives no answer for an output, or null where it gives one. */
 export function withheldReason(
   pkg: { withheld?: WithheldOutputs[] } | null | undefined,

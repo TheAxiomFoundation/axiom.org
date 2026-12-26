@@ -79,6 +79,30 @@ describe("RunSample", () => {
     });
   });
 
+  it("says why the program gives no answer for a rule of this section", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          outputs: { snap_net_income: 100 },
+          trace: [],
+          period: "2026-01",
+          sample: true,
+          withheld: [{ outputs: ["us:made/up#snap_benefit", "us:made/up#snap_eligible"], reason: "made-up reason" }],
+        }),
+      })
+    );
+    window.history.replaceState({}, "", "/us/statute/7/2017?run=us-co/co-snap");
+    render(
+      <TraceProvider>
+        <RunSample programs={[PROGRAM]} sectionFocus="us:statutes/7/2017" />
+      </TraceProvider>
+    );
+    expect(await screen.findByText("snap_benefit, snap_eligible: made-up reason.")).toBeInTheDocument();
+    expect(screen.getByText("100")).toBeInTheDocument();
+  });
+
   it("shows a failure note when a permalink run errors", async () => {
     vi.stubGlobal(
       "fetch",

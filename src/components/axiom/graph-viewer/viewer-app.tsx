@@ -48,6 +48,7 @@ import {
   fetchRootCatalog,
   fetchRootInputs,
   fetchInputMeta,
+  listedWithheldReason,
   resultsStopBeforeBenefit,
   stopsBeforeBenefit,
   fetchProgramGraph,
@@ -1409,9 +1410,11 @@ export function GraphViewerApp({
   const unansweredPlaceholder = unansweredPlaceholderMessage(placeholders, scenario);
   // Why the program gives no final benefit. Every view says it, in place of
   // the notes that the graph or a result stops before the benefit.
-  const benefitWithheld = !composeFocus && baseInputMeta.benefitWithheld
-    ? `${baseInputMeta.benefitWithheld.replace(/\.$/, "")}.`
-    : null;
+  // The list of programs gives the reason while the details aren't loaded.
+  const whyWithheld = composeFocus
+    ? undefined
+    : baseInputMeta.benefitWithheld ?? (baseInputMeta.defaultEntities ? undefined : listedWithheldReason(allPrograms, program));
+  const benefitWithheld = whyWithheld ? `${whyWithheld.replace(/\.$/, "")}.` : null;
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
@@ -1703,7 +1706,16 @@ export function GraphViewerApp({
               // Anonymous refusal.
             }
             if (!composeFocus && payload.error === "missing_input") {
-              throw new Error(missingInputMessage(payload.inputs ?? []));
+              const asked = payload.inputs ?? [];
+              // A form opened before its package changed can lack the field:
+              // the details are read anew, once, so that it asks for the input.
+              if (program && asked.some((name) => !isUnconfirmed(baseInputMeta, name))) {
+                const here = visit.current;
+                void fetchInputMeta(program, { fresh: true }).then((meta) => {
+                  if (here === visit.current && meta.defaultEntities) setBaseInputMeta(meta);
+                });
+              }
+              throw new Error(missingInputMessage(asked));
             }
             const blocked = new Error(
               payload.message ??

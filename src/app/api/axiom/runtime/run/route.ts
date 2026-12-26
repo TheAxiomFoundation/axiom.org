@@ -3,7 +3,10 @@ import {
   getRuntimePackage,
   runCalculate,
   isRuntimeApiConfigured,
+  type RuntimePackageDetail,
 } from "@/lib/axiom/runtime/api";
+import { changedPackage } from "@/lib/axiom/runtime/package-reread";
+import { isReadAnew, splitWithheld } from "@/lib/axiom/runtime/withheld";
 import { isCalculationRuleId, isRuleId } from "@/lib/axiom/rule-id";
 import { placeholderInputsOf, sampleAnswers } from "@/lib/axiom/runtime/placeholder-inputs";
 import {
@@ -48,6 +51,109 @@ function logLeftOut(leftOut: unknown[], reason: string) {
   console.warn(
     `[runtime-run] section rule ids left out, ${reason}: ${leftOut.length} (${shown.join(", ")})`
   );
+}
+
+const refuse = (body: unknown, status: number) => ({ refusal: NextResponse.json(body, { status }) });
+
+/**
+ * Run a package's sample with the section's rules traced beside it. `reread`
+ * gives the package's current details, or null where the ones at hand are
+ * current: a refusal can rest on a copy from before the package changed.
+ */
+async function runSample(
+  program: { jurisdiction: string; programId: string },
+  detail: RuntimePackageDetail,
+  sectionRules: string[],
+  reread?: () => Promise<RuntimePackageDetail | null>
+): Promise<{ payload: unknown } | { refusal: NextResponse }> {
+  // As on the calculate route: no result worked out from a placeholder. Here
+  // the sample household has to state the answer.
+  const unanswered = placeholderInputsOf(program, detail)
+    .filter((entry) => !sampleAnswers(detail.sample_request, entry))
+    .map(({ name }) => name);
+  if (unanswered.length > 0) {
+    const current = await reread?.();
+    if (current) return runSample(program, current, sectionRules);
+    return refuse({ error: "missing_input", inputs: unanswered }, 422);
+  }
+  const sample = detail.sample_request as Record<string, unknown>;
+  const baseVariables = Array.isArray(sample.variables)
+    ? (sample.variables as string[])
+    : detail.default_outputs;
+  const requestWith = (rules: string[]) =>
+    rules.length > 0
+      ? {
+          ...sample,
+          variables: [...new Set([...baseVariables, ...rules])],
+        }
+      : detail.sample_request;
+  // The sample's own variables stay in every run; only the rest can go.
+  // A rule the package withholds goes alone, before the run, and is returned
+  // with the reason.
+  const { answered: added, withheld } = splitWithheld(
+    detail,
+    sectionRules.filter((id) => !baseVariables.includes(id))
+  );
+  logLeftOut(withheld.flatMap(({ outputs }) => outputs), "the package withholds them");
+  const narrowRules = added.filter(isCalculationRuleId);
+  const widerRules = added.filter(isWider);
+  // One variable the runtime won't run stops the whole request, and it need
+  // not say which one, so each step leaves out a whole group. The next call:
+  //
+  //   sent                  uncertified,         another 422, or
+  //                         missing input or     502 runtime_error
+  //                         withheld output
+  //   wider (and narrower)  narrower, or the     the same
+  //                         sample if none
+  //   narrower only         the sample           none: 502
+  //   the sample            none: 422 or 502     none: 502
+  //
+  // So there are three calls at most, no two alike. A withheld output that the
+  // details at hand don't name starts this once more, on the current ones. An
+  // engine timeout is a `runtime_error` too, and can't be told apart. Our own
+  // timeout, a rate limit or any other API error ends the run.
+  let refused = false;
+  let result = await runCalculate(requestWith(added), () => {
+    refused = true;
+  });
+  if (result && "withheld" in result) {
+    const current = await reread?.();
+    if (current) return runSample(program, current, sectionRules);
+  }
+  if (
+    widerRules.length > 0 &&
+    (refused || (result && !("outputs" in result)))
+  ) {
+    logLeftOut(widerRules, "the API gave no result with them");
+    result = await runCalculate(requestWith(narrowRules));
+  }
+  if (result && !("outputs" in result) && narrowRules.length > 0) {
+    // The section's rules may lag the certified ledger, read an input the
+    // sample leaves out and the package gives no default, or be withheld,
+    // while the sample itself still runs, so the reader keeps its outputs,
+    // just unlit.
+    logLeftOut(narrowRules, "the API gave no result with them");
+    result = await runCalculate(detail.sample_request);
+  }
+  if (result && "uncertified" in result) {
+    return refuse({ error: "uncertified_program" }, 422);
+  }
+  if (result && "withheld" in result) {
+    return refuse({ error: "withheld_output", message: result.withheld }, 422);
+  }
+  if (!result || "missingInput" in result) {
+    return refuse({ error: "calculate_failed" }, 502);
+  }
+  return {
+    payload: {
+      outputs: result.outputs,
+      trace: result.trace ?? [],
+      period: detail.default_period ?? null,
+      sample: true,
+      provenance: result.provenance ?? null,
+      ...(withheld.length > 0 ? { withheld } : {}),
+    },
+  };
 }
 
 /**
@@ -120,10 +226,11 @@ export async function POST(request: Request) {
     `over the limit of ${MAX_SECTION_RULES}`
   );
 
-  const cacheKey = `${jurisdiction}/${programId}|${[...sectionRules]
-    .sort()
-    .join(",")}`;
-  const cachedRun = getCachedRun(cacheKey);
+  // A kept result could hold an amount the package no longer gives.
+  const cacheKey = isReadAnew({ jurisdiction, programId })
+    ? null
+    : `${jurisdiction}/${programId}|${[...sectionRules].sort().join(",")}`;
+  const cachedRun = cacheKey === null ? null : getCachedRun(cacheKey);
   if (cachedRun !== null) {
     return NextResponse.json(cachedRun, {
       headers: { "cache-control": "no-store" },
@@ -134,80 +241,12 @@ export async function POST(request: Request) {
   if (!detail?.sample_request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
   }
-  // As on the calculate route: no result worked out from a placeholder. Here
-  // the sample household has to state the answer.
-  const unanswered = placeholderInputsOf({ jurisdiction, programId }, detail)
-    .filter((entry) => !sampleAnswers(detail.sample_request, entry))
-    .map(({ name }) => name);
-  if (unanswered.length > 0) {
-    return NextResponse.json({ error: "missing_input", inputs: unanswered }, { status: 422 });
-  }
-  const sample = detail.sample_request as Record<string, unknown>;
-  const baseVariables = Array.isArray(sample.variables)
-    ? (sample.variables as string[])
-    : detail.default_outputs;
-  const requestWith = (rules: string[]) =>
-    rules.length > 0
-      ? {
-          ...sample,
-          variables: [...new Set([...baseVariables, ...rules])],
-        }
-      : detail.sample_request;
-  // The sample's own variables stay in every run; only the rest can go.
-  const added = sectionRules.filter((id) => !baseVariables.includes(id));
-  const narrowRules = added.filter(isCalculationRuleId);
-  const widerRules = added.filter(isWider);
-  // One variable the runtime won't run stops the whole request, and it need
-  // not say which one, so each step leaves out a whole group. The next call:
-  //
-  //   sent                  uncertified,         another 422, or
-  //                         missing input or     502 runtime_error
-  //                         withheld output
-  //   wider (and narrower)  narrower, or the     the same
-  //                         sample if none
-  //   narrower only         the sample           none: 502
-  //   the sample            none: 422 or 502     none: 502
-  //
-  // So there are three calls at most, no two alike. An engine timeout is a
-  // `runtime_error` too, and can't be told apart. Our own timeout, a rate
-  // limit or any other API error ends the run.
-  let refused = false;
-  let result = await runCalculate(requestWith(added), () => {
-    refused = true;
-  });
-  if (
-    widerRules.length > 0 &&
-    (refused || (result && !("outputs" in result)))
-  ) {
-    logLeftOut(widerRules, "the API gave no result with them");
-    result = await runCalculate(requestWith(narrowRules));
-  }
-  if (result && !("outputs" in result) && narrowRules.length > 0) {
-    // The section's rules may lag the certified ledger, read an input the
-    // sample leaves out and the package gives no default, or be withheld,
-    // while the sample itself still runs, so the reader keeps its outputs,
-    // just unlit.
-    logLeftOut(narrowRules, "the API gave no result with them");
-    result = await runCalculate(detail.sample_request);
-  }
-  if (result && "uncertified" in result) {
-    return NextResponse.json({ error: "uncertified_program" }, { status: 422 });
-  }
-  if (result && "withheld" in result) {
-    return NextResponse.json({ error: "withheld_output", message: result.withheld }, { status: 422 });
-  }
-  if (!result || "missingInput" in result) {
-    return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
-  }
-  const payload = {
-    outputs: result.outputs,
-    trace: result.trace ?? [],
-    period: detail.default_period ?? null,
-    sample: true,
-    provenance: result.provenance ?? null,
-  };
-  setCachedRun(cacheKey, payload);
-  return NextResponse.json(payload, {
+  const answer = await runSample({ jurisdiction, programId }, detail, sectionRules, () =>
+    changedPackage(jurisdiction, programId, detail)
+  );
+  if ("refusal" in answer) return answer.refusal;
+  if (cacheKey !== null) setCachedRun(cacheKey, answer.payload);
+  return NextResponse.json(answer.payload, {
     headers: { "cache-control": "no-store" },
   });
 }

@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { TraceEntry } from "@/lib/axiom/runtime/trace-map";
+import type { WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 
 /**
  * Shared state for the trace overlay: RunSample (in the rail) posts
@@ -16,6 +17,8 @@ export interface TraceRun {
   period: string | null;
   outputs: Record<string, number | string | boolean | null>;
   trace: TraceEntry[];
+  /** This section's rules the program gives no answer for, with why. */
+  withheld?: WithheldOutputs[];
 }
 
 const TraceRunContext = createContext<{

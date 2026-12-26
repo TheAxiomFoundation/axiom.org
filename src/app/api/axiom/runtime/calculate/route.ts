@@ -18,7 +18,10 @@ import {
   inputNameOf,
   runtimeProxyGet,
   isRuntimeApiConfigured,
+  type RuntimePackageDetail,
 } from "@/lib/axiom/runtime/api";
+import { changedPackage } from "@/lib/axiom/runtime/package-reread";
+import { splitWithheld } from "@/lib/axiom/runtime/withheld";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import { CALCULATION_PAUSED } from "@/lib/axiom/runtime/paused-files";
 import { parseRunPeriod } from "@/lib/axiom/runtime/run-period";
@@ -98,6 +101,104 @@ const VARIABLE_RE = /^[\w.:#/–-]{1,1024}$/;
 const ROOT_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]{1,200}$/;
 const MAX_VALUES = 64;
 const MAX_VARIABLES = 96;
+
+/**
+ * Run a package on the answers sent. `reread` gives the package's current
+ * details, or null where the ones at hand are current: a refusal can rest on a
+ * copy from before the package changed.
+ */
+async function runProgram(
+  program: { jurisdiction: string; programId: string },
+  detail: RuntimePackageDetail,
+  sent: Record<string, unknown>,
+  variables: string[],
+  reread?: () => Promise<RuntimePackageDetail | null>
+): Promise<NextResponse> {
+  // The package would work the result out from a placeholder. The answers it
+  // needs come first, so the limit on values never drops one.
+  const needed = placeholderInputsOf(program, detail).map(({ name }) => name);
+  const { sanitized: values, rejected } = sanitizeValues({
+    ...Object.fromEntries(needed.filter((name) => Object.hasOwn(sent, name)).map((name) => [name, sent[name]])),
+    ...sent,
+  });
+  const unanswered = needed.filter((name) => typeof values[name] !== "number");
+  if (unanswered.length > 0) {
+    const current = await reread?.();
+    if (current) return runProgram(program, current, sent, variables);
+    return NextResponse.json({ error: "missing_input", inputs: unanswered }, { status: 422 });
+  }
+
+  const sample = blankScenario(detail.sample_request);
+  const baseVariables = Array.isArray(sample.variables)
+    ? (sample.variables as string[])
+    : (detail.default_outputs ?? []);
+  // A traced rule the package withholds goes alone, before the run, and is
+  // returned with the reason: the others keep their answers.
+  const { answered, withheld } = splitWithheld(
+    detail,
+    variables.filter((name) => !baseVariables.includes(name))
+  );
+  sample.variables = [...new Set([...baseVariables, ...answered])];
+
+  // Graft each value onto the entity that owns the input per the
+  // package registry — adding the key when the sample omits it.
+  const applied: string[] = [];
+  const { entities } = sample.household;
+  for (const entity of detail.entities ?? []) {
+    const container = entities[entity.entity];
+    if (!container) continue;
+    for (const input of entity.inputs ?? []) {
+      // Own keys only: `in` also finds an unanswered `constructor`.
+      if (!Object.hasOwn(values, input.name)) continue;
+      for (const instance of Object.values(container)) {
+        instance[input.name] = values[input.name];
+      }
+      applied.push(input.name);
+    }
+  }
+
+  const result = await runCalculate(sample);
+  if (result && "uncertified" in result) {
+    // The engine refused because a requested variable isn't in the
+    // certification ledger — a state the client must present, not a
+    // transport failure. The client names what it asked for; the API
+    // (and this route) never echo node ids.
+    return NextResponse.json({ error: "uncertified_node" }, { status: 422 });
+  }
+  if (result && "missingInput" in result) {
+    // An unanswered input without a default. The client names it; nothing
+    // is filled in for it here.
+    return NextResponse.json(
+      { error: "missing_input", inputs: result.missingInput ? [result.missingInput] : [] },
+      { status: 422 }
+    );
+  }
+  if (result && "withheld" in result) {
+    const current = await reread?.();
+    if (current) return runProgram(program, current, sent, variables);
+    // The package gives no answer for a requested output: the API says why.
+    return NextResponse.json({ error: "withheld_output", message: result.withheld }, { status: 422 });
+  }
+  if (!result) {
+    return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
+  }
+  return NextResponse.json(
+    {
+      outputs: result.outputs,
+      trace: result.trace ?? [],
+      ...(Array.isArray(result.defaulted_inputs) ? { defaulted_inputs: result.defaulted_inputs.map((input) => ({ ...input, name: inputNameOf(input.name) })) } : {}),
+      period: detail.default_period ?? null,
+      provenance: result.provenance ?? null,
+      ...(withheld.length > 0 ? { withheld } : {}),
+      applied,
+      dropped: [
+        ...Object.keys(values).filter((name) => !applied.includes(name)),
+        ...rejected,
+      ],
+    },
+    { headers: { "cache-control": "no-store" } }
+  );
+}
 
 /**
  * Scenario execution for the Plane. The caller names a program,
@@ -367,78 +468,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
   }
 
-  // The package would work the result out from a placeholder. The answers it
-  // needs come first, so the limit on values never drops one.
-  const needed = placeholderInputsOf({ jurisdiction, programId }, detail).map(({ name }) => name);
   const sent = (body.values && typeof body.values === "object" ? body.values : {}) as Record<string, unknown>;
-  const { sanitized: values, rejected } = sanitizeValues({
-    ...Object.fromEntries(needed.filter((name) => Object.hasOwn(sent, name)).map((name) => [name, sent[name]])),
-    ...sent,
-  });
-  const unanswered = needed.filter((name) => typeof values[name] !== "number");
-  if (unanswered.length > 0) {
-    return NextResponse.json({ error: "missing_input", inputs: unanswered }, { status: 422 });
-  }
-
-  const sample = blankScenario(detail.sample_request);
-  const baseVariables = Array.isArray(sample.variables)
-    ? (sample.variables as string[])
-    : (detail.default_outputs ?? []);
-  sample.variables = [...new Set([...baseVariables, ...variables])];
-
-  // Graft each value onto the entity that owns the input per the
-  // package registry — adding the key when the sample omits it.
-  const applied: string[] = [];
-  const { entities } = sample.household;
-  for (const entity of detail.entities ?? []) {
-    const container = entities[entity.entity];
-    if (!container) continue;
-    for (const input of entity.inputs ?? []) {
-      // Own keys only: `in` also finds an unanswered `constructor`.
-      if (!Object.hasOwn(values, input.name)) continue;
-      for (const instance of Object.values(container)) {
-        instance[input.name] = values[input.name];
-      }
-      applied.push(input.name);
-    }
-  }
-
-  const result = await runCalculate(sample);
-  if (result && "uncertified" in result) {
-    // The engine refused because a requested variable isn't in the
-    // certification ledger — a state the client must present, not a
-    // transport failure. The client names what it asked for; the API
-    // (and this route) never echo node ids.
-    return NextResponse.json({ error: "uncertified_node" }, { status: 422 });
-  }
-  if (result && "missingInput" in result) {
-    // An unanswered input without a default. The client names it; nothing
-    // is filled in for it here.
-    return NextResponse.json(
-      { error: "missing_input", inputs: result.missingInput ? [result.missingInput] : [] },
-      { status: 422 }
-    );
-  }
-  if (result && "withheld" in result) {
-    // The package gives no answer for a requested output: the API says why.
-    return NextResponse.json({ error: "withheld_output", message: result.withheld }, { status: 422 });
-  }
-  if (!result) {
-    return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
-  }
-  return NextResponse.json(
-    {
-      outputs: result.outputs,
-      trace: result.trace ?? [],
-      ...(Array.isArray(result.defaulted_inputs) ? { defaulted_inputs: result.defaulted_inputs.map((input) => ({ ...input, name: inputNameOf(input.name) })) } : {}),
-      period: detail.default_period ?? null,
-      provenance: result.provenance ?? null,
-      applied,
-      dropped: [
-        ...Object.keys(values).filter((name) => !applied.includes(name)),
-        ...rejected,
-      ],
-    },
-    { headers: { "cache-control": "no-store" } }
+  return runProgram({ jurisdiction, programId }, detail, sent, variables, () =>
+    changedPackage(jurisdiction, programId, detail)
   );
 }

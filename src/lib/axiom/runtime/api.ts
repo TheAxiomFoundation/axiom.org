@@ -11,7 +11,7 @@
  * server props, never this module.
  */
 
-import type { WithheldOutputs } from "./withheld";
+import { isReadAnew, type WithheldOutputs } from "./withheld";
 
 // The hosted API's canonical host. api.axiom.org is an alias the API owns,
 // so a rename on the hosting side cannot break this default the way the old
@@ -164,11 +164,11 @@ export function _resetRuntimeApiCache() {
 /**
  * Every 2xx payload is a `{ status: "ok", data: … }` envelope;
  * returns the endpoint payload or null on any transport, HTTP, or
- * envelope failure.
+ * envelope failure. `fresh` passes every kept copy by.
  */
-async function runtimeGet<T>(path: string): Promise<T | null> {
+async function runtimeGet<T>(path: string, options: { fresh?: boolean } = {}): Promise<T | null> {
   if (!isRuntimeApiConfigured()) return null;
-  const cached = memoryCache.get(path);
+  const cached = options.fresh ? undefined : memoryCache.get(path);
   if (cached && Date.now() - cached.at < REVALIDATE_SECONDS * 1000) {
     return cached.value as T;
   }
@@ -182,7 +182,7 @@ async function runtimeGet<T>(path: string): Promise<T | null> {
       // the key goes to the URL checked above and nowhere else.
       redirect: "error",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      next: { revalidate: REVALIDATE_SECONDS },
+      ...(options.fresh ? { cache: "no-store" as const } : { next: { revalidate: REVALIDATE_SECONDS } }),
     });
     if (!response.ok) return null;
     const envelope = (await response.json()) as {
@@ -256,14 +256,18 @@ export interface RuntimePackageDetail extends RuntimePackageSummary {
   household_aliases?: Record<string, string>;
 }
 
+/** A package's details, kept for ten minutes unless `fresh`. The packages of
+ *  `isReadAnew` are never kept. */
 export async function getRuntimePackage(
   jurisdiction: string,
-  programId: string
+  programId: string,
+  options: { fresh?: boolean } = {}
 ): Promise<RuntimePackageDetail | null> {
   const data = await runtimeGet<{ package: RuntimePackageDetail }>(
     `/runtime/packages/${encodeURIComponent(jurisdiction)}/${encodeURIComponent(
       programId
-    )}`
+    )}`,
+    { fresh: options.fresh || isReadAnew({ jurisdiction, programId }) }
   );
   return data?.package ?? null;
 }

@@ -2,7 +2,7 @@ import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import type { RelationDecl } from "@/lib/axiom/runtime/relation-roles";
-import { SNAP_BENEFIT, withheldReason, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
+import { isReadAnew, SNAP_BENEFIT, withheldReason, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 import type { RunPayload } from "./run-request";
 import type {
   Country,
@@ -150,6 +150,7 @@ interface ApiPackage {
   input_count?: number;
   certified_node_count?: number;
   certified_output_count?: number;
+  withheld?: WithheldOutputs[];
 }
 
 export function countryOf(jurisdiction: string): Country {
@@ -255,12 +256,22 @@ export function resultsStopBeforeBenefit(run: Pick<RunPayload, "outputs" | "trac
   return !names.some((name) => run.outputs[name] != null || run.trace.some(({ variable }) => variable === name));
 }
 
-export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
+/** Why the list of programs says one gives no final benefit: for while its
+ *  details aren't loaded, or can't be. */
+export function listedWithheldReason(programs: ProgramSummary[], program: ProgramRef | null): string | undefined {
+  const listed = program && programs.find((item) => programKey(item) === programKey(program));
+  if (listed?.status !== "partial") return undefined;
+  return withheldReason(listed, SNAP_BENEFIT) ?? "This program gives no answer for some of its results";
+}
+
+/** A package's details; without `defaultEntities` where they can't be loaded.
+ *  `fresh` passes the browser's copy by. */
+export async function fetchInputMeta(program: ProgramRef, options: { fresh?: boolean } = {}): Promise<InputMeta> {
   const url = `${trimSlash(API_BASE)}/runtime/packages/${encodeURIComponent(
     program.jurisdiction,
   )}/${encodeURIComponent(program.programId)}`;
   try {
-    const response = await fetch(url);
+    const response = await (options.fresh || isReadAnew(program) ? fetch(url, { cache: "no-store" }) : fetch(url));
     if (!response.ok) return { dtypes: {}, defaults: {} };
     const json = (await response.json()) as {
       data?: {
@@ -485,6 +496,7 @@ function toProgramSummary(pkg: ApiPackage): ProgramSummary {
     inputCount: pkg.input_count,
     certifiedNodeCount: pkg.certified_node_count,
     certifiedOutputCount: pkg.certified_output_count,
+    withheld: pkg.withheld,
   };
 }
 

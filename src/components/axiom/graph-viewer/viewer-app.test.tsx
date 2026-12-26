@@ -2696,6 +2696,30 @@ describe("an input the package starts at a placeholder", () => {
   });
 });
 
+it("reads a program's details anew, once, when a run lacks an input the form doesn't ask for", async () => {
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-az", "snap")]);
+  const details = amountMeta(292);
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce(details).mockResolvedValueOnce({
+    ...details, unconfirmed: { payment_amount: true }, placeholders: { payment_amount: "made-up hint" },
+  });
+  window.history.replaceState({}, "", "/app?program=us-az%2Fsnap&view=run");
+  const requests = stubCalculate(() => missingInput("payment_amount"));
+  render(<GraphViewerApp />);
+  const press = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run scenario" })); });
+  const field = await screen.findByRole("spinbutton", { name: /^Payment Amount/i });
+  await settle();
+  expect(field.closest("label")).not.toHaveTextContent("made-up hint");
+  const before = vi.mocked(fetchInputMeta).mock.calls.length;
+  await press();
+  await settle();
+  expect(vi.mocked(fetchInputMeta).mock.calls.slice(before).map(([, options]) => options)).toEqual([{ fresh: true }]);
+  // The form asks for it now, and no run goes out without it.
+  expect((await screen.findByRole("spinbutton", { name: /^Payment Amount/i })).closest("label")).toHaveTextContent("made-up hint");
+  const sent = requests.length;
+  await press();
+  expect(requests).toHaveLength(sent);
+});
+
 describe("a program graph without the final benefit rule", () => {
   const line = "This graph stops before the final benefit.";
   const openSnap = async (benefitRule: string | undefined, view: string) => {
@@ -2763,6 +2787,29 @@ describe("a program that withholds its final benefit", () => {
     await screen.findByText(/^In this run, unanswered facts/);
     expect(screen.getAllByText(`${reason}.`)).toHaveLength(1);
     expect(screen.queryByText(/stops? before the final benefit/)).not.toBeInTheDocument();
+  });
+
+  it.each(["read", "map", "structure", "run"])("says the list's reason on the %s view when the details can't be loaded", async (view) => {
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([
+      { ...pkg("us-az", "snap"), status: "partial", withheld: [{ outputs: ["snap_benefit_amount"], reason }] },
+    ]);
+    window.history.replaceState({}, "", `/app?program=us-az%2Fsnap&view=${view}`);
+    render(<GraphViewerApp />);
+    await screen.findByRole("navigation", { name: "Workspace views" });
+    await settle();
+    expect(screen.getAllByText(`${reason}.`)).toHaveLength(1);
+  });
+
+  it("goes by the details, not the list, once they are loaded", async () => {
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([
+      { ...pkg("us-az", "snap"), status: "partial", withheld: [{ outputs: ["snap_benefit_amount"], reason }] },
+    ]);
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(3));
+    window.history.replaceState({}, "", "/app?program=us-az%2Fsnap&view=run");
+    render(<GraphViewerApp />);
+    await screen.findByRole("navigation", { name: "Workspace views" });
+    await settle();
+    expect(screen.queryByText(`${reason}.`)).not.toBeInTheDocument();
   });
 
   const withheld = () => Response.json({ error: "withheld_output", message: `Made up: ${reason}.` }, { status: 422 });

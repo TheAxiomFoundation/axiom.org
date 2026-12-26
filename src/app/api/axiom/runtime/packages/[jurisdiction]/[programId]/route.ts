@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { runtimeProxyGet } from "@/lib/axiom/runtime/api";
+import { isReadAnew } from "@/lib/axiom/runtime/withheld";
 import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 const SLUG_RE = /^[a-z0-9-]{1,64}$/;
@@ -17,14 +18,16 @@ async function handleGet(
       { status: 400 }
     );
   }
+  const fresh = isReadAnew({ jurisdiction, programId });
   const { status, body } = await runtimeProxyGet(
     `/runtime/packages/${encodeURIComponent(jurisdiction)}/${encodeURIComponent(
       programId
-    )}`
+    )}`,
+    { fresh }
   );
   return NextResponse.json(body, {
     status,
-    headers: { "cache-control": "public, max-age=300" },
+    headers: { "cache-control": fresh ? "no-store" : "public, max-age=300" },
   });
 }
 

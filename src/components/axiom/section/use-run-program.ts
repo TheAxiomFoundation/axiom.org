@@ -8,6 +8,7 @@ import { useTraceRun, type TraceRun } from "./trace-context";
 interface RunResponse {
   outputs: TraceRun["outputs"];
   trace: TraceRun["trace"];
+  withheld?: TraceRun["withheld"];
   period: string | null;
   sample: boolean;
 }
@@ -78,6 +79,7 @@ export function useRunProgram() {
           period: data.period,
           outputs: data.outputs,
           trace: data.trace,
+          ...(data.withheld ? { withheld: data.withheld } : {}),
         });
         syncRunParam(runParamFor(target));
         track("ok");

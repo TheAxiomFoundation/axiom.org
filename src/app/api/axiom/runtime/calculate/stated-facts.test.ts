@@ -48,6 +48,9 @@ const detailOf = ({ key, period, facts, entities }: Package, household: Record<s
   },
 });
 
+/** The package's sample household, with no answer in it. */
+const unanswered = { period: "2026-01", entities: { Household: { unit_a: {} } } };
+
 /** Serves the package and `answer`; returns the calculate bodies sent. */
 function serve(detail: unknown, answer: () => Response = () => Response.json({ status: "ok", data: { outputs: { answer: 1 } } })) {
   const sent: Array<Record<string, unknown>> = [];
@@ -158,7 +161,54 @@ it("runs Arizona without the food plan amount while the package withholds the be
   const sent = serve({ ...served, status: "partial", withheld: [{ outputs: ["snap_benefit_amount"], reason: "made-up reason" }] });
   expect((await run("us-az/snap", {})).status).toBe(200);
   // Nothing is filled in for it either.
-  expect(sent[0]).toMatchObject({ household: { entities: { Household: { unit_a: {} } } } });
+  expect(sent.map(({ household }) => household)).toEqual([unanswered]);
+});
+
+describe("a package that changed since its details were read", () => {
+  const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
+  const withheld = [{ outputs: ["snap_benefit_amount", "traced"], reason: "made-up reason" }];
+  const served = (key: string) => detailOf({ ...snap(key), entities: { Household: { id: "unit_a", inputs: { [name]: 292 } } } });
+  const refuseTraced = () => Response.json({ status: "error", error: { code: "withheld_output", message: "Output traced is withheld." } }, { status: 422 });
+
+  it("asks Arizona's visitor for the food plan amount only while the current package needs it", async () => {
+    // The details are read anew for each run: nothing resets the kept ones.
+    serve(served("us-az/snap"));
+    expect((await run("us-az/snap", { [name]: 298 })).status).toBe(200);
+    expect((await run("us-az/snap", {})).status).toBe(422);
+    const sent = serve({ ...served("us-az/snap"), status: "partial", withheld });
+    expect((await run("us-az/snap", {})).status).toBe(200);
+    expect(sent.map(({ household }) => household)).toEqual([unanswered]);
+    // And back.
+    serve(served("us-az/snap"));
+    expect(await (await run("us-az/snap", {})).json()).toEqual({ error: "missing_input", inputs: [name] });
+  });
+
+  it("reads another program's details anew, once, when an output turns out to be withheld", async () => {
+    serve(detailOf(packages[1]!));
+    expect((await run("us-ny/snap", {})).status).toBe(200);
+    const sent: string[][] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (!url.endsWith("/calculate")) return Response.json({ status: "ok", data: { package: { ...detailOf(packages[1]!), withheld } } });
+      const { variables } = JSON.parse(String(init?.body)) as { variables: string[] };
+      sent.push(variables);
+      return variables.includes("traced") ? refuseTraced() : Response.json({ status: "ok", data: { outputs: { answer: 1 } } });
+    });
+    const response = await run("us-ny/snap", {});
+    expect(response.status).toBe(200);
+    expect((await response.json()).withheld).toEqual([{ outputs: ["traced"], reason: "made-up reason" }]);
+    expect(sent).toEqual([["answer", "traced"], ["answer"]]);
+  });
+});
+
+it("takes only the withheld rule out of a run, and gives its reason", async () => {
+  const sent = serve({ ...detailOf(packages[3]!), status: "partial", withheld: [{ outputs: ["snap_benefit"], reason: "made-up reason" }] });
+  const response = await POST(new Request("http://localhost/api/axiom/runtime/calculate", {
+    method: "POST",
+    body: JSON.stringify({ jurisdiction: "us-az", program_id: "snap", values: {}, variables: ["snap_gross_monthly_income", "snap_benefit", "us:made/up#snap_benefit", "snap_net_income"] }),
+  }));
+  expect(response.status).toBe(200);
+  expect((await response.json()).withheld).toEqual([{ outputs: ["snap_benefit", "us:made/up#snap_benefit"], reason: "made-up reason" }]);
+  expect(sent.map(({ variables }) => variables)).toEqual([["answer", "snap_gross_monthly_income", "snap_net_income"]]);
 });
 
 it("passes on why an output is withheld", async () => {

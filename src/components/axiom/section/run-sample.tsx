@@ -157,6 +157,11 @@ export function RunSample({
               </div>
             ))}
           </dl>
+          {contextRun.withheld?.map(({ outputs, reason }) => (
+            <p key={reason} className="mb-0 mt-1.5 text-[11px] text-[var(--color-ink-muted)]">
+              {outputs.map((id) => id.split("#").pop()).join(", ")}: {reason.replace(/\.$/, "")}.
+            </p>
+          ))}
         </div>
       )}
     </div>

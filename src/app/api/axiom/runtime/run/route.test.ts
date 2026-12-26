@@ -141,6 +141,67 @@ describe("POST /api/axiom/runtime/run", () => {
     expect(await refused.json()).toEqual({ error: "withheld_output", message: "made-up reason" });
   });
 
+  describe("a section rule the package withholds", () => {
+    const HELD = "us:policies/usda/snap/state-plan-composition#snap_benefit";
+    const INCOME = "us:policies/usda/snap/state-plan-composition#snap_gross_monthly_income";
+    const reason = "made-up reason";
+    const sample = { program_id: "snap", variables: ["snap_net_income"] };
+    const before = { sample_request: { ...sample, variables: ["snap_benefit_amount"] }, default_outputs: [], status: "ready" };
+    const after = { sample_request: sample, default_outputs: [], status: "partial", withheld: [{ outputs: ["snap_benefit", "snap_benefit_amount"], reason }] };
+    const run = (jurisdiction: string, ...section_rules: string[]) => POST(post({ jurisdiction, program_id: "snap", section_rules }));
+    /** The runtime as it answers: refuses a withheld output, else gives 1 for each asked. */
+    const serve = (pkg: { withheld?: Array<{ outputs: string[]; reason: string }> }) =>
+      runCalculateMock.mockImplementation(async ({ variables }: { variables: string[] }) => {
+        const held = pkg.withheld?.[0]?.outputs ?? [];
+        return variables.some((name) => held.includes(name.split("#").pop()!))
+          ? { withheld: `Output is withheld: ${reason}.` }
+          : { outputs: Object.fromEntries(variables.map((name) => [name, 1])) };
+      });
+
+    it.each([[[HELD, INCOME]], [[INCOME, HELD]]])("goes alone, with its reason, and its neighbor is traced: %j", async (rules) => {
+      getRuntimePackageMock.mockResolvedValue(after);
+      serve(after);
+      const response = await run("us-az", ...rules);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        outputs: { snap_net_income: 1, [INCOME]: 1 },
+        trace: [], period: null, sample: true, provenance: null,
+        withheld: [{ outputs: [HELD], reason }],
+      });
+      expect(runCalculateMock.mock.calls.map(([request]) => request)).toEqual([{ ...sample, variables: ["snap_net_income", INCOME] }]);
+    });
+
+    it("is not answered from a kept run once Arizona's package withholds it", async () => {
+      getRuntimePackageMock.mockResolvedValue(before);
+      serve(before);
+      expect((await (await run("us-az", HELD, INCOME)).json()).outputs).toEqual({ snap_benefit_amount: 1, [HELD]: 1, [INCOME]: 1 });
+      getRuntimePackageMock.mockResolvedValue(after);
+      serve(after);
+      const answer = await (await run("us-az", HELD, INCOME)).json();
+      expect(answer.outputs).toEqual({ snap_net_income: 1, [INCOME]: 1 });
+      expect(answer.withheld).toEqual([{ outputs: [HELD], reason }]);
+    });
+
+    it("starts over on the current details where another package's kept ones don't name it", async () => {
+      getRuntimePackageMock.mockImplementation(async (_jurisdiction, _program, options?: { fresh?: boolean }) =>
+        options?.fresh ? after : before);
+      serve(after);
+      const answer = await (await run("us-ny", HELD, INCOME)).json();
+      expect(answer.outputs).toEqual({ snap_net_income: 1, [INCOME]: 1 });
+      expect(answer.withheld).toEqual([{ outputs: [HELD], reason }]);
+      expect(runCalculateMock).toHaveBeenCalledTimes(2);
+      // That run is kept: no further call.
+      expect((await (await run("us-ny", HELD, INCOME)).json())).toEqual(answer);
+      expect(runCalculateMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves a run without one as it was", async () => {
+      getRuntimePackageMock.mockResolvedValue(after);
+      serve(after);
+      expect(await (await run("us-az", INCOME)).json()).not.toHaveProperty("withheld");
+    });
+  });
+
   it("422s uncertified_program when even the bare sample is refused", async () => {
     getRuntimePackageMock.mockResolvedValue({
       sample_request: { program_id: "co-snap" },
