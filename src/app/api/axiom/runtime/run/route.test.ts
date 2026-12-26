@@ -138,7 +138,7 @@ describe("POST /api/axiom/runtime/run", () => {
     runCalculateMock.mockResolvedValue({ withheldRefusal: "made-up reason" });
     const refused = await POST(request());
     expect(refused.status).toBe(422);
-    expect(await refused.json()).toEqual({ error: "withheld_output", message: "made-up reason", withheld: [{ outputs: [], reason: "made-up reason" }] });
+    expect(await refused.json()).toEqual({ error: "withheld_output", message: "made-up reason", withheld: [{ outputs: ["snap_allotment"], reason: "made-up reason" }] });
   });
 
   describe("a section rule the package withholds", () => {
