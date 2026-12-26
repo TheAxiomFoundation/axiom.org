@@ -7,7 +7,7 @@ import { inputsFeeding } from "./feeding-inputs";
 import { ConventionNote, RelationRoles } from "./relation-roles";
 import { RelationTuples } from "./relation-tuples";
 import { flattenRoles, instanceKindsOf, kindStem, MAX_KIND_INSTANCES, reconcileRoles, rolesForRun, type InstanceAnswers, type RelationDecl, type RoleMembership } from "@/lib/axiom/runtime/relation-roles";
-import { isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule } from "@/lib/axiom/runtime/run-period";
+import { DEFAULT_RUN_MONTH, isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule } from "@/lib/axiom/runtime/run-period";
 import { ResultExplanation, hasReportableValue, cardValue, EvidenceConflict, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
@@ -2819,7 +2819,7 @@ export function GraphViewerApp({
                 onInput={(event) => readRunPeriodField(event.currentTarget)}
                 onBlur={(event) => readRunPeriodField(event.currentTarget)}
               />
-              <span id="run-period-hint" className="run-period-hint">{runPeriodTextIncomplete ? "type a whole month as YYYY-MM to run" : runPeriod ? "the month this run computes" : "blank runs the runtime's default month"}</span>
+              <span id="run-period-hint" className="run-period-hint">{runPeriodTextIncomplete ? "type a whole month as YYYY-MM to run" : runPeriod ? "the month this run computes" : `blank runs ${DEFAULT_RUN_MONTH}`}</span>
             </div>
           )}
           <button

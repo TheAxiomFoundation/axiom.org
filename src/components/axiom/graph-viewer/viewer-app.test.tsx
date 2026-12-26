@@ -463,7 +463,7 @@ it("runs nothing while the Month field holds part of a month, from Relationships
   Object.defineProperty(field, "validity", { configurable: true, value: { badInput: false } });
   fireEvent.input(field, { target: { value: "" } });
   await waitFor(() => expect(new URL(window.location.href).searchParams.has("period")).toBe(false));
-  expect(screen.getByText("blank runs the runtime's default month")).toBeInTheDocument();
+  expect(screen.getByText("blank runs January 2026")).toBeInTheDocument();
   expect(screen.queryByText("Type a whole month as YYYY-MM in the Month field to run.")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
 });
