@@ -37,6 +37,31 @@ it.each([["us-az", { [foodPlan]: "The maximum monthly SNAP allotment for the hou
     expect(meta.unconfirmed).toEqual(Object.fromEntries(Object.keys(placeholders).map((name) => [name, true])));
   });
 
+it("lists the programs that run, also one that withholds some outputs", async () => {
+  const packages = [["us-az", "partial"], ["us-ny", "ready"], ["us-co", "unavailable"]]
+    .map(([jurisdiction, status]) => ({ program_id: "snap", jurisdiction, status }));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { packages } })));
+  expect((await fetchAllPrograms()).map(({ jurisdiction }) => jurisdiction)).toEqual(["us-az", "us-ny"]);
+});
+
+it("carries why a package withholds the final benefit, and asks for no input that only the benefit reads", async () => {
+  const reason = "Arizona SNAP amounts are withheld: made-up reason";
+  const served = (withheld?: object[]) => vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: {
+    output_aliases: { snap_benefit_amount: "na_regular_month_allotment" },
+    ...(withheld ? { withheld } : {}),
+    entities: [{ entity: "Household", inputs: [{ name: foodPlan, dtype: "decimal", default: 292 }] }],
+  } } })));
+  const meta = () => fetchInputMeta({ jurisdiction: "us-az", programId: "snap" });
+  served([{ outputs: ["other"], reason: "another reason" }, { outputs: ["snap_eligible", "snap_benefit_amount"], reason }]);
+  expect(await meta()).toMatchObject({ benefitWithheld: reason, placeholders: {}, unconfirmed: {} });
+  for (const withheld of [undefined, [], [{ outputs: ["other"], reason }]]) {
+    served(withheld);
+    const other = await meta();
+    expect(other).not.toHaveProperty("benefitWithheld");
+    expect(Object.keys(other.placeholders ?? {})).toEqual([foodPlan]);
+  }
+});
+
 describe("the rule behind the final benefit", () => {
   const benefit = "us-az:policies/des/benefit#na_regular_month_allotment";
   const graphOf = (...ids: string[]) => ({ rules: ids.map((legalId) => ({ legalId })) }) as Awaited<ReturnType<typeof fetchProgramGraph>>;

@@ -18,6 +18,12 @@ describe("placeholderInputsOf", () => {
     expect(placeholderInputsOf(arizona, pkg())).toEqual([]);
     expect(placeholderInputsOf(arizona, null)).toEqual([]);
   });
+  it("rests while the package withholds the result that reads the input", () => {
+    const withholding = (...outputs: string[]) => ({ ...has, withheld: [{ outputs, reason: "made-up reason" }] });
+    expect(placeholderInputsOf(arizona, withholding("snap_eligible", arizona.result))).toEqual([]);
+    expect(placeholderInputsOf(arizona, withholding("snap_eligible"))).toEqual([arizona]);
+    expect(placeholderInputsOf(arizona, { ...has, withheld: [] })).toEqual([arizona]);
+  });
 });
 
 describe("sampleAnswers", () => {

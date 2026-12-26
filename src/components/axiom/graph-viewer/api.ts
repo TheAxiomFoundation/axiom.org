@@ -2,6 +2,7 @@ import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import type { RelationDecl } from "@/lib/axiom/runtime/relation-roles";
+import { SNAP_BENEFIT, withheldReason, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 import type { RunPayload } from "./run-request";
 import type {
   Country,
@@ -176,7 +177,7 @@ export async function fetchAllPrograms(): Promise<ProgramSummary[]> {
   const json = (await response.json()) as { data?: { packages?: ApiPackage[] } };
   const packages = json.data?.packages ?? [];
   return packages
-    .filter((pkg) => pkg.status === "ready")
+    .filter((pkg) => pkg.status === "ready" || pkg.status === "partial")
     .map(toProgramSummary)
     .sort((a, b) => displayNameForProgram(a).localeCompare(displayNameForProgram(b)));
 }
@@ -222,19 +223,19 @@ export interface InputMeta {
   /** The rule behind the program's final benefit: its legal id, or its bare
    *  name where the package gives no id. */
   benefitRule?: string;
+  /** Why the package gives no final benefit, where it withholds it. */
+  benefitWithheld?: string;
 }
-
-/** The result name every SNAP package maps to its final benefit rule. */
-const BENEFIT_RESULT = "snap_benefit_amount";
 
 interface PackageOutputs {
   outputs?: Array<{ name: string; legal_id?: string }>;
   output_aliases?: Record<string, string>;
+  withheld?: WithheldOutputs[];
 }
 
 function benefitRuleOf(pkg: PackageOutputs | undefined): string | undefined {
   const aliases = pkg?.output_aliases ?? {};
-  const rule = Object.hasOwn(aliases, BENEFIT_RESULT) ? aliases[BENEFIT_RESULT] : undefined;
+  const rule = Object.hasOwn(aliases, SNAP_BENEFIT) ? aliases[SNAP_BENEFIT] : undefined;
   return rule && (pkg?.outputs?.find(({ name }) => name === rule)?.legal_id ?? rule);
 }
 
@@ -250,7 +251,7 @@ export function stopsBeforeBenefit(graph: ProgramGraph, benefitRule: string | un
  *  program's default results and its graph's rules, which need not name it. */
 export function resultsStopBeforeBenefit(run: Pick<RunPayload, "outputs" | "trace">, benefitRule: string | undefined): boolean {
   if (!benefitRule) return false;
-  const names = [BENEFIT_RESULT, benefitRule, benefitRule.split("#").pop()!];
+  const names = [SNAP_BENEFIT, benefitRule, benefitRule.split("#").pop()!];
   return !names.some((name) => run.outputs[name] != null || run.trace.some(({ variable }) => variable === name));
 }
 
@@ -298,7 +299,12 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
       placeholderInputsOf(program, json.data?.package).map(({ name, hint }) => [name, hint]),
     );
     for (const name of Object.keys(placeholders)) unconfirmed[name] = true;
-    return { dtypes, defaults, defaultEntities, unconfirmed, placeholders, options, optionLabels, benefitRule: benefitRuleOf(json.data?.package) };
+    const withheld = withheldReason(json.data?.package, SNAP_BENEFIT);
+    return {
+      dtypes, defaults, defaultEntities, unconfirmed, placeholders, options, optionLabels,
+      benefitRule: benefitRuleOf(json.data?.package),
+      ...(withheld === null ? {} : { benefitWithheld: withheld }),
+    };
   } catch {
     return { dtypes: {}, defaults: {} };
   }

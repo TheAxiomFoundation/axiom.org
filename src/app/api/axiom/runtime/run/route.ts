@@ -160,8 +160,9 @@ export async function POST(request: Request) {
   // One variable the runtime won't run stops the whole request, and it need
   // not say which one, so each step leaves out a whole group. The next call:
   //
-  //   sent                  uncertified or       another 422, or
-  //                         missing input        502 runtime_error
+  //   sent                  uncertified,         another 422, or
+  //                         missing input or     502 runtime_error
+  //                         withheld output
   //   wider (and narrower)  narrower, or the     the same
   //                         sample if none
   //   narrower only         the sample           none: 502
@@ -182,14 +183,18 @@ export async function POST(request: Request) {
     result = await runCalculate(requestWith(narrowRules));
   }
   if (result && !("outputs" in result) && narrowRules.length > 0) {
-    // The section's rules may lag the certified ledger, or read an input the
-    // sample leaves out and the package gives no default, while the sample
-    // itself still runs, so the reader keeps its outputs, just unlit.
+    // The section's rules may lag the certified ledger, read an input the
+    // sample leaves out and the package gives no default, or be withheld,
+    // while the sample itself still runs, so the reader keeps its outputs,
+    // just unlit.
     logLeftOut(narrowRules, "the API gave no result with them");
     result = await runCalculate(detail.sample_request);
   }
   if (result && "uncertified" in result) {
     return NextResponse.json({ error: "uncertified_program" }, { status: 422 });
+  }
+  if (result && "withheld" in result) {
+    return NextResponse.json({ error: "withheld_output", message: result.withheld }, { status: 422 });
   }
   if (!result || "missingInput" in result) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });

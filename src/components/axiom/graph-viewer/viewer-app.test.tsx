@@ -2738,6 +2738,53 @@ describe("a program graph without the final benefit rule", () => {
   });
 });
 
+describe("a program that withholds its final benefit", () => {
+  const reason = "Arizona SNAP eligibility and amounts are withheld: this package doesn't test whether a household is eligible";
+  const open = async (view: string) => {
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-az", "snap")]);
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), benefitRule: "us-az:made/up#snap_benefit", benefitWithheld: reason });
+    window.history.replaceState({}, "", `/app?program=us-az%2Fsnap&view=${view}`);
+    render(<GraphViewerApp />);
+    await screen.findByRole("navigation", { name: "Workspace views" });
+    await settle();
+  };
+  const press = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run scenario" })); });
+
+  it.each(["read", "map", "structure", "run"])("says why, once, on the %s view", async (view) => {
+    await open(view);
+    expect(screen.getAllByText(`${reason}.`)).toHaveLength(1);
+    expect(screen.queryByText(/stops? before the final benefit/)).not.toBeInTheDocument();
+  });
+
+  it("still runs, and says why beside the results", async () => {
+    stubCalculate(() => Response.json({ outputs: { credit: 0 }, trace: [] }));
+    await open("run");
+    await press();
+    await screen.findByText(/^In this run, unanswered facts/);
+    expect(screen.getAllByText(`${reason}.`)).toHaveLength(1);
+    expect(screen.queryByText(/stops? before the final benefit/)).not.toBeInTheDocument();
+  });
+
+  const withheld = () => Response.json({ error: "withheld_output", message: `Made up: ${reason}.` }, { status: 422 });
+  it("keeps the results when only a traced rule is withheld", async () => {
+    const requests = stubCalculate(({ variables }) => variables.length > 0 ? withheld() : computed());
+    await open("run");
+    await press();
+    expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
+    expect(requests.at(-1)!.variables).toEqual([]);
+    expect(screen.queryByText(/certified/)).not.toBeInTheDocument();
+  });
+
+  it("says why when the program refuses the whole run", async () => {
+    stubCalculate(withheld);
+    await open("run");
+    await press();
+    expect((await screen.findAllByText(new RegExp(`Made up: ${reason}`))).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/certified/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  });
+});
+
 /** Holds each calculate request open; `answer` settles the one sent at `index`. */
 function holdCalculate() {
   const waiting: ((response: Response) => void)[] = [];

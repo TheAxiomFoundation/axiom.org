@@ -419,6 +419,10 @@ export async function POST(request: Request) {
       { status: 422 }
     );
   }
+  if (result && "withheld" in result) {
+    // The package gives no answer for a requested output: the API says why.
+    return NextResponse.json({ error: "withheld_output", message: result.withheld }, { status: 422 });
+  }
   if (!result) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
   }

@@ -1407,6 +1407,11 @@ export function GraphViewerApp({
 
   // A program can start an input at a placeholder: no run goes out on it.
   const unansweredPlaceholder = unansweredPlaceholderMessage(placeholders, scenario);
+  // Why the program gives no final benefit. Every view says it, in place of
+  // the notes that the graph or a result stops before the benefit.
+  const benefitWithheld = !composeFocus && baseInputMeta.benefitWithheld
+    ? `${baseInputMeta.benefitWithheld.replace(/\.$/, "")}.`
+    : null;
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
@@ -1635,6 +1640,9 @@ export function GraphViewerApp({
             return response;
           }
           const payload = (await response.clone().json().catch(() => null)) as { error?: string; inputs?: string[] } | null;
+          // The program gives no answer for a traced rule: recovery sheds
+          // it. Where the bare run is refused too, its message says why.
+          if (payload?.error === "withheld_output") return response;
           // A traced rule can read an input the answer itself doesn't
           // need: recovery sheds that rule, or stops at the bare run.
           if (payload?.error === "missing_input") {
@@ -2996,7 +3004,8 @@ export function GraphViewerApp({
             }}
             scopeLabel={composeFocus ? humanizeCitation(fileLegalIdOf(composeFocus)) : effectiveProgram?.displayName ?? "Program"}
             truncated={composedTruncated}
-            graphNote={!composeFocus && stopsBeforeBenefit(graph, baseInputMeta.benefitRule) ? "This graph stops before the final benefit." : null}
+            programNote={benefitWithheld}
+            graphNote={!composeFocus && !benefitWithheld && stopsBeforeBenefit(graph, baseInputMeta.benefitRule) ? "This graph stops before the final benefit." : null}
             runReady={runAffordanceReady}
             runChecking={runChecking}
             runCheckFailed={runCheckUnanswered}
@@ -3187,7 +3196,7 @@ export function GraphViewerApp({
               </button>
             </div>
             {fallbackNote}
-            {workspaceView === "run" && !composeFocus && resultsStopBeforeBenefit(runResult, baseInputMeta.benefitRule) && <p className="workspace-result-fallback" role="note">These results stop before the final benefit.</p>}
+            {workspaceView === "run" && !composeFocus && !benefitWithheld && resultsStopBeforeBenefit(runResult, baseInputMeta.benefitRule) && <p className="workspace-result-fallback" role="note">These results stop before the final benefit.</p>}
             {workspaceView !== "run" && graph && resultHeadline?.legalId && <EvidenceConflict graph={graph} run={runResult} id={resultHeadline.legalId} />}
             {workspaceView !== "run" && <div className="results-grid">
               {(() => {

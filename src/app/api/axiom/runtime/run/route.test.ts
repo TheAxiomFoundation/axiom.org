@@ -126,6 +126,21 @@ describe("POST /api/axiom/runtime/run", () => {
     expect((await (await POST(request())).json()).outputs).toEqual({ snap_allotment: 298 });
   });
 
+  it("drops section rules the package withholds, and says why when the sample itself asks for one", async () => {
+    getRuntimePackageMock.mockResolvedValue({ sample_request: { program_id: "snap" }, default_outputs: [] });
+    const request = () => post({ jurisdiction: "us-az", program_id: "snap", section_rules: ["us:statutes/7/2017/a#snap_allotment"] });
+    runCalculateMock
+      .mockResolvedValueOnce({ withheld: "made-up reason" })
+      .mockResolvedValueOnce({ outputs: { snap_net_income: 100 } });
+    expect((await (await POST(request())).json()).outputs).toEqual({ snap_net_income: 100 });
+
+    _resetRunRouteState();
+    runCalculateMock.mockResolvedValue({ withheld: "made-up reason" });
+    const refused = await POST(request());
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({ error: "withheld_output", message: "made-up reason" });
+  });
+
   it("422s uncertified_program when even the bare sample is refused", async () => {
     getRuntimePackageMock.mockResolvedValue({
       sample_request: { program_id: "co-snap" },

@@ -11,6 +11,8 @@
  * server props, never this module.
  */
 
+import type { WithheldOutputs } from "./withheld";
+
 // The hosted API's canonical host. api.axiom.org is an alias the API owns,
 // so a rename on the hosting side cannot break this default the way the old
 // axiom-api-eta.vercel.app name could.
@@ -24,7 +26,9 @@ export interface RuntimePackageSummary {
   jurisdiction: string;
   runtime_id: string;
   mode: "fixture" | "compiled";
-  status: "ready" | "unavailable";
+  /** `partial`: it runs, and gives no answer for the outputs in `withheld`. */
+  status: "ready" | "partial" | "unavailable";
+  withheld?: WithheldOutputs[];
   default_outputs: string[];
   output_count?: number;
   entity_count?: number;
@@ -313,7 +317,9 @@ export const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/
  * present) from a transport failure, so it surfaces as
  * `{ uncertified: true }` instead of null. A 422 `missing_input`, an input
  * the request left out that has no default, surfaces as `missingInput`: its
- * name, or null when the message doesn't give one.
+ * name, or null when the message doesn't give one. A 422 `withheld_output`,
+ * an output the package gives no answer for, surfaces as `withheld`: the
+ * API's own words.
  *
  * Any other 422 (an output the package doesn't define, say) and a run the
  * engine rejects (502 `runtime_error`) stay null, and `onRefused` is called,
@@ -323,7 +329,7 @@ export const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/
 export async function runCalculate(
   request: unknown,
   onRefused?: () => void
-): Promise<CalculateResult | { uncertified: true } | { missingInput: string | null } | null> {
+): Promise<CalculateResult | { uncertified: true } | { missingInput: string | null } | { withheld: string | null } | null> {
   if (!isRuntimeApiConfigured()) return null;
   const key = process.env.AXIOM_RUNTIME_API_KEY;
   try {
@@ -353,6 +359,9 @@ export async function runCalculate(
             // The message opens with "Input" and the input's name.
             const id = /^Input (\S+)/.exec(failure.error?.message ?? "")?.[1];
             return { missingInput: id ? inputNameOf(id) : null };
+          }
+          if (response.status === 422 && code === "withheld_output") {
+            return { withheld: failure.error?.message ?? null };
           }
         } catch {
           // Unparseable body — fall through to the generic null.

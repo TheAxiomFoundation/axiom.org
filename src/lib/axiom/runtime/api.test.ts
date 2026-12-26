@@ -161,10 +161,12 @@ describe("runtime api client", () => {
     [422, "unknown_variable", 1, null],
     [422, "uncertified_node", 0, { uncertified: true }],
     [422, "missing_input", 0, { missingInput: null }],
+    [422, "withheld_output", 0, { withheld: null }],
     [429, "rate_limited", 0, null],
     [502, "runtime_error", 1, null],
     [502, "uncertified_node", 0, null],
     [502, "missing_input", 0, null],
+    [502, "withheld_output", 0, null],
     [502, undefined, 0, null],
     [503, "runtime_error", 0, null],
   ])("reports a %i %s as a nameless refusal %i times", async (status, code, times, answer) => {
@@ -178,6 +180,18 @@ describe("runtime api client", () => {
     const onRefused = vi.fn();
     expect(await runCalculate({}, onRefused)).toEqual(answer);
     expect(onRefused).toHaveBeenCalledTimes(times);
+  });
+
+  it("keeps the API's own words for a withheld output", async () => {
+    vi.stubEnv("AXIOM_RUNTIME_API_KEY", "k");
+    const message = "Output snap_benefit is withheld: made-up reason.";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: { code: "withheld_output", message } }), { status: 422 })
+      )
+    );
+    expect(await runCalculate({})).toEqual({ withheld: message });
   });
 
   it("passes calculate provenance through on success", async () => {

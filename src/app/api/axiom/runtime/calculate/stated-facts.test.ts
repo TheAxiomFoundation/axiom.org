@@ -152,6 +152,23 @@ it("refuses an Arizona run that leaves the food plan amount to the package's pla
   expect(sent).toHaveLength(1);
 });
 
+it("runs Arizona without the food plan amount while the package withholds the benefit that reads it", async () => {
+  const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
+  const served = detailOf({ ...snap("us-az/snap"), entities: { Household: { id: "unit_a", inputs: { [name]: 292 } } } });
+  const sent = serve({ ...served, status: "partial", withheld: [{ outputs: ["snap_benefit_amount"], reason: "made-up reason" }] });
+  expect((await run("us-az/snap", {})).status).toBe(200);
+  // Nothing is filled in for it either.
+  expect(sent[0]).toMatchObject({ household: { entities: { Household: { unit_a: {} } } } });
+});
+
+it("passes on why an output is withheld", async () => {
+  const message = "Output traced is withheld: made-up reason.";
+  serve(detailOf(packages[0]!), () => Response.json({ status: "error", error: { code: "withheld_output", message } }, { status: 422 }));
+  const response = await run("us-co/co-snap", {});
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual({ error: "withheld_output", message });
+});
+
 it("finds Arizona's answer behind more answers than a run takes", async () => {
   const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
   const others = Object.fromEntries(Array.from({ length: 64 }, (_, index) => [`other_${index}`, 1]));
