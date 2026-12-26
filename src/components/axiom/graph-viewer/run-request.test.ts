@@ -231,6 +231,14 @@ describe("classifyRunRefusal", () => {
   });
 });
 
+it("keeps every reason of both batches, each once", () => {
+  const batch = (...withheld: { outputs: string[]; reason: string }[]) => ({ outputs: {}, trace: [], withheld });
+  expect(mergeRunBatches(batch({ outputs: ["a", "b"], reason: "one" }), batch({ outputs: ["b", "c"], reason: "one" }, { outputs: ["d"], reason: "two" })).withheld)
+    .toEqual([{ outputs: ["a", "b", "c"], reason: "one" }, { outputs: ["d"], reason: "two" }]);
+  expect(mergeRunBatches(batch(), batch())).toMatchObject({ withheld: [] });
+  expect(mergeRunBatches({ outputs: {}, trace: [] }, { outputs: {}, trace: [] })).not.toHaveProperty("withheld");
+});
+
 it("keeps the defaults both batches list", () => {
   const batch = (...names: string[]) => ({ outputs: {}, trace: [], defaulted_inputs: names.map((name) => ({ name, value: 0 })) });
   expect(mergeRunBatches(batch("rent"), batch("age")).defaulted_inputs?.map(({ name }) => name)).toEqual(["rent", "age"]);

@@ -21,7 +21,7 @@ import {
   type RuntimePackageDetail,
 } from "@/lib/axiom/runtime/api";
 import { changedPackage } from "@/lib/axiom/runtime/package-reread";
-import { splitWithheld } from "@/lib/axiom/runtime/withheld";
+import { joinWithheld, splitWithheld } from "@/lib/axiom/runtime/withheld";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import { CALCULATION_PAUSED } from "@/lib/axiom/runtime/paused-files";
 import { parseRunPeriod } from "@/lib/axiom/runtime/run-period";
@@ -173,15 +173,16 @@ async function runProgram(
       { status: 422 }
     );
   }
-  if (result && "withheld" in result) {
+  if (result && "withheldRefusal" in result) {
     const current = await reread?.();
     if (current) return runProgram(program, current, sent, variables);
     // The package gives no answer for a requested output: the API says why.
-    return NextResponse.json({ error: "withheld_output", message: result.withheld }, { status: 422 });
+    return NextResponse.json({ error: "withheld_output", message: result.withheldRefusal }, { status: 422 });
   }
   if (!result) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
   }
+  const leftOut = joinWithheld(withheld, result.withheld);
   return NextResponse.json(
     {
       outputs: result.outputs,
@@ -189,7 +190,7 @@ async function runProgram(
       ...(Array.isArray(result.defaulted_inputs) ? { defaulted_inputs: result.defaulted_inputs.map((input) => ({ ...input, name: inputNameOf(input.name) })) } : {}),
       period: detail.default_period ?? null,
       provenance: result.provenance ?? null,
-      ...(withheld.length > 0 ? { withheld } : {}),
+      ...(leftOut.length > 0 ? { withheld: leftOut } : {}),
       applied,
       dropped: [
         ...Object.keys(values).filter((name) => !applied.includes(name)),

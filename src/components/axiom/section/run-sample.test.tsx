@@ -103,6 +103,21 @@ describe("RunSample", () => {
     expect(screen.getByText("100")).toBeInTheDocument();
   });
 
+  it.each([
+    [{ error: "withheld_output", message: "Output x is not served: made-up reason." }, "Output x is not served: made-up reason."],
+    [{ error: "withheld_output" }, "This program gives no answer for these results."],
+    [{ error: "uncertified_program" }, "Not yet certified for serving"],
+  ])("tells a refused result from a missing certificate: %j", async (body, said) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 422, json: async () => body }));
+    window.history.replaceState({}, "", "/us/statute/7/2017?run=us-co/co-snap");
+    render(
+      <TraceProvider>
+        <RunSample programs={[PROGRAM]} sectionFocus={null} />
+      </TraceProvider>
+    );
+    expect(await screen.findByText(said)).toBeInTheDocument();
+  });
+
   it("shows a failure note when a permalink run errors", async () => {
     vi.stubGlobal(
       "fetch",

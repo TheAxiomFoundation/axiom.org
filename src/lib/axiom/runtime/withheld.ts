@@ -41,6 +41,22 @@ export function splitWithheld(
   return { answered, withheld: [...byReason].map(([reason, outputs]) => ({ outputs, reason })) };
 }
 
+/** Withheld outputs of several answers as one list, each reason once. */
+export function joinWithheld(...lists: Array<WithheldOutputs[] | undefined>): WithheldOutputs[] {
+  const byReason = new Map<string, Set<string>>();
+  for (const { outputs, reason } of lists.flatMap((list) => list ?? [])) {
+    byReason.set(reason, new Set([...(byReason.get(reason) ?? []), ...outputs]));
+  }
+  return [...byReason].map(([reason, outputs]) => ({ outputs: [...outputs], reason }));
+}
+
+/** Why an answer leaves a rule out: by its name or its legal id, whichever the
+ *  answer uses. Null where it gives no reason. */
+export function reasonInAnswer(answer: { withheld?: WithheldOutputs[] } | null | undefined, rule: string): string | null {
+  const bare = (id: string) => id.slice(id.lastIndexOf("#") + 1);
+  return answer?.withheld?.find(({ outputs }) => outputs.some((id) => bare(id) === bare(rule)))?.reason ?? null;
+}
+
 /** Why a package gives no final benefit, and why it gives no net income where
  *  it withholds that too, for a reason of its own. Null where it gives the
  *  benefit. */

@@ -227,6 +227,8 @@ export interface InputMeta {
   /** Why the package gives no final benefit, where it withholds it, and why
    *  no net income, where that has a reason of its own. */
   benefitWithheld?: string;
+  /** Every output the package gives no answer for, with why. */
+  withheld?: WithheldOutputs[];
 }
 
 interface PackageOutputs {
@@ -316,6 +318,7 @@ export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { f
       dtypes, defaults, defaultEntities, unconfirmed, placeholders, options, optionLabels,
       benefitRule: benefitRuleOf(json.data?.package),
       ...(withheld === null ? {} : { benefitWithheld: withheld }),
+      ...(json.data?.package?.withheld ? { withheld: json.data.package.withheld } : {}),
     };
   } catch {
     return { dtypes: {}, defaults: {} };

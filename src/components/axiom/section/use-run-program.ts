@@ -35,11 +35,12 @@ export function syncRunParam(value: string | null) {
  */
 export function useRunProgram() {
   const [running, setRunning] = useState(false);
-  // "uncertified" is the certified-serving refusal (422) — a state
+  // "uncertified" is the certified-serving refusal (422), and `withheld`
+  // the API's words for results the program gives no answer for — states
   // about the program, not an outage — so consumers can say so.
-  const [error, setError] = useState<false | "generic" | "uncertified">(
-    false
-  );
+  const [error, setError] = useState<
+    false | "generic" | "uncertified" | { withheld: string | null }
+  >(false);
   const { run, setRun } = useTraceRun();
 
   const runProgram = useCallback(
@@ -67,7 +68,15 @@ export function useRunProgram() {
           }),
         });
         if (response.status === 422) {
-          setError("uncertified");
+          const refusal = (await response.json().catch(() => null)) as {
+            error?: string;
+            message?: string | null;
+          } | null;
+          setError(
+            refusal?.error === "withheld_output"
+              ? { withheld: refusal.message ?? null }
+              : "uncertified"
+          );
           track("refused");
           return;
         }

@@ -161,7 +161,7 @@ describe("runtime api client", () => {
     [422, "unknown_variable", 1, null],
     [422, "uncertified_node", 0, { uncertified: true }],
     [422, "missing_input", 0, { missingInput: null }],
-    [422, "withheld_output", 0, { withheld: null }],
+    [422, "withheld_output", 0, { withheldRefusal: null }],
     [429, "rate_limited", 0, null],
     [502, "runtime_error", 1, null],
     [502, "uncertified_node", 0, null],
@@ -191,7 +191,7 @@ describe("runtime api client", () => {
         new Response(JSON.stringify({ error: { code: "withheld_output", message } }), { status: 422 })
       )
     );
-    expect(await runCalculate({})).toEqual({ withheld: message });
+    expect(await runCalculate({})).toEqual({ withheldRefusal: message });
   });
 
   it("passes calculate provenance through on success", async () => {

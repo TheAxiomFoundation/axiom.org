@@ -1,6 +1,7 @@
 import { fileLegalIdOf, humanizeRuleName } from "./citations";
 import type { LegalId, ProgramGraph } from "./types";
 import type { CalculateProvenance } from "@/lib/axiom/runtime/api";
+import { joinWithheld, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 
 /**
  * The calculate request for a run: compose mode speaks the
@@ -103,6 +104,8 @@ export interface RunPayload {
   provenance?: Pick<CalculateProvenance, "certificates"> | null;
   /** Unanswered inputs that took a default, where the runtime lists them. */
   defaulted_inputs?: Array<{ name: string; value: unknown }>;
+  /** Requested rules the program gives no answer for, with why. */
+  withheld?: WithheldOutputs[];
 }
 
 /** What an unanswered fact counts as, for the Run form and its result. */
@@ -130,15 +133,18 @@ export function unansweredPlaceholderMessage(
  * Fold a follow-up batch's trace into the primary run. The primary
  * wins every overlap — both batches evaluate the same facts, so an
  * overlap only ever repeats a value the primary already holds. Keep
- * each output's certificates from the same batch as its value.
+ * each output's certificates from the same batch as its value, and the
+ * reason for every rule that either batch left out.
  */
 export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayload {
   const traced = new Set(primary.trace.map((entry) => entry.variable));
   const provenance = primary.provenance ?? extra.provenance;
   const defaulted = [...(primary.defaulted_inputs ?? []), ...(extra.defaulted_inputs ?? [])];
+  const withheld = joinWithheld(primary.withheld, extra.withheld);
   return {
     ...primary,
     ...(defaulted.length > 0 && { defaulted_inputs: defaulted }),
+    ...(withheld.length > 0 && { withheld }),
     outputs: { ...extra.outputs, ...primary.outputs },
     trace: [...primary.trace, ...extra.trace.filter((entry) => !traced.has(entry.variable))],
     ...(provenance && {

@@ -307,6 +307,8 @@ export interface CalculateResult {
   /** Inputs the request left out that took a default, where the runtime
    *  lists them. */
   defaulted_inputs?: Array<{ name: string; value: unknown }>;
+  /** Requested outputs the runtime left out for this household, with why. */
+  withheld?: WithheldOutputs[];
 }
 
 /** An input as the scenario form names it: the runtime can name it by its
@@ -322,7 +324,8 @@ export const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/
  * `{ uncertified: true }` instead of null. A 422 `missing_input`, an input
  * the request left out that has no default, surfaces as `missingInput`: its
  * name, or null when the message doesn't give one. A 422 `withheld_output`,
- * an output the package gives no answer for, surfaces as `withheld`: the
+ * an output the package gives no answer for, surfaces as
+ * `withheldRefusal`: the
  * API's own words.
  *
  * Any other 422 (an output the package doesn't define, say) and a run the
@@ -333,7 +336,7 @@ export const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/
 export async function runCalculate(
   request: unknown,
   onRefused?: () => void
-): Promise<CalculateResult | { uncertified: true } | { missingInput: string | null } | { withheld: string | null } | null> {
+): Promise<CalculateResult | { uncertified: true } | { missingInput: string | null } | { withheldRefusal: string | null } | null> {
   if (!isRuntimeApiConfigured()) return null;
   const key = process.env.AXIOM_RUNTIME_API_KEY;
   try {
@@ -365,7 +368,7 @@ export async function runCalculate(
             return { missingInput: id ? inputNameOf(id) : null };
           }
           if (response.status === 422 && code === "withheld_output") {
-            return { withheld: failure.error?.message ?? null };
+            return { withheldRefusal: failure.error?.message ?? null };
           }
         } catch {
           // Unparseable body — fall through to the generic null.

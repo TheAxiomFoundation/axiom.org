@@ -130,12 +130,12 @@ describe("POST /api/axiom/runtime/run", () => {
     getRuntimePackageMock.mockResolvedValue({ sample_request: { program_id: "snap" }, default_outputs: [] });
     const request = () => post({ jurisdiction: "us-az", program_id: "snap", section_rules: ["us:statutes/7/2017/a#snap_allotment"] });
     runCalculateMock
-      .mockResolvedValueOnce({ withheld: "made-up reason" })
+      .mockResolvedValueOnce({ withheldRefusal: "made-up reason" })
       .mockResolvedValueOnce({ outputs: { snap_net_income: 100 } });
     expect((await (await POST(request())).json()).outputs).toEqual({ snap_net_income: 100 });
 
     _resetRunRouteState();
-    runCalculateMock.mockResolvedValue({ withheld: "made-up reason" });
+    runCalculateMock.mockResolvedValue({ withheldRefusal: "made-up reason" });
     const refused = await POST(request());
     expect(refused.status).toBe(422);
     expect(await refused.json()).toEqual({ error: "withheld_output", message: "made-up reason" });
@@ -154,7 +154,7 @@ describe("POST /api/axiom/runtime/run", () => {
       runCalculateMock.mockImplementation(async ({ variables }: { variables: string[] }) => {
         const held = pkg.withheld?.[0]?.outputs ?? [];
         return variables.some((name) => held.includes(name.split("#").pop()!))
-          ? { withheld: `Output is withheld: ${reason}.` }
+          ? { withheldRefusal: `Output is withheld: ${reason}.` }
           : { outputs: Object.fromEntries(variables.map((name) => [name, 1])) };
       });
 
@@ -193,6 +193,14 @@ describe("POST /api/axiom/runtime/run", () => {
       // That run is kept: no further call.
       expect((await (await run("us-ny", HELD, INCOME)).json())).toEqual(answer);
       expect(runCalculateMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("passes on a reason that comes with the answer itself", async () => {
+      getRuntimePackageMock.mockResolvedValue(after);
+      const open = { outputs: ["snap_eligible"], reason: "a question to answer" };
+      runCalculateMock.mockResolvedValue({ outputs: { snap_net_income: 1 }, withheld: [open, { outputs: ["snap_allotment"], reason }] });
+      expect((await (await run("us-az", HELD, INCOME)).json()).withheld).toEqual([{ outputs: [HELD, "snap_allotment"], reason }, open]);
+      expect(runCalculateMock).toHaveBeenCalledTimes(1);
     });
 
     it("leaves a run without one as it was", async () => {

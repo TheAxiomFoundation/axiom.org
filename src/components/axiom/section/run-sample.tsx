@@ -111,9 +111,11 @@ export function RunSample({
       )}
       {error && (
         <p className="mt-1 font-mono text-[10px] text-[var(--color-ink-muted)]">
-          {error === "uncertified"
-            ? "Not yet certified for serving"
-            : "run failed — engine unavailable"}
+          {typeof error === "object"
+            ? error.withheld ?? "This program gives no answer for these results."
+            : error === "uncertified"
+              ? "Not yet certified for serving"
+              : "run failed — engine unavailable"}
         </p>
       )}
       {contextRun && (

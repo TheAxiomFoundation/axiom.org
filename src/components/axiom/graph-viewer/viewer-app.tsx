@@ -71,6 +71,7 @@ import {
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
 import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { reasonInAnswer } from "@/lib/axiom/runtime/withheld";
 import { trackAxiomEvent } from "@/lib/analytics";
 import {
   DEFAULT_LAUNCHER_MODE,
@@ -1416,6 +1417,15 @@ export function GraphViewerApp({
     : baseInputMeta.benefitWithheld ?? (baseInputMeta.defaultEntities ? undefined : listedWithheldReason(allPrograms, program));
   const benefitWithheld = whyWithheld ? `${whyWithheld.replace(/\.$/, "")}.` : null;
 
+  /** Reads the package's details past any kept copy, for this page only. */
+  const readDetailsAnew = () => {
+    if (composeFocus || !program) return;
+    const here = visit.current;
+    void fetchInputMeta(program, { fresh: true }).then((meta) => {
+      if (here === visit.current && meta.defaultEntities) setBaseInputMeta(meta);
+    });
+  };
+
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
     // Package execution needs the selected package's graph. Composed
@@ -1709,12 +1719,7 @@ export function GraphViewerApp({
               const asked = payload.inputs ?? [];
               // A form opened before its package changed can lack the field:
               // the details are read anew, once, so that it asks for the input.
-              if (program && asked.some((name) => !isUnconfirmed(baseInputMeta, name))) {
-                const here = visit.current;
-                void fetchInputMeta(program, { fresh: true }).then((meta) => {
-                  if (here === visit.current && meta.defaultEntities) setBaseInputMeta(meta);
-                });
-              }
+              if (asked.some((name) => !isUnconfirmed(baseInputMeta, name))) readDetailsAnew();
               throw new Error(missingInputMessage(asked));
             }
             const blocked = new Error(
@@ -1815,6 +1820,9 @@ export function GraphViewerApp({
         }
       }
       stopIfLeft();
+      // A page opened before the program changed doesn't say that it withholds
+      // these, and can still ask for facts that nothing needs any more.
+      if ((data.withheld ?? []).some(({ outputs }) => outputs.some((id) => reasonInAnswer(baseInputMeta, id) === null))) readDetailsAnew();
       // Scenario key → engine instance id: people by household order, and
       // per-request instances (payments) as the runtime echoed them.
       const allocatedIds = Object.values(
@@ -2460,6 +2468,12 @@ export function GraphViewerApp({
 
   const runExplanationRootId = answerRuleId && !unreportedId ? answerRuleId : resultHeadline?.legalId ?? null;
   const fallbackNote = unreportedId && <p className="workspace-result-fallback" role="note">This run reported no value for <strong>{labelForRule(graph, unreportedId)}</strong>{runExplanationRootId && <>, so this shows <strong>{labelForRule(graph, runExplanationRootId)}</strong></>}.</p>;
+  // The rules this run left out, with the reason that came with its answer.
+  const withheldNotes = runResult?.withheld?.map(({ outputs, reason }) => (
+    <p className="workspace-result-fallback" role="note" key={reason}>
+      No answer for {outputs.map((id) => humanizeRuleName(id.split("#").pop() ?? id)).join(", ")}: {reason.replace(/\.$/, "")}.
+    </p>
+  ));
 
   // Take me there — wherever "there" is: in-scope results fly in
   // place; out-of-scope results leave the lens and re-root on the
@@ -3208,6 +3222,7 @@ export function GraphViewerApp({
               </button>
             </div>
             {fallbackNote}
+            {withheldNotes}
             {workspaceView === "run" && !composeFocus && !benefitWithheld && resultsStopBeforeBenefit(runResult, baseInputMeta.benefitRule) && <p className="workspace-result-fallback" role="note">These results stop before the final benefit.</p>}
             {workspaceView !== "run" && graph && resultHeadline?.legalId && <EvidenceConflict graph={graph} run={runResult} id={resultHeadline.legalId} />}
             {workspaceView !== "run" && <div className="results-grid">
@@ -3543,6 +3558,8 @@ export function GraphViewerApp({
                   ? inspected.value
                   : null;
               const shown = cardValue ?? liveValue;
+              const leftOut = legalId ? reasonInAnswer(runResult, legalId) : null;
+              if (leftOut) return <p className="node-inspector-value-note" role="note">This run gives no answer: {leftOut.replace(/\.$/, "")}.</p>;
               if (shown === null) return null;
               // Member-level rules can't be traced against the
               // household query yet — the dash is a capability gap,

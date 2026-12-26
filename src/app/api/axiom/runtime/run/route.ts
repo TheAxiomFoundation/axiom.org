@@ -6,7 +6,7 @@ import {
   type RuntimePackageDetail,
 } from "@/lib/axiom/runtime/api";
 import { changedPackage } from "@/lib/axiom/runtime/package-reread";
-import { isReadAnew, splitWithheld } from "@/lib/axiom/runtime/withheld";
+import { isReadAnew, joinWithheld, splitWithheld } from "@/lib/axiom/runtime/withheld";
 import { isCalculationRuleId, isRuleId } from "@/lib/axiom/rule-id";
 import { placeholderInputsOf, sampleAnswers } from "@/lib/axiom/runtime/placeholder-inputs";
 import {
@@ -120,7 +120,7 @@ async function runSample(
   let result = await runCalculate(requestWith(added), () => {
     refused = true;
   });
-  if (result && "withheld" in result) {
+  if (result && "withheldRefusal" in result) {
     const current = await reread?.();
     if (current) return runSample(program, current, sectionRules);
   }
@@ -142,12 +142,13 @@ async function runSample(
   if (result && "uncertified" in result) {
     return refuse({ error: "uncertified_program" }, 422);
   }
-  if (result && "withheld" in result) {
-    return refuse({ error: "withheld_output", message: result.withheld }, 422);
+  if (result && "withheldRefusal" in result) {
+    return refuse({ error: "withheld_output", message: result.withheldRefusal }, 422);
   }
   if (!result || "missingInput" in result) {
     return refuse({ error: "calculate_failed" }, 502);
   }
+  const leftOut = joinWithheld(withheld, result.withheld);
   return {
     payload: {
       outputs: result.outputs,
@@ -155,7 +156,7 @@ async function runSample(
       period: detail.default_period ?? null,
       sample: true,
       provenance: result.provenance ?? null,
-      ...(withheld.length > 0 ? { withheld } : {}),
+      ...(leftOut.length > 0 ? { withheld: leftOut } : {}),
     },
   };
 }
