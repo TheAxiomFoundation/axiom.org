@@ -2,7 +2,7 @@ import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import type { RelationDecl } from "@/lib/axiom/runtime/relation-roles";
-import { benefitWithheldReason, isReadAnew, SNAP_BENEFIT, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
+import { isReadAnew, SNAP_BENEFIT, type PackageState, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 import type { RunPayload } from "./run-request";
 import type {
   Country,
@@ -224,14 +224,15 @@ export interface InputMeta {
   /** The rule behind the program's final benefit: its legal id, or its bare
    *  name where the package gives no id. */
   benefitRule?: string;
-  /** Why the package gives no final benefit, where it withholds it, and why
-   *  no net income, where that has a reason of its own. */
-  benefitWithheld?: string;
-  /** Every output the package gives no answer for, with why. */
+  /** What the package says about itself: `partial` where it gives no answer
+   *  for some outputs, and which, with why. */
+  status?: string;
   withheld?: WithheldOutputs[];
+  output_aliases?: Record<string, string>;
 }
 
 interface PackageOutputs {
+  status?: string;
   outputs?: Array<{ name: string; legal_id?: string }>;
   output_aliases?: Record<string, string>;
   withheld?: WithheldOutputs[];
@@ -259,12 +260,11 @@ export function resultsStopBeforeBenefit(run: Pick<RunPayload, "outputs" | "trac
   return !names.some((name) => run.outputs[name] != null || run.trace.some(({ variable }) => variable === name));
 }
 
-/** Why the list of programs says one gives no final benefit: for while its
- *  details aren't loaded, or can't be. */
-export function listedWithheldReason(programs: ProgramSummary[], program: ProgramRef | null): string | undefined {
-  const listed = program && programs.find((item) => programKey(item) === programKey(program));
-  if (listed?.status !== "partial") return undefined;
-  return benefitWithheldReason(listed) ?? "This program gives no answer for some of its results";
+/** What a program says about itself now: its details, or the list of programs
+ *  while they aren't loaded, or can't be. */
+export function programState(programs: ProgramSummary[], program: ProgramRef | null, details: InputMeta): PackageState {
+  if (!program) return null;
+  return details.defaultEntities ? details : programs.find((item) => programKey(item) === programKey(program)) ?? null;
 }
 
 /** A package's details; without `defaultEntities` where they can't be loaded.
@@ -313,12 +313,13 @@ export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { f
       placeholderInputsOf(program, json.data?.package).map(({ name, hint }) => [name, hint]),
     );
     for (const name of Object.keys(placeholders)) unconfirmed[name] = true;
-    const withheld = benefitWithheldReason(json.data?.package);
+    const { status, withheld, output_aliases } = json.data?.package ?? {};
     return {
       dtypes, defaults, defaultEntities, unconfirmed, placeholders, options, optionLabels,
       benefitRule: benefitRuleOf(json.data?.package),
-      ...(withheld === null ? {} : { benefitWithheld: withheld }),
-      ...(json.data?.package?.withheld ? { withheld: json.data.package.withheld } : {}),
+      ...(status ? { status } : {}),
+      ...(withheld ? { withheld } : {}),
+      ...(output_aliases ? { output_aliases } : {}),
     };
   } catch {
     return { dtypes: {}, defaults: {} };

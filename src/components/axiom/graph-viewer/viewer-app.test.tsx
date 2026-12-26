@@ -2762,91 +2762,176 @@ describe("a program graph without the final benefit rule", () => {
   });
 });
 
-describe("a program that withholds its final benefit", () => {
+describe("a program that gives no answer for some results", () => {
   const reason = "Arizona SNAP eligibility and amounts are withheld: this package doesn't test whether a household is eligible";
-  const open = async (view: string) => {
-    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-az", "snap")]);
-    vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), benefitRule: "us-az:made/up#snap_benefit", benefitWithheld: reason });
+  const benefit = { outputs: ["snap_benefit_amount", "snap_eligible"], reason };
+  const income = { outputs: ["na_net_income", "snap_net_income"], reason: "shelter costs were not checked" };
+  const benefitNote = "No answer for SNAP benefit and SNAP eligibility. Arizona SNAP eligibility and amounts are withheld: this program doesn't test whether a household is eligible.";
+  const incomeNote = "No answer for SNAP net income. Shelter costs were not checked.";
+  const ready = { ...amountMeta(3), benefitRule: "us-az:made/up#snap_benefit", status: "ready" };
+  const partial = (...withheld: { outputs: string[]; reason: string }[]) => ({ ...ready, status: "partial", withheld });
+  type Meta = Awaited<ReturnType<typeof fetchInputMeta>>;
+  /** Opens the program on `view`; each further read of its details gives the next of `later`. */
+  const open = async (view: string, meta: Meta | null = partial(benefit), later: Meta[] = [], listed: object = {}) => {
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([{ ...pkg("us-az", "snap"), ...listed }]);
+    for (const details of meta ? [meta, ...later] : later) vi.mocked(fetchInputMeta).mockResolvedValueOnce(details);
     window.history.replaceState({}, "", `/app?program=us-az%2Fsnap&view=${view}`);
     render(<GraphViewerApp />);
     await screen.findByRole("navigation", { name: "Workspace views" });
     await settle();
   };
-  const press = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run scenario" })); });
+  const press = async () => { await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run scenario" })); }); await settle(); };
+  const results = () => within(document.querySelector<HTMLElement>(".results-sheet")!);
+  const openRelationship = (name: string) => {
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Relationships" }));
+    fireEvent.click(screen.getByRole("button", { name: "Find a rule" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search this scope" }), { target: { value: name } });
+    fireEvent.click(screen.getByRole("button", { name: `${humanizeRuleName(name)} Rule` }));
+  };
+  /** The program's graph with its rules renamed. */
+  const named = (file: ProgramGraph, names: Record<string, string>) =>
+    JSON.parse(Object.entries(names).reduce((text, [from, to]) => text.replace(new RegExp(`${from}(?!\\d)`, "g"), to), JSON.stringify(file))) as ProgramGraph;
 
   it.each(["read", "map", "structure", "run"])("says why, once, on the %s view", async (view) => {
     await open(view);
-    expect(screen.getAllByText(`${reason}.`)).toHaveLength(1);
+    expect(screen.getAllByText(benefitNote)).toHaveLength(1);
     expect(screen.queryByText(/stops? before the final benefit/)).not.toBeInTheDocument();
   });
 
-  it("still runs, and says why beside the results", async () => {
-    stubCalculate(() => Response.json({ outputs: { credit: 0 }, trace: [] }));
+  it.each(["read", "map", "structure", "run"])("gives the net income's reason on the %s view where the benefit has none", async (view) => {
+    await open(view, partial(income));
+    expect(screen.getAllByText(incomeNote)).toHaveLength(1);
+  });
+
+  it("gives every reason, each once", async () => {
+    await open("run", partial(income, benefit, { outputs: ["rent"], reason: "made-up reason" }));
+    for (const note of [incomeNote, benefitNote, "No answer for Rent. Made-up reason."]) expect(screen.getAllByText(note)).toHaveLength(1);
+  });
+
+  it("still runs, and says why inside the results, not above them", async () => {
+    stubCalculate(() => Response.json({ outputs: { credit: 870 }, trace: [], withheld: [benefit] }));
     await open("run");
+    expect(document.querySelector(".results-sheet")).toBeNull();
     await press();
-    await screen.findByText(/^In this run, unanswered facts/);
-    expect(screen.getAllByText(`${reason}.`)).toHaveLength(1);
+    for (const view of ["Run", "Graph"]) {
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: view }));
+      await settle();
+      expect(screen.getAllByText(benefitNote)).toHaveLength(1);
+      expect(results().getByText(benefitNote).closest("[role=status]")).not.toBeNull();
+    }
     expect(screen.queryByText(/stops? before the final benefit/)).not.toBeInTheDocument();
   });
 
   it.each(["read", "map", "structure", "run"])("says the list's reason on the %s view when the details can't be loaded", async (view) => {
-    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([
-      { ...pkg("us-az", "snap"), status: "partial", withheld: [{ outputs: ["snap_benefit_amount"], reason }] },
-    ]);
-    window.history.replaceState({}, "", `/app?program=us-az%2Fsnap&view=${view}`);
-    render(<GraphViewerApp />);
-    await screen.findByRole("navigation", { name: "Workspace views" });
-    await settle();
-    expect(screen.getAllByText(`${reason}.`)).toHaveLength(1);
+    await open(view, null, [], { status: "partial", withheld: [benefit] });
+    expect(screen.getAllByText(benefitNote)).toHaveLength(1);
   });
 
   it("goes by the details, not the list, once they are loaded", async () => {
-    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([
-      { ...pkg("us-az", "snap"), status: "partial", withheld: [{ outputs: ["snap_benefit_amount"], reason }] },
-    ]);
-    vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(3));
-    window.history.replaceState({}, "", "/app?program=us-az%2Fsnap&view=run");
-    render(<GraphViewerApp />);
-    await screen.findByRole("navigation", { name: "Workspace views" });
-    await settle();
-    expect(screen.queryByText(`${reason}.`)).not.toBeInTheDocument();
+    await open("run", ready, [], { status: "partial", withheld: [benefit] });
+    expect(screen.queryByText(benefitNote)).not.toBeInTheDocument();
   });
 
-  it("gives the reasons that come with the answer, rule by rule, and reads the details anew, on a page opened before", async () => {
-    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-az", "snap")]);
-    const before = { ...amountMeta(3), benefitRule: "us-az:made/up#snap_benefit" };
-    const left = [{ outputs: ["snap_benefit", "snap_eligible"], reason }, { outputs: ["us-az:made/up#na_net_income"], reason: "made-up reason" }];
-    vi.mocked(fetchInputMeta).mockResolvedValueOnce(before).mockResolvedValueOnce({ ...before, benefitWithheld: reason, withheld: [{ outputs: ["snap_benefit", "snap_eligible"], reason }, { outputs: ["na_net_income"], reason: "made-up reason" }] });
-    stubCalculate(() => Response.json({ outputs: { credit: 0 }, trace: [], withheld: left }));
-    window.history.replaceState({}, "", "/app?program=us-az%2Fsnap&view=run");
-    render(<GraphViewerApp />);
-    await screen.findByRole("navigation", { name: "Workspace views" });
-    await settle();
-    expect(screen.queryByText(`${reason}.`)).not.toBeInTheDocument();
+  it("leaves a ready program alone, also with a list left on it", async () => {
+    stubCalculate(() => Response.json({ outputs: { credit: 0 }, trace: [{ variable: "credit", value: 0 }] }));
+    await open("run", { ...ready, withheld: [{ outputs: ["credit"], reason: "made-up reason" }] });
     await press();
-    expect(await screen.findByText(`No answer for SNAP Benefit, SNAP Eligible: ${reason}.`)).toBeInTheDocument();
-    expect(screen.getByText("No answer for Na Net Income: made-up reason.")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getAllByText(`${reason}.`)).toHaveLength(1));
+    expect(document.body).not.toHaveTextContent("No answer");
+    openRelationship("credit");
+    expect(screen.getByRole("region", { name: "Result for Credit" })).toHaveTextContent(/Tax Unit0$/);
+  });
+
+  it("drops the 0 and the no of a first batch once the second one withholds them, on every view", async () => {
+    // 102 rules: the last six go in a second request.
+    composedGraph = named(withUntraceables(100), { untraceable_1: "snap_benefit", untraceable_2: "snap_eligible" });
+    const requests: CalculateRequest[] = stubCalculate(() => Response.json(requests.length === 1
+      ? { outputs: { credit: 870, snap_benefit: 0, snap_eligible: false }, trace: [{ variable: "snap_benefit", value: 0 }, { variable: "snap_eligible", value: false }] }
+      : { outputs: {}, trace: [], withheld: [{ outputs: ["snap_benefit", "snap_eligible"], reason }] }));
+    await open("run", ready);
+    await press();
+    expect(requests).toHaveLength(2);
+    expect(results().getByText(benefitNote)).toBeInTheDocument();
+    expect(screen.getByTestId("canvas-evidence")).toHaveTextContent("870");
+    for (const name of ["snap_benefit", "snap_eligible"]) {
+      openRelationship(name);
+      const region = screen.getByRole("region", { name: `Result for ${humanizeRuleName(name)}` });
+      expect(region).toHaveTextContent(/No answer\. Arizona SNAP eligibility and amounts are withheld/);
+      expect(region).not.toHaveTextContent(/0|False/);
+    }
+  });
+
+  it("takes a value off the page as soon as the program's details withhold it", async () => {
+    // The answer names another result, so the details are read anew: they withhold credit too.
+    stubCalculate(() => Response.json({ outputs: { credit: 0 }, trace: [], withheld: [income] }));
+    await open("run", ready, [partial(income, { outputs: ["credit"], reason: "made-up reason" })]);
+    await press();
+    openRelationship("credit");
+    expect(screen.getByRole("region", { name: "Result for Credit" })).toHaveTextContent(/No answer\. Made-up reason\.$/);
     expect(vi.mocked(fetchInputMeta).mock.calls.at(-1)).toEqual([expect.objectContaining({ jurisdiction: "us-az", programId: "snap" }), { fresh: true }]);
   });
 
-  const withheld = () => Response.json({ error: "withheld_output", message: `Made up: ${reason}.` }, { status: 422 });
-  it("keeps the results when only a traced rule is withheld", async () => {
-    const requests = stubCalculate(({ variables }) => variables.length > 0 ? withheld() : computed());
-    await open("run");
+  it("asks for no rule that the program withholds", async () => {
+    composedGraph = withTraceOnlyRule;
+    const requests = stubCalculate(computed);
+    await open("run", partial({ outputs: ["phase_in"], reason: "made-up reason" }));
     await press();
-    expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
-    expect(requests.at(-1)!.variables).toEqual([]);
-    expect(screen.queryByText(/certified/)).not.toBeInTheDocument();
+    expect(requests.map(({ variables }) => variables)).toEqual([["credit"]]);
   });
 
-  it("says why when the program refuses the whole run", async () => {
-    stubCalculate(withheld);
-    await open("run");
-    await press();
-    expect((await screen.findAllByText(new RegExp(`Made up: ${reason}`))).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/certified/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  describe("on a page opened before it withheld them", () => {
+    const refuse = (message: string) => Response.json({ error: "withheld_output", message }, { status: 422 });
+
+    it("keeps the reason of a refused request with the results of the retry", async () => {
+      composedGraph = named(withTraceOnlyRule, { phase_in: "na_net_income" });
+      const requests = stubCalculate(({ variables }) => variables.includes("na_net_income")
+        ? refuse("Output na_net_income is not served by package us-az/snap: shelter costs were not checked.")
+        : Response.json({ outputs: { credit: 870 }, trace: [] }));
+      await open("run", ready);
+      await press();
+      // The refusal names the rule, so the others go once more, without a search.
+      expect(requests.map(({ variables }) => variables)).toEqual([["credit", "na_net_income"], ["credit"]]);
+      expect(results().getByText(incomeNote)).toBeInTheDocument();
+      expect(document.querySelector(".results-sheet")).toHaveTextContent("870");
+    });
+
+    it("keeps it too where the message names no rule", async () => {
+      composedGraph = withTraceOnlyRule;
+      stubCalculate(({ variables }) => variables.includes("phase_in") ? refuse("Made-up words.") : Response.json({ outputs: { credit: 870 }, trace: [] }));
+      await open("run", ready);
+      await press();
+      expect(results().getByText("No answer for Phase In. Made-up words.")).toBeInTheDocument();
+      expect(document.querySelector(".results-sheet")).toHaveTextContent("870");
+      expect(screen.queryByText(/certified/)).not.toBeInTheDocument();
+    });
+
+    it("says why, in plain words, when the program refuses the whole run", async () => {
+      stubCalculate(() => refuse(`Output credit is not served by package us-az/snap: ${reason}.`));
+      await open("run", ready);
+      await press();
+      const said = "No answer for Credit. Arizona SNAP eligibility and amounts are withheld: this program doesn't test whether a household is eligible.";
+      expect((await screen.findAllByText((_, element) => element?.textContent === `Run unavailable. ${said}`)).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/certified|us-az\/snap/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+    });
+
+    const asking = { ...ready, unconfirmed: { payment_amount: true as const }, placeholders: { payment_amount: "made-up hint" } };
+    it("reads the details anew before it demands an answer, and runs where none is needed any more", async () => {
+      const requests = stubCalculate(() => Response.json({ outputs: { credit: 870 }, trace: [], withheld: [benefit] }));
+      await open("run", asking, [partial(benefit)]);
+      await press();
+      expect(requests).toHaveLength(1);
+      expect(screen.queryByText(/Answer this before you run/)).not.toBeInTheDocument();
+      expect(results().getByText(benefitNote)).toBeInTheDocument();
+    });
+
+    it("still demands it where the program does", async () => {
+      const requests = stubCalculate(computed);
+      await open("run", asking, [asking]);
+      await press();
+      expect(requests).toHaveLength(0);
+      expect(screen.getAllByText(/Answer this before you run/).length).toBeGreaterThan(0);
+      expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
+    });
   });
 });
 

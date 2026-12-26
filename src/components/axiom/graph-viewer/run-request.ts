@@ -134,7 +134,8 @@ export function unansweredPlaceholderMessage(
  * wins every overlap — both batches evaluate the same facts, so an
  * overlap only ever repeats a value the primary already holds. Keep
  * each output's certificates from the same batch as its value, and the
- * reason for every rule that either batch left out.
+ * reason for every rule that either batch left out. A value and a reason can
+ * stand side by side here: `settleRun` decides over the whole answer.
  */
 export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayload {
   const traced = new Set(primary.trace.map((entry) => entry.variable));

@@ -9,6 +9,7 @@ import { MemberCountBreakdown } from "./member-count-breakdown";
 import { declaredParameterValue, recordedTableRow, type ExplanationRun } from "./result-explanation";
 import { RecordedFormula } from "./recorded-formula";
 import { ParameterTableView } from "./parameter-table";
+import { plainReason } from "@/components/axiom/withheld-notes";
 import { arrive, EMPTY_TRAIL, loadTrail, locationHref, pushStep, replaceStep, RULE_LIST, saveTrail, type Trail, type TrailLocation } from "./workspace-trail";
 import { rememberRule } from "./library-state";
 import { CitationNavigationContext, RuleBody } from "@/components/axiom/rule-body";
@@ -100,7 +101,7 @@ function SourceReader({ rule, id, consumers }: { rule?: RuleNode; id: string; co
   </section>;
 }
 
-export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, knownErrors, runUnavailableReason = null, runUnavailableIssue = null, runError = null, programNote = null, graphNote = null }: {
+export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, knownErrors, runUnavailableReason = null, runUnavailableIssue = null, runError = null, programNote = null, reasonsOf, graphNote = null }: {
   graph: ProgramGraph; rootTarget?: string; selectedId: string; onSelect: (id: string) => void;
   view: WorkspaceView; onViewChange: (view: WorkspaceView) => void;
   scopeLabel: string; truncated: boolean; runReady: boolean; scenario: ReactNode;
@@ -127,7 +128,9 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
    *  copy is hidden outside Graph. */
   runError?: string | null;
   /** What the program gives no answer for, and why, on every view. */
-  programNote?: string | null;
+  programNote?: ReactNode;
+  /** Every reason that a rule has no answer; empty where it has one. */
+  reasonsOf?: (id: string) => string[];
   /** What the graph as a whole leaves out, on the views that show it. */
   graphNote?: string | null;
   onOverview?: () => void;
@@ -307,7 +310,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
       {graphControls}
     </div>
     {view !== "run" && view !== "structure" && hasRun && stale && <p className="workspace-stale" role="status">Inputs have changed since the last run. Run again to update the results.</p>}
-    {programNote && <p className="workspace-footnote" role="note">{programNote}</p>}
+    {programNote}
     {graphNote && (view === "map" || view === "structure") && <p className="workspace-footnote" role="note">{graphNote}</p>}
     {view === "read" && <SourceReader key={selectedId} rule={rule} id={selectedId} consumers={consumers} />}
     {view === "structure" && <section className="workspace-structure" aria-label="Immediate dependencies">
@@ -320,7 +323,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
         <div className="workspace-anchor" data-relationship-anchor><span className="relationship-caption">Selected rule</span><h3>{label(selectedId)}</h3>
           {rule?.table
             ? <ParameterTableView table={rule.table} unit={rule.unit} selectedKey={hasRun && run ? recordedTableRow(graph, run, selectedId)?.key : null} stale={stale} />
-            : <SelectedNodeResult name={label(selectedId)} value={valueOf(selectedId) ?? declaredParameterValue(graph, selectedId)} parameter={rule?.kind === "parameter"} hasRun={hasRun} stale={stale} running={running} entity={rule?.entity} unit={rule?.unit} />}
+            : <SelectedNodeResult reasons={reasonsOf?.(selectedId)} name={label(selectedId)} value={valueOf(selectedId) ?? declaredParameterValue(graph, selectedId)} parameter={rule?.kind === "parameter"} hasRun={hasRun} stale={stale} running={running} entity={rule?.entity} unit={rule?.unit} />}
           {renderInput?.(selectedId)}
           {rule?.formula ? <section className="relationship-formula"><h4>How these values combine</h4><RecordedFormula formula={rule.formula} dependencies={dependencies} entries={entries} valueOf={valueOf} hasRun={hasRun} onSelect={navigate} activeId={activeDependency} onHighlight={setActiveDependency} /></section> : !rule?.table && <p className="relationship-caption">No formula is available for this item.</p>}
           <button onClick={() => changeView("read")}>Read this rule <ArrowRight size={14} /></button></div>
@@ -337,15 +340,15 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   </div>;
 }
 
-function SelectedNodeResult({ name, value, hasRun, stale, running, entity, unit, parameter }: {
-  name: string; value: unknown; parameter?: boolean; hasRun: boolean; stale: boolean; running?: boolean; entity?: string | null; unit?: string | null;
+function SelectedNodeResult({ reasons = [], name, value, hasRun, stale, running, entity, unit, parameter }: {
+  reasons?: string[]; name: string; value: unknown; parameter?: boolean; hasRun: boolean; stale: boolean; running?: boolean; entity?: string | null; unit?: string | null;
 }) {
   if (!hasRun && !running && !(parameter && value !== undefined && value !== null)) return null;
   const format = (raw: unknown): string => raw === null || raw === undefined ? "Not reported" : typeof raw === "boolean" ? raw ? "True" : "False" : String(raw);
   const instances = value !== null && typeof value === "object" ? Object.entries(value) : null;
   return <section className="relationship-result" aria-label={`Result for ${name}`} aria-live="polite">
     <div className="relationship-result-heading"><span>{parameter ? "Parameter value" : stale ? "Previous result" : "Result"}</span>{entity && <small>{humanizeRuleName(entity.replace(/([a-z])([A-Z])/g, "$1 $2"))}</small>}</div>
-    {running ? <p className="relationship-result-status">Calculating…</p> : instances ? <dl className="relationship-result-instances">{instances.map(([id, result]) => <div key={id}><dt>{humanizeRuleName(id)}</dt><dd>{format(result)}{unit && ` ${unit}`}</dd></div>)}</dl> : <strong className={`relationship-result-value ${value === undefined || value === null ? "is-missing" : ""}`}>{format(value)}{unit && value !== undefined && value !== null && <small>{unit}</small>}</strong>}
+    {running ? <p className="relationship-result-status">Calculating…</p> : reasons.length > 0 ? <p className="relationship-result-status" role="note">No answer. {reasons.map(plainReason).join(" ")}</p> : instances ? <dl className="relationship-result-instances">{instances.map(([id, result]) => <div key={id}><dt>{humanizeRuleName(id)}</dt><dd>{format(result)}{unit && ` ${unit}`}</dd></div>)}</dl> : <strong className={`relationship-result-value ${value === undefined || value === null ? "is-missing" : ""}`}>{format(value)}{unit && value !== undefined && value !== null && <small>{unit}</small>}</strong>}
   </section>;
 }
 

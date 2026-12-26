@@ -168,7 +168,7 @@ describe("a package that changed since its details were read", () => {
   const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
   const withheld = [{ outputs: ["snap_benefit_amount", "traced"], reason: "made-up reason" }];
   const served = (key: string) => detailOf({ ...snap(key), entities: { Household: { id: "unit_a", inputs: { [name]: 292 } } } });
-  const refuseTraced = () => Response.json({ status: "error", error: { code: "withheld_output", message: "Output traced is withheld." } }, { status: 422 });
+  const refuseTraced = () => Response.json({ status: "error", error: { code: "withheld_output", message: "Output traced is not served by package us-ny/snap: made-up reason." } }, { status: 422 });
 
   it("asks Arizona's visitor for the food plan amount only while the current package needs it", async () => {
     // The details are read anew for each run: nothing resets the kept ones.
@@ -188,14 +188,14 @@ describe("a package that changed since its details were read", () => {
     expect((await run("us-ny/snap", {})).status).toBe(200);
     const sent: string[][] = [];
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-      if (!url.endsWith("/calculate")) return Response.json({ status: "ok", data: { package: { ...detailOf(packages[1]!), withheld } } });
+      if (!url.endsWith("/calculate")) return Response.json({ status: "ok", data: { package: { ...detailOf(packages[1]!), status: "partial", withheld } } });
       const { variables } = JSON.parse(String(init?.body)) as { variables: string[] };
       sent.push(variables);
       return variables.includes("traced") ? refuseTraced() : Response.json({ status: "ok", data: { outputs: { answer: 1 } } });
     });
     const response = await run("us-ny/snap", {});
     expect(response.status).toBe(200);
-    expect((await response.json()).withheld).toEqual([{ outputs: ["traced"], reason: "made-up reason" }]);
+    expect((await response.json()).withheld).toEqual(withheld);
     expect(sent).toEqual([["answer", "traced"], ["answer"]]);
   });
 });
@@ -207,8 +207,62 @@ it("takes only the withheld rule out of a run, and gives its reason", async () =
     body: JSON.stringify({ jurisdiction: "us-az", program_id: "snap", values: {}, variables: ["snap_gross_monthly_income", "snap_benefit", "us:made/up#snap_benefit", "snap_net_income"] }),
   }));
   expect(response.status).toBe(200);
-  expect((await response.json()).withheld).toEqual([{ outputs: ["snap_benefit", "us:made/up#snap_benefit"], reason: "made-up reason" }]);
+  expect((await response.json()).withheld).toEqual([{ outputs: ["snap_benefit"], reason: "made-up reason" }]);
   expect(sent.map(({ variables }) => variables)).toEqual([["answer", "snap_gross_monthly_income", "snap_net_income"]]);
+});
+
+describe("a result with a reason", () => {
+  const withheld = [{ outputs: ["benefit"], reason: "made-up reason" }];
+  const partial = { ...detailOf(packages[1]!), status: "partial", withheld };
+  const asking = (variables: string[], more: object = {}) => ({ ...partial, sample_request: { ...partial.sample_request, variables }, ...more });
+
+  it("isn't asked for where the package's own sample names it: the rest is answered", async () => {
+    const sent = serve(asking(["answer", "benefit"]));
+    const response = await run("us-ny/snap", {});
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ outputs: { answer: 1 }, withheld });
+    expect(sent.map(({ variables }) => variables)).toEqual([["answer", "traced"]]);
+  });
+
+  it("isn't asked for at all where nothing else is, and is given with its reason", async () => {
+    const sent = serve(asking(["benefit"], { withheld: [{ outputs: ["benefit", "traced"], reason: "made-up reason" }] }));
+    const response = await run("us-ny/snap", {});
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: "withheld_output", message: "made-up reason.", withheld: [{ outputs: ["benefit", "traced"], reason: "made-up reason" }] });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("is served by a ready package that still has a list", async () => {
+    const sent = serve(asking(["benefit"], { status: "ready" }), () => Response.json({ status: "ok", data: { outputs: { benefit: 0 } } }));
+    const answer = await (await run("us-ny/snap", {})).json();
+    expect(answer.outputs).toEqual({ benefit: 0 });
+    expect(answer).not.toHaveProperty("withheld");
+    expect(sent.map(({ variables }) => variables)).toEqual([["benefit", "traced"]]);
+  });
+
+  it("has no value beside it, also where the runtime sends one", async () => {
+    serve(detailOf(packages[1]!), () => Response.json({ status: "ok", data: {
+      outputs: { answer: 1, benefit: 0 }, trace: [{ variable: "benefit", value: 0 }, { variable: "answer", value: 1 }], withheld,
+    } }));
+    expect(await (await run("us-ny/snap", {})).json()).toMatchObject({ outputs: { answer: 1 }, trace: [{ variable: "answer", value: 1 }], withheld });
+    expect((await (await run("us-ny/snap", {})).json()).outputs).not.toHaveProperty("benefit");
+  });
+
+  it("goes alone once a refusal names it, and the reason stays with the answer", async () => {
+    const sent: string[][] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (!url.endsWith("/calculate")) return Response.json({ status: "ok", data: { package: detailOf(packages[1]!) } });
+      const { variables } = JSON.parse(String(init?.body)) as { variables: string[] };
+      sent.push(variables);
+      return variables.includes("traced")
+        ? Response.json({ status: "error", error: { code: "withheld_output", message: "Output traced is not served by package us-ny/snap: made-up reason." } }, { status: 422 })
+        : Response.json({ status: "ok", data: { outputs: { answer: 1 } } });
+    });
+    const response = await run("us-ny/snap", {});
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ outputs: { answer: 1 }, withheld: [{ outputs: ["traced"], reason: "made-up reason" }] });
+    expect(sent).toEqual([["answer", "traced"], ["answer"]]);
+  });
 });
 
 it("passes on why an output is withheld", async () => {
@@ -216,7 +270,7 @@ it("passes on why an output is withheld", async () => {
   serve(detailOf(packages[0]!), () => Response.json({ status: "error", error: { code: "withheld_output", message } }, { status: 422 }));
   const response = await run("us-co/co-snap", {});
   expect(response.status).toBe(422);
-  expect(await response.json()).toEqual({ error: "withheld_output", message });
+  expect(await response.json()).toEqual({ error: "withheld_output", message, withheld: [{ outputs: [], reason: "Output traced is withheld: made-up reason" }] });
 });
 
 it("finds Arizona's answer behind more answers than a run takes", async () => {

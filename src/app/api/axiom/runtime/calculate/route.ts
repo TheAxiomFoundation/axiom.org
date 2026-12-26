@@ -21,7 +21,7 @@ import {
   type RuntimePackageDetail,
 } from "@/lib/axiom/runtime/api";
 import { changedPackage } from "@/lib/axiom/runtime/package-reread";
-import { joinWithheld, splitWithheld } from "@/lib/axiom/runtime/withheld";
+import { joinWithheld, reasonsFor, refusalReasons, settleRun, splitWithheld, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import { CALCULATION_PAUSED } from "@/lib/axiom/runtime/paused-files";
 import { parseRunPeriod } from "@/lib/axiom/runtime/run-period";
@@ -132,13 +132,19 @@ async function runProgram(
   const baseVariables = Array.isArray(sample.variables)
     ? (sample.variables as string[])
     : (detail.default_outputs ?? []);
-  // A traced rule the package withholds goes alone, before the run, and is
-  // returned with the reason: the others keep their answers.
-  const { answered, withheld } = splitWithheld(
-    detail,
-    variables.filter((name) => !baseVariables.includes(name))
-  );
-  sample.variables = [...new Set([...baseVariables, ...answered])];
+  // An output the package withholds goes alone, before the run, also one that
+  // the package's own sample asks for: the others keep their answers.
+  const { answered, withheld } = splitWithheld(detail, [...new Set([...baseVariables, ...variables])]);
+  const refuseWithheld = (reasons: WithheldOutputs[], message?: string | null) =>
+    NextResponse.json(
+      { error: "withheld_output", message: message ?? reasons.map(({ reason }) => `${reason}.`).join(" "), withheld: reasons },
+      { status: 422 }
+    );
+  if (answered.length === 0 && withheld.length > 0) {
+    const current = await reread?.();
+    return current ? runProgram(program, current, sent, variables) : refuseWithheld(withheld);
+  }
+  sample.variables = answered;
 
   // Graft each value onto the entity that owns the input per the
   // package registry — adding the key when the sample omits it.
@@ -157,7 +163,20 @@ async function runProgram(
     }
   }
 
-  const result = await runCalculate(sample);
+  let result = await runCalculate(sample);
+  let refused: WithheldOutputs[] = [];
+  if (result && "withheldRefusal" in result) {
+    const current = await reread?.();
+    if (current) return runProgram(program, current, sent, variables);
+    // The details don't say so, and the refusal can name the outputs: the
+    // others are asked for once more.
+    refused = refusalReasons(result.withheldRefusal, answered);
+    const others = answered.filter((name) => reasonsFor(refused, name).length === 0);
+    if (others.length > 0 && others.length < answered.length) {
+      result = await runCalculate({ ...sample, variables: others });
+      if (result && "withheldRefusal" in result) refused = joinWithheld(refused, refusalReasons(result.withheldRefusal, others));
+    }
+  }
   if (result && "uncertified" in result) {
     // The engine refused because a requested variable isn't in the
     // certification ledger — a state the client must present, not a
@@ -174,23 +193,27 @@ async function runProgram(
     );
   }
   if (result && "withheldRefusal" in result) {
-    const current = await reread?.();
-    if (current) return runProgram(program, current, sent, variables);
     // The package gives no answer for a requested output: the API says why.
-    return NextResponse.json({ error: "withheld_output", message: result.withheldRefusal }, { status: 422 });
+    return refuseWithheld(joinWithheld(withheld, refused), result.withheldRefusal);
   }
   if (!result) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
   }
-  const leftOut = joinWithheld(withheld, result.withheld);
-  return NextResponse.json(
+  const leftOut = joinWithheld(withheld, refused, result.withheld);
+  const settled = settleRun(
     {
       outputs: result.outputs,
       trace: result.trace ?? [],
-      ...(Array.isArray(result.defaulted_inputs) ? { defaulted_inputs: result.defaulted_inputs.map((input) => ({ ...input, name: inputNameOf(input.name) })) } : {}),
-      period: detail.default_period ?? null,
       provenance: result.provenance ?? null,
       ...(leftOut.length > 0 ? { withheld: leftOut } : {}),
+    },
+    detail
+  );
+  return NextResponse.json(
+    {
+      ...settled,
+      ...(Array.isArray(result.defaulted_inputs) ? { defaulted_inputs: result.defaulted_inputs.map((input) => ({ ...input, name: inputNameOf(input.name) })) } : {}),
+      period: detail.default_period ?? null,
       applied,
       dropped: [
         ...Object.keys(values).filter((name) => !applied.includes(name)),

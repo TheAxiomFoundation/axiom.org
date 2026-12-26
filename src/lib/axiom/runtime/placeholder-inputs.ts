@@ -1,4 +1,4 @@
-import { SNAP_BENEFIT, withheldReason, type WithheldOutputs } from "./withheld";
+import { reasonsFor, SNAP_BENEFIT, withheldBy, type PackageState } from "./withheld";
 
 /**
  * Inputs whose default in a runtime package is a placeholder, not a value
@@ -36,9 +36,8 @@ export const PLACEHOLDER_INPUTS: readonly PlaceholderInput[] = [
   },
 ];
 
-type PackageInputs = {
+type PackageInputs = NonNullable<PackageState> & {
   entities?: Array<{ inputs?: Array<{ name: string; default?: unknown }> }>;
-  withheld?: WithheldOutputs[];
 };
 
 type Inputs = Record<string, unknown> | null;
@@ -55,7 +54,7 @@ export function placeholderInputsOf(
   return PLACEHOLDER_INPUTS.filter((entry) =>
     entry.jurisdiction === program.jurisdiction &&
     entry.programId === program.programId &&
-    withheldReason(pkg, entry.result) === null &&
+    reasonsFor(withheldBy(pkg), entry.result).length === 0 &&
     inputsNamed(pkg, entry.name).some((input) => input.default != null));
 }
 

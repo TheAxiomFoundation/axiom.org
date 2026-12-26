@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import type { ProvisionProgramCoverage } from "@/lib/axiom/runtime/coverage";
+import { refusalReasons, settleRun, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 import { trackAxiomEvent } from "@/lib/analytics";
 import { useTraceRun, type TraceRun } from "./trace-context";
 
@@ -36,10 +37,10 @@ export function syncRunParam(value: string | null) {
 export function useRunProgram() {
   const [running, setRunning] = useState(false);
   // "uncertified" is the certified-serving refusal (422), and `withheld`
-  // the API's words for results the program gives no answer for — states
-  // about the program, not an outage — so consumers can say so.
+  // why the program gives no answer at all — states about the program, not
+  // an outage — so consumers can say so.
   const [error, setError] = useState<
-    false | "generic" | "uncertified" | { withheld: string | null }
+    false | "generic" | "uncertified" | { withheld: WithheldOutputs[] }
   >(false);
   const { run, setRun } = useTraceRun();
 
@@ -71,10 +72,11 @@ export function useRunProgram() {
           const refusal = (await response.json().catch(() => null)) as {
             error?: string;
             message?: string | null;
+            withheld?: WithheldOutputs[];
           } | null;
           setError(
             refusal?.error === "withheld_output"
-              ? { withheld: refusal.message ?? null }
+              ? { withheld: refusal.withheld ?? refusalReasons(refusal.message, []) }
               : "uncertified"
           );
           track("refused");
@@ -82,14 +84,20 @@ export function useRunProgram() {
         }
         if (!response.ok) throw new Error(String(response.status));
         const data = (await response.json()) as RunResponse;
-        setRun({
-          jurisdiction: target.jurisdiction,
-          programId: target.programId,
-          period: data.period,
-          outputs: data.outputs,
-          trace: data.trace,
-          ...(data.withheld ? { withheld: data.withheld } : {}),
-        });
+        // The answer brings the program's own list, as it is at the runtime.
+        setRun(
+          settleRun(
+            {
+              jurisdiction: target.jurisdiction,
+              programId: target.programId,
+              period: data.period,
+              outputs: data.outputs,
+              trace: data.trace,
+              ...(data.withheld ? { withheld: data.withheld } : {}),
+            },
+            null
+          )
+        );
         syncRunParam(runParamFor(target));
         track("ok");
       } catch {

@@ -99,13 +99,16 @@ describe("RunSample", () => {
         <RunSample programs={[PROGRAM]} sectionFocus="us:statutes/7/2017" />
       </TraceProvider>
     );
-    expect(await screen.findByText("snap_benefit, snap_eligible: made-up reason.")).toBeInTheDocument();
+    expect(await screen.findByText("No answer for SNAP benefit and SNAP eligibility. Made-up reason.")).toBeInTheDocument();
+    // The result that has an answer is named as a visitor reads it too.
+    expect(screen.getByText("SNAP net income")).toBeInTheDocument();
     expect(screen.getByText("100")).toBeInTheDocument();
   });
 
   it.each([
-    [{ error: "withheld_output", message: "Output x is not served: made-up reason." }, "Output x is not served: made-up reason."],
-    [{ error: "withheld_output" }, "This program gives no answer for these results."],
+    [{ error: "withheld_output", message: "", withheld: [{ outputs: ["us:made/up#rent"], reason: "made-up reason" }] }, "No answer for Rent. Made-up reason."],
+    [{ error: "withheld_output", message: "Output rent is not served by package us-co/co-snap: made-up reason." }, "No answer for Rent. Made-up reason."],
+    [{ error: "withheld_output" }, "This program gives no answer for some of its results."],
     [{ error: "uncertified_program" }, "Not yet certified for serving"],
   ])("tells a refused result from a missing certificate: %j", async (body, said) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 422, json: async () => body }));
@@ -116,6 +119,23 @@ describe("RunSample", () => {
       </TraceProvider>
     );
     expect(await screen.findByText(said)).toBeInTheDocument();
+  });
+
+  it("shows no value for a result that comes with a reason", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      outputs: { snap_benefit_amount: 0, snap_gross_income: 870 },
+      trace: [], period: "2026-01", sample: true,
+      withheld: [{ outputs: ["snap_benefit_amount"], reason: "made-up reason" }],
+    })));
+    window.history.replaceState({}, "", "/us/statute/7/2017?run=us-co/co-snap");
+    render(
+      <TraceProvider>
+        <RunSample programs={[PROGRAM]} sectionFocus={null} />
+      </TraceProvider>
+    );
+    expect(await screen.findByText("870")).toBeInTheDocument();
+    expect(screen.queryByText("0")).not.toBeInTheDocument();
+    expect(screen.getByText("No answer for SNAP benefit. Made-up reason.")).toBeInTheDocument();
   });
 
   it("shows a failure note when a permalink run errors", async () => {

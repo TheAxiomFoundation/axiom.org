@@ -8,6 +8,7 @@ import {
 } from "@/lib/axiom/section-page";
 import type { Rule } from "@/lib/supabase";
 import { _resetRawFetchCache } from "@/lib/axiom/rulespec/raw-cache";
+import { _resetAttemptedRuns } from "./run-sample";
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => null,
@@ -102,6 +103,54 @@ describe("SectionReader", () => {
     vi.unstubAllGlobals();
     _resetRawFetchCache();
     document.body.innerHTML = "";
+  });
+
+  describe("the sample run that ?run= names", () => {
+    const net = "us-az:policy#na_net_income";
+    const data = () => makeData({
+      citationPath: "us/statute/7/2014",
+      encodedRules: [
+        { name: "snap_net_income", kind: "derived", anchors: ["a"] },
+        { name: "deduction_rate", kind: "parameter", anchors: ["a"] },
+      ],
+      ruleFiles: { snap_net_income: "statutes/7/2014/e.yaml", deduction_rate: "statutes/7/2014/e.yaml" },
+      programs: [{ jurisdiction: "us-az", programId: "snap", mode: "compiled", status: "partial", ruleCount: 1, anchors: ["a"], ruleNames: ["snap_net_income"] }],
+    });
+    const open = (query: string) => {
+      const sent: unknown[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+        if (url !== "/api/axiom/runtime/run") return new Response(null, { status: 404 });
+        sent.push(JSON.parse(String(init?.body)));
+        return Response.json({
+          outputs: { snap_net_income: 0, snap_gross_income: 870 },
+          trace: [{ rule_id: net, variable: "na_net_income", value: 0, sources: [net] }],
+          period: "2026-01", sample: true,
+          withheld: [{ outputs: [net, "snap_net_income"], reason: "this package counts one person" }],
+        });
+      }));
+      _resetAttemptedRuns();
+      window.history.replaceState({}, "", `/us/statute/7/2014${query}`);
+      render(<SectionReader data={data()} />);
+      return sent;
+    };
+    afterEach(() => { window.history.replaceState({}, "", "/"); });
+
+    it("shows its results beside the section, and why one of them has no value", async () => {
+      const sent = open("?run=us-az/snap");
+      const result = within(await screen.findByTestId("run-sample-result"));
+      expect(sent).toEqual([{ jurisdiction: "us-az", program_id: "snap", section_rules: ["us:statutes/7/2014/e#snap_net_income"] }]);
+      expect(result.getByText("870")).toBeInTheDocument();
+      expect(result.getByText("No answer for SNAP net income. This program counts one person.")).toBeInTheDocument();
+      expect(result.queryByText("0")).not.toBeInTheDocument();
+      expect(document.body).not.toHaveTextContent("na_net_income");
+    });
+
+    it.each(["", "?run=us-ny/snap"])("runs nothing for %j", async (query) => {
+      const sent = open(query);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(sent).toEqual([]);
+      expect(screen.queryByTestId("run-sample")).not.toBeInTheDocument();
+    });
   });
 
   it("names a volunteer consolidation instead of calling it official", () => {

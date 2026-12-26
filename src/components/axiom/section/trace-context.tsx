@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { TraceEntry } from "@/lib/axiom/runtime/trace-map";
-import type { WithheldOutputs } from "@/lib/axiom/runtime/withheld";
+import type { Settled, WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 
 /**
  * Shared state for the trace overlay: RunSample (in the rail) posts
@@ -17,17 +17,20 @@ export interface TraceRun {
   period: string | null;
   outputs: Record<string, number | string | boolean | null>;
   trace: TraceEntry[];
-  /** This section's rules the program gives no answer for, with why. */
+  /** The results the program gives no answer for, with why. */
   withheld?: WithheldOutputs[];
 }
 
+/** A run whose results are decided: none has both a value and a reason. */
+export type SettledTraceRun = Settled<TraceRun>;
+
 const TraceRunContext = createContext<{
-  run: TraceRun | null;
-  setRun: (run: TraceRun | null) => void;
+  run: SettledTraceRun | null;
+  setRun: (run: SettledTraceRun | null) => void;
 }>({ run: null, setRun: () => {} });
 
 export function TraceProvider({ children }: { children: ReactNode }) {
-  const [run, setRun] = useState<TraceRun | null>(null);
+  const [run, setRun] = useState<SettledTraceRun | null>(null);
   return (
     <TraceRunContext.Provider value={{ run, setRun }}>
       {children}

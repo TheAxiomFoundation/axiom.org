@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import type { ProvisionProgramCoverage } from "@/lib/axiom/runtime/coverage";
+import { resultLabel, WithheldNotes } from "@/components/axiom/withheld-notes";
 import { useRunProgram, runParamFor } from "./use-run-program";
 
 function formatValue(value: number | string | boolean | null): string {
@@ -12,6 +13,8 @@ function formatValue(value: number | string | boolean | null): string {
   }
   return String(value);
 }
+
+const NOTE = "mb-0 mt-1.5 text-[11px] text-[var(--color-ink-muted)]";
 
 /**
  * Params already auto-executed this page load. Module-level on
@@ -109,13 +112,14 @@ export function RunSample({
           running sample household…
         </p>
       )}
-      {error && (
+      {typeof error === "object" && (
+        <WithheldNotes groups={error.withheld} className={NOTE} />
+      )}
+      {typeof error === "string" && (
         <p className="mt-1 font-mono text-[10px] text-[var(--color-ink-muted)]">
-          {typeof error === "object"
-            ? error.withheld ?? "This program gives no answer for these results."
-            : error === "uncertified"
-              ? "Not yet certified for serving"
-              : "run failed — engine unavailable"}
+          {error === "uncertified"
+            ? "Not yet certified for serving"
+            : "run failed — engine unavailable"}
         </p>
       )}
       {contextRun && (
@@ -142,8 +146,8 @@ export function RunSample({
               .filter(([name]) => !name.includes(":"))
               .map(([name, value]) => (
               <div key={name} className="flex items-baseline justify-between gap-2">
-                <dt className="min-w-0 truncate font-mono text-[11px] text-[var(--color-ink-secondary)]">
-                  {name}
+                <dt className="min-w-0 truncate text-[11px] text-[var(--color-ink-secondary)]" title={resultLabel(name)}>
+                  {resultLabel(name)}
                   {fromThisSection(name) && (
                     <span
                       title="Computed by rules from this section"
@@ -159,11 +163,7 @@ export function RunSample({
               </div>
             ))}
           </dl>
-          {contextRun.withheld?.map(({ outputs, reason }) => (
-            <p key={reason} className="mb-0 mt-1.5 text-[11px] text-[var(--color-ink-muted)]">
-              {outputs.map((id) => id.split("#").pop()).join(", ")}: {reason.replace(/\.$/, "")}.
-            </p>
-          ))}
+          <WithheldNotes groups={contextRun.withheld} className={NOTE} />
         </div>
       )}
     </div>

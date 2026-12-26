@@ -254,6 +254,8 @@ export interface RuntimePackageDetail extends RuntimePackageSummary {
     inputs?: Array<{ name: string; dtype?: string; default?: unknown }>;
   }>;
   household_aliases?: Record<string, string>;
+  /** The rule behind each public name of a result. */
+  output_aliases?: Record<string, string>;
 }
 
 /** A package's details, kept for ten minutes unless `fresh`. The packages of

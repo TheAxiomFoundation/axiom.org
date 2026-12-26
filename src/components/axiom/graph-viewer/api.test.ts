@@ -9,7 +9,7 @@ import {
   fetchProgramGraph,
   fetchRootCatalog,
   fetchRootInputs,
-  listedWithheldReason,
+  programState,
   resultsStopBeforeBenefit,
   stopsBeforeBenefit,
   toLoadFailure,
@@ -45,29 +45,18 @@ it("lists the programs that run, also one that withholds some outputs", async ()
   expect((await fetchAllPrograms()).map(({ jurisdiction }) => jurisdiction)).toEqual(["us-az", "us-ny"]);
 });
 
-it("carries why a package withholds the final benefit, and asks for no input that only the benefit reads", async () => {
-  const reason = "Arizona SNAP amounts are withheld: made-up reason";
-  const served = (withheld?: object[]) => vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: {
-    output_aliases: { snap_benefit_amount: "na_regular_month_allotment" },
-    ...(withheld ? { withheld } : {}),
-    entities: [{ entity: "Household", inputs: [{ name: foodPlan, dtype: "decimal", default: 292 }] }],
-  } } })));
-  const meta = () => fetchInputMeta({ jurisdiction: "us-az", programId: "snap" });
-  served([{ outputs: ["other"], reason: "another reason" }, { outputs: ["snap_eligible", "snap_benefit_amount"], reason }]);
-  const held = await meta();
-  expect(held.benefitWithheld).toBe(reason);
-  expect(held.placeholders).toEqual({});
-  expect(held.unconfirmed).toEqual({});
-  // The net income's reason follows where it is another one.
-  served([{ outputs: ["na_net_income", "snap_net_income"], reason: "Made-up reason two." }, { outputs: ["snap_benefit_amount"], reason }]);
-  expect((await meta()).benefitWithheld).toBe(`${reason}. Made-up reason two`);
-  served([{ outputs: ["snap_benefit_amount", "snap_net_income"], reason }]);
-  expect((await meta()).benefitWithheld).toBe(reason);
-  for (const withheld of [undefined, [], [{ outputs: ["other"], reason }]]) {
-    served(withheld);
-    const other = await meta();
-    expect(other).not.toHaveProperty("benefitWithheld");
-    expect(Object.keys(other.placeholders ?? {})).toEqual([foodPlan]);
+it("carries what a package says about itself, and asks for no input that only a withheld benefit reads", async () => {
+  const withheld = [{ outputs: ["snap_eligible", "snap_benefit_amount"], reason: "made-up reason" }];
+  const output_aliases = { snap_benefit_amount: "na_regular_month_allotment" };
+  const served = async (more: object) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: {
+      output_aliases, entities: [{ entity: "Household", inputs: [{ name: foodPlan, dtype: "decimal", default: 292 }] }], ...more,
+    } } })));
+    return fetchInputMeta({ jurisdiction: "us-az", programId: "snap" });
+  };
+  expect(await served({ status: "partial", withheld })).toMatchObject({ status: "partial", withheld, output_aliases, placeholders: {}, unconfirmed: {} });
+  for (const more of [{ status: "ready" }, { status: "ready", withheld }, { status: "partial", withheld: [{ outputs: ["other"], reason: "x" }] }]) {
+    expect(Object.keys((await served(more)).placeholders ?? {})).toEqual([foodPlan]);
   }
 });
 
@@ -80,22 +69,19 @@ it.each([["us-az", {}, true], ["us-ny", {}, false], ["us-ny", { fresh: true }, t
     expect(fetcher.mock.calls).toEqual([anew ? [url, { cache: "no-store" }] : [url]]);
   });
 
-it("takes the reason from the list of programs while a program's details aren't loaded", async () => {
-  const reason = "made-up reason";
-  const partial = (jurisdiction: string, outputs: string[]) =>
-    ({ program_id: "snap", jurisdiction, status: "partial", withheld: [{ outputs, reason }] });
+it("goes by the list of programs while a program's details aren't loaded", async () => {
+  const withheld = [{ outputs: ["snap_net_income"], reason: "made-up reason" }];
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { packages: [
-    partial("us-az", ["snap_eligible", "snap_benefit_amount"]),
-    partial("us-nm", ["snap_eligible"]),
-    { program_id: "snap", jurisdiction: "us-ut", status: "partial" },
-    { program_id: "snap", jurisdiction: "us-ny", status: "ready" },
+    { program_id: "snap", jurisdiction: "us-az", status: "partial", withheld },
   ] } })));
   const programs = await fetchAllPrograms();
-  const why = (jurisdiction: string) => listedWithheldReason(programs, { jurisdiction, programId: "snap" });
-  expect(why("us-az")).toBe(reason);
-  const general = "This program gives no answer for some of its results";
-  expect([why("us-nm"), why("us-ut")]).toEqual([general, general]);
-  expect([why("us-ny"), why("us-co"), listedWithheldReason(programs, null)]).toEqual([undefined, undefined, undefined]);
+  const arizona = { jurisdiction: "us-az", programId: "snap" };
+  const unloaded = { dtypes: {}, defaults: {} };
+  expect(programState(programs, arizona, unloaded)).toMatchObject({ status: "partial", withheld });
+  const details = { ...unloaded, defaultEntities: new Map(), status: "ready" };
+  expect(programState(programs, arizona, details)).toBe(details);
+  expect(programState(programs, { jurisdiction: "us-ny", programId: "snap" }, unloaded)).toBeNull();
+  expect(programState(programs, null, details)).toBeNull();
 });
 
 describe("the rule behind the final benefit", () => {

@@ -6,7 +6,7 @@ import {
   type RuntimePackageDetail,
 } from "@/lib/axiom/runtime/api";
 import { changedPackage } from "@/lib/axiom/runtime/package-reread";
-import { isReadAnew, joinWithheld, splitWithheld } from "@/lib/axiom/runtime/withheld";
+import { isReadAnew, joinWithheld, reasonsFor, refusalReasons, settleRun, splitWithheld, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 import { isCalculationRuleId, isRuleId } from "@/lib/axiom/rule-id";
 import { placeholderInputsOf, sampleAnswers } from "@/lib/axiom/runtime/placeholder-inputs";
 import {
@@ -84,21 +84,26 @@ async function runSample(
   const baseVariables = Array.isArray(sample.variables)
     ? (sample.variables as string[])
     : detail.default_outputs;
-  const requestWith = (rules: string[]) =>
-    rules.length > 0
-      ? {
-          ...sample,
-          variables: [...new Set([...baseVariables, ...rules])],
-        }
-      : detail.sample_request;
-  // The sample's own variables stay in every run; only the rest can go.
-  // A rule the package withholds goes alone, before the run, and is returned
-  // with the reason.
+  // An output the package withholds goes alone, before the run, and is
+  // returned with the reason: a rule of the section, or a variable of the
+  // sample's own. The other variables of the sample stay in every run.
+  const own = splitWithheld(detail, baseVariables ?? []);
   const { answered: added, withheld } = splitWithheld(
     detail,
-    sectionRules.filter((id) => !baseVariables.includes(id))
+    sectionRules.filter((id) => !baseVariables?.includes(id))
   );
-  logLeftOut(withheld.flatMap(({ outputs }) => outputs), "the package withholds them");
+  logLeftOut(sectionRules.filter((id) => reasonsFor(withheld, id).length > 0), "the package withholds them");
+  // The reasons that came with a refusal. Each is kept, whatever a later
+  // request brings, and the outputs it names aren't asked for again.
+  let left: WithheldOutputs[] = [];
+  const open = (names: string[]) => names.filter((name) => reasonsFor(left, name).length === 0);
+  const requestWith = (rules: string[]) => {
+    const base = open(own.answered);
+    const whole = own.withheld.length === 0 && base.length === own.answered.length;
+    return rules.length === 0 && whole
+      ? detail.sample_request
+      : { ...sample, variables: [...new Set([...base, ...open(rules)])] };
+  };
   const narrowRules = added.filter(isCalculationRuleId);
   const widerRules = added.filter(isWider);
   // One variable the runtime won't run stops the whole request, and it need
@@ -113,23 +118,37 @@ async function runSample(
   //   the sample            none: 422 or 502     none: 502
   //
   // So there are three calls at most, no two alike. A withheld output that the
-  // details at hand don't name starts this once more, on the current ones. An
-  // engine timeout is a `runtime_error` too, and can't be told apart. Our own
-  // timeout, a rate limit or any other API error ends the run.
+  // details at hand don't name starts this once more, on the current ones.
+  // Where those say nothing new and the refusal names the output, the others
+  // are asked for once more: a fourth call. An engine timeout is a
+  // `runtime_error` too, and can't be told apart. Our own timeout, a rate limit
+  // or any other API error ends the run.
   let refused = false;
-  let result = await runCalculate(requestWith(added), () => {
-    refused = true;
-  });
+  const ask = async (rules: string[]) => {
+    const request = requestWith(rules);
+    const asked = (request as { variables?: unknown }).variables;
+    // Without a variable the runtime would answer its default outputs.
+    if (Array.isArray(asked) && asked.length === 0 && joinWithheld(own.withheld, withheld, left).length > 0) return { withheldRefusal: null };
+    const answer = await runCalculate(request, () => {
+      refused = true;
+    });
+    if (answer && "withheldRefusal" in answer) {
+      left = joinWithheld(left, refusalReasons(answer.withheldRefusal, Array.isArray(asked) ? (asked as string[]) : []));
+    }
+    return answer;
+  };
+  let result = await ask(added);
   if (result && "withheldRefusal" in result) {
     const current = await reread?.();
     if (current) return runSample(program, current, sectionRules);
+    if (open([...own.answered, ...added]).length < own.answered.length + added.length) result = await ask(added);
   }
   if (
     widerRules.length > 0 &&
     (refused || (result && !("outputs" in result)))
   ) {
     logLeftOut(widerRules, "the API gave no result with them");
-    result = await runCalculate(requestWith(narrowRules));
+    result = await ask(narrowRules);
   }
   if (result && !("outputs" in result) && narrowRules.length > 0) {
     // The section's rules may lag the certified ledger, read an input the
@@ -137,27 +156,32 @@ async function runSample(
     // while the sample itself still runs, so the reader keeps its outputs,
     // just unlit.
     logLeftOut(narrowRules, "the API gave no result with them");
-    result = await runCalculate(detail.sample_request);
+    result = await ask([]);
   }
   if (result && "uncertified" in result) {
     return refuse({ error: "uncertified_program" }, 422);
   }
+  const leftOut = joinWithheld(own.withheld, withheld, left);
   if (result && "withheldRefusal" in result) {
-    return refuse({ error: "withheld_output", message: result.withheldRefusal }, 422);
+    const message = result.withheldRefusal ?? leftOut.map(({ reason }) => `${reason}.`).join(" ");
+    return refuse({ error: "withheld_output", message, withheld: leftOut }, 422);
   }
   if (!result || "missingInput" in result) {
     return refuse({ error: "calculate_failed" }, 502);
   }
-  const leftOut = joinWithheld(withheld, result.withheld);
+  const reasons = joinWithheld(leftOut, result.withheld);
   return {
-    payload: {
-      outputs: result.outputs,
-      trace: result.trace ?? [],
-      period: detail.default_period ?? null,
-      sample: true,
-      provenance: result.provenance ?? null,
-      ...(leftOut.length > 0 ? { withheld: leftOut } : {}),
-    },
+    payload: settleRun(
+      {
+        outputs: result.outputs,
+        trace: result.trace ?? [],
+        period: detail.default_period ?? null,
+        sample: true,
+        provenance: result.provenance ?? null,
+        ...(reasons.length > 0 ? { withheld: reasons } : {}),
+      },
+      detail
+    ),
   };
 }
 
