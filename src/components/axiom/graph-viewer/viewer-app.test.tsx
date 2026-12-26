@@ -1972,6 +1972,48 @@ it("asks only the facts the selected rule reads, says Scenario, and answers that
   expect(requests[0]?.root).toBe(regF38);
 });
 
+it("names the facts left unanswered under the result in Run, Relationships and Graph", async () => {
+  readyRegF38();
+  const [answered, blank, ...others] = DISPUTE_CEASE_INPUTS as [string, string, ...string[]];
+  // The answer lists the whole file's blanks; the form asked for the five that feed this rule.
+  const listed = regF1006_38.inputs.filter(({ name }) => name !== answered).map(({ name }) => ({ name, value: name === blank }));
+  stubCalculate(() => Response.json({ outputs: { dispute_collection_must_cease: false }, trace: [], defaulted_inputs: listed }));
+  render(<GraphViewerApp />);
+  const run = await screen.findByRole("region", { name: "Scenario workspace" });
+  fireEvent.change(await within(run).findByRole("combobox", { name: new RegExp(`^${humanizeRuleName(answered)}`) }), { target: { value: "true" } });
+  fireEvent.click(within(run).getByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("region", { name: "Result explanation" });
+  const note = () => screen.getByText(/^You did not answer/).textContent!.toLowerCase();
+  const expectNote = () => {
+    expect(note()).toContain("you did not answer 4 facts that feed this result. unanswered facts it may have used: ");
+    expect(note()).toContain(`${humanizeRuleName(blank).toLowerCase()} (yes)`);
+    for (const name of others) expect(note()).toContain(`${humanizeRuleName(name).toLowerCase()} (no)`);
+    expect(note()).not.toContain(humanizeRuleName(answered).toLowerCase());
+    // It stands in place of the general sentence.
+    expect(screen.queryByText(/^In this run, unanswered facts/)).not.toBeInTheDocument();
+  };
+  expectNote();
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Relationships" }));
+  expect(await screen.findByRole("region", { name: "Immediate dependencies" })).toContainElement(screen.getByText(/^You did not answer/));
+  expectNote();
+  fireEvent.click(graphTab());
+  expectNote();
+});
+
+it("keeps the general sentence under a file's result in all three views when the answer lists no blanks", async () => {
+  readyRegF38();
+  stubCalculate(() => Response.json({ outputs: { dispute_collection_must_cease: false }, trace: [] }));
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("region", { name: "Result explanation" });
+  const general = "In this run, unanswered facts count as zero or false, unless the program sets another default.";
+  expect(screen.getByText(general)).toBeInTheDocument();
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Relationships" }));
+  expect(await screen.findByText(general)).toBeInTheDocument();
+  fireEvent.click(graphTab());
+  expect(screen.getByText(general)).toBeInTheDocument();
+});
+
 it("says so when the run reported no value for the selected rule, rather than answering another silently", async () => {
   readyRegF38();
   stubCalculate(summitOnly);

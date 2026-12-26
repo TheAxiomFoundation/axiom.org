@@ -44,6 +44,9 @@ describe("POST /api/axiom/runtime/calculate (run-by-root)", () => {
     runCalculateRootMock.mockReset();
     isConfiguredMock.mockReset();
     isConfiguredMock.mockReturnValue(true);
+    // These tests aren't about the file's list of inputs.
+    runtimeProxyGetMock.mockReset();
+    runtimeProxyGetMock.mockResolvedValue({ status: 502, body: {} });
   });
 
   it("preserves long encoding input and trace names for every person and reports rejected keys", async () => {

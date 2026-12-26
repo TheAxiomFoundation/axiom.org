@@ -19,6 +19,7 @@ import {
   runtimeProxyGet,
   isRuntimeApiConfigured,
 } from "@/lib/axiom/runtime/api";
+import { defaultedInputs, readInputList } from "@/lib/axiom/runtime/defaulted-inputs";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import { CALCULATION_PAUSED } from "@/lib/axiom/runtime/paused-files";
 import { parseRunPeriod } from "@/lib/axiom/runtime/run-period";
@@ -214,6 +215,7 @@ export async function POST(request: Request) {
     // another tax unit), so the scenario must state each person's roles,
     // and the runtime must confirm it applied them instead.
     let relations: Array<{ name: string; tuples: string[][] }> | undefined;
+    let catalog: Awaited<ReturnType<typeof runtimeProxyGet>> | undefined;
     // Per-request instances (payments): every kind the scope's relations
     // allocate travels, `{}` for none, so the runtime never stands a flat
     // fact in for an instance the scenario did not create.
@@ -259,7 +261,7 @@ export async function POST(request: Request) {
       // running (a cached catalog could itself be stale): a probe the
       // client skipped, a stale root-inputs response or mirror/runtime
       // drift all land here.
-      const catalog = await runtimeProxyGet(
+      catalog = await runtimeProxyGet(
         `/runtime/root-inputs?root=${encodeURIComponent(root)}`,
         { timeoutMs: 20_000, fresh: true }
       );
@@ -283,6 +285,9 @@ export async function POST(request: Request) {
         );
       }
     }
+    // The runtime fills in each unanswered input's default and doesn't say so.
+    // Its list of the file's inputs, read beside the run, shows which.
+    const inputList = catalog ?? readInputList(root);
     const outcome = await runCalculateRoot({
       root,
       facts,
@@ -332,11 +337,14 @@ export async function POST(request: Request) {
         { status: 422, headers: { "cache-control": "no-store" } }
       );
     }
+    const defaulted = defaultedInputs(await inputList, { facts, people, instances });
     return NextResponse.json(
       {
         outputs: outcome.result.outputs,
         known_errors: scope.knownErrors,
         trace: outcome.result.trace ?? [],
+        // Left out when the list can't be read; empty when nothing was blank.
+        ...(defaulted ? { defaulted_inputs: defaulted } : {}),
         // The month this run computed, when the request named one; null
         // means the runtime's own default month.
         period: period ?? null,
