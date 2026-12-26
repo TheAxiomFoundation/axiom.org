@@ -53,6 +53,10 @@ function logLeftOut(leftOut: unknown[], reason: string) {
   );
 }
 
+/** A calculation may still refuse the wider ids (a colon in the path, a
+ *  council). */
+const isWider = (id: string) => !isCalculationRuleId(id);
+
 const refuse = (body: unknown, status: number) => ({ refusal: NextResponse.json(body, { status }) });
 
 /**
@@ -203,10 +207,8 @@ export async function POST(request: Request) {
     ? body.section_rules
     : [];
   const ruleIds = [...new Set(sentRules.filter(isRuleId))];
-  // A calculation may still refuse the wider ids (a colon in the path, a
-  // council), so the narrower ones come first under the limit and can run
-  // without them.
-  const isWider = (id: string) => !isCalculationRuleId(id);
+  // The narrower ids come first under the limit, and can run without the wider
+  // ones.
   const fitting = ruleIds.filter((id) => id.length <= MAX_ID_LENGTH);
   const ordered = [
     ...fitting.filter(isCalculationRuleId),

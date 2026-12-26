@@ -150,7 +150,7 @@ describe("POST /api/axiom/runtime/run", () => {
     const after = { sample_request: sample, default_outputs: [], status: "partial", withheld: [{ outputs: ["snap_benefit", "snap_benefit_amount"], reason }] };
     const run = (jurisdiction: string, ...section_rules: string[]) => POST(post({ jurisdiction, program_id: "snap", section_rules }));
     /** The runtime as it answers: refuses a withheld output, else gives 1 for each asked. */
-    const serve = (pkg: { withheld?: Array<{ outputs: string[]; reason: string }> }) =>
+    const serve = (pkg: { status: string; withheld?: Array<{ outputs: string[]; reason: string }> }) =>
       runCalculateMock.mockImplementation(async ({ variables }: { variables: string[] }) => {
         const held = pkg.withheld?.[0]?.outputs ?? [];
         return variables.some((name) => held.includes(name.split("#").pop()!))

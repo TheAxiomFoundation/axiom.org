@@ -266,12 +266,12 @@ export function listedWithheldReason(programs: ProgramSummary[], program: Progra
 
 /** A package's details; without `defaultEntities` where they can't be loaded.
  *  `fresh` passes the browser's copy by. */
-export async function fetchInputMeta(program: ProgramRef, options: { fresh?: boolean } = {}): Promise<InputMeta> {
+export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { fresh?: boolean } = {}): Promise<InputMeta> {
   const url = `${trimSlash(API_BASE)}/runtime/packages/${encodeURIComponent(
     program.jurisdiction,
   )}/${encodeURIComponent(program.programId)}`;
   try {
-    const response = await (options.fresh || isReadAnew(program) ? fetch(url, { cache: "no-store" }) : fetch(url));
+    const response = await (fresh || isReadAnew(program) ? fetch(url, { cache: "no-store" }) : fetch(url));
     if (!response.ok) return { dtypes: {}, defaults: {} };
     const json = (await response.json()) as {
       data?: {
