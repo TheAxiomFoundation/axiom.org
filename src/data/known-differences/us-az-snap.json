@@ -15,6 +15,7 @@
   },
   "howToRead": [
     "Examples are for January 2026, with no other income or costs, unless the row says otherwise.",
+    "Unless the row says otherwise, each person meets the general work rules and has not used the months of the time limit.",
     "“Income” is not from work; “earnings” are from work.",
     "“Time limit used” means that the person already used the three months that a person without enough work can get.",
     "“Expanded limit” is Arizona’s higher income limit, which also removes the resource test and the net income test (the manual calls it expanded categorical eligibility).",
@@ -611,7 +612,7 @@
       "n": 20,
       "household": "An elderly or disabled member, a LIHEAP, Power AZ or similar energy payment above $20 a year, and a utility bill that is not proved",
       "law": [
-        { "text": "The payment itself is the proof, and gives the standard utility allowance.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, section “Utility Allowance Verification”" }
+        { "text": "The payment itself is the proof, and gives the standard utility allowance.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, sections “Energy Assistance Utility Expense” and “Utility Allowance Verification”" }
       ],
       "examples": [
         { "household": "Elderly person, income $1,200, rent $500, LIHEAP payment $100 a year, electricity bill not proved", "program": "$24", "correct": "$99", "note": "the correct amount can be $1 lower" }
@@ -663,7 +664,7 @@
         { "text": "It gets the standard utility allowance, also when it pays only a part.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, sections “Shared Utilities” and “Utility Allowance Verification”" }
       ],
       "examples": [
-        { "household": "One person, income $1,200, rent $500, pays half of the electric heating bill of the main house", "program": "$24", "correct": "$99", "note": "the correct amount can be $1 lower" }
+        { "household": "One person, income $1,200, rent $500, pays half of the electric heating bill of the main house, which also heats this person’s home", "program": "$24", "correct": "$99", "note": "the correct amount can be $1 lower" }
       ],
       "hasEntry": true,
       "entry": ["Answer the question on a separate bill with yes, only if the person who gets the bill confirms in a signed statement that the household must pay."]
@@ -676,7 +677,7 @@
       ],
       "examples": [
         { "household": "One person, income $1,200, rent $500, pays for a telephone and a deposit for trash service", "program": "$46", "correct": "$24" },
-        { "household": "Same person, heating cost not proved, telephone proved", "program": "$99", "correct": "$24", "note": "the program amount can be $1 lower" }
+        { "household": "New application. Same person, heating cost not proved, telephone proved", "program": "$99", "correct": "$24", "note": "the program amount can be $1 lower" }
       ],
       "hasEntry": true,
       "entry": ["Leave out each deposit and each cost that is not proved, then answer the utility questions. Do not use this for a household with an energy payment (situations 10 and 20)."]
@@ -689,7 +690,7 @@
       ],
       "examples": [
         { "household": "Age 70, income $1,200, rent $300, accident insurance of $60", "program": "$44", "correct": "$24" },
-        { "household": "Two people, one aged 70, income $1,500, rent $400, a proved group premium of $400 for both", "program": "$268", "correct": "$208" }
+        { "household": "Two people, one aged 70, the other not elderly or disabled, income $1,500, rent $400, a proved group premium of $400 for both", "program": "$268", "correct": "$208" }
       ],
       "hasEntry": true,
       "entry": ["Enter only the part that counts, as the cost and as the proved amount ($0 and $200 in the examples), only if that part is proved."]
@@ -713,7 +714,7 @@
         { "text": "The bill counts.", "cite": "7 CFR 273.9(d)(3)(ii); Arizona manual, “NA Medical Expenses and Deduction”, section “Hospital Costs”" }
       ],
       "examples": [
-        { "household": "One person aged 30, income $1,200, rent $300, pays $500 a month for a spouse aged 70 who moved to a nursing home", "program": "$24", "correct": "$151" }
+        { "household": "One person aged 30, income $1,200, rent $300, pays $500 a month for a spouse aged 70 who moved to a nursing home that the State recognizes", "program": "$24", "correct": "$151" }
       ],
       "hasEntry": false,
       "entry": []
@@ -725,7 +726,7 @@
         { "text": "An amount equal to the maximum benefit for one person ($298) is added to the medical costs.", "cite": "7 CFR 273.9(d)(3)(x); Arizona manual, “NA Medical Expenses and Deduction”, section “Medical Assistants”" }
       ],
       "examples": [
-        { "household": "Age 70, income $1,200, rent $300, pays an attendant $100 and gives two meals a day", "program": "$44", "correct": "$109" }
+        { "household": "Age 70, income $1,200, rent $300, pays an attendant, necessary because of age, $100 and gives two meals a day", "program": "$44", "correct": "$109" }
       ],
       "hasEntry": true,
       "entry": ["Add $298 to the costs and to the proved amount, only if all other medical costs that you enter are proved."]
@@ -737,8 +738,8 @@
         { "text": "The cost does not count.", "cite": "Arizona manual, “Dependent Care Expense”, section “Verification”" }
       ],
       "examples": [
-        { "household": "Parent and child aged 10, earnings $1,500, rent $300, care $300 not proved", "program": "$338", "correct": "$248" },
-        { "household": "Two adults, one incapacitated, same amounts, no statement", "program": "$338", "correct": "$248" }
+        { "household": "New application. Parent and child aged 10, earnings $1,500, rent $300, care $300 not proved", "program": "$338", "correct": "$248" },
+        { "household": "New application. Two adults, one said to be incapacitated but not disabled by the SNAP definition, same amounts, care cost proved, no statement", "program": "$338", "correct": "$248" }
       ],
       "hasEntry": true,
       "entry": ["Do not enter the cost until the proof or the statement is there."]
@@ -750,7 +751,7 @@
         { "text": "The penalty has a fixed length: at least 1 month the first time, 3 months the second time, 6 months the third time. The State can set longer periods. A person who becomes exempt can come back earlier.", "cite": "7 CFR 273.7(f)(2), (g)" }
       ],
       "examples": [
-        { "household": "One person, no income, second refusal, complies again in the second month", "program": "$298", "correct": "$0" }
+        { "household": "One person aged 30, no exemption, no income, second refusal, complies again in the second month", "program": "$298", "correct": "$0" }
       ],
       "hasEntry": true,
       "entry": ["Answer the question on the training activity with no until the penalty ends, only if the person lives alone and is not exempt. With other people in the household, see rule 9."]
@@ -774,25 +775,37 @@
         { "text": "The person is treated as one who refused the SNAP work rules, unless another exemption applies.", "cite": "7 CFR 273.7(f)(7)" }
       ],
       "examples": [
-        { "household": "One person, no income, now registered for work", "program": "$298", "correct": "$0" }
+        { "household": "One person aged 30, no other exemption, no income, now registered for work, first month of the penalty", "program": "$298", "correct": "$0" }
       ],
       "hasEntry": true,
       "entry": ["Answer the question on the training activity with no for the length of the penalty, only if the person lives alone and has no other exemption. With other people in the household, see rule 9."]
     },
     {
       "n": 34,
-      "household": "A person who used all months of the time limit starts a work program, 20 hours a week, and has not yet done 80 hours",
+      "household": "A person who used all months of the time limit and lost SNAP starts a work program (not a workfare program), 20 hours a week, and has not yet done 80 hours",
       "law": [
-        { "text": "The person gets SNAP again only after 80 hours in 30 days in a row, or after joining a workfare program, or after becoming exempt. A State can also accept proof that the person will do the 80 hours in the 30 days after the application.", "cite": "7 CFR 273.24(d)(1)" }
+        { "text": "The person gets SNAP again only after 80 hours in 30 days in a row, or after joining a workfare program, or after becoming exempt. A State can also accept proof that the person will do the 80 hours in the 30 days after the application.", "cite": "7 CFR 273.24(d)(1); 7 USC 2015(o)(5)" }
       ],
       "examples": [
-        { "household": "One person, no income, four months used, work program of 20 hours a week, 50 hours done", "program": "$298", "correct": "$0" }
+        { "household": "One person aged 30, no exemption, no income, four months used, work program of 20 hours a week, 50 hours done, proof of future hours not accepted", "program": "$298", "correct": "$0" }
       ],
       "hasEntry": true,
-      "entry": ["Answer the question on the work program with no, and enter 0 weekly hours and the real monthly hours, until the 80 hours are done. Do this only if the person lives alone and the State agency did not accept proof of future hours. With other people in the household, see rule 9."]
+      "entry": ["Answer the question on the work program with no. Answer the question on regained eligibility with no. Enter at least 4 as the number of months used, 0 weekly hours and the real monthly hours, until the 80 hours are done. Do this only if the person lives alone, has no exemption, and the State agency did not accept proof of future hours. With other people in the household, see rule 9."]
+    },
+    {
+      "n": 35,
+      "household": "A person who used all months of the time limit and lost SNAP starts to work 20 hours a week, unpaid or for less than $217.50 a week, and has not yet done 80 hours",
+      "law": [
+        { "text": "The same rule as in situation 34. Unpaid work counts as work if it is verified by the rules of the State agency. A person who gets $217.50 a week or more is exempt.", "cite": "7 CFR 273.24(d)(1), (a)(2)(iii), (c)(5); 273.7(b)(1)(vii); 7 USC 2015(d)(2)(E), (o)(3)(D), (o)(5)" }
+      ],
+      "examples": [
+        { "household": "One person aged 30, no exemption, no income, four months used, verified unpaid work of 20 hours a week, 50 hours done, proof of future hours not accepted", "program": "$298", "correct": "$0", "note": "only if 20 is entered as the weekly hours; with the average of the month (about 12) the program gives $0" }
+      ],
+      "hasEntry": true,
+      "entry": ["Enter at least 4 as the number of months used, 0 weekly hours, the real monthly hours and the real weekly pay, and answer the question on regained eligibility with no, until the 80 hours are done. Do this only if the person lives alone, has no other exemption, and the State agency did not accept proof of future hours. With other people in the household, see rule 9."]
     }
   ],
-  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 34 has a fix date yet.",
+  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 35 has a fix date yet.",
   "readings": [
     {
       "point": "Work time limit at age 65. The law says “over 65”; the USDA memo says 65 and older.",
