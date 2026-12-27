@@ -367,11 +367,11 @@
       "household": "A work exemption ends because of a change that the household does not have to report",
       "law": [
         { "text": "The person registers at the next review.", "cite": "7 CFR 273.7(b)(2)(ii)" },
-        { "text": "If the change must be reported, the person registers at that time.", "cite": "7 CFR 273.7(b)(2)(i)" },
         {
           "text": "The same applies to a member who becomes 16 or 18, and to a parent whose youngest child becomes 6, during the approval period.",
           "cite": "7 CFR 273.7(b)(1)(i), (iv)"
-        }
+        },
+        { "text": "If the change must be reported, the person registers at that time.", "cite": "7 CFR 273.7(b)(2)(i)" }
       ],
       "examples": [{ "household": "One person, no income", "program": "$0", "correct": "$298" }],
       "hasEntry": true,
@@ -692,7 +692,7 @@
         { "household": "Two people, one aged 70, income $1,500, rent $400, a proved group premium of $400 for both", "program": "$268", "correct": "$208" }
       ],
       "hasEntry": true,
-      "entry": ["Enter only the part that counts, as the cost and as the proved amount ($0 and $200 in the examples)."]
+      "entry": ["Enter only the part that counts, as the cost and as the proved amount ($0 and $200 in the examples), only if that part is proved."]
     },
     {
       "n": 27,
@@ -704,7 +704,7 @@
         { "household": "Age 70, income $1,200, rent $300, costs $320, proved at $300 before", "program": "$24", "correct": "$86" }
       ],
       "hasEntry": true,
-      "entry": ["Enter the new amount as proved too, only at a review, only if the earlier amount was proved and the new amount is not in doubt."]
+      "entry": ["Enter the new amount as proved too, only at a review, only if the earlier amount was proved and the new amount is not in doubt. In this case, use this entry and not rule 4."]
     },
     {
       "n": 28,
