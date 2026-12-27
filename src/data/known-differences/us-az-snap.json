@@ -4,7 +4,7 @@
   "period": "October 2025 to September 2026",
   "checkedOn": "2026-12-23",
   "warning": {
-    "served": "Since December 27, 2026, the API gives no SNAP eligibility or benefit amount for Arizona households, because the Arizona program that it uses does not test whether a household is eligible. This list is about our newer Arizona program, which does test it. The amounts and entries below are for the newer program only.",
+    "served": "Since December 27, 2026, the API's current Arizona program gives no SNAP eligibility or benefit amount, because it does not test whether a household is eligible. This list is about our newer Arizona program, which does test it. The amounts and entries below are for the newer program only.",
     "headline": "Do not use the program for October 2026 or later.",
     "reason": "It holds only the amounts of fiscal year 2026 and still uses them after September 2026.",
     "example": { "household": "One person without income, October 2026", "program": "$298", "correct": "$306" }
