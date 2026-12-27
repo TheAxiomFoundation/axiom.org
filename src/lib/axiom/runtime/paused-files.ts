@@ -1,7 +1,6 @@
 /**
- * Encoded files that are incomplete or known to give wrong results. The site
- * calculates neither a listed file nor a file that takes one in through its
- * imports.
+ * Encoded files that are known to give wrong results. The site calculates
+ * neither a listed file nor a file that takes one in through its imports.
  * Reading, the map and the relationships don't change.
  *
  * Delete an entry once the site serves the file's repaired encoding.
@@ -145,25 +144,29 @@ export const PAUSED_FILES: readonly PausedFile[] = [
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/206",
   },
   {
+    root: "us-al:policies/dhr/public-assistance-payment-manual/appendix-n/section-2/payment-computation",
+    reason: cashAssistance("Alabama"),
+  },
+  {
     root: "us-ca:policies/cdss/calworks/monthly-aid-payment",
     reason: cashAssistance("California"),
     issue: "https://github.com/TheAxiomFoundation/rulespec-us/issues/949",
+  },
+  {
+    root: "us-de:regulations/title-16/4000-financial-responsibility/4007-standards-of-need-and-payment-standard",
+    reason: cashAssistance("Delaware"),
   },
   {
     root: "us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-21",
     reason: cashAssistance("Florida"),
   },
   {
+    root: "us-fl:policies/dcf/ess-program-policy-manual/appendix-a-5-temporary-cash-assistance-income-standards/page-1",
+    reason: cashAssistance("Florida"),
+  },
+  {
     root: "us-ga:policies/dfcs/tanf/1605/block-14",
     reason: cashAssistance("Georgia"),
-  },
-  {
-    root: "us-ks:policies/dcf/keesm/keesm7410",
-    reason: cashAssistance("Kansas"),
-  },
-  {
-    root: "us-ny:policies/otda/tanf-state-plan-2024-2026/financial-eligibility-and-income-disregards",
-    reason: cashAssistance("New York"),
   },
   {
     root: "us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant",

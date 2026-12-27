@@ -55,20 +55,22 @@ describe("the list", () => {
       "be:regulations/career_break/parental_leave/allowance_amounts": 191,
       "be:regulations/social_security/workers/remuneration_base": 196,
       "be:statutes/social_security/workers/contribution_rates": 206,
+      "us-al:policies/dhr/public-assistance-payment-manual/appendix-n/section-2/payment-computation": null,
       "us-ca:policies/cdss/calworks/monthly-aid-payment": 949,
+      "us-de:regulations/title-16/4000-financial-responsibility/4007-standards-of-need-and-payment-standard": null,
       "us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-21": null,
+      "us-fl:policies/dcf/ess-program-policy-manual/appendix-a-5-temporary-cash-assistance-income-standards/page-1": null,
       "us-ga:policies/dfcs/tanf/1605/block-14": null,
-      "us-ks:policies/dcf/keesm/keesm7410": null,
-      "us-ny:policies/otda/tanf-state-plan-2024-2026/financial-eligibility-and-income-disregards": null,
       "us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant": null,
     });
   });
   it.each([
+    ["us-al:policies/dhr/public-assistance-payment-manual/appendix-n/section-2/payment-computation", "Alabama"],
     ["us-ca:policies/cdss/calworks/monthly-aid-payment", "California"],
+    ["us-de:regulations/title-16/4000-financial-responsibility/4007-standards-of-need-and-payment-standard", "Delaware"],
     ["us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-21", "Florida"],
+    ["us-fl:policies/dcf/ess-program-policy-manual/appendix-a-5-temporary-cash-assistance-income-standards/page-1", "Florida"],
     ["us-ga:policies/dfcs/tanf/1605/block-14", "Georgia"],
-    ["us-ks:policies/dcf/keesm/keesm7410", "Kansas"],
-    ["us-ny:policies/otda/tanf-state-plan-2024-2026/financial-eligibility-and-income-disregards", "New York"],
     ["us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant", "New York"],
   ])("says of %s that cash assistance for %s can't be calculated yet, and who can tell", (root, state) => {
     expect(pausedFileAmong([root])!.reason).toBe(
@@ -89,7 +91,7 @@ describe("pausedTargets", () => {
     ]);
     expect([...paused].sort()).toEqual([...listed, "be:inner", "be:outer"].sort());
   });
-  it("adds these files of the saved catalog, and no file of a US State", () => {
+  it("adds these files of the saved catalog", () => {
     const added = [...pausedTargets(corpusSubtrees.modules)].filter((target) => !listed.includes(target));
     expect(added.sort()).toEqual([
       "be-bru:statutes/family_benefits/eligibility",
@@ -99,6 +101,7 @@ describe("pausedTargets", () => {
       "be-wal:statutes/family_benefits/eligibility",
       "be:statutes/income_guarantee_for_elderly/payable_amount",
       "be:statutes/social_integration/payable_amount",
+      "us-de:regulations/title-16/4000-financial-responsibility/4008-financial-eligibility-and-grant-computation",
     ]);
   });
 });
