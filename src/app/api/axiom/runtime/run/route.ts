@@ -6,12 +6,8 @@ import {
 } from "@/lib/axiom/runtime/api";
 import { isCalculationRuleId, isRuleId } from "@/lib/axiom/rule-id";
 import { placeholderInputsOf, sampleAnswers } from "@/lib/axiom/runtime/placeholder-inputs";
-import {
-  clientKey,
-  getCachedRun,
-  isRateLimited,
-  setCachedRun,
-} from "./limiter";
+import { contradictsItself, eachOnce, withheldBy } from "@/lib/axiom/runtime/withheld";
+import { clientKey, isRateLimited } from "./limiter";
 
 export const dynamic = "force-dynamic";
 
@@ -120,16 +116,6 @@ export async function POST(request: Request) {
     `over the limit of ${MAX_SECTION_RULES}`
   );
 
-  const cacheKey = `${jurisdiction}/${programId}|${[...sectionRules]
-    .sort()
-    .join(",")}`;
-  const cachedRun = getCachedRun(cacheKey);
-  if (cachedRun !== null) {
-    return NextResponse.json(cachedRun, {
-      headers: { "cache-control": "no-store" },
-    });
-  }
-
   const detail = await getRuntimePackage(jurisdiction, programId);
   if (!detail?.sample_request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
@@ -169,19 +155,19 @@ export async function POST(request: Request) {
   //
   // So there are three calls at most, no two alike. An engine timeout is a
   // `runtime_error` too, and can't be told apart. Our own timeout, a rate
-  // limit or any other API error ends the run.
+  // limit or any other API error ends the run, and so does a refusal because
+  // the package gives no answer for a result that the request names.
   let refused = false;
   let result = await runCalculate(requestWith(added), () => {
     refused = true;
   });
-  if (
-    widerRules.length > 0 &&
-    (refused || (result && !("outputs" in result)))
-  ) {
+  const canGoWithout = () =>
+    result && !("outputs" in result) && !("withheldRefusal" in result);
+  if (widerRules.length > 0 && (refused || canGoWithout())) {
     logLeftOut(widerRules, "the API gave no result with them");
     result = await runCalculate(requestWith(narrowRules));
   }
-  if (result && !("outputs" in result) && narrowRules.length > 0) {
+  if (canGoWithout() && narrowRules.length > 0) {
     // The section's rules may lag the certified ledger, or read an input the
     // sample leaves out and the package gives no default, while the sample
     // itself still runs, so the reader keeps its outputs, just unlit.
@@ -191,18 +177,33 @@ export async function POST(request: Request) {
   if (result && "uncertified" in result) {
     return NextResponse.json({ error: "uncertified_program" }, { status: 422 });
   }
-  if (!result || "missingInput" in result) {
+  if (result && "withheldRefusal" in result) {
+    return NextResponse.json({ error: "withheld_output" }, { status: 422 });
+  }
+  if (result && "missingInput" in result) {
+    // A fact the sample leaves out, by its name where the API gives one.
+    return NextResponse.json(
+      { error: "missing_input", inputs: result.missingInput ? [result.missingInput] : [] },
+      { status: 422 }
+    );
+  }
+  if (!result) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
   }
-  const payload = {
-    outputs: result.outputs,
-    trace: result.trace ?? [],
-    period: detail.default_period ?? null,
-    sample: true,
-    provenance: result.provenance ?? null,
-  };
-  setCachedRun(cacheKey, payload);
-  return NextResponse.json(payload, {
-    headers: { "cache-control": "no-store" },
-  });
+  if (contradictsItself(detail, result)) {
+    return NextResponse.json({ error: "contradictory_answer" }, { status: 422 });
+  }
+  const withheld = eachOnce(withheldBy(detail), result.withheld);
+  // Never kept: a package can change what it answers for at any time.
+  return NextResponse.json(
+    {
+      outputs: result.outputs,
+      trace: result.trace ?? [],
+      period: detail.default_period ?? null,
+      sample: true,
+      provenance: result.provenance ?? null,
+      ...(withheld.length > 0 ? { withheld } : {}),
+    },
+    { headers: { "cache-control": "no-store" } }
+  );
 }

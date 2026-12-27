@@ -3,7 +3,7 @@ import { runtimeProxyGet } from "@/lib/axiom/runtime/api";
 import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 /**
- * The launcher's constellation data: every ready package with REAL
+ * The launcher's constellation data: every package that runs, with REAL
  * interconnection weights — how many of its rules live in shared
  * federal law versus its own jurisdiction. All state SNAPs draw on
  * 7 USC 2014 / 7 CFR 273; the TANFs on their federal spine; the
@@ -87,7 +87,7 @@ async function handleGet() {
 
   const programs: ConstellationProgram[] = [];
   for (const pkg of packages) {
-    if (pkg.status !== "ready") continue;
+    if (pkg.status !== "ready" && pkg.status !== "partial") continue;
     // Zero-certified programs are absent from the overview under
     // enforcement — and the registry says so up front, sparing the
     // (multi-MB) graph fetch.

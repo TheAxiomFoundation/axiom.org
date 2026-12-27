@@ -3,6 +3,7 @@ import {
   getProgramGraph,
   isRuntimeApiConfigured,
   type GraphRuleNode,
+  type RuntimePackageSummary,
 } from "@/lib/axiom/runtime/api";
 
 /**
@@ -22,7 +23,7 @@ export interface ProvisionProgramCoverage {
   jurisdiction: string;
   programId: string;
   mode: "fixture" | "compiled";
-  status: "ready" | "unavailable";
+  status: RuntimePackageSummary["status"];
   /** Rule nodes in the program derived from this provision. */
   ruleCount: number;
   /** Top-level subsection anchors ("a", "b", …) those rules cite. */

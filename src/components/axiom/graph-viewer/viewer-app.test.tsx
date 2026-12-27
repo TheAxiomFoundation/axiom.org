@@ -7,6 +7,7 @@ import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
 import { GraphViewerApp } from "./viewer-app";
 import { fetchAllPrograms, fetchInputMeta, fetchProgramGraph, fetchRootCatalog, fetchRootInputs, type RootCatalog, type RootInputSlot } from "./api";
+import { ANSWER_CONTRADICTS, PROGRAM_CHANGED } from "./run-request";
 import { DISPUTE_CEASE_INPUTS, regF1006_26, regF1006_38 } from "@/test/reg-f-graph";
 import { humanizeRuleName } from "./citations";
 import { readRecentRules, type RecentRule } from "./library-state";
@@ -413,7 +414,7 @@ it("sends the outputs-only request once when no chunk traces after a month refus
   expect(requests.at(-1)?.variables).toEqual([]);
 });
 
-it("keeps the previous month's results marked stale when a run at another month fails", async () => {
+it("clears the previous month's results when a run at another month fails", async () => {
   window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&period=2027-01&view=structure`);
   stubCalculate(({ period }) => (period === "2026-11" ? noVersion("credit") : computed()));
   render(<GraphViewerApp />);
@@ -426,9 +427,9 @@ it("keeps the previous month's results marked stale when a run at another month 
   expect(await screen.findByText(stale)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
   expect((await screen.findAllByText(/has no formula version at 2026-11-01\. Set the Month field/)).length).toBeGreaterThan(0);
-  // The 2027-01 outputs stay on screen, still marked as another question's.
-  expect(screen.getByRole("button", { name: "Dismiss results" })).toBeInTheDocument();
-  expect(screen.getByText(stale)).toBeInTheDocument();
+  // The 2027-01 outputs went with the run that asked anew.
+  expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  expect(screen.queryByText(stale)).not.toBeInTheDocument();
 });
 
 it("runs nothing while the Month field holds part of a month, from Relationships too", async () => {
@@ -2144,7 +2145,8 @@ it.each(["before", "after"])("keeps a catalog outage and its retry visible when 
   expect(await screen.findByRole("alert")).toHaveTextContent("no longer declared");
   if (when === "before") {
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
-    expect(screen.getByText("Checking whether this scope can run…")).toBeVisible();
+    // The form stands where the result was, until the check answers.
+    expect(await runButton()).toBeVisible();
   }
   await act(async () => check.fail(new Error("The runtime could not check this source (503).")));
   if (when === "after") {
@@ -2155,12 +2157,13 @@ it.each(["before", "after"])("keeps a catalog outage and its retry visible when 
   const retry = await screen.findByText("Try again", { selector: "button" });
   expect(retry).toBeVisible();
   expect(screen.getByText("The runtime could not check whether this scope can run.")).toBeVisible();
-  expect(screen.getByRole("region", { name: "Result explanation" })).toBeVisible();
+  // The refused run took the last result with it.
+  expect(screen.queryByRole("region", { name: "Result explanation" })).not.toBeInTheDocument();
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
   fireEvent.click(retry);
   await waitFor(() => expect(screen.queryByText("Checking whether this scope can run…")).not.toBeInTheDocument());
   expect(screen.queryByText("The runtime could not check whether this scope can run.")).not.toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "Result explanation" })).toBeVisible();
+  expect(await runButton()).toBeEnabled();
 });
 
 it("keeps the whole form when the selected rule reads every input", async () => {
@@ -3060,4 +3063,169 @@ it("keeps both known errors in place through a phone-width run and names only im
   await screen.findByRole("region", { name: "Result explanation" });
   expect(screen.getAllByText("Known error.")).toHaveLength(2);
   screen.getAllByText("Known error.").forEach((el, i) => expect(el.closest("p")).toBe(notes[i]));
+});
+
+describe("a program that gives no answer for some results", () => {
+  const waits = { outputs: ["na_benefit", "benefit_amount"], reason: "The benefit needs a table that this program doesn't have." };
+  const open = { outputs: ["work_test"], reason: "Two rules disagree for this household." };
+  const refused = () => Response.json({ error: "withheld_output" }, { status: 422 });
+  const contradictory = () => Response.json({ error: "contradictory_answer" }, { status: 422 });
+  const dismiss = () => screen.queryByRole("button", { name: "Dismiss results" });
+  const amount = () => screen.findByRole<HTMLInputElement>("spinbutton", { name: /^Payment amount$/i });
+  const press = async (name: string) => {
+    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name })[0]!); });
+    await settle();
+  };
+  const reads = () => [vi.mocked(fetchInputMeta), vi.mocked(fetchProgramGraph)].map((mock) => mock.mock.calls.at(-1)?.[1]);
+
+  it("prints the API's reasons with every name, before a run and beside its result", async () => {
+    await openPackage("co-snap", "ny-snap", { ...amountMeta(3), withheld: [waits] });
+    expect(screen.getAllByText(waits.reason)).toHaveLength(1);
+    expect(screen.getByText("No answer for: Na Benefit, Benefit Amount")).toBeInTheDocument();
+    stubCalculate(() => Response.json({ outputs: { credit: 4321 }, trace: [], withheld: [waits, open] }));
+    openView("Run");
+    await press("Run scenario");
+    expect(dismiss()).toBeInTheDocument();
+    expect(screen.getAllByText(waits.reason)).toHaveLength(1);
+    expect(screen.getByText(open.reason)).toBeInTheDocument();
+  });
+
+  it("clears the last result as soon as Run is pressed", async () => {
+    await openPackage("co-snap", "ny-snap");
+    const run = holdCalculate();
+    openView("Run");
+    await press("Run scenario");
+    await run.answer(0, computedCredit(4321));
+    await settle();
+    expect(dismiss()).toBeInTheDocument();
+    await press("Run scenario");
+    expect(run.out()).toBe(2);
+    expect(dismiss()).not.toBeInTheDocument();
+    openView("Graph");
+    expect(await screen.findByTestId("canvas-evidence")).not.toHaveTextContent("4321");
+    // The way to run again stays where the result was.
+    expect(screen.getByText("Calculating…")).toBeInTheDocument();
+    await run.answer(1, new Response(null, { status: 429 }));
+    await settle();
+    expect(screen.getByText("The last run gave no result.")).toBeInTheDocument();
+    await press("Run again");
+    await run.answer(2, computedCredit(8765));
+    await waitFor(() => expect(dismiss()).toBeInTheDocument());
+    expect(screen.getByTestId("canvas-evidence")).toHaveTextContent("8765");
+  });
+
+  it.each([
+    ["a refusal of such a result", refused, PROGRAM_CHANGED],
+    ["an answer that contradicts itself", contradictory, ANSWER_CONTRADICTS],
+    ["a value beside its own refusal", () => Response.json({ outputs: { credit: 8765 }, trace: [], withheld: [{ outputs: ["credit"], reason: "Open." }] }), ANSWER_CONTRADICTS],
+    ["a value for one person beside its own refusal", () => Response.json({ outputs: {}, trace: [{ variable: "credit", value: null, instances: [{ entity_id: "p1", value: 8765 }] }], withheld: [{ outputs: ["credit"], reason: "Open." }] }), ANSWER_CONTRADICTS],
+    ["a missing fact", () => missingInput("household_size"), "This program has no default for Household Size. Answer it and run again."],
+    ["a rate limit", () => new Response(null, { status: 429 }), "Too many runs in the last minute — wait a moment and run again."],
+    ["an outage", () => new Response(null, { status: 500 }), "run failed (500)"],
+  ])("leaves no number after %s", async (_, second, message) => {
+    let answer = () => computedCredit(4321);
+    await runPackage(() => answer());
+    expect(dismiss()).toBeInTheDocument();
+    answer = second;
+    await press("Run scenario");
+    expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+    expect(dismiss()).not.toBeInTheDocument();
+    openView("Graph");
+    expect(await screen.findByTestId("canvas-evidence")).not.toHaveTextContent(/4321|8765/);
+  });
+
+  it("says that the program has changed, reloads it when told to, and leaves the run to the visitor, with the household entered", async () => {
+    let answer = refused;
+    const requests = await runPackage(() => answer());
+    expect(requests).toHaveLength(1);
+    fireEvent.change(await amount(), { target: { value: "1000" } });
+    await press("Run scenario");
+    expect(requests).toHaveLength(2);
+    expect(screen.getAllByText(PROGRAM_CHANGED).length).toBeGreaterThan(0);
+    expect(requests[1]).not.toHaveProperty("fresh");
+
+    answer = () => Response.json({ outputs: { credit: 4321 }, trace: [], withheld: [waits] });
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), withheld: [waits] });
+    await press("Reload the program");
+    expect(reads()).toEqual([{ fresh: true }, { fresh: true }]);
+    expect(requests).toHaveLength(2);
+    expect(dismiss()).not.toBeInTheDocument();
+    expect(screen.queryByText(PROGRAM_CHANGED)).not.toBeInTheDocument();
+    expect(screen.getByText(waits.reason)).toBeInTheDocument();
+    expect(await amount()).toHaveValue(1000);
+    await press("Run scenario");
+    await waitFor(() => expect(dismiss()).toBeInTheDocument());
+    expect(requests).toHaveLength(3);
+    expect(requests[2]).toMatchObject({ values: { payment_amount: 1000 }, fresh: true });
+    expect(screen.getByText(waits.reason)).toBeInTheDocument();
+  });
+
+  it("keeps the household when the program couldn't be read again", async () => {
+    let answer = refused;
+    const requests = await runPackage(() => answer());
+    fireEvent.change(await amount(), { target: { value: "1000" } });
+    await press("Run scenario");
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce({ dtypes: {}, defaults: {} });
+    await press("Reload the program");
+    expect(await amount()).toHaveValue(1000);
+    expect(requests).toHaveLength(2);
+
+    answer = () => computedCredit(4321);
+    await press("Run scenario");
+    await waitFor(() => expect(dismiss()).toBeInTheDocument());
+    expect(requests[2]).toMatchObject({ values: { payment_amount: 1000 }, fresh: true });
+  });
+
+  it("reads the next program in the ordinary way when the visitor leaves during a reload", async () => {
+    const programs = await openPackage("co-snap", "ny-snap");
+    const requests = stubCalculate(refused);
+    openView("Run");
+    await press("Run scenario");
+    const late = Promise.withResolvers<ProgramGraph>();
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(3));
+    vi.mocked(fetchProgramGraph).mockReturnValueOnce(late.promise);
+    await press("Reload the program");
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(9));
+    vi.mocked(fetchProgramGraph).mockResolvedValueOnce(withSample(7.25));
+    fireEvent.change(programs, { target: { value: "us-ny/ny-snap" } });
+    await settle();
+    await act(async () => late.resolve(withSample(7.25)));
+    await settle();
+    expect(requests).toHaveLength(1);
+    expect(reads()).toEqual([{ fresh: false }, { fresh: false }]);
+    await press("Run scenario");
+    expect(requests[1]).toMatchObject({ jurisdiction: "us-ny" });
+    expect(requests[1]).not.toHaveProperty("fresh");
+  });
+
+  it("changes no result when the program's details arrive after it", async () => {
+    const late = Promise.withResolvers<Awaited<ReturnType<typeof fetchInputMeta>>>();
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", "co-snap")]);
+    vi.mocked(fetchInputMeta).mockReturnValueOnce(late.promise);
+    window.history.replaceState({}, "", "/app?program=us-co%2Fco-snap&view=structure");
+    stubCalculate(() => Response.json({ outputs: {}, trace: [], withheld: [{ outputs: ["credit"], reason: open.reason }] }));
+    render(<GraphViewerApp />);
+    fireEvent.click(await runButton());
+    await settle();
+    openView("Graph");
+    await waitFor(() => expect(dismiss()).toBeInTheDocument());
+    await act(async () => late.resolve(amountMeta(3)));
+    await settle();
+    expect(dismiss()).toBeInTheDocument();
+    expect(screen.getAllByText(open.reason)).toHaveLength(1);
+    expect(JSON.parse((await screen.findByTestId("canvas-evidence")).textContent!)[fixture.output].value).toBeNull();
+  });
+
+  it("shows a file's refusal in the API's words, once, and leaves Run in place", async () => {
+    const message = "Output credit waits for the date of the notice.";
+    const requests = stubCalculate(() => Response.json({ error: "withheld_output", message }, { status: 422 }));
+    render(<GraphViewerApp />);
+    fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+    await press("Run scenario");
+    expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+    expect(requests).toHaveLength(1);
+    // No program stands behind a file: there is only Run.
+    expect(screen.queryByRole("button", { name: "Reload the program" })).not.toBeInTheDocument();
+    expect(await runButton()).toBeEnabled();
+  });
 });

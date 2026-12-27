@@ -114,16 +114,50 @@ describe("POST /api/axiom/runtime/run", () => {
     });
   });
 
-  it("drops section rules that need an input the sample leaves out, and fails when the sample itself does", async () => {
+  it("drops section rules that need an input the sample leaves out, and names it when the sample itself does", async () => {
     getRuntimePackageMock.mockResolvedValue({ sample_request: { program_id: "co-snap" }, default_outputs: [] });
     const request = () => post({ jurisdiction: "us-co", program_id: "co-snap", section_rules: ["us:statutes/7/2017/a#snap_allotment"] });
     runCalculateMock.mockResolvedValue({ missingInput: "household_size" });
-    expect((await POST(request())).status).toBe(502);
+    const refused = await POST(request());
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({ error: "missing_input", inputs: ["household_size"] });
 
     runCalculateMock
       .mockResolvedValueOnce({ missingInput: "household_size" })
       .mockResolvedValueOnce({ outputs: { snap_allotment: 298 } });
     expect((await (await POST(request())).json()).outputs).toEqual({ snap_allotment: 298 });
+  });
+
+  it("asks the API every time, so that a change of the program shows at once", async () => {
+    getRuntimePackageMock.mockResolvedValue({ status: "ready", sample_request: { program_id: "snap" } });
+    runCalculateMock.mockResolvedValue({ outputs: { benefit_amount: 413 } });
+    const run = async () => (await POST(post({ jurisdiction: "us-ny", program_id: "snap" }))).json();
+    expect((await run()).outputs).toEqual({ benefit_amount: 413 });
+    const withheld = [{ outputs: ["benefit_amount"], reason: "Waits for a table." }];
+    getRuntimePackageMock.mockResolvedValue({ status: "partial", withheld, sample_request: { program_id: "snap" } });
+    runCalculateMock.mockResolvedValue({ outputs: { gross_income: 900 } });
+    expect(await run()).toMatchObject({ outputs: { gross_income: 900 }, withheld });
+    expect(runCalculateMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks nothing more once the API refuses a result it doesn't answer for", async () => {
+    getRuntimePackageMock.mockResolvedValue({ sample_request: { program_id: "snap" }, default_outputs: [] });
+    runCalculateMock.mockResolvedValue({ withheldRefusal: true });
+    const response = await POST(post({
+      jurisdiction: "us-az", program_id: "snap",
+      section_rules: ["us:statutes/7/2017/a#snap_allotment", "us:regulation/7-cfr/273/10#snap_allotment"],
+    }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: "withheld_output" });
+    expect(runCalculateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no number of an answer that contradicts itself", async () => {
+    getRuntimePackageMock.mockResolvedValue({ status: "partial", sample_request: { program_id: "snap" } });
+    runCalculateMock.mockResolvedValue({ outputs: { benefit_amount: 413 } });
+    const response = await POST(post({ jurisdiction: "us-az", program_id: "snap" }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: "contradictory_answer" });
   });
 
   it("422s uncertified_program when even the bare sample is refused", async () => {
@@ -356,9 +390,9 @@ describe("POST /api/axiom/runtime/run", () => {
       ["a wider id lacks an input", [W, N], [MISSING], [[N, W], [N]], 200, [W]],
       ["a narrower id lacks one", [N], [MISSING], [[N], []], 200, [N]],
       ["a narrower id beside a wider one lacks one", [W, N], [MISSING, MISSING], [[N, W], [N], []], 200, [W, N]],
-      ["the sample lacks one, both kinds sent", [W, N], [MISSING, MISSING, MISSING], [[N, W], [N], []], 502, [W, N]],
-      ["the sample lacks one, wider only", [W], [MISSING, MISSING], [[W], []], 502, [W]],
-      ["the sample lacks one, no ids", [], [MISSING], [[]], 502, []],
+      ["the sample lacks one, both kinds sent", [W, N], [MISSING, MISSING, MISSING], [[N, W], [N], []], 422, [W, N]],
+      ["the sample lacks one, wider only", [W], [MISSING, MISSING], [[W], []], 422, [W]],
+      ["the sample lacks one, no ids", [], [MISSING], [[]], 422, []],
       ["refused, then an input is missing", [W, N], [null, MISSING], [[N, W], [N], []], 200, [W, N]],
       ["an input is missing, then refused", [W, N], [MISSING, null], [[N, W], [N]], 502, [W]],
       ["uncertified, then an input is missing", [W, N], [UNCERTIFIED, MISSING], [[N, W], [N], []], 200, [W, N]],
