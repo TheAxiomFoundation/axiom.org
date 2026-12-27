@@ -1016,8 +1016,10 @@ export const LIVE_DEMO = {
     "What's the maximum monthly TANF cash benefit in Utah this month for a single parent with two children and no income?",
 } as const;
 
+/** The chatbot in compare mode, without the talk's question: since December 27, 2026 it gives no
+ *  cash assistance amounts and says whom to ask. The question stays above as it was asked. */
 export function liveDemoUrl(): string {
-  return `${LIVE_DEMO.base}?compare=1&q=${encodeURIComponent(LIVE_DEMO.question)}`;
+  return `${LIVE_DEMO.base}?compare=1`;
 }
 
 /** The same rules for every system: what one shared set of rules gives each group. */

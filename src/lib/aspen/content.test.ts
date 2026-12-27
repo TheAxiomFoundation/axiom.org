@@ -278,12 +278,12 @@ describe('aspen content', () => {
     expect(share(187, 187)).toBe(100)
   })
 
-  it('opens the live demo in compare mode with its question intact', () => {
+  it('opens the live demo in compare mode without a question', () => {
     const url = new URL(liveDemoUrl())
     expect(url.origin + url.pathname).toBe(LIVE_DEMO.base)
     expect(url.searchParams.get('compare')).toBe('1')
-    // Round trip: the frame asks exactly the question the run-of-show scripts.
-    expect(url.searchParams.get('q')).toBe(LIVE_DEMO.question)
+    // The talk's question stays in LIVE_DEMO; the frame no longer fills it in.
+    expect(url.searchParams.has('q')).toBe(false)
     // The frame never sends on its own; the presenter presses Send.
     expect(url.searchParams.has('go')).toBe(false)
   })
