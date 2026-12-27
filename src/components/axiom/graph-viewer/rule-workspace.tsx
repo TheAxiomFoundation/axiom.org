@@ -100,7 +100,7 @@ function SourceReader({ rule, id, consumers }: { rule?: RuleNode; id: string; co
   </section>;
 }
 
-export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, knownErrors, runUnavailableReason = null, runUnavailableIssue = null, runError = null, programNote = null, graphNote = null }: {
+export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, resultCleared = false, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, knownErrors, runUnavailableReason = null, runUnavailableIssue = null, runError = null, programNote = null, graphNote = null }: {
   graph: ProgramGraph; rootTarget?: string; selectedId: string; onSelect: (id: string) => void;
   view: WorkspaceView; onViewChange: (view: WorkspaceView) => void;
   scopeLabel: string; truncated: boolean; runReady: boolean; scenario: ReactNode;
@@ -132,6 +132,8 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   graphNote?: string | null;
   onOverview?: () => void;
   valueOf: (id: string) => unknown; hasRun: boolean; showRunResult?: boolean; stale: boolean;
+  /** A run has cleared the last result and brought none. */
+  resultCleared?: boolean;
 }) {
   const [activeDependency, setActiveDependency] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -266,7 +268,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   };
   const results = [...entries.values()].filter((entry) => `${label(entry.legalId)} ${entry.legalId}`.toLowerCase().includes(query.toLowerCase()));
   const roots = [...new Set([...graph.terminalOutputs, ...graph.ownOutputs])].filter((id) => entries.has(id));
-  const canOpenRun = runReady || ((view === "run" || hasRun) && (runChecking || runCheckFailed));
+  const canOpenRun = runReady || ((view === "run" || hasRun || resultCleared) && (runChecking || runCheckFailed));
   const runCatalogStatus = runChecking
     ? <p className="workspace-run-checking" role="status"><LoaderCircle size={18} aria-hidden="true" />Checking whether this scope can run…</p>
     : runCheckFailed

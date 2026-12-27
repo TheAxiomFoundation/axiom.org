@@ -3154,6 +3154,7 @@ export function GraphViewerApp({
             graphControls={<div className="graph-controls-slot" ref={setGraphControlsSlot} />}
             valueOf={(id) => graph ? inputAwareEvidence(graph, runResult, id, runDefaults) : undefined}
             hasRun={Boolean(runResult)}
+            resultCleared={resultCleared}
             showRunResult={showRunResult}
             stale={resultsStale}
           />

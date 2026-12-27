@@ -3208,7 +3208,7 @@ describe("a program that gives no answer for some results", () => {
     await settle();
     expect(dismiss()).toBeInTheDocument();
     expect(screen.getAllByText(open.reason)).toHaveLength(1);
-    expect(await screen.findByTestId("canvas-evidence")).not.toHaveTextContent("credit");
+    expect(JSON.parse((await screen.findByTestId("canvas-evidence")).textContent!)[fixture.output].value).toBeNull();
   });
 
   it("shows a file's refusal in the API's words, once, and leaves Run in place", async () => {
