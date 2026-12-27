@@ -47,7 +47,13 @@ export interface KnownDifferences {
   program: string;
   period: string;
   checkedOn: string;
-  warning: { headline: string; reason: string; example: DifferenceExample };
+  warning: {
+    /** What the API's current program for this State gives, when that is not the listed program. */
+    served?: string;
+    headline: string;
+    reason: string;
+    example: DifferenceExample;
+  };
   useRule: { headline: string; body: string };
   howToRead: string[];
   fixSummary: string;
