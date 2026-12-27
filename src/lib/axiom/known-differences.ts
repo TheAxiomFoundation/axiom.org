@@ -47,7 +47,7 @@ export interface KnownDifferences {
   period: string;
   checkedOn: string;
   warning: {
-    /** What the API gives for this State now, when it does not answer from the listed program. */
+    /** What the API's current program for this State gives, when that is not the listed program. */
     served?: string;
     headline: string;
     reason: string;
