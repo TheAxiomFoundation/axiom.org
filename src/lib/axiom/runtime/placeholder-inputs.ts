@@ -1,10 +1,13 @@
+import { withheldBy, type WithheldOutputs } from "./withheld";
+
 /**
  * Inputs whose default in a runtime package is a placeholder, not a value
  * that holds for the visitor. Each starts blank in the Run form, and no run
  * of its program goes out without an answer.
  *
- * An entry holds while the package starts the input at any default. A package
- * that gives it none asks for the answer itself, where a result needs it.
+ * An entry holds while the package starts the input at any default and gives
+ * a result that rests on it. A package without a default asks for the answer
+ * itself, where a result needs it.
  * Delete the entry once a new version of the package has repaired the input:
  * placeholder-inputs.test.ts reads the live package and fails then.
  */
@@ -16,6 +19,9 @@ export interface PlaceholderInput {
   placeholder: number;
   /** What belongs there, for the visitor. */
   hint: string;
+  /** Every rule of the package that rests on it. While the package withholds
+   *  them all, nothing that a run shows comes from the placeholder. */
+  usedBy: readonly string[];
 }
 
 export const PLACEHOLDER_INPUTS: readonly PlaceholderInput[] = [
@@ -26,10 +32,15 @@ export const PLACEHOLDER_INPUTS: readonly PlaceholderInput[] = [
     name: "thrifty_food_plan_amount_for_budgetary_unit_size",
     placeholder: 292,
     hint: "The maximum monthly SNAP allotment for the household’s size",
+    usedBy: [
+      "eligible_benefit_amount_before_recoupment_or_proration",
+      "benefit_amount_after_allotment_test",
+      "na_regular_month_allotment",
+    ],
   },
 ];
 
-type PackageInputs = { entities?: Array<{ inputs?: Array<{ name: string; default?: unknown }> }> };
+type PackageInputs = { status?: string; withheld?: WithheldOutputs[]; entities?: Array<{ inputs?: Array<{ name: string; default?: unknown }> }> };
 
 type Inputs = Record<string, unknown> | null;
 type SampleRequest = { household?: { facts?: Inputs; entities?: Record<string, Record<string, Inputs> | null> } };
@@ -42,10 +53,12 @@ export function placeholderInputsOf(
   program: { jurisdiction: string; programId: string },
   pkg: PackageInputs | null | undefined,
 ): PlaceholderInput[] {
+  const withheld = new Set(withheldBy(pkg).flatMap(({ outputs }) => outputs));
   return PLACEHOLDER_INPUTS.filter((entry) =>
     entry.jurisdiction === program.jurisdiction &&
     entry.programId === program.programId &&
-    inputsNamed(pkg, entry.name).some((input) => input.default != null));
+    inputsNamed(pkg, entry.name).some((input) => input.default != null) &&
+    entry.usedBy.some((rule) => !withheld.has(rule)));
 }
 
 /** Whether a package's sample request answers for the input itself, among its

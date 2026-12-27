@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import {
   ApiRequestError,
   MIRROR_UNAVAILABLE_MESSAGE,
@@ -36,6 +37,17 @@ it.each([["us-az", { [foodPlan]: "The maximum monthly SNAP allotment for the hou
     expect(meta.placeholders).toEqual(placeholders);
     expect(meta.unconfirmed).toEqual(Object.fromEntries(Object.keys(placeholders).map((name) => [name, true])));
   });
+
+it("doesn't ask for the food plan amount while the package withholds every result that uses it", async () => {
+  const withheld = [{ outputs: [...PLACEHOLDER_INPUTS[0]!.usedBy], reason: "The benefit waits." }];
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: {
+    status: "partial", withheld, entities: [{ entity: "Household", inputs: [{ name: foodPlan, dtype: "decimal", default: 292 }] }],
+  } } })));
+  const meta = await fetchInputMeta({ jurisdiction: "us-az", programId: "snap" });
+  expect(meta.placeholders).toEqual({});
+  expect(meta.unconfirmed).toEqual({});
+  expect(meta.withheld).toEqual(withheld);
+});
 
 describe("the rule behind the final benefit", () => {
   const benefit = "us-az:policies/des/benefit#na_regular_month_allotment";

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/axiom/runtime/composition-readiness", () => ({ compositionScope: vi.fn() }));
 
 import { _resetRuntimeApiCache } from "@/lib/axiom/runtime/api";
+import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { _resetRunRouteState } from "../run/limiter";
 import { POST } from "./route";
 
@@ -198,6 +199,18 @@ describe("a program that gives no answer for some results", () => {
     }
     serve(detailOf(packages[0]!));
     expect(await (await run("us-co/co-snap", {})).json()).not.toHaveProperty("withheld");
+  });
+
+  it("runs Arizona without the food plan amount while the package withholds every result that uses it", async () => {
+    const { name, usedBy } = PLACEHOLDER_INPUTS[0]!;
+    const benefit = { outputs: [...usedBy], reason: "The benefit waits." };
+    const entities = [{ entity: "Household", inputs: [{ name, default: 292 }] }];
+    const sent = serve({ ...partial([benefit]), entities }, answered({ outputs: { gross_income: 900 } }));
+    const response = await run("us-az/snap", {});
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ outputs: { gross_income: 900 }, withheld: [benefit] });
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify(sent[0])).not.toContain(name);
   });
 
   it("asks nothing more once the API refuses a request for such a result", async () => {

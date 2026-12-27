@@ -18,6 +18,13 @@ describe("placeholderInputsOf", () => {
     expect(placeholderInputsOf(arizona, pkg())).toEqual([]);
     expect(placeholderInputsOf(arizona, null)).toEqual([]);
   });
+  it("doesn't hold while the package withholds every result that uses the input, and holds again with the first one it gives", () => {
+    const withholding = (outputs: readonly string[], status = "partial") => ({ ...has, status, withheld: [{ outputs: [...outputs, "net_income"], reason: "Waits." }] });
+    expect(placeholderInputsOf(arizona, withholding(arizona.usedBy))).toEqual([]);
+    for (const rule of arizona.usedBy) expect(placeholderInputsOf(arizona, withholding(arizona.usedBy.filter((name) => name !== rule)))).toEqual([arizona]);
+    // With another status the list counts for nothing.
+    expect(placeholderInputsOf(arizona, withholding(arizona.usedBy, "ready"))).toEqual([arizona]);
+  });
 });
 
 describe("sampleAnswers", () => {
