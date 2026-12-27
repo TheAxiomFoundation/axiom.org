@@ -2,7 +2,7 @@
   "id": "us-az/snap",
   "program": "Arizona SNAP",
   "period": "October 2025 to September 2026",
-  "checkedOn": "2026-12-23",
+  "checkedOn": "2026-12-27",
   "warning": {
     "served": "Since December 27, 2026, the API’s current Arizona program gives no SNAP eligibility or benefit amount, because it does not test whether a household is eligible. This list is about our newer Arizona program, which does test it. The amounts and entries below are for the newer program only.",
     "headline": "Do not use the program for October 2026 or later.",
@@ -26,21 +26,29 @@
     {
       "n": 1,
       "household": "A member also gets SNAP in another household",
-      "program": "Refuses the whole household",
+      "program": "Refuses the whole household. If two members also get SNAP elsewhere, and only one of them is a resident of a shelter for battered women and children who left the person who abused her: one yes to the shelter question lets both in",
       "law": [
         {
-          "text": "Only that member is refused. A resident of a shelter for battered women and children who left a household with the person who abused her can get SNAP in two households.",
+          "text": "Only that member is refused. A resident of a shelter for battered women and children who left a household with the person who abused her can get SNAP in two households. The exception is for each person.",
           "cite": "7 CFR 273.3(a)"
         }
       ],
-      "examples": [{ "household": "Three people, no income, one of them also gets SNAP elsewhere", "program": "$0", "correct": "$546" }],
+      "examples": [
+        { "household": "Three people, no income, one of them also gets SNAP elsewhere", "program": "$0", "correct": "$546" },
+        {
+          "household": "Two people, no income, both also get SNAP elsewhere, only one of them is a resident of a shelter for battered women and children",
+          "program": "$546",
+          "correct": "$298"
+        }
+      ],
       "hasEntry": true,
       "entry": [
         "Leave that member out and enter the size of the others, only if that member has no income, pays none of the household’s costs and gives no money to the others.",
         "In all other cases: no correct entry. Do not rely on the program’s result.",
-        "For the household of a resident of a shelter for battered women and children: keep the resident, answer the shelter question with yes, and enter only that household’s own income, resources and costs. Do not do this for the household that the resident left; there, leave out the people who moved to the shelter. 7 CFR 273.11(g)"
+        "For the household of a resident of a shelter for battered women and children: keep the resident, answer the shelter question with yes, and enter only that household’s own income, resources and costs. Do not do this for the household that the resident left; there, leave out the people who moved to the shelter. 7 CFR 273.11(g)",
+        "If two members also get SNAP elsewhere and only one of them is a resident of a shelter for battered women and children: keep the resident and answer the shelter question with yes. Leave the other member out, only if the conditions at the start of this entry are true for that member."
       ],
-      "fix": { "work": "Apply the rule to each person.", "date": "Late January 2027 at the earliest" }
+      "fix": { "work": "Apply the rule to each person, with one answer for each member.", "date": "Late January 2027 at the earliest" }
     },
     {
       "n": 2,
@@ -205,6 +213,91 @@
         "In all other cases: no correct entry. Do not rely on the program’s result."
       ],
       "fix": { "work": "Count only the eligible members.", "date": "No fix date yet" }
+    },
+    {
+      "n": 10,
+      "household": "A household where a member who is not elderly or disabled also has medical bills, and all bills are entered together",
+      "program": "Counts all bills, or none of them, because it asks only once if the bills belong to the elderly or disabled member",
+      "law": [
+        { "text": "Only the bills that belong to and are billed to the elderly or disabled member count.", "cite": "Arizona manual, “NA Medical Expenses and Deduction”, section “Policy”" }
+      ],
+      "examples": [
+        { "household": "Two people, one aged 70 with a proved bill of $50, the other aged 30 with a proved bill of $250, income $1,200, rent $300", "program": "$328", "correct": "$292" },
+        { "household": "The same household, with the answer “no” to the question on whose bills they are", "program": "$248", "correct": "$292" }
+      ],
+      "hasEntry": true,
+      "entry": ["Enter only the bills of the elderly or disabled member, as the cost and as the proved amount, and answer “yes”."],
+      "fix": { "work": "Correct the medical deduction, with rule 4.", "date": "No fix date yet" }
+    },
+    {
+      "n": 11,
+      "household": "A care bill that another person, a program or a vendor payment pays in part",
+      "program": "Refuses the whole bill",
+      "law": [
+        { "text": "Only the part that another pays does not count.", "cite": "Arizona manual, “Dependent Care Expense”; 7 CFR 273.9(d)(4)" }
+      ],
+      "examples": [
+        { "household": "Parent and child aged 10, earnings $1,500, rent $300, bill $500, another pays $200", "program": "$248", "correct": "$338" }
+      ],
+      "hasEntry": true,
+      "entry": ["Enter only the part that the household pays ($300 in the example), and answer the questions on other payers with no."],
+      "fix": { "work": "Ask for the amount that another pays.", "date": "No fix date yet" }
+    },
+    {
+      "n": 12,
+      "household": "A self-employed student who works 20 hours a week on average but earns less than 20 times the Federal minimum wage ($145 a week)",
+      "program": "Takes the average of hours as enough",
+      "law": [
+        { "text": "A self-employed student must also earn $145 a week.", "cite": "7 CFR 273.5(b)(5)" }
+      ],
+      "examples": [
+        { "household": "One person, 20 hours and $50 a week (earnings $215 a month)", "program": "$298", "correct": "$0" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the question on average hours with no, and enter the hours and the weekly earnings."],
+      "fix": { "work": "Add the earnings test to the average.", "date": "No fix date yet" }
+    },
+    {
+      "n": 13,
+      "household": "A member without a Social Security number whose papers are missing because of illness, no transport or a temporary absence",
+      "program": "Lets the member in when the question on missing papers is yes",
+      "law": [
+        { "text": "Good cause needs evidence of an application or of every effort to make one. These three reasons are not good cause.", "cite": "7 CFR 273.6(d)" }
+      ],
+      "examples": [
+        { "household": "One person, no income", "program": "$298", "correct": "$0" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the question on missing papers with no, unless there is such evidence."],
+      "fix": { "work": "Correct the good cause rule.", "date": "No fix date yet" }
+    },
+    {
+      "n": 14,
+      "household": "A person who met the work rule again after the time limit, then stopped work and used the three extra months",
+      "program": "Pays without an end",
+      "law": [
+        { "text": "After that, no SNAP unless the person meets the work rule or an exception. The three extra months are given once.", "cite": "7 CFR 273.24(d), (e)" }
+      ],
+      "examples": [
+        { "household": "One person, no income, no work", "program": "$298", "correct": "$0" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the question on regained eligibility with no from the first month after the three extra months."],
+      "fix": { "work": "Add the end.", "date": "No fix date yet" }
+    },
+    {
+      "n": 15,
+      "household": "A household that lives in Arizona and is on vacation in another part of Arizona",
+      "program": "Refuses the household",
+      "law": [
+        { "text": "The household lives in the State. It is only not a resident of the vacation area.", "cite": "7 CFR 273.3(a)" }
+      ],
+      "examples": [
+        { "household": "One person, no income", "program": "$0", "correct": "$298" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the vacation question with no."],
+      "fix": { "work": "Separate the two questions.", "date": "No fix date yet" }
     }
   ],
   "refusedMember": {
@@ -444,9 +537,57 @@
       "entry": [
         "Do not enter the heating bill, and enter the payment as income, only if the household pays no part of a heating or cooling bill."
       ]
+    },
+    {
+      "n": 16,
+      "household": "The State gave the person one of its own exemptions from the time limit",
+      "law": [
+        { "text": "The time limit does not apply in that month.", "cite": "7 CFR 273.24(g); 7 USC 2015(o)(6)" }
+      ],
+      "examples": [
+        { "household": "One person, no income, four months used", "program": "$0", "correct": "$298" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the question on an area waiver with yes, only for the months of the exemption."]
+    },
+    {
+      "n": 17,
+      "household": "A student is registered, and the first school term has not begun",
+      "law": [
+        { "text": "The person is a student from the first day of the term.", "cite": "7 CFR 273.5(c)" }
+      ],
+      "examples": [
+        { "household": "One person aged 20, no income", "program": "$0", "correct": "$298" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the question on half-time study with no until the first day of the term. Not in vacations between terms."]
+    },
+    {
+      "n": 18,
+      "household": "Cash aid is cut because a member did not do an action that the aid program requires, or because of fraud",
+      "law": [
+        { "text": "The cut must not raise SNAP.", "cite": "7 CFR 273.11(j); 7 USC 2017(d)" }
+      ],
+      "examples": [
+        { "household": "Three people, income $709 before the cut and $609 after it", "program": "$665", "correct": "$635" }
+      ],
+      "hasEntry": true,
+      "entry": ["Enter the cash aid as it was before the cut, for the months of the cut. The State can also take a penalty of up to 25% of SNAP; the program has no question for it."]
+    },
+    {
+      "n": 19,
+      "household": "A household under the resource limit gave away money or property to get SNAP",
+      "law": [
+        { "text": "It cannot get SNAP for 1 to 12 months, by the amount above the limit.", "cite": "7 CFR 273.8(h)" }
+      ],
+      "examples": [
+        { "household": "One person, no income, $2,000 left after a gift of $2,000", "program": "$298", "correct": "$0", "note": "for 6 months" }
+      ],
+      "hasEntry": true,
+      "entry": ["Add the amount that was given away to the resources, only for the months in the table of 7 CFR 273.8(h)(4)."]
     }
   ],
-  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 15 has a fix date yet.",
+  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 19 has a fix date yet.",
   "readings": [
     {
       "point": "Work time limit at age 65. The law says “over 65”; the USDA memo says 65 and older.",
