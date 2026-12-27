@@ -30,6 +30,7 @@ describe("KnownDifferencesPage", () => {
   it("puts the warning before the tables", () => {
     render(<KnownDifferencesPage list={list} />);
     const warning = screen.getByRole("region", { name: "Before you use the program" });
+    expect(warning).toHaveTextContent(/^Since December 27, 2026, the API’s current Arizona program gives no SNAP eligibility or benefit amount,/);
     expect(warning).toHaveTextContent("Do not use the program for October 2026 or later.");
     expect(warning).toHaveTextContent("Program $298");
     expect(warning).toHaveTextContent("Correct $306");
