@@ -66,7 +66,9 @@ export function useRunProgram() {
           }),
         });
         if (response.status === 422) {
-          setError("uncertified");
+          // Other refusals, such as a missing fact, say nothing about that.
+          const refusal = (await response.json().catch(() => null)) as { error?: string } | null;
+          setError(refusal?.error === "uncertified_program" ? "uncertified" : "generic");
           track("refused");
           return;
         }

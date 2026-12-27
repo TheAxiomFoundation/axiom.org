@@ -76,6 +76,7 @@ async function handleGet(request: Request) {
     data: {
       ...(envelope.data ?? {}),
       relations: scope.relations,
+      known_errors: scope.knownErrors,
       relation_membership: explicit ? "explicit" : "convention",
     },
   }, {

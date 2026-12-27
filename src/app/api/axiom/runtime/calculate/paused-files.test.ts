@@ -59,6 +59,17 @@ it.each(PAUSED_FILES)("refuses a file that takes in $root", async ({ root, reaso
   expect(calculate).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["a cash assistance table that isn't listed", "us-md:policies/dhs/fia/im-26-13/2026-tca-tdap-benefit-increase/allowable-tca-monthly-payment"],
+  ["a food stamp file", "us:policies/usda/snap/fy-2026-cola/maximum-allotments"],
+  ["the food stamp page of the manual that holds a listed page", "us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-8"],
+])("still runs %s: %s", async (_what, root) => {
+  expect(modules.filter(({ target }) => target === root)).toHaveLength(1);
+  const response = await run(root);
+  expect(response.status).toBe(200);
+  expect(calculate).toHaveBeenCalledTimes(1);
+});
+
 it("runs every other Belgian file of the saved catalog, except one that takes a listed file in", async () => {
   const others = belgian.filter((target) => !isListed(target));
   const refused: string[] = [];

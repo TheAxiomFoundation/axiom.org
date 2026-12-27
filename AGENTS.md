@@ -227,12 +227,13 @@ AXIOM_RUNTIME_SOURCE=compiled \
 
 - `bun run dev` — dev server (localhost:3000)
 - `bun run test` — vitest (builds packages/ui first)
-- `bun run build` — production build + typecheck. `next build` drops type
-  errors in files named `*.test.*`, `*.spec.*`, `test.*` or `spec.*` and under
-  `__tests__` or `__mocks__`, so keep fixtures in those files in sync with
-  types by hand. A fixture or helper under another name, such as
-  `src/test/setup.ts`, can still fail it when it is in Next's TypeScript
-  program. The packages/ui check runs first, on its own `tsconfig.json`.
+- `bun run build` — production build + typecheck. The typecheck reads
+  `tsconfig.build.json`, which leaves out files named `*.test.*`, `*.spec.*`,
+  `test.*` or `spec.*` and those under `__tests__` or `__mocks__`, so keep
+  fixtures in those files in sync with types by hand. A fixture or helper
+  under another name, such as `src/test/setup.ts`, can still fail it. A path
+  added to `exclude` in `tsconfig.json` goes in `tsconfig.build.json` too.
+  The packages/ui check runs first, on its own `tsconfig.json`.
 
 ## After pushing changes
 

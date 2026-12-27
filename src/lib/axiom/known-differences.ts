@@ -75,11 +75,9 @@ export interface OtherDifference {
   fix: { work: string; date: string };
 }
 
-/** One landed rule with a likely wrong result in the case of its example. */
+/** One landed rule with a likely wrong result in the case of its example, which changes a program's result. */
 export interface WrongLandedRule {
   n: number;
-  /** Whether the error changes a program's result. */
-  read: boolean;
   /** Whether the rule's result comes from a run; if not, from reading the rule. */
   run: boolean;
   bundles: string[];

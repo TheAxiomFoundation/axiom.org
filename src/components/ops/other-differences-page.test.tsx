@@ -26,17 +26,13 @@ describe("differences of programs without a list of their own", () => {
     expect(knownDifferencesHref("us-tx/snap")).toBeNull();
   });
 
-  it("splits the rules by effect on a program's result, and counts the runs", () => {
+  it("shows each rule once and counts the runs", () => {
     const { container } = render(<OpsOtherDifferencesPage />);
     const rows = (id: string) => container.querySelectorAll(`section[aria-labelledby="${id}"] tbody tr`).length;
-    const read = otherDifferences.rules.filter((rule) => rule.read);
-    expect(rows("rules-read")).toBe(read.length);
-    expect(rows("rules-unread")).toBe(otherDifferences.rules.length - read.length);
+    expect(rows("rules-read")).toBe(otherDifferences.rules.length);
     const runs = otherDifferences.rules.filter((rule) => rule.run).length;
     expect(container).toHaveTextContent(`${runs} of the ${otherDifferences.rules.length} rule results come from a run`);
     expect(screen.getAllByText("Result from a run")).toHaveLength(runs);
-    // Only a rule whose error changes a program's result sends a program page here.
-    for (const rule of otherDifferences.rules) if (!rule.read) expect(rule.bundles).toEqual([]);
     expect(knownDifferencesHref("us-ks/tanf")).toMatch(/other-programs#row-\d+$/);
   });
 
@@ -48,9 +44,9 @@ describe("differences of programs without a list of their own", () => {
     for (const id of [...otherDifferences.rows, ...otherDifferences.rules].flatMap((other) => other.bundles))
       expect(container.querySelector(`#${knownDifferencesHref(id)!.split("#")[1]}`)).not.toBeNull();
     expect(container).toHaveTextContent("This list is not complete");
-    expect(row).toHaveTextContent("Program $298");
-    expect(row).toHaveTextContent("Correct $306");
-    expect(row).toHaveTextContent("Do not use these programs for October 2026 or later.");
+    expect(row).toHaveTextContent("Program $3,576");
+    expect(row).toHaveTextContent("Correct $3,600");
+    expect(row).toHaveTextContent("Ask for each month in a request of its own");
     expect(row).toHaveTextContent("No fix date yet");
     expect(metadata.robots).toEqual({ index: false, follow: false });
   });

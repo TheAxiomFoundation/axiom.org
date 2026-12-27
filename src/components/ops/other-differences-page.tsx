@@ -123,13 +123,7 @@ export function OtherDifferencesPage({ rows, rules, rulesCheckedOn }: typeof oth
           id="rules-read"
           title="Rules with a likely wrong result in one case, used by a program"
           note={`Checked ${day(rulesCheckedOn)}. In the case of an example, do not rely on the program’s result. Each rule needs a new encoding. No fix date yet.`}
-          rules={rules.filter((rule) => rule.read)}
-        />
-        <RulesTable
-          id="rules-unread"
-          title="Rules with a likely wrong result in one case, which changes no program’s result"
-          note={`Checked ${day(rulesCheckedOn)}. In the case of an example, do not rely on the rule’s result. Each rule needs a new encoding. No fix date yet.`}
-          rules={rules.filter((rule) => !rule.read)}
+          rules={rules}
         />
       </div>
     </div>
