@@ -7,7 +7,7 @@ import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
 import { GraphViewerApp } from "./viewer-app";
 import { fetchAllPrograms, fetchInputMeta, fetchProgramGraph, fetchRootCatalog, fetchRootInputs, type RootCatalog, type RootInputSlot } from "./api";
-import { ANSWER_CONTRADICTS, PROGRAM_CHANGED } from "./run-request";
+import { ANSWER_CONTRADICTS, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE } from "./run-request";
 import { DISPUTE_CEASE_INPUTS, regF1006_26, regF1006_38 } from "@/test/reg-f-graph";
 import { humanizeRuleName } from "./citations";
 import { readRecentRules, type RecentRule } from "./library-state";
@@ -3158,6 +3158,23 @@ describe("a program that gives no answer for some results", () => {
     expect(requests).toHaveLength(3);
     expect(requests[2]).toMatchObject({ values: { payment_amount: 1000 }, fresh: true });
     expect(screen.getByText(waits.reason)).toBeInTheDocument();
+  });
+
+  it("offers the reload when the program needs an answer that the form has no field for, and asks for it then", async () => {
+    const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
+    const requests = await runPackage(() => missingInput(name));
+    expect(requests).toHaveLength(1);
+    expect((await screen.findAllByText(PROGRAM_NEEDS_MORE)).length).toBeGreaterThan(0);
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce({
+      ...amountMeta(3),
+      dtypes: { ...amountMeta(3).dtypes, [name]: "integer" }, defaults: { payment_amount: 3, [name]: 292 }, defaultEntities: new Map([["payment_amount", "TaxUnit"], [name, "Household"]]),
+      unconfirmed: { [name]: true }, placeholders: { [name]: "The maximum monthly SNAP allotment for the household’s size" },
+    });
+    await press("Reload the program");
+    expect(reads()).toEqual([{ fresh: true }, { fresh: true }]);
+    expect(screen.queryByText(PROGRAM_NEEDS_MORE)).not.toBeInTheDocument();
+    expect(await screen.findByRole("spinbutton", { name: /^Thrifty Food Plan Amount For Budgetary Unit Size/ })).toHaveValue(null);
+    expect(requests).toHaveLength(1);
   });
 
   it("keeps the household when the program couldn't be read again", async () => {

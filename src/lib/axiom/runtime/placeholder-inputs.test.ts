@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { outdatedReason, PLACEHOLDER_INPUTS, placeholderInputsOf, sampleAnswers } from "./placeholder-inputs";
 
 const arizona = PLACEHOLDER_INPUTS[0]!;
+/** Written out here too, so that a name taken from the entry fails a test. */
+const rules = ["eligible_benefit_amount_before_recoupment_or_proration", "benefit_amount_after_allotment_test", "na_regular_month_allotment"];
 const pkg = (...inputs: Array<{ name: string; default?: unknown }>) => ({ entities: [{ inputs: [{ name: "rent", default: 0 }] }, { inputs }] });
 
 describe("placeholderInputsOf", () => {
@@ -20,10 +22,27 @@ describe("placeholderInputsOf", () => {
   });
   it("doesn't hold while the package withholds every result that uses the input, and holds again with the first one it gives", () => {
     const withholding = (outputs: readonly string[], status = "partial") => ({ ...has, status, withheld: [{ outputs: [...outputs, "net_income"], reason: "Waits." }] });
-    expect(placeholderInputsOf(arizona, withholding(arizona.usedBy))).toEqual([]);
-    for (const rule of arizona.usedBy) expect(placeholderInputsOf(arizona, withholding(arizona.usedBy.filter((name) => name !== rule)))).toEqual([arizona]);
+    expect(placeholderInputsOf(arizona, withholding(rules))).toEqual([]);
+    for (const rule of rules) expect(placeholderInputsOf(arizona, withholding(rules.filter((name) => name !== rule)))).toEqual([arizona]);
     // With another status the list counts for nothing.
-    expect(placeholderInputsOf(arizona, withholding(arizona.usedBy, "ready"))).toEqual([arizona]);
+    expect(placeholderInputsOf(arizona, withholding(rules, "ready"))).toEqual([arizona]);
+  });
+});
+
+describe("placeholderInputsOf with an answer", () => {
+  const has = { ...pkg({ name: arizona.name, default: 292 }), status: "partial", withheld: [{ outputs: [...rules], reason: "Waits." }] };
+  it.each(rules)("holds once the answer has %s, by its name or an address that ends in it, as a result or in the trace", (rule) => {
+    for (const name of [rule, `us-az:made/up#${rule}`]) {
+      for (const answer of [{ outputs: { [name]: 292 } }, { outputs: {}, trace: [{ variable: name, value: 292 }] }, { outputs: {}, trace: [{ variable: name, instances: [{ value: null }, { value: 292 }] }] }]) {
+        expect(placeholderInputsOf(arizona, has, answer)).toEqual([arizona]);
+        expect(placeholderInputsOf({ jurisdiction: "us-ny", programId: "snap" }, has, answer)).toEqual([]);
+        expect(placeholderInputsOf(arizona, { ...has, entities: [] }, answer)).toEqual([]);
+      }
+      expect(placeholderInputsOf(arizona, has, { outputs: { [name]: null }, trace: [{ variable: name, value: null }] })).toEqual([]);
+    }
+  });
+  it("doesn't hold for another result", () => {
+    expect(placeholderInputsOf(arizona, has, { outputs: { gross_income: 900, [`${rules[0]}_note`]: 1 }, trace: [{ variable: "us-az:made/up#gross_income", value: 900 }] })).toEqual([]);
   });
 });
 

@@ -196,6 +196,28 @@ describe("POST /api/axiom/runtime/run", () => {
     expect((await run("us-az")).status).toBe(200);
   });
 
+  it("refuses Arizona's sample when a withheld benefit comes back that rests on the placeholder", async () => {
+    const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
+    const serve = (facts: Record<string, number>) =>
+      getRuntimePackageMock.mockResolvedValue({
+        status: "partial",
+        withheld: [{ outputs: ["eligible_benefit_amount_before_recoupment_or_proration", "benefit_amount_after_allotment_test", "na_regular_month_allotment"], reason: "The benefit waits." }],
+        sample_request: { program_id: "snap", household: { facts } },
+        default_outputs: [],
+        entities: [{ entity: "Household", inputs: [{ name, default: 292 }] }],
+      });
+    const run = () => POST(post({ jurisdiction: "us-az", program_id: "snap" }));
+    serve({ household_size: 3 });
+    runCalculateMock.mockResolvedValue({ outputs: { gross_income: 900 } });
+    expect((await run()).status).toBe(200);
+    runCalculateMock.mockResolvedValue({ outputs: { "us-az:made/up#na_regular_month_allotment": 292 } });
+    const refused = await run();
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({ error: "missing_input", inputs: [name] });
+    serve({ household_size: 3, [name]: 768 });
+    expect((await run()).status).toBe(200);
+  });
+
   it("passes provenance through when the engine reports it", async () => {
     getRuntimePackageMock.mockResolvedValue({
       sample_request: { program_id: "co-snap" },
