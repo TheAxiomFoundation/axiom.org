@@ -13,13 +13,15 @@
  * pages) counts its failures and cancellations with two filtered reads
  * instead, and one whose window holds no finished run reads its newest
  * finished runs once more.
+ *
+ * This module has no Next import: the snapshot collector
+ * (scripts/collect-ops-github.mjs) reads the workflows with readWorkflow and
+ * its own GitHub reader. The cached loader is workflow-health-data.ts.
  */
 
-import { unstable_cache } from "next/cache";
 import { githubJson } from "@/lib/github/client";
 
 const ORG = "TheAxiomFoundation";
-const REVALIDATE_SECONDS = 300;
 const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /** The most runs one read returns. */
 const PAGE = 100;
@@ -102,6 +104,23 @@ export const WORKFLOWS: WorkflowSpec[] = [
   },
 ];
 
+/** The workflows /ops watches, and the axiom-api ones the flow depends on. */
+export const FLOW_WORKFLOWS: WorkflowSpec[] = [
+  ...WORKFLOWS,
+  {
+    repo: "axiom-api",
+    file: "bump-artifact-pins.yml",
+    label: "axiom-api pin bump",
+    does: "Moves axiom-api onto the newest corpus and RuleSpec artifacts",
+  },
+  {
+    repo: "axiom-api",
+    file: "compile-sweep.yml",
+    label: "Compile sweep",
+    does: "Compiles every indexed module nightly (the Compile station)",
+  },
+];
+
 export interface WorkflowRunRef {
   /** success, failure, cancelled, timed_out, ... (for a run in progress: its status). */
   conclusion: string;
@@ -128,6 +147,8 @@ export interface WorkflowHealth extends WorkflowSpec {
   url: string;
   /** Null when GitHub could not be read. */
   read: WorkflowRead | null;
+  /** Read from an old or missing snapshot: its "as of" stamp, or why there is none. */
+  snapshotNote?: string | null;
 }
 
 /** Conclusions that mean the run failed. */
@@ -205,9 +226,32 @@ interface ApiRuns {
   workflow_runs: ApiRun[];
 }
 
+/** A GET of a GitHub REST URL that returns its parsed JSON. */
+export type WorkflowFetch = <T>(url: string) => Promise<T>;
+
 /** Through the shared GitHub client: ETag revalidation, concurrency limit, 403/429 backoff. */
-function fetchJson<T>(url: string): Promise<T> {
+function siteFetch<T>(url: string): Promise<T> {
   return githubJson<T>(url, { timeoutMs: TIMEOUT_MS });
+}
+
+/**
+ * The fields readWorkflow reads from a workflow or runs answer: what the
+ * snapshot collector keeps beside an ETag, so a 304 can stand for the answer.
+ */
+export function projectWorkflowApi(body: unknown): unknown {
+  const value = (body ?? {}) as Partial<ApiRuns> & { state?: string };
+  if (!Array.isArray(value.workflow_runs)) return { state: value.state };
+  return {
+    total_count: value.total_count,
+    workflow_runs: value.workflow_runs.map((r) => ({
+      status: r.status,
+      conclusion: r.conclusion,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+      run_started_at: r.run_started_at ?? null,
+      html_url: r.html_url,
+    })),
+  };
 }
 
 /** The newest finished run that counts, from runs newest first. */
@@ -240,7 +284,7 @@ function runningRun(runs: ApiRun[]): WorkflowRead["running"] {
  * getWorkflowHealth. Throws when GitHub cannot be read, so a failure is
  * never cached.
  */
-export async function readWorkflow(spec: WorkflowSpec, nowMs = Date.now()): Promise<WorkflowRead> {
+export async function readWorkflow(spec: WorkflowSpec, nowMs = Date.now(), fetchJson: WorkflowFetch = siteFetch): Promise<WorkflowRead> {
   const api = `https://api.github.com/repos/${ORG}/${spec.repo}/actions/workflows/${spec.file}`;
   // Rounded down to the hour, so the runs URL stays the same for an hour:
   // the GitHub client can revalidate it (a 304 is free) instead of storing
@@ -301,25 +345,4 @@ function tally(runs: ApiRun[]): NonNullable<WorkflowRead["week"]> {
     failed: runs.filter((r) => r.status === "completed" && FAILED.has(r.conclusion ?? "")).length,
     cancelled: runs.filter((r) => r.status === "completed" && r.conclusion === "cancelled").length,
   };
-}
-
-const cachedWorkflow = unstable_cache((spec: WorkflowSpec) => readWorkflow(spec), ["ops-workflow-health-v1"], {
-  revalidate: REVALIDATE_SECONDS,
-});
-
-/**
- * Every workflow in WORKFLOWS, in order, each read at most every
- * REVALIDATE_SECONDS; a workflow that cannot be read has a null read.
- */
-export async function getWorkflowHealth(
-  specs: WorkflowSpec[] = WORKFLOWS,
-  read: (spec: WorkflowSpec) => Promise<WorkflowRead> = cachedWorkflow
-): Promise<WorkflowHealth[]> {
-  return Promise.all(
-    specs.map(async (spec) => ({
-      ...spec,
-      url: runsPageUrl(spec),
-      read: await read(spec).catch(() => null),
-    }))
-  );
 }

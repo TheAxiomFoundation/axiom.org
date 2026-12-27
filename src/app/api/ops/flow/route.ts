@@ -9,6 +9,11 @@ import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 export const dynamic = "force-dynamic";
 
+/** Cache-Control of the full flow answer (no `citation`, no `accepted`). */
+const FULL_ANSWER_CACHE = "public, s-maxage=300, stale-while-revalidate=600";
+/** A degraded answer (a source not read) is kept only briefly: the next minute tries again. */
+const DEGRADED_ANSWER_CACHE = "public, s-maxage=60";
+
 /**
  * The encoding pipeline, mined from its event log, for agents and scripts.
  *
@@ -40,20 +45,26 @@ async function handleGet(request: NextRequest) {
     return NextResponse.json({ accepted: await loadAccepted(events), origin }, { headers });
   }
 
+  // The full answer (JSON or brief) is the costly one: the CDN keeps it five
+  // minutes, as long as its GitHub parts are cached, and serves the old copy
+  // while it fetches a new one.
   const days = parseWindow(params.get("window") ?? undefined);
   const jurisdiction = params.get("j") || null;
-  const [{ model, origin, error }, accepted] = await Promise.all([
+  const [{ model, origin, error, snapshotNote }, accepted] = await Promise.all([
     loadFlow({ days, jurisdiction, only: params.get("only") === "1", population: parsePopulation(params.get("pop")) }),
     // The cached headline: totals and weeks, without the program lookup
     // (?accepted has the programs).
     getAcceptedHeadline(),
   ]);
+  const degraded = !!error || model.trust.source_errors.length > 0;
+  const shared = { "Cache-Control": degraded ? DEGRADED_ANSWER_CACHE : FULL_ANSWER_CACHE };
   if (params.get("format") === "md") {
-    return new NextResponse(`${agentBrief(model, SITE_URL)}\n${acceptedBrief(accepted, { programs: false })}`, {
-      headers: { ...headers, "Content-Type": "text/markdown; charset=utf-8" },
+    const stamp = snapshotNote ? `Workflows: ${snapshotNote}.\n` : "";
+    return new NextResponse(`${agentBrief(model, SITE_URL)}\n${stamp}${acceptedBrief(accepted, { programs: false })}`, {
+      headers: { ...shared, "Content-Type": "text/markdown; charset=utf-8" },
     });
   }
-  return NextResponse.json({ ...model, accepted, origin, error }, { headers });
+  return NextResponse.json({ ...model, accepted, origin, error, github_snapshot_note: snapshotNote }, { headers: shared });
 }
 /* v8 ignore stop */
 

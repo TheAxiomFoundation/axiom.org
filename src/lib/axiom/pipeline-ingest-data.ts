@@ -9,14 +9,32 @@
  * from GitHub's GraphQL API, which needs a credential (the site's GitHub App,
  * or AXIOM_GITHUB_TOKEN when no App is configured; see src/lib/github); without
  * one, Corpus ingest has no times and Release pin is not measured.
+ *
+ * With AXIOM_OPS_GITHUB_SNAPSHOT=1 the GitHub inputs come from the
+ * collector's snapshot row (ops-github-snapshot.ts) instead: the ingest
+ * events then cost no GitHub call.
  */
 
 import { unstable_cache } from "next/cache";
 import { githubGraphql, githubJson, hasGitHubCredential } from "@/lib/github/client";
 import { getSupabaseRestConfig, readSupabaseRows, type SupabaseRestConfig } from "@/lib/corpus-status";
-import { getCorpusView, parsePin, readRulespecRepos } from "./corpus-releases";
+import { getCorpusView, readRulespecRepos } from "./corpus-releases";
+import { opsGithubSnapshotOn, readOpsGithubSnapshot, type SnapshotReader } from "./ops-github-snapshot-data";
 import type { PipelineEvent } from "./pipeline-events";
-import { commitPrNumber, ingestEvents, ORG_URL, type CorpusPr, type IngestInputs, type PinRecord, type PublishRun } from "./pipeline-ingest";
+import {
+  commitPrNumber,
+  firstPinCommits,
+  ingestEvents,
+  pinRecord,
+  publishRunFromApi,
+  type CommitPr,
+  type CorpusPr,
+  type IngestInputs,
+  type PinHistoryNode,
+  type PinRecord,
+  type PublishRun,
+  type PublishRunApi,
+} from "./pipeline-ingest";
 
 const ORG = "TheAxiomFoundation";
 const INGEST_REVALIDATE_SECONDS = 900;
@@ -32,6 +50,8 @@ const LOOKUP_BATCH = 60;
 const REQUEST_TIMEOUT_MS = 15_000;
 /** The page waits this long for a cold read, then shows the ingest stations as not measured. */
 const READ_BUDGET_MS = 25_000;
+/** After a failed read, the ingest stations show as not measured this long without reading again. */
+export const INGEST_FAILURE_HOLD_MS = 5 * 60 * 1000;
 const TOOLCHAIN = ".axiom/toolchain.toml";
 
 export interface IngestResult {
@@ -59,38 +79,16 @@ async function readAll<T>(config: SupabaseRestConfig, table: string, query: Reco
   throw new Error(`corpus.${table} has more than ${MAX_ROW_PAGES * ROW_PAGE} rows`);
 }
 
-interface RunRow {
-  id: number;
-  html_url: string;
-  head_sha: string;
-  created_at: string;
-  updated_at: string;
-  conclusion: string | null;
-  status: string;
-  head_commit?: { timestamp?: string; message?: string } | null;
-}
-
 /** axiom-corpus's finished publish runs since `since` (YYYY-MM-DD): the first page, then the rest at once. */
 export async function readPublishRuns(since: string): Promise<PublishRun[]> {
   const page = (n: number) =>
-    githubJsonRead<{ total_count: number; workflow_runs: RunRow[] }>(
+    githubJsonRead<{ total_count: number; workflow_runs: PublishRunApi[] }>(
       `https://api.github.com/repos/${ORG}/axiom-corpus/actions/workflows/publish.yml/runs?status=completed&exclude_pull_requests=true&per_page=100&page=${n}&created=${encodeURIComponent(`>=${since}`)}`
     );
   const first = await page(1);
   const pages = Math.min(MAX_RUN_PAGES, Math.ceil(first.total_count / 100));
   const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => page(i + 2)));
-  return [first, ...rest].flatMap((body) =>
-    body.workflow_runs.map((r) => ({
-      id: r.id,
-      url: r.html_url,
-      headSha: r.head_sha,
-      commitAt: r.head_commit?.timestamp ?? null,
-      commitMessage: r.head_commit?.message?.split("\n")[0] ?? null,
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
-      conclusion: r.conclusion,
-    }))
-  );
+  return [first, ...rest].flatMap((body) => body.workflow_runs.map(publishRunFromApi));
 }
 
 /** axiom-corpus PRs by number. */
@@ -107,19 +105,6 @@ export async function readCorpusPrs(numbers: number[]): Promise<Record<number, C
     for (const pr of Object.values(data.repository)) if (pr) out[pr.number] = pr;
   }
   return out;
-}
-
-interface HistoryNode {
-  oid: string;
-  committedDate: string;
-  file: { object: { text?: string | null } | null } | null;
-}
-
-interface PrNode {
-  number: number;
-  url: string;
-  mergedAt: string | null;
-  baseRefName: string;
 }
 
 const HISTORY_QUERY = `query($name: String!, $after: String) {
@@ -139,13 +124,13 @@ const HISTORY_QUERY = `query($name: String!, $after: String) {
  * pushed directly, at its own time).
  */
 export async function readRepoPins(repo: string): Promise<PinRecord[]> {
-  const nodes: HistoryNode[] = [];
+  const nodes: PinHistoryNode[] = [];
   let branch = "main";
   let after: string | null = null;
   for (let page = 0; page < MAX_PIN_PAGES; page++) {
     const data: {
       repository: {
-        defaultBranchRef: { name: string; target: { history?: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: HistoryNode[] } } } | null;
+        defaultBranchRef: { name: string; target: { history?: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: PinHistoryNode[] } } } | null;
       } | null;
     } = await graphql(HISTORY_QUERY, { name: repo, after });
     const ref = data.repository?.defaultBranchRef;
@@ -156,38 +141,22 @@ export async function readRepoPins(repo: string): Promise<PinRecord[]> {
     if (!history.pageInfo.hasNextPage) break;
     after = history.pageInfo.endCursor;
   }
-  const first = new Map<string, HistoryNode>();
-  for (const node of nodes) {
-    const release = parsePin(node.file?.object?.text ?? "");
-    if (!release) continue;
-    const seen = first.get(release);
-    if (!seen || Date.parse(node.committedDate) < Date.parse(seen.committedDate)) first.set(release, node);
-  }
+  const first = firstPinCommits(nodes);
   if (!first.size) return [];
   const entries = [...first.entries()];
-  const prs = new Map<string, PrNode[]>();
+  const prs = new Map<string, CommitPr[]>();
   for (let i = 0; i < entries.length; i += LOOKUP_BATCH) {
     const batch = entries.slice(i, i + LOOKUP_BATCH);
     const fields = batch
       .map(([, node], j) => `c${i + j}: object(oid: "${node.oid}") { ... on Commit { oid associatedPullRequests(first: 3) { nodes { number url mergedAt baseRefName } } } }`)
       .join("\n");
-    const data = await graphql<{ repository: Record<string, { oid: string; associatedPullRequests: { nodes: PrNode[] } } | null> }>(
+    const data = await graphql<{ repository: Record<string, { oid: string; associatedPullRequests: { nodes: CommitPr[] } } | null> }>(
       `query { repository(owner: "${ORG}", name: "${repo}") { ${fields} } }`,
       {}
     );
     for (const commit of Object.values(data.repository)) if (commit) prs.set(commit.oid, commit.associatedPullRequests.nodes);
   }
-  return entries.map(([release, node]) => {
-    const merged = (prs.get(node.oid) ?? [])
-      .filter((pr) => pr.baseRefName === branch && pr.mergedAt)
-      .sort((a, b) => Date.parse(a.mergedAt!) - Date.parse(b.mergedAt!))[0];
-    return {
-      repo,
-      release,
-      at: merged?.mergedAt ?? node.committedDate,
-      ref_url: merged?.url ?? `${ORG_URL}/${repo}/commit/${node.oid}`,
-    };
-  });
+  return entries.map(([release, node]) => pinRecord(repo, branch, release, node, prs.get(node.oid) ?? []));
 }
 
 /** Runs `fn` over `items`, `limit` at a time. */
@@ -220,9 +189,8 @@ export async function readIngest(now = Date.now()): Promise<IngestResult> {
   const unmeasured: Record<string, string> = {};
   const errors: string[] = [];
 
-  const [releases, activations, runs, view, repos] = await Promise.all([
-    readAll<{ release_name: string; created_at: string }>(config, "release_objects", { select: "release_name,created_at", order: "created_at.asc" }),
-    readAll<{ release_name: string; activated_at: string }>(config, "scope_activation_history", { select: "release_name,activated_at", order: "id.asc" }),
+  const [{ releases, activations }, runs, view, repos] = await Promise.all([
+    readIngestTables(config),
     readPublishRuns(since).catch((error) => {
       errors.push(`publish runs: ${message(error)}`);
       return [] as PublishRun[];
@@ -254,25 +222,92 @@ export async function readIngest(now = Date.now()): Promise<IngestResult> {
     unmeasured.release_pin = "needs a GitHub token to read the pin history";
   }
 
+  const inputs: IngestInputs = { releases, runs, prs, activations, pins, toActivate: toActivate(view) };
+  return { events: ingestEvents(inputs), unmeasured, error: errors.length ? errors.join("; ") : null };
+}
+
+/** The release tables the ingest stations read; throws when they cannot be read. */
+async function readIngestTables(config: SupabaseRestConfig): Promise<Pick<IngestInputs, "releases" | "activations">> {
+  const [releases, activations] = await Promise.all([
+    readAll<{ release_name: string; created_at: string }>(config, "release_objects", { select: "release_name,created_at", order: "created_at.asc" }),
+    readAll<{ release_name: string; activated_at: string }>(config, "scope_activation_history", { select: "release_name,activated_at", order: "id.asc" }),
+  ]);
+  return { releases: releases.map((r) => ({ name: r.release_name, signedAt: r.created_at })), activations };
+}
+
+const toActivate = (view: Awaited<ReturnType<typeof getCorpusView>>): IngestInputs["toActivate"] =>
+  (view?.jurisdictions ?? []).flatMap((j) => (j.next ? [{ jurisdiction: j.jurisdiction, release: j.next.release }] : []));
+
+/**
+ * The ingest events with their GitHub inputs from the collector's snapshot:
+ * no GitHub call. Throws when the release tables cannot be read. An old or
+ * missing snapshot says so in `error`.
+ */
+export async function readIngestFromSnapshot(snapshot: SnapshotReader = readOpsGithubSnapshot): Promise<IngestResult> {
+  const config = getSupabaseRestConfig();
+  if (!config) throw new Error("Supabase is not configured");
+  const [{ releases, activations }, view, read] = await Promise.all([readIngestTables(config), getCorpusView(), snapshot("ingest_events")]);
+  const github = read.payload;
+  const unmeasured: Record<string, string> = {};
+  if (!github) unmeasured.release_pin = "no GitHub snapshot to read";
+  else if (!github.pins?.length) unmeasured.release_pin = "pin history not readable";
+  const errors = [...(read.note ? [read.note] : []), ...(github?.errors ?? [])];
   const inputs: IngestInputs = {
-    releases: releases.map((r) => ({ name: r.release_name, signedAt: r.created_at })),
-    runs,
-    prs,
+    releases,
+    runs: github?.runs ?? [],
+    prs: github?.prs ?? {},
     activations,
-    pins,
-    toActivate: (view?.jurisdictions ?? []).flatMap((j) => (j.next ? [{ jurisdiction: j.jurisdiction, release: j.next.release }] : [])),
+    pins: github?.pins ?? [],
+    toActivate: toActivate(view),
   };
   return { events: ingestEvents(inputs), unmeasured, error: errors.length ? errors.join("; ") : null };
 }
 
 const cachedIngest = unstable_cache(() => readIngest(), ["ops-pipeline-ingest-v1"], { revalidate: INGEST_REVALIDATE_SECONDS });
+const cachedSnapshotIngest = unstable_cache(() => readIngestFromSnapshot(), ["ops-pipeline-ingest-snapshot-v1"], {
+  revalidate: INGEST_REVALIDATE_SECONDS,
+});
 
-/** The ingest events, cached; every ingest station unmeasured when they cannot be read in time. */
+/** The read in flight: views that come while a slow read runs wait for it instead of starting another. */
+let inflight: Promise<IngestResult> | null = null;
+let failedUntil = 0;
+let lastFailure = "";
+
+/** Tests: forget the read in flight and a failed read. */
+export function resetIngestRead(): void {
+  inflight = null;
+  failedUntil = 0;
+  lastFailure = "";
+}
+
+function sharedIngestRead(): Promise<IngestResult> {
+  if (!inflight) {
+    const read = opsGithubSnapshotOn() ? cachedSnapshotIngest : cachedIngest;
+    const started = read()
+      .catch((error: unknown) => {
+        failedUntil = Date.now() + INGEST_FAILURE_HOLD_MS;
+        lastFailure = message(error);
+        throw error;
+      })
+      .finally(() => {
+        if (inflight === started) inflight = null;
+      });
+    inflight = started;
+  }
+  return inflight;
+}
+
+/**
+ * The ingest events, cached; every ingest station unmeasured when they
+ * cannot be read in time. A read that outlasts the budget keeps running and
+ * later views share it; a failed read is held for INGEST_FAILURE_HOLD_MS.
+ */
 export async function getIngestEvents(budgetMs = READ_BUDGET_MS): Promise<IngestResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    if (Date.now() < failedUntil) throw new Error(lastFailure);
     return await Promise.race([
-      cachedIngest(),
+      sharedIngestRead(),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error(`no answer in ${Math.round(budgetMs / 1000)}s`)), budgetMs);
       }),

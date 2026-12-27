@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   WORKFLOWS,
-  getWorkflowHealth,
   gradeWorkflow,
   readWorkflow,
   runsPageUrl,
   type WorkflowRead,
   type WorkflowSpec,
 } from "./workflow-health";
+import { getWorkflowHealth } from "./workflow-health-data";
 
 vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn }));
 

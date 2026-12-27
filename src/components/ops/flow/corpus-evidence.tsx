@@ -22,6 +22,7 @@ export function CorpusEvidence({ view, referenceMs }: { view: CorpusView; refere
           {view.lastPublish ? ` · last publish ${day(view.lastPublish.at)} (${view.lastPublish.conclusion})` : ""}
           {view.openPrs ? ` · ${view.openPrs.count} open corpus PRs` : ""}
           {view.readAt ? ` · read ${ageLabel(view.readAt, referenceMs)} ago` : ""}
+          {view.snapshotNote ? ` · ${view.snapshotNote}` : ""}
         </p>
       </header>
       <div className={styles.tableWrap}>
