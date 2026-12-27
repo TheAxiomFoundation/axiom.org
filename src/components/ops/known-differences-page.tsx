@@ -91,6 +91,11 @@ export function KnownDifferencesPage({ list }: { list: KnownDifferences }) {
         </header>
 
         <section className={styles.warning} aria-label="Before you use the program">
+          {warning.served && (
+            <p>
+              <strong>{warning.served}</strong>
+            </p>
+          )}
           <p>
             <strong>{warning.headline}</strong> {warning.reason}
           </p>

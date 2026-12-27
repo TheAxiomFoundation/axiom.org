@@ -46,7 +46,13 @@ export interface KnownDifferences {
   program: string;
   period: string;
   checkedOn: string;
-  warning: { headline: string; reason: string; example: DifferenceExample };
+  warning: {
+    /** What the API gives of this program now, when that is not what the rows show. */
+    served?: string;
+    headline: string;
+    reason: string;
+    example: DifferenceExample;
+  };
   useRule: { headline: string; body: string };
   howToRead: string[];
   fixSummary: string;
