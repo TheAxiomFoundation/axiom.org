@@ -33,6 +33,8 @@ describe("differences of programs without a list of their own", () => {
     const runs = otherDifferences.rules.filter((rule) => rule.run).length;
     expect(container).toHaveTextContent(`${runs} of the ${otherDifferences.rules.length} rule results come from a run`);
     expect(screen.getAllByText("Result from a run")).toHaveLength(runs);
+    // The heading says that a program uses each rule, so each row names one.
+    for (const rule of otherDifferences.rules) expect(rule.bundles.length).toBeGreaterThan(0);
     expect(knownDifferencesHref("us-ks/tanf")).toMatch(/other-programs#row-\d+$/);
   });
 

@@ -121,8 +121,8 @@ export function OtherDifferencesPage({ rows, rules, rulesCheckedOn }: typeof oth
         </p>
         <RulesTable
           id="rules-read"
-          title="Rules with a likely wrong result in one case, used by a program"
-          note={`Checked ${day(rulesCheckedOn)}. In the case of an example, do not rely on the program’s result. Each rule needs a new encoding. No fix date yet.`}
+          title="Rules with a likely wrong result in a stated case, used by a program"
+          note={`Checked ${day(rulesCheckedOn)}. In the case of an example, do not rely on the program’s result. For rows 22, 23 and 25 to 27, rules with the later amounts exist, but these programs do not read them yet. Each other rule needs a new encoding. No fix date yet.`}
           rules={rules}
         />
       </div>

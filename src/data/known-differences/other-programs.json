@@ -35,7 +35,7 @@
       ],
       "instead": "Ask for each month in a request of its own, with the income and costs of that month only, and write the month as 2026-03 everywhere in the request. For October 2026 and later, these programs have no amounts yet: do not use an amount that they give.",
       "fix": {
-        "work": "The Federal amounts of fiscal year 2027 are rules already; the new State utility allowances are not. A program for the new year is not built, and its minimum benefit needs its own correction.",
+        "work": "The Federal amounts of fiscal year 2027 are rules already; the new State utility allowances are not. California's program file reads the new Federal amounts, but the API does not serve that file yet. The files of New York and Colorado do not read them yet. The minimum benefit needs its own correction.",
         "date": "No fix date yet"
       }
     },
@@ -70,7 +70,7 @@
       }
     }
   ],
-  "rulesCheckedOn": "2026-12-24",
+  "rulesCheckedOn": "2026-12-27",
   "rules": [
     {
       "n": 3,
@@ -294,7 +294,7 @@
       ],
       "program": "SNAP, GA: 3615 Basic Considerations",
       "rule": "dependent_care_expense_type_is_allowable",
-      "does": "Allows mileage without the conditions that the household has the vehicle and that it belongs to a member.",
+      "does": "If the trip is also entered as transportation, allows mileage without the conditions that the household has the vehicle and that it belongs to a member.",
       "law": [
         {
           "text": "“The vehicle must belong to a member of the Supplemental Nutrition Assistance Program (SNAP) AU.”",
@@ -370,6 +370,10 @@
         {
           "text": "“must be equal to or less than the GIC for the AU size”",
           "cite": "us-ga/manual/dfcs/tanf/1605/block-3"
+        },
+        {
+          "text": "“Each additional member +44”",
+          "cite": "us-ga/manual/dfcs/tanf/appendix-a/block-2"
         }
       ],
       "examples": [
@@ -469,7 +473,7 @@
       ],
       "examples": [
         {
-          "household": "March 2026; ongoing case, parent and two children, maximum $513, gross earnings $400, only the $90 work expense disregard, no other income",
+          "household": "March 2026; ongoing case, parent and two children, maximum $513 entered by hand (row 17 says why), gross earnings $400, only the $90 work expense disregard, no other income",
           "program": "$513 - ($400 - $90) = $203",
           "correct": "$513 - 25% of $400 = $413",
           "note": "For this income level the manual says \"the benefits are determined as above\" and does not repeat the 75% rule. Both readers call this a close case."
@@ -520,7 +524,7 @@
           "household": "October 2026; household with heating and cooling costs separate from the rent",
           "program": "$663",
           "correct": "not known: $663 is set only for October 2025 to September 2026, and we do not have the text with the later amount",
-          "note": "This allowance is also part of the row on the four served SNAP programs (California). Both readers call this a close case."
+          "note": "Both readers call this a close case."
         }
       ]
     },
@@ -600,44 +604,63 @@
     {
       "n": 25,
       "run": false,
-      "bundles": [],
+      "bundles": [
+        "us-al/snap",
+        "us-co/snap",
+        "us-fl/snap",
+        "us-ga/snap",
+        "us-ma/snap",
+        "us-nc/snap",
+        "us-ny/snap",
+        "us-sc/snap",
+        "us-tn/snap"
+      ],
       "program": "SNAP, federal: USDA SNAP FY 2026 maximum allotments and deductions",
       "rule": "snap_maximum_allotment",
-      "does": "The general name always uses the 48 States and DC table, with no condition on location.",
+      "does": "No end date: the amounts of fiscal year 2026 continue after September 30, 2026.",
       "law": [
         {
-          "text": "“Hawaii Virgin Islands 1 $298 $385 $491 $598 $439 $506 $383”",
-          "cite": "us/guidance/usda/fns/snap-fy2026-cola/page-1"
+          "text": "Maximum monthly allotments for October 1, 2026, to September 30, 2027: 1 person, $306 (48 States and D.C.)",
+          "cite": "us/guidance/usda/fns/snap-fy2027-cola/page-4"
         }
       ],
       "examples": [
         {
-          "household": "October 2025; one person in Hawaii",
+          "household": "October 2026; one person in the 48 States, no income",
           "program": "$298",
-          "correct": "$506",
-          "note": "The error for other areas changes no program’s result; the missing end date does. The rule also has no limit for 18 or more people (row 2). The amounts also have no end date: from October 2026 they are wrong for all States, for example $298 / $306 for one person in the 48 States (us/guidance/usda/fns/snap-fy2027-cola/page-4)."
+          "correct": "$306",
+          "note": "The rule also has no limit for 18 or more people (row 2)."
         }
       ]
     },
     {
       "n": 26,
       "run": false,
-      "bundles": [],
+      "bundles": [
+        "us-al/snap",
+        "us-co/snap",
+        "us-fl/snap",
+        "us-ga/snap",
+        "us-ma/snap",
+        "us-nc/snap",
+        "us-ny/snap",
+        "us-sc/snap",
+        "us-tn/snap"
+      ],
       "program": "SNAP, federal: USDA SNAP FY 2026 maximum allotments and deductions",
       "rule": "snap_standard_deduction",
-      "does": "The general standard deduction always returns the 48 States and DC amount, also for Alaska, Guam, Hawaii and Virgin Islands.",
+      "does": "No end date: the amounts of fiscal year 2026 continue after September 30, 2026.",
       "law": [
         {
-          "text": "“Table 2: Standard Deductions Alaska Guam $358 $420”",
-          "cite": "us/guidance/usda/fns/snap-fy2026-cola/page-2"
+          "text": "Standard deductions for October 1, 2026, to September 30, 2027: 1 or 2 people, $217 (48 States and D.C.)",
+          "cite": "us/guidance/usda/fns/snap-fy2027-cola/page-6"
         }
       ],
       "examples": [
         {
-          "household": "October 2025; one person in Alaska",
+          "household": "October 2026; one person in the 48 States",
           "program": "$209",
-          "correct": "$358",
-          "note": "The error for other areas changes no program’s result; the missing end date does. The amounts also have no end date: from October 2026 they are wrong for all States, for example $209 / $217 for one person in the 48 States (us/guidance/usda/fns/snap-fy2027-cola/page-6)."
+          "correct": "$217"
         }
       ]
     },
@@ -646,7 +669,6 @@
       "run": false,
       "bundles": [
         "us-al/snap",
-        "us-ca/snap",
         "us-co/snap",
         "us-fl/snap",
         "us-ga/snap",
@@ -670,7 +692,7 @@
           "household": "October 2026; one person in the 48 States",
           "program": "$1,305",
           "correct": "$1,330 (us/guidance/usda/fns/snap-fy2027-cola/page-3)",
-          "note": "These limits are also part of the row on the four served SNAP programs. Both readers call this a close case."
+          "note": "Both readers call this a close case."
         }
       ]
     }
