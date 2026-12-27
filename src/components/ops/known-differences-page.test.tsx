@@ -15,14 +15,14 @@ describe("known differences data", () => {
 
   it("numbers every row in order and says what to enter, or that nothing can be entered", () => {
     expect(list.rules.map((row) => row.n)).toEqual(Array.from({ length: 15 }, (_, i) => i + 1));
-    expect(list.situations.map((row) => row.n)).toEqual(Array.from({ length: 19 }, (_, i) => i + 1));
+    expect(list.situations.map((row) => row.n)).toEqual(Array.from({ length: 33 }, (_, i) => i + 1));
     for (const row of [...list.rules, ...list.situations]) {
       expect(row.entry.length > 0).toBe(row.hasEntry);
       expect(row.examples.length).toBeGreaterThan(0);
       for (const example of row.examples) expect(example.program).not.toBe(example.correct);
     }
     expect(list.rules.filter((row) => !row.hasEntry).map((row) => row.n)).toEqual([3, 7]);
-    expect(list.situations.filter((row) => !row.hasEntry).map((row) => row.n)).toEqual([9, 11]);
+    expect(list.situations.filter((row) => !row.hasEntry).map((row) => row.n)).toEqual([9, 11, 28]);
   });
 });
 
@@ -54,7 +54,7 @@ describe("KnownDifferencesPage", () => {
 
   it("marks the amounts that the rounding of cents can lower by $1", () => {
     const marked = list.situations.filter((row) => row.examples.some((e) => e.note?.includes("can be $1 lower")));
-    expect(marked.map((row) => row.n)).toEqual([3, 10, 11, 14, 15]);
+    expect(marked.map((row) => row.n)).toEqual([3, 10, 11, 14, 15, 20, 21, 22, 23, 24, 25]);
   });
 
   it("counts the rows an entry can correct", () => {
@@ -62,8 +62,8 @@ describe("KnownDifferencesPage", () => {
     const rules = screen.getByRole("region", { name: "Rules that give a wrong result" });
     expect(rules).toHaveTextContent("15 rules. For 13 of them, an entry gives the correct result under the conditions stated.");
     const situations = screen.getByRole("region", { name: "Situations with no rule or no question yet" });
-    expect(situations).toHaveTextContent("19 situations. For 17 of them");
-    expect(within(situations).getAllByRole("row")).toHaveLength(20);
+    expect(situations).toHaveTextContent("33 situations. For 30 of them");
+    expect(within(situations).getAllByRole("row")).toHaveLength(34);
   });
 });
 
