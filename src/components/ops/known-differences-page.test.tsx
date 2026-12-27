@@ -34,6 +34,8 @@ describe("KnownDifferencesPage", () => {
     expect(warning).toHaveTextContent("Do not use the program for October 2026 or later.");
     expect(warning).toHaveTextContent("Program $298");
     expect(warning).toHaveTextContent("Correct $306");
+    expect(warning).toHaveTextContent("The program gives $145 for every month. From October 2026 it is $160 when the proved costs are $35.01 to $195 a month");
+    expect(warning).toHaveTextContent("do not rely on its result, unless the row says which entry to use.");
     expect(warning.compareDocumentPosition(screen.getAllByRole("table")[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 

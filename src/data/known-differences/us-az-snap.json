@@ -6,12 +6,12 @@
   "warning": {
     "served": "Since December 27, 2026, the API’s current Arizona program gives no SNAP eligibility or benefit amount, because it does not test whether a household is eligible. This list is about our newer Arizona program, which does test it. The amounts and entries below are for the newer program only.",
     "headline": "Do not use the program for October 2026 or later.",
-    "reason": "It holds only the amounts of fiscal year 2026 and still uses them after September 2026.",
+    "reason": "It holds only the amounts of fiscal year 2026 and still uses them after September 2026. The standard medical deduction also changed. The program gives $145 for every month. From October 2026 it is $160 when the proved costs are $35.01 to $195 a month, even if the total costs are higher. When the proved costs are above $195, the proved costs minus $35 count. Arizona manual, “SNAP Medical Expenses and Deduction”, section “The Standard Medical Deduction (SMD) Rule”; What’s Changed, September 14, 2026.",
     "example": { "household": "One person without income, October 2026", "program": "$298", "correct": "$306" }
   },
   "useRule": {
     "headline": "For a household in a row below, do not rely on the program’s result.",
-    "body": "Use the entry shown only if all its conditions are met. If a household fits more than one row, the program has no correct entry for it; do not rely on its result."
+    "body": "Use the entry shown only if all its conditions are met. If a household fits more than one row, the program has no correct entry for it; do not rely on its result, unless the row says which entry to use."
   },
   "howToRead": [
     "Examples are for January 2026, with no other income or costs, unless the row says otherwise.",
