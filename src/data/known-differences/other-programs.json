@@ -4,9 +4,9 @@
       "n": 1,
       "checkedOn": "2026-12-27",
       "bundles": ["us-ny/snap", "us-ca/snap", "us-co/snap"],
-      "program": "SNAP in New York, California and Colorado, asked for the whole year 2026",
-      "affected": "Requests to POST /v1/household/us/calculate for the year 2026, for households with SNAP in October, November or December",
-      "does": "Gives the amount for January 2026 times twelve, so October to December have the amounts of fiscal year 2026. The answer has a warning that names the months of these amounts. A request for one month from October 2026 gets no amount.",
+      "program": "SNAP in New York, California and Colorado, for October 2026 and later",
+      "affected": "Requests to POST /v1/household/us/calculate for the year 2026, or with a period in the longer form (month:2026-10, year:2027)",
+      "does": "Gives the amount for January 2026 times twelve, so October to December have the amounts of fiscal year 2026 (October 2025 to September 2026). Only `axiom.warnings` in the answer says so. A month from October 2026 written as 2026-10 gets no amount. But a period in the longer form, such as month:2026-10 or year:2027, still gets one month's amount of fiscal year 2026, without a warning.",
       "law": [
         {
           "text": "New amounts apply from October 1, 2026: maximum allotments, minimum benefit, standard deduction, shelter limit, homeless shelter deduction, income limits, and the resource limit for a household with an elderly or disabled member.",
@@ -15,14 +15,14 @@
         { "text": "Each State must review its utility allowances every year and adjust them to changes in costs.", "cite": "7 CFR 273.9(d)(6)(iii)(B)" }
       ],
       "examples": [
-        { "household": "Year 2026, one person, no income (nine months at $298, three at $306)", "program": "$3,576", "correct": "$3,600" },
+        { "household": "Year 2026, one person aged 70, no income (nine months at $298, three at $306)", "program": "$3,576", "correct": "$3,600" },
         {
-          "household": "Year 2026, two people, earnings $2,000 a month, rent $900 a month, no other costs (nine months at $190, three at $209)",
+          "household": "Year 2026, a parent and a child aged 5, earnings $2,000 a month, rent $900 a month, no other costs (nine months at $190, three at $209)",
           "program": "$2,280",
           "correct": "$2,337"
         }
       ],
-      "instead": "Ask for each month by itself. For October 2026 and later, these programs have no amounts yet.",
+      "instead": "Ask for each month in a request of its own, written as 2026-03, with the income and costs of that month only. For October 2026 and later, these programs have no amounts yet: do not use an amount that they give.",
       "fix": {
         "work": "The Federal amounts of fiscal year 2027 are rules already; the new State utility allowances are not. A program for the new year is not built, and its minimum benefit needs its own correction.",
         "date": "No fix date yet"

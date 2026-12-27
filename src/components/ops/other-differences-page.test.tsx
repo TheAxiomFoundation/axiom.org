@@ -31,7 +31,7 @@ describe("differences of programs without a list of their own", () => {
     expect(container).toHaveTextContent("This list is not complete");
     expect(row).toHaveTextContent("Program $3,576");
     expect(row).toHaveTextContent("Correct $3,600");
-    expect(row).toHaveTextContent("Ask for each month by itself.");
+    expect(row).toHaveTextContent("Ask for each month in a request of its own");
     expect(row).toHaveTextContent("No fix date yet");
     expect(metadata.robots).toEqual({ index: false, follow: false });
   });
