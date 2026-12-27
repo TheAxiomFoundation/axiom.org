@@ -10,7 +10,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id: id.split("/") })
 describe("known differences data", () => {
   it("finds a list by its bundle id only", () => {
     expect(knownDifferencesHref("us-az/snap")).toBe("/ops/known-differences/us-az/snap");
-    expect(knownDifferencesHref("us-co/snap")).toBeNull();
+    expect(knownDifferencesHref("us-tx/snap")).toBeNull();
   });
 
   it("numbers every row in order and says what to enter, or that nothing can be entered", () => {
