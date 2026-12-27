@@ -165,3 +165,76 @@ it("runs another program that has an input of that name", async () => {
   expect((await run("us-ny/snap", {})).status).toBe(200);
   expect(sent).toHaveLength(1);
 });
+
+describe("a program that gives no answer for some results", () => {
+  // The shape of the API's answers, with made-up names.
+  const waits = { outputs: ["na_benefit", "benefit_amount"], reason: "The benefit needs a table that this program doesn't have." };
+  const open = { outputs: ["work_test"], reason: "Two rules disagree for this household." };
+  const partial = (withheld?: unknown) => ({ ...detailOf(packages[3]!), status: "partial", ...(withheld !== undefined && { withheld }) });
+  const answered = (data: object) => () => Response.json({ status: "ok", data });
+
+  it("passes on what came, and the reasons word for word", async () => {
+    serve(partial([waits]), answered({ outputs: { gross_income: 900 }, trace: [{ variable: "gross_income", value: 900 }], withheld: [open] }));
+    const response = await run("us-az/snap", {});
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      outputs: { gross_income: 900 }, trace: [{ variable: "gross_income", value: 900 }], withheld: [waits, open],
+    });
+  });
+
+  it("has each reason once when the program and the answer bring the same one", async () => {
+    serve(partial([waits]), answered({ outputs: { gross_income: 900 }, withheld: [waits, open] }));
+    expect((await (await run("us-az/snap", {})).json()).withheld).toEqual([waits, open]);
+  });
+
+  it("asks for the answer in place of a placeholder as before, and has no list for a program that answers in full", async () => {
+    const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
+    const entities = [{ entity: "Household", inputs: [{ name, default: 292 }] }];
+    for (const detail of [partial([waits]), detailOf(packages[3]!)]) {
+      const sent = serve({ ...detail, entities });
+      expect(await (await run("us-az/snap", {})).json()).toEqual({ error: "missing_input", inputs: [name] });
+      expect(sent).toHaveLength(0);
+      _resetRuntimeApiCache();
+    }
+    serve(detailOf(packages[0]!));
+    expect(await (await run("us-co/co-snap", {})).json()).not.toHaveProperty("withheld");
+  });
+
+  it("asks nothing more once the API refuses a request for such a result", async () => {
+    const sent = serve(detailOf(packages[3]!), () => Response.json(
+      { status: "error", error: { code: "withheld_output", message: "Output benefit_amount is not served." } }, { status: 422 }));
+    const response = await run("us-az/snap", {});
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: "withheld_output" });
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each([
+    ["without a list", partial(), { outputs: { gross_income: 900 } }],
+    ["with an empty list", partial([]), { outputs: { gross_income: 900 } }],
+    ["with a list that names no result", partial([{ outputs: [], reason: "Some results wait." }]), { outputs: { gross_income: 900 } }],
+    ["and a value for one person under a listed name", partial([waits]), { outputs: { gross_income: 900 }, trace: [{ variable: "na_benefit", value: null, instances: [{ entity_id: "p1", value: 413 }] }] }],
+    ["and a number under a listed name", partial([waits]), { outputs: { gross_income: 900, benefit_amount: 413 } }],
+    ["and a listed name in the trace", partial([waits]), { outputs: { gross_income: 900 }, trace: [{ variable: "na_benefit", value: 413 }] }],
+    ["and a number that the answer refuses", detailOf(packages[3]!), { outputs: { benefit_amount: 413 }, withheld: [waits] }],
+  ])("sends no number of an answer that contradicts itself: %s", async (_, detail, data) => {
+    serve(detail, answered(data));
+    const response = await run("us-az/snap", {});
+    expect(response.status).toBe(422);
+    const body = await response.json();
+    expect(body).toEqual({ error: "contradictory_answer" });
+  });
+
+  it("reads the program past the kept copy after the visitor has reloaded it", async () => {
+    let detail: object = detailOf(packages[3]!);
+    vi.stubGlobal("fetch", async (url: string) => url.endsWith("/calculate")
+      ? Response.json({ status: "ok", data: { outputs: { gross_income: 900 } } })
+      : Response.json({ status: "ok", data: { package: detail } }));
+    expect(await (await run("us-az/snap", {})).json()).not.toHaveProperty("withheld");
+    detail = partial([waits]);
+    const again = await POST(new Request("http://localhost/api/axiom/runtime/calculate", {
+      method: "POST", body: JSON.stringify({ jurisdiction: "us-az", program_id: "snap", values: {}, variables: [], fresh: true }),
+    }));
+    expect((await again.json()).withheld).toEqual([waits]);
+  });
+});

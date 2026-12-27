@@ -20,6 +20,7 @@ import {
   isRuntimeApiConfigured,
 } from "@/lib/axiom/runtime/api";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
+import { contradictsItself, eachOnce, withheldBy } from "@/lib/axiom/runtime/withheld";
 import { CALCULATION_PAUSED } from "@/lib/axiom/runtime/paused-files";
 import { parseRunPeriod } from "@/lib/axiom/runtime/run-period";
 import { clientKey, isRateLimited } from "../run/limiter";
@@ -99,6 +100,10 @@ const ROOT_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]{1,200}$/;
 const MAX_VALUES = 64;
 const MAX_VARIABLES = 96;
 
+/** In place of an answer whose own statements don't fit together. */
+const contradictory = () =>
+  NextResponse.json({ error: "contradictory_answer" }, { status: 422, headers: { "cache-control": "no-store" } });
+
 /**
  * Scenario execution for the Plane. The caller names a program,
  * answers inputs by their REAL registry names, and asks for trace
@@ -129,6 +134,7 @@ export async function POST(request: Request) {
     instances?: unknown;
     variables?: unknown;
     period?: unknown;
+    fresh?: unknown;
   };
   try {
     body = await request.json();
@@ -332,14 +338,17 @@ export async function POST(request: Request) {
         { status: 422, headers: { "cache-control": "no-store" } }
       );
     }
+    if (contradictsItself(null, outcome.result)) return contradictory();
     return NextResponse.json(
       {
         outputs: outcome.result.outputs,
+        known_errors: scope.knownErrors,
         trace: outcome.result.trace ?? [],
         // The month this run computed, when the request named one; null
         // means the runtime's own default month.
         period: period ?? null,
         provenance: outcome.result.provenance ?? null,
+        ...(outcome.result.withheld ? { withheld: outcome.result.withheld } : {}),
         applied: Object.keys(facts),
         dropped: droppedFacts,
         // The runtime's own key → instance id map, so per-instance trace
@@ -361,7 +370,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid_program" }, { status: 400 });
   }
 
-  const detail = await getRuntimePackage(jurisdiction, programId);
+  // A page that has read a changed program anew asks for it past every copy.
+  const detail = await getRuntimePackage(jurisdiction, programId, { fresh: body.fresh === true });
   if (!detail?.sample_request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
   }
@@ -418,9 +428,16 @@ export async function POST(request: Request) {
       { status: 422 }
     );
   }
+  if (result && "withheldRefusal" in result) {
+    // The page or this server read the package before it changed. The visitor
+    // decides whether to ask again.
+    return NextResponse.json({ error: "withheld_output" }, { status: 422 });
+  }
   if (!result) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
   }
+  if (contradictsItself(detail, result)) return contradictory();
+  const withheld = eachOnce(withheldBy(detail), result.withheld);
   return NextResponse.json(
     {
       outputs: result.outputs,
@@ -428,6 +445,7 @@ export async function POST(request: Request) {
       ...(Array.isArray(result.defaulted_inputs) ? { defaulted_inputs: result.defaulted_inputs.map((input) => ({ ...input, name: inputNameOf(input.name) })) } : {}),
       period: detail.default_period ?? null,
       provenance: result.provenance ?? null,
+      ...(withheld.length > 0 ? { withheld } : {}),
       applied,
       dropped: [
         ...Object.keys(values).filter((name) => !applied.includes(name)),

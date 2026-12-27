@@ -6,6 +6,9 @@ import path from "node:path";
 const configDir = path.dirname(fileURLToPath(import.meta.url));
 
 const nextConfig: NextConfig = {
+  // Test files stay out of the build's type check: next build checks them
+  // too from 16.3 on.
+  typescript: { tsconfigPath: "tsconfig.build.json" },
   // A stray package-lock.json in the home directory makes Next infer
   // the wrong workspace root; pin it to the repo.
   turbopack: { root: configDir },

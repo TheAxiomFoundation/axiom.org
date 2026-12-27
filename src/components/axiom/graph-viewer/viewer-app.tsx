@@ -1,4 +1,5 @@
 "use client";
+import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { NodeMetadata } from "./node-metadata";
 
 import { HouseholdComposer, type InputFocus } from "./household-composer";
@@ -69,7 +70,9 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { contradictsItself } from "@/lib/axiom/runtime/withheld";
+import { WithheldNotes } from "@/components/axiom/withheld-notes";
 import { trackAxiomEvent } from "@/lib/analytics";
 import {
   DEFAULT_LAUNCHER_MODE,
@@ -80,6 +83,9 @@ import type { CorpusModule } from "@/lib/axiom/corpus-field";
 
 /** Why a run waits: the Month field holds part of a month. */
 const RUN_PERIOD_INCOMPLETE = "Type a whole month as YYYY-MM in the Month field to run.";
+
+/** The errors that void a whole answer. The visitor can reload the program. */
+const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, ANSWER_CONTRADICTS]);
 
 export function GraphViewerApp({
   onBackToOverview,
@@ -166,6 +172,12 @@ export function GraphViewerApp({
   // (edits never fire the engine by themselves).
   const [resultsStale, setResultsStale] = useState(false);
   const ranScenarioKey = useRef<string | null>(null);
+  // A run has cleared the last result and brought none, or none yet. The way
+  // to run again stays where that result was.
+  const [resultCleared, setResultCleared] = useState(false);
+  // Once the visitor has reloaded a changed program, this visit reads it past
+  // every kept copy.
+  const readAnew = useRef(false);
   // The month a composed run computes ("YYYY-MM"), from `period=` in the
   // URL or the run panel's month field. Null leaves the runtime's own
   // default month, which predates rules that take effect later.
@@ -415,7 +427,7 @@ export function GraphViewerApp({
   // and default — the single source of truth for answer controls.
   // `options` and labels come from explicit enum metadata.
   const [baseInputMeta, setBaseInputMeta] = useState<InputMeta>({ dtypes: {}, defaults: {} });
-  const [catalogInputSlots, setCatalogInputSlots] = useState<{ focus: string; slots: RootInputSlot[] } | null>(null);
+  const [catalogInputSlots, setCatalogInputSlots] = useState<{ focus: string; slots: RootInputSlot[]; knownErrors?: KnownError[] } | null>(null);
   // Whose graph is on screen: a package key, `compose:<focus>`, or null.
   const shownGraph = useRef<string | null>(null);
   // A composed scope's catalog reads: the slots that wrote its defaults,
@@ -965,6 +977,7 @@ export function GraphViewerApp({
     setRunPeriodText("");
     setRunPeriodPartial(false);
     setRunResult(null);
+    setResultCleared(false);
     setRunError(null);
     setRunPanelOpen(false);
     setRequestedProgramKey(null);
@@ -1379,6 +1392,7 @@ export function GraphViewerApp({
     // replay steps through a foreign graph, lens crumbs point at dead
     // rules, and "Edit inputs" would show another program's fields.
     setRunResult(null);
+    setResultCleared(false);
     setRunError(null);
     setRunBlocked(null);
     setRunPanelOpen(false);
@@ -1390,6 +1404,7 @@ export function GraphViewerApp({
     setInstanceItems({});
     setResultsStale(false);
     ranScenarioKey.current = null;
+    readAnew.current = false;
     setBaseInputMeta({ dtypes: {}, defaults: {} });
     setLensTrail([]);
     savedSelection.current = null;
@@ -1417,6 +1432,13 @@ export function GraphViewerApp({
     // Package execution needs the selected package's graph. Composed
     // execution needs successful input-catalog compilation.
     if (composeFocus ? composeRunReady !== true : !packageGraphReady) return;
+    // A run clears what the last one left, at once and also where it goes no
+    // further: what is on screen always belongs to the last request.
+    if (runResult) setResultCleared(true);
+    setRunResult(null);
+    setRunError(null);
+    setResultsStale(false);
+    ranScenarioKey.current = null;
     // A Month field mid-entry names no month yet: a run now would compute
     // the last whole month, which the field no longer shows. Every Run
     // button lands here, Relationships' included.
@@ -1450,9 +1472,8 @@ export function GraphViewerApp({
           Object.fromEntries((scopeInstanceKeys[kind] ?? []).map((key) => [key, { ...memberScenario[key] }])),
         ]))
       : undefined;
-    // What this run computes. The edit tracker syncs to it, and the stale
-    // flag clears, only when its result lands: a failed run leaves the
-    // results on screen answering the question they answered.
+    // What this run computes. The edit tracker syncs to it when its result
+    // lands.
     const runKey = scenarioKey({
       ...scenario,
       ...flattenMemberAnswers([...extraMembers, ...Object.values(scopeInstanceKeys).flat()], memberScenario),
@@ -1537,7 +1558,7 @@ export function GraphViewerApp({
         const response = await fetch("/api/axiom/runtime/calculate", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(requestBody(variables)),
+          body: JSON.stringify({ ...requestBody(variables), ...(readAnew.current && !composeFocus && { fresh: true }) }),
           // A hung request must never strand the Run buttons disabled.
           signal: AbortSignal.timeout(30_000),
         });
@@ -1583,6 +1604,11 @@ export function GraphViewerApp({
           );
         }
         if (response.status === 422) {
+          // No request follows either of these: whether to ask again is the
+          // visitor's choice.
+          const refused = ((await response.clone().json().catch(() => null)) as { error?: string } | null)?.error;
+          if (refused === "contradictory_answer") throw new Error(ANSWER_CONTRADICTS);
+          if (refused === "withheld_output" && !composeFocus) throw new Error(PROGRAM_CHANGED);
           if (composeFocus) {
             // The engine declined this composed root (compile_failed /
             // closure_incomplete). Chunk probing can't help; surface
@@ -1794,10 +1820,13 @@ export function GraphViewerApp({
         try {
           const extra = await attempt(overflowNames);
           if (extra.ok) data = mergeRunBatches(data, (await extra.json()) as RunPayload);
-        } catch {
-          // Rate limited or refused: the primary batch stands alone.
+        } catch (err) {
+          // Rate limited or refused: the primary batch stands alone, unless
+          // the refusal voids the whole answer.
+          if (err instanceof Error && VOID_ANSWERS.has(err.message)) throw err;
         }
       }
+      if (contradictsItself(null, data)) throw new Error(ANSWER_CONTRADICTS);
       stopIfLeft();
       // Scenario key → engine instance id: people by household order, and
       // per-request instances (payments) as the runtime echoed them.
@@ -1807,6 +1836,7 @@ export function GraphViewerApp({
         .filter((entry): entry is [string, string] => typeof entry[1] === "string");
       ranScenarioKey.current = runKey;
       setResultsStale(false);
+      setResultCleared(false);
       setRunResult({
         ...data,
         missingInputs: [...missingInputs],
@@ -1842,6 +1872,29 @@ export function GraphViewerApp({
       if (visit.current === startedOn) setRunning(false);
     }
   };
+
+  // Only reads: the household stays, and running it is the visitor's choice.
+  const reloadProgram = () => {
+    setRunError(null);
+    readAnew.current = true;
+    setReloadNonce((n) => n + 1);
+  };
+  const runErrorNote = runError && !composeFocus && VOID_ANSWERS.has(runError) ? (
+    <>
+      {runError}{" "}
+      <button
+        type="button"
+        className="status-retry"
+        disabled={running}
+        onClick={(event) => {
+          event.stopPropagation();
+          reloadProgram();
+        }}
+      >
+        Reload the program
+      </button>
+    </>
+  ) : runError;
 
   const countries = useMemo(() => countriesFromPrograms(allPrograms), [allPrograms]);
   const programs = useMemo(
@@ -1951,12 +2004,16 @@ export function GraphViewerApp({
     // package's defaults.
     const owner = programKey(program);
     let meta: InputMeta | null = null;
-    void fetchInputMeta(program).then((result) => {
+    const fresh = readAnew.current;
+    void fetchInputMeta(program, { fresh }).then((result) => {
       if (cancelled) return;
+      // What a visitor has entered goes with the list of inputs, so one that
+      // couldn't be read again doesn't replace the list on screen.
+      if (fresh && Object.keys(result.dtypes).length === 0) return;
       meta = result;
       if (shownGraph.current === null || shownGraph.current === owner) setBaseInputMeta(result);
     });
-    fetchProgramGraph(program)
+    fetchProgramGraph(program, { fresh })
       .then((nextGraph) => {
         if (cancelled) return;
         graphJustLoaded.current = true;
@@ -2129,7 +2186,7 @@ export function GraphViewerApp({
           }
         }
         if (cancelled) return;
-        setCatalogInputSlots({ focus: composeFocus, slots: catalog.inputs });
+        setCatalogInputSlots({ focus: composeFocus, slots: catalog.inputs, knownErrors: catalog.knownErrors });
         setRootRelations({ relations: catalog.relations, mode: catalog.relationMembership });
         if (!focusChanged) setRelationRoles((current) => reconcileRoles(current, catalog.relations));
         rememberRunCapability(root, true);
@@ -2261,7 +2318,7 @@ export function GraphViewerApp({
       })),
     [graph, selectedOutputs],
   );
-  const runModeActive = runPanelOpen || Boolean(runResult);
+  const runModeActive = runPanelOpen || Boolean(runResult) || resultCleared;
   // The Person-entity subset, stable across member edits — the
   // member-values map must not refilter the whole catalog (and
   // invalidate every canvas card) on each keystroke.
@@ -2835,14 +2892,14 @@ export function GraphViewerApp({
             {running ? "Running…" : "Run scenario"}
           </button>
         </div>
-        {runError && <p className="run-error">{runError}</p>}
+        {runError && <p className="run-error">{runErrorNote}</p>}
       </>
     );
   })();
 
   const graphKey = composeFocus ?? selectedPackageKey ?? "workspace";
   const defaultsMatchScope = shownGraph.current === (composeFocus ? `compose:${composeFocus}` : graphKey);
-  const showRunResult = Boolean(runResult && !editingRunInputs);
+  const showRunResult = Boolean((runResult || (resultCleared && running)) && !editingRunInputs);
   const selectedLegalId = graph ? ((inspected && "legalId" in inspected && inspected.legalId) || summitOutput || graph.terminalOutputs[0] || graph.rules[0]?.legalId || null) : null;
   const selectedConflicts = (selectedLegalId && conflictIndex.get(selectedLegalId)) || [];
   // The quoted texts need room: a conflict opens in the Read view, above
@@ -2851,6 +2908,30 @@ export function GraphViewerApp({
     setWorkspaceView("read");
     requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("reader-source-conflicts")?.scrollIntoView({ behavior: "smooth", block: "start" })));
   };
+  const runAgainActions = (
+    <>
+      <button
+        type="button"
+        className={`results-rerun ${resultsStale ? "is-stale" : ""}`}
+        disabled={running || (!composeFocus && !packageGraphReady)}
+        onClick={() => void runScenario()}
+      >
+        {running ? "Running…" : "Run again"}
+      </button>
+      <button
+        type="button"
+        className="results-edit-inputs"
+        disabled={running}
+        onClick={() => { setEditingRunInputs(true); setWorkspaceView("run"); document.querySelector(".workspace-run")?.scrollIntoView({ block: "start", behavior: "instant" }); }}
+        title="Reopen the full input list to add or change answers"
+      >
+        Edit inputs
+      </button>
+    </>
+  );
+  // The reasons stand in the results while those are on screen, else above.
+  const reasons = runResult?.withheld ?? (composeFocus ? undefined : baseInputMeta.withheld);
+  const resultOnScreen = ruleChoices.length === 0 && Boolean(runResult) && (workspaceView === "map" || (workspaceView === "run" && showRunResult));
   const openingWorkspace = launcher !== "open" && !error && (
     (!graph && (programsLoading || Boolean(composeFocus))) || loading || (workspaceView === "map" && spec && Object.keys(structureTraces).length > 0 && readyGraphKey !== graphKey)
   );
@@ -3018,9 +3099,11 @@ export function GraphViewerApp({
             runCheckFailed={runCheckUnanswered}
             onRetryRunCheck={() => setCatalogNonce((n) => n + 1)}
             runUnavailableReason={runBlocked ?? runUnavailableReason}
+            knownErrors={catalogInputSlots?.focus === composeFocus ? catalogInputSlots.knownErrors : undefined}
             runUnavailableIssue={runUnavailableIssue}
             onRun={() => void runScenario()}
-            runError={runError}
+            runError={runErrorNote}
+            programNote={resultOnScreen ? null : <WithheldNotes groups={reasons} className="workspace-footnote" />}
             running={running}
             members={extraMembers}
             roles={composeFocus ? (runResult?.submittedRoles ?? (rootRelations.mode === "explicit" ? rolesForRun(rootRelations.relations, relationRoles, ["person_1", ...extraMembers], scopeInstanceKeys) : undefined)) : undefined}
@@ -3065,6 +3148,7 @@ export function GraphViewerApp({
             conflictsPanel={<SourceConflictList id="reader-source-conflicts" defaultOpen conflicts={selectedConflicts} citationPath={(() => { const rule = graph.rules.find((item) => item.legalId === selectedLegalId); return rule ? ruleCitationPath(rule.fileLegalId, rule.source) : null; })()} />}
             valueOf={(id) => graph ? inputAwareEvidence(graph, runResult, id, runDefaults) : undefined}
             hasRun={Boolean(runResult)}
+            resultCleared={resultCleared}
             showRunResult={showRunResult}
             stale={resultsStale}
           />
@@ -3093,7 +3177,7 @@ export function GraphViewerApp({
               onClick={() => setRunError(null)}
               title="Dismiss"
             >
-              {runError}
+              {runErrorNote}
             </div>
           )}
           {error && (
@@ -3180,13 +3264,28 @@ export function GraphViewerApp({
         {/* One right-docked panel is the execution home: run results on
             top, the selected node's card below, sharing one scroll —
             nothing floats over the graph itself. */}
-        {ruleChoices.length === 0 && ((workspaceView === "run" && showRunResult) || (workspaceView === "map" && (runResult || inspected))) && (
+        {ruleChoices.length === 0 && ((workspaceView === "run" && showRunResult) || (workspaceView === "map" && (runResult || resultCleared || inspected))) && (
           <aside
             ref={execPanelRef}
             className="exec-panel"
             aria-label="Run results and node details"
           >
         {workspaceView === "run" && !runResult && <section className="results-sheet"><h2>Scenario result</h2><p>{running ? "Calculating…" : "Run your scenario to see the result here."}</p></section>}
+        {workspaceView === "map" && !runResult && resultCleared && (
+          <section className="results-sheet" role="status">
+            <div className="results-head">
+              <div>
+                <span className="results-eyebrow">Scenario result</span>
+                <strong>{effectiveProgram?.displayName ?? "Program"}</strong>
+              </div>
+              <button type="button" className="results-close" onClick={() => setResultCleared(false)} aria-label="Close">
+                ×
+              </button>
+            </div>
+            <p>{running ? "Calculating…" : "The last run gave no result."}</p>
+            <div className="results-actions">{runAgainActions}</div>
+          </section>
+        )}
         {runResult && (
           <section className="results-sheet" role="status">
             {workspaceView === "run" && resultsStale && <p className="workspace-stale">Inputs have changed. Run again to update this result.</p>}
@@ -3205,6 +3304,7 @@ export function GraphViewerApp({
               </button>
             </div>
             {fallbackNote}
+            <WithheldNotes groups={reasons} className="workspace-result-fallback" />
             {workspaceView === "run" && !composeFocus && resultsStopBeforeBenefit(runResult, baseInputMeta.benefitRule) && <p className="workspace-result-fallback" role="note">These results stop before the final benefit.</p>}
             {workspaceView !== "run" && graph && resultHeadline?.legalId && <EvidenceConflict graph={graph} run={runResult} id={resultHeadline.legalId} />}
             {workspaceView !== "run" && <div className="results-grid">
@@ -3359,23 +3459,7 @@ export function GraphViewerApp({
                     values changed — Run again
                   </p>
                 )}
-                <button
-                  type="button"
-                  className={`results-rerun ${resultsStale ? "is-stale" : ""}`}
-                  disabled={running || (!composeFocus && !packageGraphReady)}
-                  onClick={() => void runScenario()}
-                >
-                  {running ? "Running…" : "Run again"}
-                </button>
-                <button
-                  type="button"
-                  className="results-edit-inputs"
-                  disabled={running}
-                  onClick={() => { setEditingRunInputs(true); setWorkspaceView("run"); document.querySelector(".workspace-run")?.scrollIntoView({ block: "start", behavior: "instant" }); }}
-                  title="Reopen the full input list to add or change answers"
-                >
-                  Edit inputs
-                </button>
+                {runAgainActions}
               </div>
             </div>
             }

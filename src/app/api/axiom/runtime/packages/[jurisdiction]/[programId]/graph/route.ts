@@ -6,7 +6,7 @@ const SLUG_RE = /^[a-z0-9-]{1,64}$/;
 
 /** Program-graph passthrough for the in-app graph viewer. */
 async function handleGet(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ jurisdiction: string; programId: string }> }
 ) {
   const { jurisdiction, programId } = await context.params;
@@ -16,14 +16,17 @@ async function handleGet(
       { status: 400 }
     );
   }
+  // "Try again" on a page whose program has changed since it was opened.
+  const fresh = new URL(request.url).searchParams.get("fresh") === "1";
   const { status, body } = await runtimeProxyGet(
     `/runtime/packages/${encodeURIComponent(jurisdiction)}/${encodeURIComponent(
       programId
-    )}/graph`
+    )}/graph`,
+    { fresh }
   );
   return NextResponse.json(body, {
     status,
-    headers: { "cache-control": "public, max-age=300" },
+    headers: { "cache-control": fresh ? "no-store" : "public, max-age=300" },
   });
 }
 

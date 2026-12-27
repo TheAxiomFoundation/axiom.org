@@ -237,3 +237,31 @@ describe("fetchInputMeta's default owners (#441)", () => {
     expect(await entityOf([{ entity: "Household", inputs: [slot] }, { entity: "Person", inputs: [slot] }])).toBeNull();
   });
 });
+
+it("reads known errors before the first calculation", async () => {
+  const knownErrors = [{ file: "be:example", text: "Wrong amount.", issue: "https://github.com/example", rules: ["amount"] }];
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { inputs: [], known_errors: knownErrors } })));
+  expect((await fetchRootCatalog("be:example")).knownErrors).toEqual(knownErrors);
+});
+
+describe("a program that gives no answer for some results", () => {
+  const program = { jurisdiction: "us-az", programId: "snap" } as Parameters<typeof fetchInputMeta>[0];
+  const withheld = [{ outputs: ["na_benefit", "benefit_amount"], reason: "The benefit needs a table that this program doesn't have." }];
+
+  it("stands in the list of programs", async () => {
+    const pkg = (program_id: string, status: string) => ({ program_id, status, jurisdiction: "us-az", runtime_id: program_id, mode: "compiled", default_outputs: [] });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { packages: [pkg("a", "ready"), pkg("b", "partial"), pkg("c", "unavailable")] } })));
+    expect((await fetchAllPrograms()).map(({ programId }) => programId).sort()).toEqual(["a", "b"]);
+  });
+
+  it("brings its reasons as they came, and asks past every copy when told to", async () => {
+    const fetchMock = vi.fn(async (_url: string) => Response.json({ data: { package: { status: "partial", withheld, entities: [] }, graph: { rules: [] } } }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await fetchInputMeta(program)).withheld).toEqual(withheld);
+    await fetchInputMeta(program, { fresh: true });
+    await fetchProgramGraph(program, { fresh: true });
+    expect(fetchMock.mock.calls.map(([url]) => url.split("/runtime")[1])).toEqual([
+      "/packages/us-az/snap", "/packages/us-az/snap?fresh=1", "/packages/us-az/snap/graph?fresh=1",
+    ]);
+  });
+});
