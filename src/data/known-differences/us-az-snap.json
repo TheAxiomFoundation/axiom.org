@@ -254,7 +254,7 @@
         { "household": "One person, 20 hours and $50 a week (earnings $215 a month)", "program": "$298", "correct": "$0" }
       ],
       "hasEntry": true,
-      "entry": ["Answer the question on average hours with no, and enter the hours and the weekly earnings."],
+      "entry": ["Answer the question on average hours with no, and enter the hours and the weekly earnings.", "If other people are in the household, rule 9 also applies."],
       "fix": { "work": "Add the earnings test to the average.", "date": "No fix date yet" }
     },
     {
@@ -268,7 +268,7 @@
         { "household": "One person, no income", "program": "$298", "correct": "$0" }
       ],
       "hasEntry": true,
-      "entry": ["Answer the question on missing papers with no, unless there is such evidence."],
+      "entry": ["Answer the question on missing papers with no, unless there is such evidence.", "If other people are in the household, rule 9 also applies."],
       "fix": { "work": "Correct the good cause rule.", "date": "No fix date yet" }
     },
     {
@@ -276,13 +276,13 @@
       "household": "A person who met the work rule again after the time limit, then stopped work and used the three extra months",
       "program": "Pays without an end",
       "law": [
-        { "text": "After that, no SNAP unless the person meets the work rule or an exception. The three extra months are given once.", "cite": "7 CFR 273.24(d), (e)" }
+        { "text": "After that, no SNAP unless the person meets the work rule or an exception. The three extra months are given once in a three-year period.", "cite": "7 CFR 273.24(d), (e)" }
       ],
       "examples": [
         { "household": "One person, no income, no work", "program": "$298", "correct": "$0" }
       ],
       "hasEntry": true,
-      "entry": ["Answer the question on regained eligibility with no from the first month after the three extra months."],
+      "entry": ["Answer the question on regained eligibility with no from the first month after the three extra months.", "If other people are in the household, rule 9 also applies."],
       "fix": { "work": "Add the end.", "date": "No fix date yet" }
     },
     {
@@ -576,12 +576,12 @@
     },
     {
       "n": 19,
-      "household": "A household under the resource limit gave away money or property to get SNAP",
+      "household": "A household that must meet the resource limit, because the expanded limit does not apply, gave away money or property to get SNAP",
       "law": [
         { "text": "It cannot get SNAP for 1 to 12 months, by the amount above the limit.", "cite": "7 CFR 273.8(h)" }
       ],
       "examples": [
-        { "household": "One person, no income, $2,000 left after a gift of $2,000", "program": "$298", "correct": "$0", "note": "for 6 months" }
+        { "household": "One person, no income, the resource limit applies, $2,000 left after a gift of $2,000", "program": "$298", "correct": "$0", "note": "for 6 months" }
       ],
       "hasEntry": true,
       "entry": ["Add the amount that was given away to the resources, only for the months in the table of 7 CFR 273.8(h)(4)."]
