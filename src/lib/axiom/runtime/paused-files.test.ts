@@ -10,9 +10,9 @@ describe("PAUSED_FILES", () => {
     expect(catalog.filter((target) => target === root)).toHaveLength(1);
     expect(PAUSED_FILES.filter((entry) => entry.root === root)).toHaveLength(1);
   });
-  it.each(PAUSED_FILES)("gives one sentence without numbers, and a public issue: $root", ({ reason, issue }) => {
-    expect(reason).toMatch(/^[A-Z][^.\d]+\.$/);
-    expect(issue).toMatch(/^https:\/\/github\.com\/TheAxiomFoundation\/rulespec-[a-z-]+\/issues\/\d+$/);
+  it.each(PAUSED_FILES)("gives one or two sentences without numbers, and a public issue if there is one: $root", ({ reason, issue }) => {
+    expect(reason).toMatch(/^[A-Z][^.\d]+\.( [A-Z][^.\d]+\.)?$/);
+    if (issue !== undefined) expect(issue).toMatch(/^https:\/\/github\.com\/TheAxiomFoundation\/rulespec-[a-z-]+\/issues\/\d+$/);
   });
 });
 
@@ -34,7 +34,7 @@ describe("pausedFileAmong", () => {
 
 describe("the list", () => {
   it("holds these files with these issues", () => {
-    expect(Object.fromEntries(PAUSED_FILES.map(({ root, issue }) => [root, Number(issue!.split("/").pop())]))).toEqual({
+    expect(Object.fromEntries(PAUSED_FILES.map(({ root, issue }) => [root, issue ? Number(issue.split("/").pop()) : null]))).toEqual({
       "be:regulations/social_security/self_employed/contributions": 170,
       "be:regulations/health_insurance/incapacity/indemnity_rates": 173,
       "be:statutes/disability/allowances": 174,
@@ -55,7 +55,25 @@ describe("the list", () => {
       "be:regulations/career_break/parental_leave/allowance_amounts": 191,
       "be:regulations/social_security/workers/remuneration_base": 196,
       "be:statutes/social_security/workers/contribution_rates": 206,
+      "us-ca:policies/cdss/calworks/monthly-aid-payment": 949,
+      "us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-21": null,
+      "us-ga:policies/dfcs/tanf/1605/block-14": null,
+      "us-ks:policies/dcf/keesm/keesm7410": null,
+      "us-ny:policies/otda/tanf-state-plan-2024-2026/financial-eligibility-and-income-disregards": null,
+      "us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant": null,
     });
+  });
+  it.each([
+    ["us-ca:policies/cdss/calworks/monthly-aid-payment", "California"],
+    ["us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-21", "Florida"],
+    ["us-ga:policies/dfcs/tanf/1605/block-14", "Georgia"],
+    ["us-ks:policies/dcf/keesm/keesm7410", "Kansas"],
+    ["us-ny:policies/otda/tanf-state-plan-2024-2026/financial-eligibility-and-income-disregards", "New York"],
+    ["us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant", "New York"],
+  ])("says of %s that cash assistance for %s can't be calculated yet, and who can tell", (root, state) => {
+    expect(pausedFileAmong([root])!.reason).toBe(
+      `Axiom can't calculate cash assistance for ${state} yet: its rules for it aren't complete. Your State's cash assistance office can tell you whether you qualify and for how much.`,
+    );
   });
 });
 
@@ -71,7 +89,7 @@ describe("pausedTargets", () => {
     ]);
     expect([...paused].sort()).toEqual([...listed, "be:inner", "be:outer"].sort());
   });
-  it("adds these files of the saved catalog", () => {
+  it("adds these files of the saved catalog, and no file of a US State", () => {
     const added = [...pausedTargets(corpusSubtrees.modules)].filter((target) => !listed.includes(target));
     expect(added.sort()).toEqual([
       "be-bru:statutes/family_benefits/eligibility",

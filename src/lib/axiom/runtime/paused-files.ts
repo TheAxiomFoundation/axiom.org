@@ -1,6 +1,7 @@
 /**
- * Encoded files that are known to give wrong results. The site calculates
- * neither a listed file nor a file that takes one in through its imports.
+ * Encoded files that are incomplete or known to give wrong results. The site
+ * calculates neither a listed file nor a file that takes one in through its
+ * imports.
  * Reading, the map and the relationships don't change.
  *
  * Delete an entry once the site serves the file's repaired encoding.
@@ -8,12 +9,16 @@
 export interface PausedFile {
   /** The file's legal id. */
   root: string;
-  /** One sentence for the visitor. It also stands on a file that imports this
-   *  one, so it names the rules it is about. */
+  /** One or two sentences for the visitor. They also stand on a file that
+   *  imports this one, so they name the rules they are about. */
   reason: string;
   /** The public issue about the repair. */
   issue?: string;
 }
+
+/** What a visitor reads on a State's cash assistance files. */
+const cashAssistance = (state: string) =>
+  `Axiom can't calculate cash assistance for ${state} yet: its rules for it aren't complete. Your State's cash assistance office can tell you whether you qualify and for how much.`;
 
 export const PAUSED_FILES: readonly PausedFile[] = [
   {
@@ -138,6 +143,31 @@ export const PAUSED_FILES: readonly PausedFile[] = [
     reason:
       "Runs that use this set of Belgian workers' contribution rates are paused: the rates are from an older law, not the ones in force today, so workers' own contributions are too low.",
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/206",
+  },
+  {
+    root: "us-ca:policies/cdss/calworks/monthly-aid-payment",
+    reason: cashAssistance("California"),
+    issue: "https://github.com/TheAxiomFoundation/rulespec-us/issues/949",
+  },
+  {
+    root: "us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-21",
+    reason: cashAssistance("Florida"),
+  },
+  {
+    root: "us-ga:policies/dfcs/tanf/1605/block-14",
+    reason: cashAssistance("Georgia"),
+  },
+  {
+    root: "us-ks:policies/dcf/keesm/keesm7410",
+    reason: cashAssistance("Kansas"),
+  },
+  {
+    root: "us-ny:policies/otda/tanf-state-plan-2024-2026/financial-eligibility-and-income-disregards",
+    reason: cashAssistance("New York"),
+  },
+  {
+    root: "us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant",
+    reason: cashAssistance("New York"),
   },
 ];
 

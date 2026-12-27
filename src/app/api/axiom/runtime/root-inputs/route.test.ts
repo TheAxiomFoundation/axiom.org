@@ -113,6 +113,17 @@ it.each(PAUSED_FILES)('refuses $root, and a rule in it, before it asks the runti
  }
  expect(runtimeProxyGet).not.toHaveBeenCalled();
 });
+it.each([
+ ["a cash assistance table that isn't listed", "us-md:policies/dhs/fia/im-26-13/2026-tca-tdap-benefit-increase/allowable-tca-monthly-payment"],
+ ["a food stamp file", "us:policies/usda/snap/fy-2026-cola/maximum-allotments"],
+ ["the food stamp page of the manual that holds a listed page", "us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-8"],
+])('still gives the inputs of %s: %s', async (_what, root) => {
+ vi.mocked(compositionScope).mockResolvedValueOnce({readiness:'ready',relations:[]});
+ vi.mocked(runtimeProxyGet).mockResolvedValue({status:200,body:{status:'ok',data:{inputs:[{name:'household_size'}]}}});
+ const response = await GET(new Request(`http://localhost/api/axiom/runtime/root-inputs?root=${encodeURIComponent(root)}`));
+ expect(response.status).toBe(200);
+ expect((await response.json()).data.inputs).toEqual([{name:'household_size'}]);
+});
 it('refuses a file that takes a listed one in', async () => {
  const paused = PAUSED_FILES[0]!;
  vi.mocked(runtimeProxyGet).mockResolvedValue({status:200,body:{status:'ok',data:{inputs:[]}}});
