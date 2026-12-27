@@ -1664,8 +1664,10 @@ export function GraphViewerApp({
           // A traced rule can read an input the answer itself doesn't
           // need: recovery sheds that rule, or stops at the bare run.
           if (payload?.error === "missing_input") {
-            // The form has no field for it: the program has to be read anew.
-            if (PLACEHOLDER_INPUTS.some(({ name }) => payload.inputs?.includes(name) && !scenarioFields.some((field) => field.name === name))) throw new Error(PROGRAM_NEEDS_MORE);
+            // This program's form has no field for it: the program has to be read anew.
+            if (PLACEHOLDER_INPUTS.some(({ jurisdiction, programId, name }) =>
+              jurisdiction === effectiveProgram.jurisdiction && programId === effectiveProgram.programId &&
+              payload.inputs?.includes(name) && !scenarioFields.some((field) => field.name === name))) throw new Error(PROGRAM_NEEDS_MORE);
             for (const name of payload.inputs ?? []) missingInputs.add(name);
             return response;
           }

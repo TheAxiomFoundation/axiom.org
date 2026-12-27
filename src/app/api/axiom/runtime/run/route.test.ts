@@ -210,10 +210,13 @@ describe("POST /api/axiom/runtime/run", () => {
     serve({ household_size: 3 });
     runCalculateMock.mockResolvedValue({ outputs: { gross_income: 900 } });
     expect((await run()).status).toBe(200);
-    runCalculateMock.mockResolvedValue({ outputs: { "us-az:made/up#na_regular_month_allotment": 292 } });
-    const refused = await run();
-    expect(refused.status).toBe(422);
-    expect(await refused.json()).toEqual({ error: "missing_input", inputs: [name] });
+    const back = "us-az:made/up#na_regular_month_allotment";
+    for (const answer of [{ outputs: {}, trace: [{ variable: back, value: 292 }] }, { outputs: { [back]: 292 } }]) {
+      runCalculateMock.mockResolvedValue(answer);
+      const refused = await run();
+      expect(refused.status).toBe(422);
+      expect(await refused.json()).toEqual({ error: "missing_input", inputs: [name] });
+    }
     serve({ household_size: 3, [name]: 768 });
     expect((await run()).status).toBe(200);
   });
