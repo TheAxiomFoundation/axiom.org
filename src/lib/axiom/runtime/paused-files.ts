@@ -170,7 +170,7 @@ export const PAUSED_FILES: readonly PausedFile[] = [
   },
   {
     root: "us-co:regulations/9-ccr-2503-6/3.606.2",
-    reason: cashAssistance("Colorado"),
+    reason: cashAssistance("Colorado", "Your county human services department"),
   },
   {
     root: "us-de:regulations/title-16/4000-financial-responsibility/4007-standards-of-need-and-payment-standard",
@@ -194,11 +194,11 @@ export const PAUSED_FILES: readonly PausedFile[] = [
   },
   {
     root: "us-ny:policies/otda/tanf-state-plan-2024-2026/financial-eligibility-and-income-disregards",
-    reason: cashAssistance("New York"),
+    reason: cashAssistance("New York", "Your local social services district"),
   },
   {
     root: "us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant",
-    reason: cashAssistance("New York"),
+    reason: cashAssistance("New York", "Your local social services district"),
   },
   {
     root: "us-tx:policies/hhs/texas-works-handbook/a-1340-income-limits/block-16",

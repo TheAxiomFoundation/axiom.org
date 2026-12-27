@@ -79,14 +79,14 @@ describe("the list", () => {
     ["us-ak:regulations/aac/title-7/chapter-45/45-525-payment-amount", "Alaska", "Your State's cash assistance office"],
     ["us-al:policies/dhr/public-assistance-payment-manual/appendix-n/section-2/payment-computation", "Alabama", "Your State's cash assistance office"],
     ["us-ca:policies/cdss/calworks/monthly-aid-payment", "California", "Your county's CalWORKs office"],
-    ["us-co:regulations/9-ccr-2503-6/3.606.2", "Colorado", "Your State's cash assistance office"],
+    ["us-co:regulations/9-ccr-2503-6/3.606.2", "Colorado", "Your county human services department"],
     ["us-de:regulations/title-16/4000-financial-responsibility/4007-standards-of-need-and-payment-standard", "Delaware", "Your State's cash assistance office"],
     ["us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-21", "Florida", "Your State's cash assistance office"],
     ["us-fl:policies/dcf/ess-program-policy-manual/appendix-a-5-temporary-cash-assistance-income-standards/page-1", "Florida", "Your State's cash assistance office"],
     ["us-ga:policies/dfcs/tanf/1605/block-14", "Georgia", "Your State's cash assistance office"],
     ["us-ks:policies/dcf/keesm/keesm7400/cash-proration-rounding", "Kansas", "Your State's cash assistance office"],
-    ["us-ny:policies/otda/tanf-state-plan-2024-2026/financial-eligibility-and-income-disregards", "New York", "Your State's cash assistance office"],
-    ["us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant", "New York", "Your State's cash assistance office"],
+    ["us-ny:policies/otda/tanf-state-plan-2024-2026/financial-eligibility-and-income-disregards", "New York", "Your local social services district"],
+    ["us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant", "New York", "Your local social services district"],
     ["us-tx:policies/hhs/texas-works-handbook/a-1340-income-limits/block-16", "Texas", "Your State's cash assistance office"],
   ])("says of %s that cash assistance for %s can't be calculated yet, and who can tell", (root, state, office) => {
     expect(pausedFileAmong([root])!.reason).toBe(

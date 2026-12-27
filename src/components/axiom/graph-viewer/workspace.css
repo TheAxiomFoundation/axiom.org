@@ -721,3 +721,5 @@ body:has(.has-workspace) .nav-bar { display: none; }
 .workspace-run-unavailable svg { flex-shrink: 0; margin-top: 3px; }
 .workspace-run-unavailable strong { color: var(--color-ink); font-weight: 600; }
 .workspace-run-unavailable a { color: var(--color-accent); }
+.workspace-known-errors p { margin: 0; }
+.workspace-known-errors p + p { margin-top: 6px; }

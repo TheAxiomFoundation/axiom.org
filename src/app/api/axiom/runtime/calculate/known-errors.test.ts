@@ -54,7 +54,7 @@ const savings = {
 };
 const wageLimit = {
   file: "us:statutes/26/3101/a",
-  text: "Axiom doesn't apply the wage limit on Social Security tax yet ($184,500 from each employer in 2026). Count wages only up to that limit, or the amount comes out too high.",
+  text: "Axiom doesn't apply the wage limit on Social Security tax yet. Count wages from each employer only up to the annual limit for the year you run. In 2026 that limit is $184,500.",
   issue: "https://github.com/TheAxiomFoundation/rulespec-us/issues/951",
   rules: ["oasdi_wage_tax"],
 };
