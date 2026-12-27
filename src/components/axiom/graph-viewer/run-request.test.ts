@@ -219,7 +219,7 @@ describe("mergeRunBatches", () => {
 
 describe("classifyRunRefusal", () => {
   it("keeps Run for refusals the user can fix by editing the household or roles", () => {
-    for (const code of ["invalid_household", "missing_input", "relation_roles_required", "unknown_member", "unknown_relation"]) {
+    for (const code of ["invalid_household", "missing_input", "relation_roles_required", "unknown_member", "unknown_relation", "withheld_output"]) {
       expect(classifyRunRefusal(code)).toBe("user_fixable");
     }
   });
@@ -231,16 +231,15 @@ describe("classifyRunRefusal", () => {
   });
 });
 
-it("keeps every reason of both batches, each once", () => {
-  const batch = (...withheld: { outputs: string[]; reason: string }[]) => ({ outputs: {}, trace: [], withheld });
-  expect(mergeRunBatches(batch({ outputs: ["a", "b"], reason: "one" }), batch({ outputs: ["b", "c"], reason: "one" }, { outputs: ["d"], reason: "two" })).withheld)
-    .toEqual([{ outputs: ["a", "b", "c"], reason: "one" }, { outputs: ["d"], reason: "two" }]);
-  expect(mergeRunBatches(batch(), batch())).toMatchObject({ withheld: [] });
-  expect(mergeRunBatches({ outputs: {}, trace: [] }, { outputs: {}, trace: [] })).not.toHaveProperty("withheld");
-});
-
 it("keeps the defaults both batches list", () => {
   const batch = (...names: string[]) => ({ outputs: {}, trace: [], defaulted_inputs: names.map((name) => ({ name, value: 0 })) });
   expect(mergeRunBatches(batch("rent"), batch("age")).defaulted_inputs?.map(({ name }) => name)).toEqual(["rent", "age"]);
   expect(mergeRunBatches({ outputs: {}, trace: [] }, { outputs: {}, trace: [] })).not.toHaveProperty("defaulted_inputs");
+});
+
+it("keeps each reason once when both batches bring it", () => {
+  const group = (reason: string) => ({ outputs: ["benefit_amount"], reason });
+  const batch = (...reasons: string[]) => ({ outputs: {}, trace: [], withheld: reasons.map(group) });
+  expect(mergeRunBatches(batch("a", "b"), batch("b", "c")).withheld).toEqual([group("a"), group("b"), group("c")]);
+  expect(mergeRunBatches({ outputs: {}, trace: [] }, { outputs: {}, trace: [] })).not.toHaveProperty("withheld");
 });

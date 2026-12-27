@@ -9,7 +9,6 @@ import {
   fetchProgramGraph,
   fetchRootCatalog,
   fetchRootInputs,
-  programState,
   resultsStopBeforeBenefit,
   stopsBeforeBenefit,
   toLoadFailure,
@@ -37,52 +36,6 @@ it.each([["us-az", { [foodPlan]: "The maximum monthly SNAP allotment for the hou
     expect(meta.placeholders).toEqual(placeholders);
     expect(meta.unconfirmed).toEqual(Object.fromEntries(Object.keys(placeholders).map((name) => [name, true])));
   });
-
-it("lists the programs that run, also one that withholds some outputs", async () => {
-  const packages = [["us-az", "partial"], ["us-ny", "ready"], ["us-co", "unavailable"]]
-    .map(([jurisdiction, status]) => ({ program_id: "snap", jurisdiction, status }));
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { packages } })));
-  expect((await fetchAllPrograms()).map(({ jurisdiction }) => jurisdiction)).toEqual(["us-az", "us-ny"]);
-});
-
-it("carries what a package says about itself, and asks for no input that only a withheld benefit reads", async () => {
-  const withheld = [{ outputs: ["snap_eligible", "snap_benefit_amount"], reason: "made-up reason" }];
-  const output_aliases = { snap_benefit_amount: "na_regular_month_allotment" };
-  const served = async (more: object) => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: {
-      output_aliases, entities: [{ entity: "Household", inputs: [{ name: foodPlan, dtype: "decimal", default: 292 }] }], ...more,
-    } } })));
-    return fetchInputMeta({ jurisdiction: "us-az", programId: "snap" });
-  };
-  expect(await served({ status: "partial", withheld })).toMatchObject({ status: "partial", withheld, output_aliases, placeholders: {}, unconfirmed: {} });
-  for (const more of [{ status: "ready" }, { status: "ready", withheld }, { status: "partial", withheld: [{ outputs: ["other"], reason: "x" }] }]) {
-    expect(Object.keys((await served(more)).placeholders ?? {})).toEqual([foodPlan]);
-  }
-});
-
-it.each([["us-az", {}, true], ["us-ny", {}, false], ["us-ny", { fresh: true }, true]])(
-  "reads the details of %s past the browser's copy where they must be current (%j)", async (jurisdiction, options, anew) => {
-    const fetcher = vi.fn().mockResolvedValue(Response.json({ data: { package: {} } }));
-    vi.stubGlobal("fetch", fetcher);
-    await fetchInputMeta({ jurisdiction, programId: "snap" }, options);
-    const url = `/api/axiom/runtime/packages/${jurisdiction}/snap`;
-    expect(fetcher.mock.calls).toEqual([anew ? [url, { cache: "no-store" }] : [url]]);
-  });
-
-it("goes by the list of programs while a program's details aren't loaded", async () => {
-  const withheld = [{ outputs: ["snap_net_income"], reason: "made-up reason" }];
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { packages: [
-    { program_id: "snap", jurisdiction: "us-az", status: "partial", withheld },
-  ] } })));
-  const programs = await fetchAllPrograms();
-  const arizona = { jurisdiction: "us-az", programId: "snap" };
-  const unloaded = { dtypes: {}, defaults: {} };
-  expect(programState(programs, arizona, unloaded)).toMatchObject({ status: "partial", withheld });
-  const details = { ...unloaded, defaultEntities: new Map(), status: "ready" };
-  expect(programState(programs, arizona, details)).toBe(details);
-  expect(programState(programs, { jurisdiction: "us-ny", programId: "snap" }, unloaded)).toBeNull();
-  expect(programState(programs, null, details)).toBeNull();
-});
 
 describe("the rule behind the final benefit", () => {
   const benefit = "us-az:policies/des/benefit#na_regular_month_allotment";
@@ -289,4 +242,26 @@ it("reads known errors before the first calculation", async () => {
   const knownErrors = [{ file: "be:example", text: "Wrong amount.", issue: "https://github.com/example", rules: ["amount"] }];
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { inputs: [], known_errors: knownErrors } })));
   expect((await fetchRootCatalog("be:example")).knownErrors).toEqual(knownErrors);
+});
+
+describe("a program that gives no answer for some results", () => {
+  const program = { jurisdiction: "us-az", programId: "snap" } as Parameters<typeof fetchInputMeta>[0];
+  const withheld = [{ outputs: ["na_benefit", "benefit_amount"], reason: "The benefit needs a table that this program doesn't have." }];
+
+  it("stands in the list of programs", async () => {
+    const pkg = (program_id: string, status: string) => ({ program_id, status, jurisdiction: "us-az", runtime_id: program_id, mode: "compiled", default_outputs: [] });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { packages: [pkg("a", "ready"), pkg("b", "partial"), pkg("c", "unavailable")] } })));
+    expect((await fetchAllPrograms()).map(({ programId }) => programId).sort()).toEqual(["a", "b"]);
+  });
+
+  it("brings its reasons as they came, and asks past every copy when told to", async () => {
+    const fetchMock = vi.fn(async (_url: string) => Response.json({ data: { package: { status: "partial", withheld, entities: [] }, graph: { rules: [] } } }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await fetchInputMeta(program)).withheld).toEqual(withheld);
+    await fetchInputMeta(program, { fresh: true });
+    await fetchProgramGraph(program, { fresh: true });
+    expect(fetchMock.mock.calls.map(([url]) => url.split("/runtime")[1])).toEqual([
+      "/packages/us-az/snap", "/packages/us-az/snap?fresh=1", "/packages/us-az/snap/graph?fresh=1",
+    ]);
+  });
 });

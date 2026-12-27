@@ -2,14 +2,12 @@
 
 import { useCallback, useState } from "react";
 import type { ProvisionProgramCoverage } from "@/lib/axiom/runtime/coverage";
-import { refusalReasons, settleRun, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 import { trackAxiomEvent } from "@/lib/analytics";
 import { useTraceRun, type TraceRun } from "./trace-context";
 
 interface RunResponse {
   outputs: TraceRun["outputs"];
   trace: TraceRun["trace"];
-  withheld?: TraceRun["withheld"];
   period: string | null;
   sample: boolean;
 }
@@ -36,12 +34,11 @@ export function syncRunParam(value: string | null) {
  */
 export function useRunProgram() {
   const [running, setRunning] = useState(false);
-  // "uncertified" is the certified-serving refusal (422), and `withheld`
-  // why the program gives no answer at all — states about the program, not
-  // an outage — so consumers can say so.
-  const [error, setError] = useState<
-    false | "generic" | "uncertified" | { withheld: WithheldOutputs[] }
-  >(false);
+  // "uncertified" is the certified-serving refusal (422) — a state
+  // about the program, not an outage — so consumers can say so.
+  const [error, setError] = useState<false | "generic" | "uncertified">(
+    false
+  );
   const { run, setRun } = useTraceRun();
 
   const runProgram = useCallback(
@@ -69,35 +66,21 @@ export function useRunProgram() {
           }),
         });
         if (response.status === 422) {
-          const refusal = (await response.json().catch(() => null)) as {
-            error?: string;
-            message?: string | null;
-            withheld?: WithheldOutputs[];
-          } | null;
-          setError(
-            refusal?.error === "withheld_output"
-              ? { withheld: refusal.withheld ?? refusalReasons(refusal.message, []) }
-              : "uncertified"
-          );
+          // Other refusals, such as a missing fact, say nothing about that.
+          const refusal = (await response.json().catch(() => null)) as { error?: string } | null;
+          setError(refusal?.error === "uncertified_program" ? "uncertified" : "generic");
           track("refused");
           return;
         }
         if (!response.ok) throw new Error(String(response.status));
         const data = (await response.json()) as RunResponse;
-        // The answer brings the program's own list, as it is at the runtime.
-        setRun(
-          settleRun(
-            {
-              jurisdiction: target.jurisdiction,
-              programId: target.programId,
-              period: data.period,
-              outputs: data.outputs,
-              trace: data.trace,
-              ...(data.withheld ? { withheld: data.withheld } : {}),
-            },
-            null
-          )
-        );
+        setRun({
+          jurisdiction: target.jurisdiction,
+          programId: target.programId,
+          period: data.period,
+          outputs: data.outputs,
+          trace: data.trace,
+        });
         syncRunParam(runParamFor(target));
         track("ok");
       } catch {

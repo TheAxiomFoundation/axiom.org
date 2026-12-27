@@ -3,6 +3,7 @@ import fc from "fast-check";
 import {
   isRuntimeApiConfigured,
   listRuntimePackages,
+  getRuntimePackage,
   listParityCases,
   getProgramGraph,
   runCalculate,
@@ -95,6 +96,23 @@ describe("runtime api client", () => {
     );
   });
 
+  it("keeps a package's details, reads past every copy on request, and keeps what it read", async () => {
+    vi.stubEnv("AXIOM_RUNTIME_API_KEY", "k");
+    let status = "ready";
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => okEnvelope({ package: { status } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const read = async (fresh?: boolean) => (await getRuntimePackage("us-az", "snap", { fresh }))?.status;
+    expect(await read()).toBe("ready");
+    status = "partial";
+    expect(await read()).toBe("ready");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await read(true)).toBe("partial");
+    expect(fetchMock.mock.calls[1]![1]).toMatchObject({ cache: "no-store" });
+    expect(fetchMock.mock.calls[1]![1]).not.toHaveProperty("next");
+    expect(await read()).toBe("partial");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it("returns empty results on HTTP errors", async () => {
     vi.stubEnv("AXIOM_RUNTIME_API_KEY", "test-key");
     vi.stubGlobal(
@@ -161,12 +179,12 @@ describe("runtime api client", () => {
     [422, "unknown_variable", 1, null],
     [422, "uncertified_node", 0, { uncertified: true }],
     [422, "missing_input", 0, { missingInput: null }],
-    [422, "withheld_output", 0, { withheldRefusal: null }],
+    [422, "withheld_output", 0, { withheldRefusal: true }],
+    [502, "withheld_output", 0, null],
     [429, "rate_limited", 0, null],
     [502, "runtime_error", 1, null],
     [502, "uncertified_node", 0, null],
     [502, "missing_input", 0, null],
-    [502, "withheld_output", 0, null],
     [502, undefined, 0, null],
     [503, "runtime_error", 0, null],
   ])("reports a %i %s as a nameless refusal %i times", async (status, code, times, answer) => {
@@ -180,18 +198,6 @@ describe("runtime api client", () => {
     const onRefused = vi.fn();
     expect(await runCalculate({}, onRefused)).toEqual(answer);
     expect(onRefused).toHaveBeenCalledTimes(times);
-  });
-
-  it("keeps the API's own words for a withheld output", async () => {
-    vi.stubEnv("AXIOM_RUNTIME_API_KEY", "k");
-    const message = "Output snap_benefit is withheld: made-up reason.";
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ error: { code: "withheld_output", message } }), { status: 422 })
-      )
-    );
-    expect(await runCalculate({})).toEqual({ withheldRefusal: message });
   });
 
   it("passes calculate provenance through on success", async () => {

@@ -15,8 +15,6 @@ import { EncodingRail } from "./encoding-rail";
 import { CitationPreviewLayer } from "./citation-preview";
 import { SubsectionActions } from "./subsection-actions";
 import { ActionStrip } from "./action-strip";
-import { RunSample } from "./run-sample";
-import { TraceProvider } from "./trace-context";
 import { CollapsibleText } from "./collapsible-text";
 import { primaryProgram } from "./primary-program";
 import { TrackView } from "@/components/axiom/track-view";
@@ -693,12 +691,6 @@ export function SectionReader({
   ).filter((ref) => ref.direction === "outgoing");
   const incoming = data.rootRefs.filter((ref) => ref.direction === "incoming");
   const sectionFocus = graphFocusForCitationPath(data.citationPath);
-  // Traced with a sample run. The runtime traces no parameters.
-  const sectionRuleIds = data.encodedRules.flatMap(({ name, kind }) =>
-    kind === "derived" && data.ruleFiles[name]
-      ? [ruleGraphFocus(data.citationPath.split("/")[0], data.ruleFiles[name], name)]
-      : [],
-  );
 
   return (
     <div className="mx-auto grid w-full max-w-[88rem] grid-cols-1 gap-10 px-4 pt-24 pb-16 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[210px_minmax(0,1fr)_400px]">
@@ -839,14 +831,6 @@ export function SectionReader({
           encoding stays in view while the source scrolls — the
           "prove faithfulness" pairing from the v1 detail panel. */}
       <aside className="lg:sticky lg:top-24 lg:self-start lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto">
-        {/* Runs the sample household of the program that ?run= names. */}
-        <TraceProvider>
-          <RunSample
-            programs={data.programs}
-            sectionFocus={sectionFocus}
-            sectionRuleIds={sectionRuleIds}
-          />
-        </TraceProvider>
         <EncodingRail
           highlightRule={highlightRule}
           encoding={data.encoding}

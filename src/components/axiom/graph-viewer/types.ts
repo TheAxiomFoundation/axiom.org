@@ -1,5 +1,3 @@
-import type { WithheldOutputs } from "@/lib/axiom/runtime/withheld";
-
 export type LegalId = string;
 // A country groups one or more jurisdictions (e.g. "us" covers "us-co",
 // "us-az"). Kept as an open string so new countries appear from the registry
@@ -26,8 +24,6 @@ export interface ProgramSummary {
   // a real state distinct from a missing package.
   certifiedNodeCount?: number;
   certifiedOutputCount?: number;
-  /** Outputs a `partial` program gives no answer for, with why. */
-  withheld?: WithheldOutputs[];
 }
 
 export interface PeriodRef {

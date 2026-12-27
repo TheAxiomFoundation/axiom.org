@@ -12,19 +12,15 @@ describe("placeholderInputsOf", () => {
     expect(placeholderInputsOf({ jurisdiction: "us-ny", programId: "snap" }, has)).toEqual([]);
     expect(placeholderInputsOf({ jurisdiction: "us-az", programId: "medicaid" }, has)).toEqual([]);
   });
+  it("rests while the API itself leaves out what the package can't stand for", () => {
+    expect(placeholderInputsOf(arizona, { status: "partial", ...has })).toEqual([]);
+    expect(placeholderInputsOf(arizona, { status: "ready", ...has })).toEqual([arizona]);
+  });
   it("still holds when the package only moves the placeholder, and ends with the default or the input", () => {
     expect(placeholderInputsOf(arizona, pkg({ name: arizona.name, default: 298 }))).toEqual([arizona]);
     expect(placeholderInputsOf(arizona, pkg({ name: arizona.name }))).toEqual([]);
     expect(placeholderInputsOf(arizona, pkg())).toEqual([]);
     expect(placeholderInputsOf(arizona, null)).toEqual([]);
-  });
-  it("rests while the package withholds the result that reads the input", () => {
-    const withholding = (...outputs: string[]) => ({ ...has, status: "partial", withheld: [{ outputs, reason: "made-up reason" }] });
-    expect(placeholderInputsOf(arizona, withholding("snap_eligible", arizona.result))).toEqual([]);
-    expect(placeholderInputsOf(arizona, withholding("snap_eligible"))).toEqual([arizona]);
-    expect(placeholderInputsOf(arizona, { ...has, status: "partial", withheld: [] })).toEqual([arizona]);
-    // A list left on a ready package counts for nothing.
-    expect(placeholderInputsOf(arizona, { ...withholding(arizona.result), status: "ready" })).toEqual([arizona]);
   });
 });
 

@@ -11,7 +11,7 @@
  * server props, never this module.
  */
 
-import { isReadAnew, type WithheldOutputs } from "./withheld";
+import type { WithheldOutputs } from "./withheld";
 
 // The hosted API's canonical host. api.axiom.org is an alias the API owns,
 // so a rename on the hosting side cannot break this default the way the old
@@ -26,7 +26,7 @@ export interface RuntimePackageSummary {
   jurisdiction: string;
   runtime_id: string;
   mode: "fixture" | "compiled";
-  /** `partial`: it runs, and gives no answer for the outputs in `withheld`. */
+  /** `partial`: it runs, and gives no answer for the results in `withheld`. */
   status: "ready" | "partial" | "unavailable";
   withheld?: WithheldOutputs[];
   default_outputs: string[];
@@ -164,11 +164,12 @@ export function _resetRuntimeApiCache() {
 /**
  * Every 2xx payload is a `{ status: "ok", data: … }` envelope;
  * returns the endpoint payload or null on any transport, HTTP, or
- * envelope failure. `fresh` passes every kept copy by.
+ * envelope failure. `fresh` passes the kept copies by, and replaces this
+ * instance's.
  */
-async function runtimeGet<T>(path: string, options: { fresh?: boolean } = {}): Promise<T | null> {
+async function runtimeGet<T>(path: string, { fresh = false }: { fresh?: boolean } = {}): Promise<T | null> {
   if (!isRuntimeApiConfigured()) return null;
-  const cached = options.fresh ? undefined : memoryCache.get(path);
+  const cached = fresh ? undefined : memoryCache.get(path);
   if (cached && Date.now() - cached.at < REVALIDATE_SECONDS * 1000) {
     return cached.value as T;
   }
@@ -182,7 +183,7 @@ async function runtimeGet<T>(path: string, options: { fresh?: boolean } = {}): P
       // the key goes to the URL checked above and nowhere else.
       redirect: "error",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      ...(options.fresh ? { cache: "no-store" as const } : { next: { revalidate: REVALIDATE_SECONDS } }),
+      ...(fresh ? { cache: "no-store" as const } : { next: { revalidate: REVALIDATE_SECONDS } }),
     });
     if (!response.ok) return null;
     const envelope = (await response.json()) as {
@@ -254,12 +255,8 @@ export interface RuntimePackageDetail extends RuntimePackageSummary {
     inputs?: Array<{ name: string; dtype?: string; default?: unknown }>;
   }>;
   household_aliases?: Record<string, string>;
-  /** The rule behind each public name of a result. */
-  output_aliases?: Record<string, string>;
 }
 
-/** A package's details, kept for ten minutes unless `fresh`. The packages of
- *  `isReadAnew` are never kept. */
 export async function getRuntimePackage(
   jurisdiction: string,
   programId: string,
@@ -269,7 +266,7 @@ export async function getRuntimePackage(
     `/runtime/packages/${encodeURIComponent(jurisdiction)}/${encodeURIComponent(
       programId
     )}`,
-    { fresh: options.fresh || isReadAnew({ jurisdiction, programId }) }
+    options
   );
   return data?.package ?? null;
 }
@@ -309,7 +306,7 @@ export interface CalculateResult {
   /** Inputs the request left out that took a default, where the runtime
    *  lists them. */
   defaulted_inputs?: Array<{ name: string; value: unknown }>;
-  /** Requested outputs the runtime left out for this household, with why. */
+  /** Results the runtime left out for this household, with why. */
   withheld?: WithheldOutputs[];
 }
 
@@ -325,10 +322,9 @@ export const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/
  * present) from a transport failure, so it surfaces as
  * `{ uncertified: true }` instead of null. A 422 `missing_input`, an input
  * the request left out that has no default, surfaces as `missingInput`: its
- * name, or null when the message doesn't give one. A 422 `withheld_output`,
- * an output the package gives no answer for, surfaces as
- * `withheldRefusal`: the
- * API's own words.
+ * name, or null when the message doesn't give one. A 422 `withheld_output`, a
+ * request that names a result the package gives no answer for, surfaces as
+ * `withheldRefusal`.
  *
  * Any other 422 (an output the package doesn't define, say) and a run the
  * engine rejects (502 `runtime_error`) stay null, and `onRefused` is called,
@@ -338,7 +334,7 @@ export const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/
 export async function runCalculate(
   request: unknown,
   onRefused?: () => void
-): Promise<CalculateResult | { uncertified: true } | { missingInput: string | null } | { withheldRefusal: string | null } | null> {
+): Promise<CalculateResult | { uncertified: true } | { missingInput: string | null } | { withheldRefusal: true } | null> {
   if (!isRuntimeApiConfigured()) return null;
   const key = process.env.AXIOM_RUNTIME_API_KEY;
   try {
@@ -370,7 +366,7 @@ export async function runCalculate(
             return { missingInput: id ? inputNameOf(id) : null };
           }
           if (response.status === 422 && code === "withheld_output") {
-            return { withheldRefusal: failure.error?.message ?? null };
+            return { withheldRefusal: true };
           }
         } catch {
           // Unparseable body — fall through to the generic null.

@@ -2,7 +2,7 @@ import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import type { RelationDecl } from "@/lib/axiom/runtime/relation-roles";
-import { isReadAnew, SNAP_BENEFIT, type PackageState, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
+import { withheldBy, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 import type { RunPayload } from "./run-request";
 import type {
   Country,
@@ -150,7 +150,6 @@ interface ApiPackage {
   input_count?: number;
   certified_node_count?: number;
   certified_output_count?: number;
-  withheld?: WithheldOutputs[];
 }
 
 export function countryOf(jurisdiction: string): Country {
@@ -189,10 +188,11 @@ export function countriesFromPrograms(programs: ProgramSummary[]): Country[] {
   return [...seen].sort();
 }
 
-export async function fetchProgramGraph(program: ProgramRef): Promise<ProgramGraph> {
+/** `fresh` reads past every kept copy, for a program that has changed. */
+export async function fetchProgramGraph(program: ProgramRef, { fresh = false }: { fresh?: boolean } = {}): Promise<ProgramGraph> {
   const url = `${trimSlash(API_BASE)}/runtime/packages/${encodeURIComponent(
     program.jurisdiction,
-  )}/${encodeURIComponent(program.programId)}/graph`;
+  )}/${encodeURIComponent(program.programId)}/graph${fresh ? "?fresh=1" : ""}`;
   const response = await apiFetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   if (!response.ok) {
     throw await failureFrom(response, {
@@ -224,23 +224,23 @@ export interface InputMeta {
   /** The rule behind the program's final benefit: its legal id, or its bare
    *  name where the package gives no id. */
   benefitRule?: string;
-  /** What the package says about itself: `partial` where it gives no answer
-   *  for some outputs, and which, with why. */
-  status?: string;
+  /** The results the package gives no answer for, with why. */
   withheld?: WithheldOutputs[];
-  output_aliases?: Record<string, string>;
 }
+
+/** The result name every SNAP package maps to its final benefit rule. */
+const BENEFIT_RESULT = "snap_benefit_amount";
 
 interface PackageOutputs {
   status?: string;
+  withheld?: WithheldOutputs[];
   outputs?: Array<{ name: string; legal_id?: string }>;
   output_aliases?: Record<string, string>;
-  withheld?: WithheldOutputs[];
 }
 
 function benefitRuleOf(pkg: PackageOutputs | undefined): string | undefined {
   const aliases = pkg?.output_aliases ?? {};
-  const rule = Object.hasOwn(aliases, SNAP_BENEFIT) ? aliases[SNAP_BENEFIT] : undefined;
+  const rule = Object.hasOwn(aliases, BENEFIT_RESULT) ? aliases[BENEFIT_RESULT] : undefined;
   return rule && (pkg?.outputs?.find(({ name }) => name === rule)?.legal_id ?? rule);
 }
 
@@ -256,25 +256,16 @@ export function stopsBeforeBenefit(graph: ProgramGraph, benefitRule: string | un
  *  program's default results and its graph's rules, which need not name it. */
 export function resultsStopBeforeBenefit(run: Pick<RunPayload, "outputs" | "trace">, benefitRule: string | undefined): boolean {
   if (!benefitRule) return false;
-  const names = [SNAP_BENEFIT, benefitRule, benefitRule.split("#").pop()!];
+  const names = [BENEFIT_RESULT, benefitRule, benefitRule.split("#").pop()!];
   return !names.some((name) => run.outputs[name] != null || run.trace.some(({ variable }) => variable === name));
 }
 
-/** What a program says about itself now: its details, or the list of programs
- *  while they aren't loaded, or can't be. */
-export function programState(programs: ProgramSummary[], program: ProgramRef | null, details: InputMeta): PackageState {
-  if (!program) return null;
-  return details.defaultEntities ? details : programs.find((item) => programKey(item) === programKey(program)) ?? null;
-}
-
-/** A package's details; without `defaultEntities` where they can't be loaded.
- *  `fresh` passes the browser's copy by. */
 export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { fresh?: boolean } = {}): Promise<InputMeta> {
   const url = `${trimSlash(API_BASE)}/runtime/packages/${encodeURIComponent(
     program.jurisdiction,
-  )}/${encodeURIComponent(program.programId)}`;
+  )}/${encodeURIComponent(program.programId)}${fresh ? "?fresh=1" : ""}`;
   try {
-    const response = await (fresh || isReadAnew(program) ? fetch(url, { cache: "no-store" }) : fetch(url));
+    const response = await fetch(url);
     if (!response.ok) return { dtypes: {}, defaults: {} };
     const json = (await response.json()) as {
       data?: {
@@ -313,14 +304,7 @@ export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { f
       placeholderInputsOf(program, json.data?.package).map(({ name, hint }) => [name, hint]),
     );
     for (const name of Object.keys(placeholders)) unconfirmed[name] = true;
-    const { status, withheld, output_aliases } = json.data?.package ?? {};
-    return {
-      dtypes, defaults, defaultEntities, unconfirmed, placeholders, options, optionLabels,
-      benefitRule: benefitRuleOf(json.data?.package),
-      ...(status ? { status } : {}),
-      ...(withheld ? { withheld } : {}),
-      ...(output_aliases ? { output_aliases } : {}),
-    };
+    return { dtypes, defaults, defaultEntities, unconfirmed, placeholders, options, optionLabels, benefitRule: benefitRuleOf(json.data?.package), withheld: withheldBy(json.data?.package) };
   } catch {
     return { dtypes: {}, defaults: {} };
   }
@@ -501,7 +485,6 @@ function toProgramSummary(pkg: ApiPackage): ProgramSummary {
     inputCount: pkg.input_count,
     certifiedNodeCount: pkg.certified_node_count,
     certifiedOutputCount: pkg.certified_output_count,
-    withheld: pkg.withheld,
   };
 }
 

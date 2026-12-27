@@ -18,11 +18,9 @@ import {
   inputNameOf,
   runtimeProxyGet,
   isRuntimeApiConfigured,
-  type RuntimePackageDetail,
 } from "@/lib/axiom/runtime/api";
-import { changedPackage } from "@/lib/axiom/runtime/package-reread";
-import { joinWithheld, reasonsFor, refusalReasons, settleRun, splitWithheld, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
+import { contradictsItself, withheldBy } from "@/lib/axiom/runtime/withheld";
 import { CALCULATION_PAUSED } from "@/lib/axiom/runtime/paused-files";
 import { parseRunPeriod } from "@/lib/axiom/runtime/run-period";
 import { clientKey, isRateLimited } from "../run/limiter";
@@ -102,127 +100,9 @@ const ROOT_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]{1,200}$/;
 const MAX_VALUES = 64;
 const MAX_VARIABLES = 96;
 
-/**
- * Run a package on the answers sent. `reread` gives the package's current
- * details, or null where the ones at hand are current: a refusal can rest on a
- * copy from before the package changed.
- */
-async function runProgram(
-  program: { jurisdiction: string; programId: string },
-  detail: RuntimePackageDetail,
-  sent: Record<string, unknown>,
-  variables: string[],
-  reread?: () => Promise<RuntimePackageDetail | null>
-): Promise<NextResponse> {
-  // The package would work the result out from a placeholder. The answers it
-  // needs come first, so the limit on values never drops one.
-  const needed = placeholderInputsOf(program, detail).map(({ name }) => name);
-  const { sanitized: values, rejected } = sanitizeValues({
-    ...Object.fromEntries(needed.filter((name) => Object.hasOwn(sent, name)).map((name) => [name, sent[name]])),
-    ...sent,
-  });
-  const unanswered = needed.filter((name) => typeof values[name] !== "number");
-  if (unanswered.length > 0) {
-    const current = await reread?.();
-    if (current) return runProgram(program, current, sent, variables);
-    return NextResponse.json({ error: "missing_input", inputs: unanswered }, { status: 422 });
-  }
-
-  const sample = blankScenario(detail.sample_request);
-  const baseVariables = Array.isArray(sample.variables)
-    ? (sample.variables as string[])
-    : (detail.default_outputs ?? []);
-  // An output the package withholds goes alone, before the run, also one that
-  // the package's own sample asks for: the others keep their answers.
-  const { answered, withheld } = splitWithheld(detail, [...new Set([...baseVariables, ...variables])]);
-  const refuseWithheld = (reasons: WithheldOutputs[], message?: string | null) =>
-    NextResponse.json(
-      { error: "withheld_output", message: message ?? reasons.map(({ reason }) => `${reason}.`).join(" "), withheld: reasons },
-      { status: 422 }
-    );
-  if (answered.length === 0 && withheld.length > 0) {
-    const current = await reread?.();
-    return current ? runProgram(program, current, sent, variables) : refuseWithheld(withheld);
-  }
-  sample.variables = answered;
-
-  // Graft each value onto the entity that owns the input per the
-  // package registry — adding the key when the sample omits it.
-  const applied: string[] = [];
-  const { entities } = sample.household;
-  for (const entity of detail.entities ?? []) {
-    const container = entities[entity.entity];
-    if (!container) continue;
-    for (const input of entity.inputs ?? []) {
-      // Own keys only: `in` also finds an unanswered `constructor`.
-      if (!Object.hasOwn(values, input.name)) continue;
-      for (const instance of Object.values(container)) {
-        instance[input.name] = values[input.name];
-      }
-      applied.push(input.name);
-    }
-  }
-
-  let result = await runCalculate(sample);
-  let refused: WithheldOutputs[] = [];
-  if (result && "withheldRefusal" in result) {
-    const current = await reread?.();
-    if (current) return runProgram(program, current, sent, variables);
-    // The details don't say so, and the refusal can name the outputs: the
-    // others are asked for once more.
-    refused = refusalReasons(result.withheldRefusal, answered);
-    const others = answered.filter((name) => reasonsFor(refused, name).length === 0);
-    if (others.length > 0 && others.length < answered.length) {
-      result = await runCalculate({ ...sample, variables: others });
-      if (result && "withheldRefusal" in result) refused = joinWithheld(refused, refusalReasons(result.withheldRefusal, others));
-    }
-  }
-  if (result && "uncertified" in result) {
-    // The engine refused because a requested variable isn't in the
-    // certification ledger — a state the client must present, not a
-    // transport failure. The client names what it asked for; the API
-    // (and this route) never echo node ids.
-    return NextResponse.json({ error: "uncertified_node" }, { status: 422 });
-  }
-  if (result && "missingInput" in result) {
-    // An unanswered input without a default. The client names it; nothing
-    // is filled in for it here.
-    return NextResponse.json(
-      { error: "missing_input", inputs: result.missingInput ? [result.missingInput] : [] },
-      { status: 422 }
-    );
-  }
-  if (result && "withheldRefusal" in result) {
-    // The package gives no answer for a requested output: the API says why.
-    return refuseWithheld(joinWithheld(withheld, refused), result.withheldRefusal);
-  }
-  if (!result) {
-    return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
-  }
-  const leftOut = joinWithheld(withheld, refused, result.withheld);
-  const settled = settleRun(
-    {
-      outputs: result.outputs,
-      trace: result.trace ?? [],
-      provenance: result.provenance ?? null,
-      ...(leftOut.length > 0 ? { withheld: leftOut } : {}),
-    },
-    detail
-  );
-  return NextResponse.json(
-    {
-      ...settled,
-      ...(Array.isArray(result.defaulted_inputs) ? { defaulted_inputs: result.defaulted_inputs.map((input) => ({ ...input, name: inputNameOf(input.name) })) } : {}),
-      period: detail.default_period ?? null,
-      applied,
-      dropped: [
-        ...Object.keys(values).filter((name) => !applied.includes(name)),
-        ...rejected,
-      ],
-    },
-    { headers: { "cache-control": "no-store" } }
-  );
-}
+/** In place of an answer whose own statements don't fit together. */
+const contradictory = () =>
+  NextResponse.json({ error: "contradictory_answer" }, { status: 422, headers: { "cache-control": "no-store" } });
 
 /**
  * Scenario execution for the Plane. The caller names a program,
@@ -254,6 +134,7 @@ export async function POST(request: Request) {
     instances?: unknown;
     variables?: unknown;
     period?: unknown;
+    fresh?: unknown;
   };
   try {
     body = await request.json();
@@ -457,6 +338,7 @@ export async function POST(request: Request) {
         { status: 422, headers: { "cache-control": "no-store" } }
       );
     }
+    if (contradictsItself(null, outcome.result)) return contradictory();
     return NextResponse.json(
       {
         outputs: outcome.result.outputs,
@@ -466,6 +348,7 @@ export async function POST(request: Request) {
         // means the runtime's own default month.
         period: period ?? null,
         provenance: outcome.result.provenance ?? null,
+        ...(outcome.result.withheld ? { withheld: outcome.result.withheld } : {}),
         applied: Object.keys(facts),
         dropped: droppedFacts,
         // The runtime's own key → instance id map, so per-instance trace
@@ -487,13 +370,88 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid_program" }, { status: 400 });
   }
 
-  const detail = await getRuntimePackage(jurisdiction, programId);
+  // "Try again" on a page whose program has changed reads it past every copy.
+  const detail = await getRuntimePackage(jurisdiction, programId, { fresh: body.fresh === true });
   if (!detail?.sample_request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
   }
 
+  // The package would work the result out from a placeholder. The answers it
+  // needs come first, so the limit on values never drops one.
+  const needed = placeholderInputsOf({ jurisdiction, programId }, detail).map(({ name }) => name);
   const sent = (body.values && typeof body.values === "object" ? body.values : {}) as Record<string, unknown>;
-  return runProgram({ jurisdiction, programId }, detail, sent, variables, () =>
-    changedPackage(jurisdiction, programId, detail)
+  const { sanitized: values, rejected } = sanitizeValues({
+    ...Object.fromEntries(needed.filter((name) => Object.hasOwn(sent, name)).map((name) => [name, sent[name]])),
+    ...sent,
+  });
+  const unanswered = needed.filter((name) => typeof values[name] !== "number");
+  if (unanswered.length > 0) {
+    return NextResponse.json({ error: "missing_input", inputs: unanswered }, { status: 422 });
+  }
+
+  const sample = blankScenario(detail.sample_request);
+  const baseVariables = Array.isArray(sample.variables)
+    ? (sample.variables as string[])
+    : (detail.default_outputs ?? []);
+  sample.variables = [...new Set([...baseVariables, ...variables])];
+
+  // Graft each value onto the entity that owns the input per the
+  // package registry — adding the key when the sample omits it.
+  const applied: string[] = [];
+  const { entities } = sample.household;
+  for (const entity of detail.entities ?? []) {
+    const container = entities[entity.entity];
+    if (!container) continue;
+    for (const input of entity.inputs ?? []) {
+      // Own keys only: `in` also finds an unanswered `constructor`.
+      if (!Object.hasOwn(values, input.name)) continue;
+      for (const instance of Object.values(container)) {
+        instance[input.name] = values[input.name];
+      }
+      applied.push(input.name);
+    }
+  }
+
+  const result = await runCalculate(sample);
+  if (result && "uncertified" in result) {
+    // The engine refused because a requested variable isn't in the
+    // certification ledger — a state the client must present, not a
+    // transport failure. The client names what it asked for; the API
+    // (and this route) never echo node ids.
+    return NextResponse.json({ error: "uncertified_node" }, { status: 422 });
+  }
+  if (result && "missingInput" in result) {
+    // An unanswered input without a default. The client names it; nothing
+    // is filled in for it here.
+    return NextResponse.json(
+      { error: "missing_input", inputs: result.missingInput ? [result.missingInput] : [] },
+      { status: 422 }
+    );
+  }
+  if (result && "withheldRefusal" in result) {
+    // The page or this server read the package before it changed. The visitor
+    // decides whether to ask again.
+    return NextResponse.json({ error: "withheld_output" }, { status: 422 });
+  }
+  if (!result) {
+    return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
+  }
+  if (contradictsItself(detail, result)) return contradictory();
+  const withheld = [...withheldBy(detail), ...(result.withheld ?? [])];
+  return NextResponse.json(
+    {
+      outputs: result.outputs,
+      trace: result.trace ?? [],
+      ...(Array.isArray(result.defaulted_inputs) ? { defaulted_inputs: result.defaulted_inputs.map((input) => ({ ...input, name: inputNameOf(input.name) })) } : {}),
+      period: detail.default_period ?? null,
+      provenance: result.provenance ?? null,
+      ...(withheld.length > 0 ? { withheld } : {}),
+      applied,
+      dropped: [
+        ...Object.keys(values).filter((name) => !applied.includes(name)),
+        ...rejected,
+      ],
+    },
+    { headers: { "cache-control": "no-store" } }
   );
 }

@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { runtimeProxyGet } from "@/lib/axiom/runtime/api";
-import { isReadAnew } from "@/lib/axiom/runtime/withheld";
 import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
 const SLUG_RE = /^[a-z0-9-]{1,64}$/;
@@ -8,7 +7,7 @@ const SLUG_RE = /^[a-z0-9-]{1,64}$/;
 /** Package-detail passthrough: the viewer reads household_aliases —
  *  the runtime's supported scenario knobs — from here. */
 async function handleGet(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ jurisdiction: string; programId: string }> }
 ) {
   const { jurisdiction, programId } = await context.params;
@@ -18,7 +17,8 @@ async function handleGet(
       { status: 400 }
     );
   }
-  const fresh = isReadAnew({ jurisdiction, programId });
+  // "Try again" on a page whose program has changed since it was opened.
+  const fresh = new URL(request.url).searchParams.get("fresh") === "1";
   const { status, body } = await runtimeProxyGet(
     `/runtime/packages/${encodeURIComponent(jurisdiction)}/${encodeURIComponent(
       programId

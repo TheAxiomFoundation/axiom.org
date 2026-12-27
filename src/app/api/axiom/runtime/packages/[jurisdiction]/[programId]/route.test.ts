@@ -1,28 +1,24 @@
-import { beforeEach, expect, it, vi } from "vitest";
-import { GET } from "./route";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-beforeEach(() => {
-  vi.stubEnv("AXIOM_RUNTIME_API_BASE", "http://runtime.test/v1");
-});
+const { runtimeProxyGetMock } = vi.hoisted(() => ({ runtimeProxyGetMock: vi.fn() }));
+vi.mock("@/lib/axiom/runtime/api", () => ({ runtimeProxyGet: runtimeProxyGetMock }));
 
-// Arizona's package is about to withhold outputs: neither this server nor the
-// browser keeps its details.
+import { GET as getPackage } from "./route";
+import { GET as getGraph } from "./graph/route";
+
+beforeEach(() => { runtimeProxyGetMock.mockResolvedValue({ status: 200, body: { status: "ok" } }); });
+afterEach(() => { vi.clearAllMocks(); });
+
 it.each([
-  ["us-az", "no-store", { cache: "no-store" }],
-  ["us-ny", "public, max-age=300", { next: { revalidate: 600 } }],
-])("serves the details of %s SNAP with cache-control %s", async (jurisdiction, cacheControl, init) => {
-  const body = { status: "ok", data: { package: { jurisdiction, program_id: "snap" } } };
-  const fetcher = vi.fn(async () => Response.json(body));
-  vi.stubGlobal("fetch", fetcher);
-  const response = await GET(
-    new Request(`http://localhost/api/axiom/runtime/packages/${jurisdiction}/snap`),
-    { params: Promise.resolve({ jurisdiction, programId: "snap" }) },
+  ["details", getPackage, "/runtime/packages/us-az/snap"],
+  ["graph", getGraph, "/runtime/packages/us-az/snap/graph"],
+])("keeps a program's %s for five minutes, and reads them anew when asked", async (_, get, path) => {
+  const read = (query: string) => get(
+    new Request(`http://localhost/api/axiom${path}${query}`),
+    { params: Promise.resolve({ jurisdiction: "us-az", programId: "snap" }) },
   );
-  expect(response.status).toBe(200);
-  expect(response.headers.get("cache-control")).toBe(cacheControl);
-  expect(await response.json()).toEqual(body);
-  expect(fetcher).toHaveBeenCalledExactlyOnceWith(
-    `http://runtime.test/v1/runtime/packages/${jurisdiction}/snap`,
-    expect.objectContaining(init),
-  );
+  expect((await read("")).headers.get("cache-control")).toBe("public, max-age=300");
+  expect(runtimeProxyGetMock).toHaveBeenLastCalledWith(path, { fresh: false });
+  expect((await read("?fresh=1")).headers.get("cache-control")).toBe("no-store");
+  expect(runtimeProxyGetMock).toHaveBeenLastCalledWith(path, { fresh: true });
 });

@@ -1,7 +1,7 @@
 import { fileLegalIdOf, humanizeRuleName } from "./citations";
 import type { LegalId, ProgramGraph } from "./types";
 import type { CalculateProvenance } from "@/lib/axiom/runtime/api";
-import { joinWithheld, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
+import type { WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 
 /**
  * The calculate request for a run: compose mode speaks the
@@ -104,9 +104,15 @@ export interface RunPayload {
   provenance?: Pick<CalculateProvenance, "certificates"> | null;
   /** Unanswered inputs that took a default, where the runtime lists them. */
   defaulted_inputs?: Array<{ name: string; value: unknown }>;
-  /** Requested rules the program gives no answer for, with why. */
+  /** Results the program gives no answer for, with why. */
   withheld?: WithheldOutputs[];
 }
+
+/** Why no number is shown. Each comes with "Try again". */
+export const PROGRAM_CHANGED =
+  "This program gives no answer for some of the results that this page asked for. It may have changed since you opened the page.";
+export const PROGRAM_UNREAD = "This program couldn't be read again.";
+export const ANSWER_CONTRADICTS = "This answer can't be shown: what it says about its own results doesn't fit together.";
 
 /** What an unanswered fact counts as, for the Run form and its result. */
 export const UNANSWERED_FACTS = "unanswered facts count as zero or false, unless the program sets another default";
@@ -133,19 +139,18 @@ export function unansweredPlaceholderMessage(
  * Fold a follow-up batch's trace into the primary run. The primary
  * wins every overlap — both batches evaluate the same facts, so an
  * overlap only ever repeats a value the primary already holds. Keep
- * each output's certificates from the same batch as its value, and the
- * reason for every rule that either batch left out. A value and a reason can
- * stand side by side here: `settleRun` decides over the whole answer.
+ * each output's certificates from the same batch as its value.
  */
 export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayload {
   const traced = new Set(primary.trace.map((entry) => entry.variable));
   const provenance = primary.provenance ?? extra.provenance;
   const defaulted = [...(primary.defaulted_inputs ?? []), ...(extra.defaulted_inputs ?? [])];
-  const withheld = joinWithheld(primary.withheld, extra.withheld);
+  // Each batch brings the program's whole list: one that repeats counts once.
+  const withheld = [...new Map([...(primary.withheld ?? []), ...(extra.withheld ?? [])].map((group) => [JSON.stringify(group), group])).values()];
   return {
     ...primary,
-    ...(defaulted.length > 0 && { defaulted_inputs: defaulted }),
     ...(withheld.length > 0 && { withheld }),
+    ...(defaulted.length > 0 && { defaulted_inputs: defaulted }),
     outputs: { ...extra.outputs, ...primary.outputs },
     trace: [...primary.trace, ...extra.trace.filter((entry) => !traced.has(entry.variable))],
     ...(provenance && {
@@ -172,6 +177,8 @@ const USER_FIXABLE_REFUSALS = new Set([
   "unknown_relation",
   "unknown_instance_kind",
   "unknown_instance",
+  // A file's result that waits for a fact: the API's message names it.
+  "withheld_output",
 ]);
 
 /**

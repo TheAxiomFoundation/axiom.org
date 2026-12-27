@@ -48,7 +48,6 @@ import {
   fetchRootCatalog,
   fetchRootInputs,
   fetchInputMeta,
-  programState,
   resultsStopBeforeBenefit,
   stopsBeforeBenefit,
   fetchProgramGraph,
@@ -70,9 +69,9 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
-import { joinWithheld, reasonsFor, refusalReasons, settleRun, SNAP_BENEFIT, withheldBy, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
-import { plainReason, WithheldNotes, withheldSentence } from "@/components/axiom/withheld-notes";
+import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_UNREAD, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { contradictsItself } from "@/lib/axiom/runtime/withheld";
+import { WithheldNotes } from "@/components/axiom/withheld-notes";
 import { trackAxiomEvent } from "@/lib/analytics";
 import {
   DEFAULT_LAUNCHER_MODE,
@@ -83,6 +82,9 @@ import type { CorpusModule } from "@/lib/axiom/corpus-field";
 
 /** Why a run waits: the Month field holds part of a month. */
 const RUN_PERIOD_INCOMPLETE = "Type a whole month as YYYY-MM in the Month field to run.";
+
+/** The errors that void a whole answer. The visitor can ask again. */
+const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, PROGRAM_UNREAD, ANSWER_CONTRADICTS]);
 
 export function GraphViewerApp({
   onBackToOverview,
@@ -167,6 +169,11 @@ export function GraphViewerApp({
   // (edits never fire the engine by themselves).
   const [resultsStale, setResultsStale] = useState(false);
   const ranScenarioKey = useRef<string | null>(null);
+  // After "Try again" this visit reads the program past every kept copy, and
+  // the run goes out once it has been read.
+  const readAnew = useRef(false);
+  const runWhenRead = useRef(false);
+  const [rerunNonce, setRerunNonce] = useState(0);
   // The month a composed run computes ("YYYY-MM"), from `period=` in the
   // URL or the run panel's month field. Null leaves the runtime's own
   // default month, which predates rules that take effect later.
@@ -359,10 +366,7 @@ export function GraphViewerApp({
   }, [lensFocusId, inspected]);
   const [editingRunInputs, setEditingRunInputs] = useState(false);
   const [explanationTrail, setExplanationTrail] = useState<string[]>([]);
-  // The last run's answer as it came. Views read `runResult`, made of it below.
-  const [ranResult, setRanResult] = useState<(RunPayload & {
-    /** The package that ran, or null for a composed file. */
-    ranPackage: string | null;
+  const [runResult, setRunResult] = useState<(RunPayload & {
     /** Inputs without a default that rules this run left out read. */
     missingInputs?: string[];
     submittedFacts?: Record<string, unknown>;
@@ -375,9 +379,9 @@ export function GraphViewerApp({
   // A fresh run leads with its results — snap the shared panel back to
   // the top even when a node card was open below.
   useEffect(() => {
-    if (!ranResult) return;
+    if (!runResult) return;
     execPanelRef.current?.scrollTo({ top: 0, behavior: "instant" });
-  }, [ranResult]);
+  }, [runResult]);
   // Deep-link params, consumed once: ?program=us-co/co-snap selects a
   // program as soon as the registry loads; ?focus=us:statutes/7/2017
   // pre-selects the rules whose fileLegalId sits at or under that
@@ -966,7 +970,7 @@ export function GraphViewerApp({
     setRunBlocked(null);
     setRunPeriodText("");
     setRunPeriodPartial(false);
-    setRanResult(null);
+    setRunResult(null);
     setRunError(null);
     setRunPanelOpen(false);
     setRequestedProgramKey(null);
@@ -1380,7 +1384,7 @@ export function GraphViewerApp({
     // names rules or inputs of the OLD program must go — a lingering
     // replay steps through a foreign graph, lens crumbs point at dead
     // rules, and "Edit inputs" would show another program's fields.
-    setRanResult(null);
+    setRunResult(null);
     setRunError(null);
     setRunBlocked(null);
     setRunPanelOpen(false);
@@ -1392,6 +1396,8 @@ export function GraphViewerApp({
     setInstanceItems({});
     setResultsStale(false);
     ranScenarioKey.current = null;
+    readAnew.current = false;
+    runWhenRead.current = false;
     setBaseInputMeta({ dtypes: {}, defaults: {} });
     setLensTrail([]);
     savedSelection.current = null;
@@ -1413,39 +1419,18 @@ export function GraphViewerApp({
 
   // A program can start an input at a placeholder: no run goes out on it.
   const unansweredPlaceholder = unansweredPlaceholderMessage(placeholders, scenario);
-  // What the program says about itself now. The list of programs says it while
-  // the details aren't loaded.
-  const packageState = useMemo(
-    () => (composeFocus ? null : programState(allPrograms, program, baseInputMeta)),
-    [composeFocus, allPrograms, program, baseInputMeta],
-  );
-  // The run's results as every view takes them: decided over the whole answer
-  // and the program as it is now, so a value goes as soon as a reason is known.
-  const runResult = useMemo(
-    () => (ranResult && ranResult.ranPackage === (composeFocus ? null : selectedPackageKey) ? settleRun(ranResult, packageState) : null),
-    [ranResult, composeFocus, selectedPackageKey, packageState],
-  );
-  // Every reason the program or the run gives. The notes that the graph or a
-  // result stops before the benefit rest where one of them covers it.
-  const withheldGroups = runResult ? runResult.withheld : withheldBy(packageState);
-  const benefitWithheld = Boolean(withheldGroups?.some(({ outputs }) => outputs.length === 0)) || reasonsFor(withheldGroups, SNAP_BENEFIT).length > 0;
-
-  /** Reads the package's details past any kept copy, for this page only. Gives
-   *  them, or null where they can't be read or the visitor moved on. */
-  const readDetailsAnew = async (): Promise<InputMeta | null> => {
-    if (composeFocus || !program) return null;
-    const here = visit.current;
-    const meta = await fetchInputMeta(program, { fresh: true });
-    if (here !== visit.current || !meta.defaultEntities) return null;
-    setBaseInputMeta(meta);
-    return meta;
-  };
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
     // Package execution needs the selected package's graph. Composed
     // execution needs successful input-catalog compilation.
     if (composeFocus ? composeRunReady !== true : !packageGraphReady) return;
+    // A run clears what the last one left, at once and also where it goes no
+    // further: what is on screen always belongs to the last request.
+    setRunResult(null);
+    setRunError(null);
+    setResultsStale(false);
+    ranScenarioKey.current = null;
     // A Month field mid-entry names no month yet: a run now would compute
     // the last whole month, which the field no longer shows. Every Run
     // button lands here, Relationships' included.
@@ -1453,22 +1438,9 @@ export function GraphViewerApp({
       setRunError(RUN_PERIOD_INCOMPLETE);
       return;
     }
-    // What the program says of itself, for this run.
-    let state = packageState;
     if (unansweredPlaceholder) {
-      // The program may need the answer no more since the page was opened.
-      const askedOn = visit.current;
-      setRunning(true);
-      setRunError(null);
-      const details = await readDetailsAnew();
-      if (visit.current !== askedOn) return;
-      const missing = details ? unansweredPlaceholderMessage(details.placeholders, scenario) : unansweredPlaceholder;
-      if (missing) {
-        setRunError(missing);
-        setRunning(false);
-        return;
-      }
-      state = details;
+      setRunError(unansweredPlaceholder);
+      return;
     }
     // Executing a run outgrows the tour — end it rather than talking
     // over the results.
@@ -1492,9 +1464,8 @@ export function GraphViewerApp({
           Object.fromEntries((scopeInstanceKeys[kind] ?? []).map((key) => [key, { ...memberScenario[key] }])),
         ]))
       : undefined;
-    // What this run computes. The edit tracker syncs to it, and the stale
-    // flag clears, only when its result lands: a failed run leaves the
-    // results on screen answering the question they answered.
+    // What this run computes. The edit tracker syncs to it when its result
+    // lands.
     const runKey = scenarioKey({
       ...scenario,
       ...flattenMemberAnswers([...extraMembers, ...Object.values(scopeInstanceKeys).flat()], memberScenario),
@@ -1567,9 +1538,6 @@ export function GraphViewerApp({
       const askedFor = new WeakMap<Response, string[]>();
       // Inputs without a default that a program's requests stopped at.
       const missingInputs = new Set<string>();
-      // Why requests were refused for an output that has no answer. Each reason
-      // stays with the run, also when a later request brings the rest.
-      let refused: WithheldOutputs[] = [];
       const attempt = async (variables: string[]) => {
         stopIfLeft();
         refusal.coverage = null;
@@ -1582,7 +1550,7 @@ export function GraphViewerApp({
         const response = await fetch("/api/axiom/runtime/calculate", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(requestBody(variables)),
+          body: JSON.stringify({ ...requestBody(variables), ...(readAnew.current && !composeFocus && { fresh: true }) }),
           // A hung request must never strand the Run buttons disabled.
           signal: AbortSignal.timeout(30_000),
         });
@@ -1628,6 +1596,11 @@ export function GraphViewerApp({
           );
         }
         if (response.status === 422) {
+          // No request follows either of these: whether to ask again is the
+          // visitor's choice.
+          const refused = ((await response.clone().json().catch(() => null)) as { error?: string } | null)?.error;
+          if (refused === "contradictory_answer") throw new Error(ANSWER_CONTRADICTS);
+          if (refused === "withheld_output" && !composeFocus) throw new Error(PROGRAM_CHANGED);
           if (composeFocus) {
             // The engine declined this composed root (compile_failed /
             // closure_incomplete). Chunk probing can't help; surface
@@ -1683,13 +1656,7 @@ export function GraphViewerApp({
             }
             return response;
           }
-          const payload = (await response.clone().json().catch(() => null)) as { error?: string; inputs?: string[]; message?: string | null; withheld?: WithheldOutputs[] } | null;
-          // The program gives no answer for a traced rule: recovery sheds
-          // it. Where the bare run is refused too, the reasons stand alone.
-          if (payload?.error === "withheld_output") {
-            refused = joinWithheld(refused, payload.withheld ?? refusalReasons(payload.message, variables));
-            return response;
-          }
+          const payload = (await response.clone().json().catch(() => null)) as { error?: string; inputs?: string[] } | null;
           // A traced rule can read an input the answer itself doesn't
           // need: recovery sheds that rule, or stops at the bare run.
           if (payload?.error === "missing_input") {
@@ -1724,10 +1691,9 @@ export function GraphViewerApp({
       const ordered = [...reachable].sort(
         (a, b) => Number(b === answerRuleId) - Number(a === answerRuleId) || Number(isUnitScoped(b)) - Number(isUnitScoped(a)),
       );
-      // Nothing asks for a rule that the program withholds.
       const allNames = [
         ...new Set(ordered.map((id) => id.split("#").pop() ?? id)),
-      ].filter((name) => reasonsFor(withheldBy(state), name).length === 0);
+      ];
       const bareNames = allNames.slice(0, TRACE_BATCH_SIZE);
       // Past the per-request cap, a second batch lights the rest (CO
       // SNAP traces 115 rules). Best effort: its failure never costs
@@ -1751,17 +1717,11 @@ export function GraphViewerApp({
               // Anonymous refusal.
             }
             if (!composeFocus && payload.error === "missing_input") {
-              const asked = payload.inputs ?? [];
-              // A form opened before its package changed can lack the field:
-              // the details are read anew, once, so that it asks for the input.
-              if (asked.some((name) => !isUnconfirmed(baseInputMeta, name))) void readDetailsAnew();
-              throw new Error(missingInputMessage(asked));
+              throw new Error(missingInputMessage(payload.inputs ?? []));
             }
-            const noAnswer = payload.error === "withheld_output" ? refused.map(withheldSentence).join(" ") : "";
             const blocked = new Error(
-              noAnswer ||
-                (payload.message ??
-                  "the engine declined this computation without a message."),
+              payload.message ??
+                "the engine declined this computation without a message.",
             );
             blocked.name = "RunBlockedError";
             throw blocked;
@@ -1793,15 +1753,6 @@ export function GraphViewerApp({
       let names = bareNames;
       let outputsOnly: Response | null = null;
       let probes = 0;
-      if (!response && refused.length > 0) {
-        // The refusal can name the rules that have no answer: the others go
-        // once more, without a search.
-        const others = names.filter((name) => reasonsFor(refused, name).length === 0);
-        if (others.length < names.length) {
-          names = others;
-          if (names.length > 0) response = await tryVariables(names);
-        }
-      }
       if (!response && missingInputs.size > 0) {
         // Does the answer itself lack the fact? If so this stops here and
         // names it. If not, a few probes: each run must leave requests
@@ -1859,20 +1810,16 @@ export function GraphViewerApp({
       let data = (await response.json()) as RunPayload;
       if (overflowNames.length > 0) {
         try {
-          const extra = await attempt(overflowNames.filter((name) => reasonsFor(refused, name).length === 0));
+          const extra = await attempt(overflowNames);
           if (extra.ok) data = mergeRunBatches(data, (await extra.json()) as RunPayload);
-        } catch {
-          // Rate limited or refused: the primary batch stands alone.
+        } catch (err) {
+          // Rate limited or refused: the primary batch stands alone, unless
+          // the refusal voids the whole answer.
+          if (err instanceof Error && VOID_ANSWERS.has(err.message)) throw err;
         }
       }
+      if (contradictsItself(null, data)) throw new Error(ANSWER_CONTRADICTS);
       stopIfLeft();
-      if (refused.length > 0) data = { ...data, withheld: joinWithheld(data.withheld, refused) };
-      // A page opened before the program changed doesn't say that it withholds
-      // these, and can still ask for facts that nothing needs any more. Or it
-      // still withholds what the program answers by now.
-      const known = withheldBy(state);
-      const told = data.withheld ?? [];
-      if (told.some(({ outputs }) => outputs.some((id) => reasonsFor(known, id).length === 0)) || (known.length > 0 && told.length === 0)) void readDetailsAnew();
       // Scenario key → engine instance id: people by household order, and
       // per-request instances (payments) as the runtime echoed them.
       const allocatedIds = Object.values(
@@ -1881,9 +1828,8 @@ export function GraphViewerApp({
         .filter((entry): entry is [string, string] => typeof entry[1] === "string");
       ranScenarioKey.current = runKey;
       setResultsStale(false);
-      setRanResult({
+      setRunResult({
         ...data,
-        ranPackage: composeFocus ? null : selectedPackageKey,
         missingInputs: [...missingInputs],
         submittedFacts: { ...scenario },
         submittedInstances: runInstances,
@@ -1917,6 +1863,39 @@ export function GraphViewerApp({
       if (visit.current === startedOn) setRunning(false);
     }
   };
+
+  // Reads the program anew, then runs what the visitor has entered.
+  const tryAgain = () => {
+    if (composeFocus) {
+      void runScenario();
+      return;
+    }
+    setRunError(null);
+    setRunning(true);
+    readAnew.current = true;
+    runWhenRead.current = true;
+    setReloadNonce((n) => n + 1);
+  };
+  useEffect(() => {
+    if (rerunNonce > 0) void runScenario();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rerunNonce]);
+  const runErrorNote = runError && VOID_ANSWERS.has(runError) ? (
+    <>
+      {runError}{" "}
+      <button
+        type="button"
+        className="status-retry"
+        disabled={running}
+        onClick={(event) => {
+          event.stopPropagation();
+          tryAgain();
+        }}
+      >
+        Try again
+      </button>
+    </>
+  ) : runError;
 
   const countries = useMemo(() => countriesFromPrograms(allPrograms), [allPrograms]);
   const programs = useMemo(
@@ -2026,14 +2005,22 @@ export function GraphViewerApp({
     // package's defaults.
     const owner = programKey(program);
     let meta: InputMeta | null = null;
-    void fetchInputMeta(program).then((result) => {
+    const fresh = readAnew.current;
+    let drawn = false;
+    let known = false;
+    const details = fetchInputMeta(program, { fresh }).then((result) => {
       if (cancelled) return;
+      known = Object.keys(result.dtypes).length > 0;
+      // What a visitor has entered goes with the list of inputs, so one that
+      // couldn't be read again doesn't replace the list on screen.
+      if (fresh && !known) return;
       meta = result;
       if (shownGraph.current === null || shownGraph.current === owner) setBaseInputMeta(result);
     });
-    fetchProgramGraph(program)
+    const graphRead = fetchProgramGraph(program, { fresh })
       .then((nextGraph) => {
         if (cancelled) return;
+        drawn = true;
         graphJustLoaded.current = true;
         // The package on screen keeps its registry while retry metadata is
         // pending. A resolved response replaces it, even with empty maps.
@@ -2096,6 +2083,15 @@ export function GraphViewerApp({
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    void Promise.all([details, graphRead]).then(() => {
+      if (cancelled || !runWhenRead.current) return;
+      setRunning(false);
+      // A graph that failed to load has a notice, and a retry, of its own.
+      if (!drawn) return;
+      runWhenRead.current = false;
+      if (known) setRerunNonce((n) => n + 1);
+      else setRunError(PROGRAM_UNREAD);
+    });
     return () => {
       cancelled = true;
     };
@@ -2731,7 +2727,7 @@ export function GraphViewerApp({
   }, [structureTraces, runResult, graph]);
 
   useEffect(() => {
-    if (!ranResult) return;
+    if (!runResult) return;
     setPlaneFresh(true);
     // Land the way the graph opens: on the top computed node. The
     // value chips resize every card, so a relayout is coming — the
@@ -2750,7 +2746,7 @@ export function GraphViewerApp({
     const timer = window.setTimeout(() => setPlaneFresh(false), 2600);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ranResult]);
+  }, [runResult]);
 
   const effectiveExecuted = liveTraces.executed;
 
@@ -2910,7 +2906,7 @@ export function GraphViewerApp({
             {running ? "Running…" : "Run scenario"}
           </button>
         </div>
-        {runError && <p className="run-error">{runError}</p>}
+        {runError && <p className="run-error">{runErrorNote}</p>}
       </>
     );
   })();
@@ -2918,8 +2914,8 @@ export function GraphViewerApp({
   const graphKey = composeFocus ?? selectedPackageKey ?? "workspace";
   const defaultsMatchScope = shownGraph.current === (composeFocus ? `compose:${composeFocus}` : graphKey);
   const showRunResult = Boolean(runResult && !editingRunInputs);
-  // The notes stand in the results while those are on screen, else above.
-  const resultOnScreen = ruleChoices.length === 0 && ((workspaceView === "run" && showRunResult) || (workspaceView === "map" && Boolean(runResult)));
+  // The reasons stand in the results while those are on screen, else above.
+  const resultOnScreen = ruleChoices.length === 0 && Boolean(runResult) && (workspaceView === "map" || (workspaceView === "run" && showRunResult));
   const openingWorkspace = launcher !== "open" && !error && (
     (!graph && (programsLoading || Boolean(composeFocus))) || loading || (workspaceView === "map" && spec && Object.keys(structureTraces).length > 0 && readyGraphKey !== graphKey)
   );
@@ -3032,7 +3028,7 @@ export function GraphViewerApp({
             >
               <span className="exec-pill-dot" aria-hidden />
               Live
-              <button type="button" onClick={() => setRanResult(null)}>
+              <button type="button" onClick={() => setRunResult(null)}>
                 exit
               </button>
             </div>
@@ -3077,9 +3073,7 @@ export function GraphViewerApp({
             }}
             scopeLabel={composeFocus ? humanizeCitation(fileLegalIdOf(composeFocus)) : effectiveProgram?.displayName ?? "Program"}
             truncated={composedTruncated}
-            programNote={resultOnScreen ? null : <WithheldNotes groups={withheldGroups} className="workspace-footnote" />}
-            reasonsOf={(id) => reasonsFor(withheldGroups, id)}
-            graphNote={!composeFocus && !benefitWithheld && stopsBeforeBenefit(graph, baseInputMeta.benefitRule) ? "This graph stops before the final benefit." : null}
+            graphNote={!composeFocus && stopsBeforeBenefit(graph, baseInputMeta.benefitRule) ? "This graph stops before the final benefit." : null}
             runReady={runAffordanceReady}
             runChecking={runChecking}
             runCheckFailed={runCheckUnanswered}
@@ -3088,7 +3082,8 @@ export function GraphViewerApp({
             knownErrors={catalogInputSlots?.focus === composeFocus ? catalogInputSlots.knownErrors : undefined}
             runUnavailableIssue={runUnavailableIssue}
             onRun={() => void runScenario()}
-            runError={runError}
+            runError={runErrorNote}
+            programNote={resultOnScreen ? null : <WithheldNotes groups={runResult?.withheld ?? (composeFocus ? undefined : baseInputMeta.withheld)} className="workspace-footnote" />}
             running={running}
             members={extraMembers}
             roles={composeFocus ? (runResult?.submittedRoles ?? (rootRelations.mode === "explicit" ? rolesForRun(rootRelations.relations, relationRoles, ["person_1", ...extraMembers], scopeInstanceKeys) : undefined)) : undefined}
@@ -3158,7 +3153,7 @@ export function GraphViewerApp({
               onClick={() => setRunError(null)}
               title="Dismiss"
             >
-              {runError}
+              {runErrorNote}
             </div>
           )}
           {error && (
@@ -3263,7 +3258,7 @@ export function GraphViewerApp({
               <button
                 type="button"
                 className="results-close"
-                onClick={() => setRanResult(null)}
+                onClick={() => setRunResult(null)}
                 aria-label="Dismiss results"
               >
                 ×
@@ -3271,7 +3266,7 @@ export function GraphViewerApp({
             </div>
             {fallbackNote}
             <WithheldNotes groups={runResult.withheld} className="workspace-result-fallback" />
-            {workspaceView === "run" && !composeFocus && !benefitWithheld && resultsStopBeforeBenefit(runResult, baseInputMeta.benefitRule) && <p className="workspace-result-fallback" role="note">These results stop before the final benefit.</p>}
+            {workspaceView === "run" && !composeFocus && resultsStopBeforeBenefit(runResult, baseInputMeta.benefitRule) && <p className="workspace-result-fallback" role="note">These results stop before the final benefit.</p>}
             {workspaceView !== "run" && graph && resultHeadline?.legalId && <EvidenceConflict graph={graph} run={runResult} id={resultHeadline.legalId} />}
             {workspaceView !== "run" && <div className="results-grid">
               {(() => {
@@ -3606,8 +3601,6 @@ export function GraphViewerApp({
                   ? inspected.value
                   : null;
               const shown = cardValue ?? liveValue;
-              const reasons = legalId ? reasonsFor(withheldGroups, legalId) : [];
-              if (reasons.length > 0) return <p className="node-inspector-value-note" role="note">No answer. {reasons.map(plainReason).join(" ")}</p>;
               if (shown === null) return null;
               // Member-level rules can't be traced against the
               // household query yet — the dash is a capability gap,

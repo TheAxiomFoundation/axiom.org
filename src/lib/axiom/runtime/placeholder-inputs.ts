@@ -1,5 +1,3 @@
-import { reasonsFor, SNAP_BENEFIT, withheldBy, type PackageState } from "./withheld";
-
 /**
  * Inputs whose default in a runtime package is a placeholder, not a value
  * that holds for the visitor. Each starts blank in the Run form, and no run
@@ -7,8 +5,8 @@ import { reasonsFor, SNAP_BENEFIT, withheldBy, type PackageState } from "./withh
  *
  * An entry holds while the package starts the input at any default. A package
  * that gives it none asks for the answer itself, where a result needs it. An
- * entry rests while the package withholds the result that reads the input: no
- * answer to it would change what a run gives.
+ * entry rests while the package is `partial`: the API then takes the results
+ * that it can't stand for out of its answers itself.
  * Delete the entry once a new version of the package has repaired the input:
  * placeholder-inputs.test.ts reads the live package and fails then.
  */
@@ -20,8 +18,6 @@ export interface PlaceholderInput {
   placeholder: number;
   /** What belongs there, for the visitor. */
   hint: string;
-  /** The package's name for the result that reads it. */
-  result: string;
 }
 
 export const PLACEHOLDER_INPUTS: readonly PlaceholderInput[] = [
@@ -32,13 +28,10 @@ export const PLACEHOLDER_INPUTS: readonly PlaceholderInput[] = [
     name: "thrifty_food_plan_amount_for_budgetary_unit_size",
     placeholder: 292,
     hint: "The maximum monthly SNAP allotment for the household’s size",
-    result: SNAP_BENEFIT,
   },
 ];
 
-type PackageInputs = NonNullable<PackageState> & {
-  entities?: Array<{ inputs?: Array<{ name: string; default?: unknown }> }>;
-};
+type PackageInputs = { status?: string; entities?: Array<{ inputs?: Array<{ name: string; default?: unknown }> }> };
 
 type Inputs = Record<string, unknown> | null;
 type SampleRequest = { household?: { facts?: Inputs; entities?: Record<string, Record<string, Inputs> | null> } };
@@ -54,7 +47,7 @@ export function placeholderInputsOf(
   return PLACEHOLDER_INPUTS.filter((entry) =>
     entry.jurisdiction === program.jurisdiction &&
     entry.programId === program.programId &&
-    reasonsFor(withheldBy(pkg), entry.result).length === 0 &&
+    pkg?.status !== "partial" &&
     inputsNamed(pkg, entry.name).some((input) => input.default != null));
 }
 
