@@ -204,7 +204,7 @@ export function isUsState(value: unknown): value is (typeof US_STATES)[number] {
  * The household chips. Participants ask the AI about them; the chat runs no
  * rules check. All but the Connecticut couple are in states whose SNAP the
  * gallery chatbot's Axiom rules cover; finbot has no Connecticut SNAP, so the
- * live demo on At scale 7/7 asks its own question (LIVE_DEMO). The retiree in
+ * live demo on At scale 7/7 had its own question (LIVE_DEMO). The retiree in
  * Phoenix leads: the convening is in Phoenix. The Connecticut couple is At
  * scale's example household (PolicyBench scenario_027), so participants can
  * ask the AI about it before the room sees how 50 models did. The first person and
@@ -980,7 +980,7 @@ export const ENGINE_PILOT: EnginePilot = {
 /**
  * At scale 7/7: the live chatbot demo (TheAxiomFoundation/finbot-snap-demo,
  * served at axiom.org/gallery/chatbot). `compare=1` puts plain AI beside AI
- * with the Axiom rules engine, and `q` prefills the question. Inside a frame
+ * with the Axiom rules engine; the message box starts empty. Inside a frame
  * the demo never sends on its own, so the presenter presses Send. The model
  * is OpenAI's GPT-6 Luna (finbot's default; production sets no FINBOT_MODEL,
  * checked Oct 23, 2026); the demo's copy says what it does and doesn't
@@ -1016,8 +1016,8 @@ export const LIVE_DEMO = {
     "What's the maximum monthly TANF cash benefit in Utah this month for a single parent with two children and no income?",
 } as const;
 
-/** The chatbot in compare mode, without the talk's question: since December 27, 2026 it gives no
- *  cash assistance amounts and says whom to ask. The question stays above as it was asked. */
+/** The chatbot in compare mode, without the talk's question: the chatbot gives no cash assistance
+ *  amounts and says whom to ask. The question stays above as it was asked. */
 export function liveDemoUrl(): string {
   return `${LIVE_DEMO.base}?compare=1`;
 }
