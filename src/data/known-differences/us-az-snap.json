@@ -738,8 +738,8 @@
         { "text": "The cost does not count.", "cite": "Arizona manual, “Dependent Care Expense”, section “Verification”" }
       ],
       "examples": [
-        { "household": "Parent and child aged 10, earnings $1,500, rent $300, care $300 not proved", "program": "$338", "correct": "$248" },
-        { "household": "Two adults, one said to be incapacitated but not disabled by the SNAP definition, same amounts, no statement", "program": "$338", "correct": "$248" }
+        { "household": "New application. Parent and child aged 10, earnings $1,500, rent $300, care $300 not proved", "program": "$338", "correct": "$248" },
+        { "household": "New application. Two adults, one said to be incapacitated but not disabled by the SNAP definition, same amounts, care cost proved, no statement", "program": "$338", "correct": "$248" }
       ],
       "hasEntry": true,
       "entry": ["Do not enter the cost until the proof or the statement is there."]
@@ -787,22 +787,22 @@
         { "text": "The person gets SNAP again only after 80 hours in 30 days in a row, or after joining a workfare program, or after becoming exempt. A State can also accept proof that the person will do the 80 hours in the 30 days after the application.", "cite": "7 CFR 273.24(d)(1); 7 USC 2015(o)(5)" }
       ],
       "examples": [
-        { "household": "One person aged 30, no exemption, no income, four months used, work program of 20 hours a week, 50 hours done", "program": "$298", "correct": "$0" }
+        { "household": "One person aged 30, no exemption, no income, four months used, work program of 20 hours a week, 50 hours done, proof of future hours not accepted", "program": "$298", "correct": "$0" }
       ],
       "hasEntry": true,
-      "entry": ["Answer the question on the work program with no. Answer the question on regained eligibility with no. Enter 0 weekly hours and the real monthly hours, until the 80 hours are done. Do this only if the person lives alone, has no exemption, and the State agency did not accept proof of future hours. With other people in the household, see rule 9."]
+      "entry": ["Answer the question on the work program with no. Answer the question on regained eligibility with no. Enter at least 4 as the number of months used, 0 weekly hours and the real monthly hours, until the 80 hours are done. Do this only if the person lives alone, has no exemption, and the State agency did not accept proof of future hours. With other people in the household, see rule 9."]
     },
     {
       "n": 35,
       "household": "A person who used all months of the time limit and lost SNAP starts to work 20 hours a week, unpaid or for less than $217.50 a week, and has not yet done 80 hours",
       "law": [
-        { "text": "The same rule. Unpaid work counts as work if it is verified by the rules of the State agency. A person who gets $217.50 a week or more is exempt.", "cite": "7 CFR 273.24(d)(1), (a)(2)(iii), (c)(5); 273.7(b)(1)(vii); 7 USC 2015(d)(2)(E), (o)(3)(D), (o)(5)" }
+        { "text": "The same rule as in situation 34. Unpaid work counts as work if it is verified by the rules of the State agency. A person who gets $217.50 a week or more is exempt.", "cite": "7 CFR 273.24(d)(1), (a)(2)(iii), (c)(5); 273.7(b)(1)(vii); 7 USC 2015(d)(2)(E), (o)(3)(D), (o)(5)" }
       ],
       "examples": [
-        { "household": "One person aged 30, no exemption, no income, four months used, verified unpaid work of 20 hours a week, 50 hours done", "program": "$298", "correct": "$0" }
+        { "household": "One person aged 30, no exemption, no income, four months used, verified unpaid work of 20 hours a week, 50 hours done, proof of future hours not accepted", "program": "$298", "correct": "$0", "note": "only if 20 is entered as the weekly hours; with the average of the month (about 12) the program gives $0" }
       ],
       "hasEntry": true,
-      "entry": ["Enter 0 weekly hours, the real monthly hours and the real weekly pay, and answer the question on regained eligibility with no, until the 80 hours are done. Do this only if the person lives alone, has no other exemption, and the State agency did not accept proof of future hours. With other people in the household, see rule 9."]
+      "entry": ["Enter at least 4 as the number of months used, 0 weekly hours, the real monthly hours and the real weekly pay, and answer the question on regained eligibility with no, until the 80 hours are done. Do this only if the person lives alone, has no other exemption, and the State agency did not accept proof of future hours. With other people in the household, see rule 9."]
     }
   ],
   "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 35 has a fix date yet.",
