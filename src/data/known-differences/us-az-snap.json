@@ -18,7 +18,7 @@
     "“Income” is not from work; “earnings” are from work.",
     "“Time limit used” means that the person already used the three months that a person without enough work can get.",
     "“Expanded limit” is Arizona’s higher income limit, which also removes the resource test and the net income test (the manual calls it expanded categorical eligibility).",
-    "The rounding of cents is not settled. Because of this, the correct amounts in situations 3, 10, 11 and 14, and the program amount in situation 15, can be $1 lower.",
+    "The rounding of cents is not settled. Because of this, the correct amounts in situations 3, 10, 11, 14, 20, 23 and 24, and the program amounts in situations 15, 21, 22 and 25 (second example), can be $1 lower.",
     "We checked each entry on the program with two households."
   ],
   "fixSummary": "No fix date is certain. The first fix is rule 3: early January 2027 is likely, and December 29, 2026 is possible only if every step succeeds at the first try.",
@@ -178,6 +178,10 @@
         {
           "text": "Excluded earnings get no earnings deduction.",
           "cite": "7 CFR 273.9(c)(7), (d)(2); 7 USC 2014(d)(7), (e)(2)"
+        },
+        {
+          "text": "A student who becomes 18 during the approval period: the earnings do not count in the birthday month either; they count from the next month.",
+          "cite": "7 CFR 273.10(e)(2)(i)(E)"
         }
       ],
       "examples": [{ "household": "Parent with income of $800, student aged 16 who earns $400", "program": "$392", "correct": "$368" }],
@@ -262,13 +266,14 @@
       "household": "A member without a Social Security number whose papers are missing because of illness, no transport or a temporary absence",
       "program": "Lets the member in when the question on missing papers is yes",
       "law": [
-        { "text": "Good cause needs evidence of an application or of every effort to make one. These three reasons are not good cause.", "cite": "7 CFR 273.6(d)" }
+        { "text": "Good cause needs evidence of an application or of every effort to make one. These three reasons are not good cause. Good cause must be shown again each month. Without that, it lasts for the month of application and one more month.", "cite": "7 CFR 273.6(d)" }
       ],
       "examples": [
-        { "household": "One person, no income", "program": "$298", "correct": "$0" }
+        { "household": "One person, no income", "program": "$298", "correct": "$0" },
+        { "household": "One person, no income, third month, good cause not shown again", "program": "$298", "correct": "$0" }
       ],
       "hasEntry": true,
-      "entry": ["Answer the question on missing papers with no, unless there is such evidence.", "If this member is refused and other people are in the household, rule 9 also applies."],
+      "entry": ["Answer the question on missing papers with no, unless there is such evidence.", "Answer the questions on missing papers and on evidence with no also in each month for which good cause was not shown again.", "If this member is refused and other people are in the household, rule 9 also applies."],
       "fix": { "work": "Correct the good cause rule.", "date": "No fix date yet" }
     },
     {
@@ -362,6 +367,10 @@
       "household": "A work exemption ends because of a change that the household does not have to report",
       "law": [
         { "text": "The person registers at the next review.", "cite": "7 CFR 273.7(b)(2)(ii)" },
+        {
+          "text": "The same applies to a member who becomes 16 or 18, and to a parent whose youngest child becomes 6, during the approval period.",
+          "cite": "7 CFR 273.7(b)(1)(i), (iv)"
+        },
         { "text": "If the change must be reported, the person registers at that time.", "cite": "7 CFR 273.7(b)(2)(i)" }
       ],
       "examples": [{ "household": "One person, no income", "program": "$0", "correct": "$298" }],
@@ -370,11 +379,22 @@
     },
     {
       "n": 5,
-      "household": "A training activity missed for a good reason",
-      "law": [{ "text": "A good reason prevents the penalty.", "cite": "7 CFR 273.7(f)(1), (i)" }],
+      "household": "A training activity missed for a good reason, or a person who does not have to take part",
+      "law": [
+        { "text": "A good reason prevents the penalty.", "cite": "7 CFR 273.7(f)(1), (i)" },
+        { "text": "No penalty for a person who takes part in a certified workforce partnership.", "cite": "7 CFR 273.7(n)(6)(ii)" },
+        { "text": "No penalty for a person whom the provider found not suited for the activity, until the State acts.", "cite": "7 CFR 273.7(c)(18)(ii)" },
+        { "text": "No penalty for a person whose costs for the activity are above the amount that the State pays back.", "cite": "7 CFR 273.7(d)(4)(v)" },
+        { "text": "No penalty for a person who refuses only job retention services.", "cite": "7 CFR 273.7(e)(2)(viii)" },
+        { "text": "No penalty for a person who works in a work supplementation program.", "cite": "7 CFR 273.7(l)(1)(i)(D)" },
+        { "text": "No penalty for a person who cannot do workfare because of another required activity, or refuses unsafe workfare.", "cite": "7 CFR 273.7(m)(6)(i)" }
+      ],
       "examples": [{ "household": "One person, no income", "program": "$0", "correct": "$298" }],
       "hasEntry": true,
-      "entry": ["Enter the person as having taken part, only if the State agency accepts the reason."]
+      "entry": [
+        "Enter the person as having taken part, only if the State agency accepts the reason.",
+        "For a person who does not have to take part: enter the person as having taken part in the training activity or the workfare."
+      ]
     },
     {
       "n": 6,
@@ -428,7 +448,7 @@
     },
     {
       "n": 10,
-      "household": "A Power AZ energy payment above $20 a year, received in the application month or the 12 months before it, elderly or disabled member",
+      "household": "A Power AZ payment, or a payment of a similar energy program, above $20 a year, received in the application month or the 12 months before it, elderly or disabled member",
       "law": [
         {
           "text": "The payment gives the standard utility allowance: $323 for one to three people, $438 for four or more.",
@@ -440,7 +460,8 @@
           "household": "Elderly person, income $1,200, rent $500, Power AZ payment $100 a year, pays for two utilities that do not heat or cool",
           "program": "$46",
           "correct": "$99", "note": "the correct amount can be $1 lower"
-        }
+        },
+        { "household": "The same person, pays only for water", "program": "$24", "correct": "$99", "note": "the correct amount can be $1 lower" }
       ],
       "hasEntry": true,
       "entry": [
@@ -585,9 +606,181 @@
       ],
       "hasEntry": true,
       "entry": ["Add the amount that was given away to the resources, only for the months in the table of 7 CFR 273.8(h)(4)."]
+    },
+    {
+      "n": 20,
+      "household": "An elderly or disabled member, a LIHEAP or Power AZ payment above $20 a year, and a utility bill that is not proved",
+      "law": [
+        { "text": "The payment itself is the proof, and gives the standard utility allowance.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, section “Utility Allowance Verification”" }
+      ],
+      "examples": [
+        { "household": "Elderly person, income $1,200, rent $500, LIHEAP payment $100 a year, electricity bill not proved", "program": "$24", "correct": "$99", "note": "the correct amount can be $1 lower" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the question on proved utility costs with yes and enter the payment as LIHEAP, only if the household pays at least one utility bill that is separate from the rent, and the payment is proved and was received in the application month or the 12 months before it."]
+    },
+    {
+      "n": 21,
+      "household": "A LIHEAP, Power AZ, housing or similar energy payment covers the full heating or cooling bill, no elderly or disabled member",
+      "law": [
+        { "text": "No standard utility allowance: the heating or cooling cost must be more than the payment.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, section “Energy Assistance Utility Expense”" },
+        { "text": "For a payment under State law see situation 15." }
+      ],
+      "examples": [
+        { "household": "One person aged 30, income $1,200, rent $500, the payment covers the electric heating bill", "program": "$99", "correct": "$24", "note": "the program amount can be $1 lower" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the question on heating or cooling costs with no. Enter the other utilities as they are."]
+    },
+    {
+      "n": 22,
+      "household": "The only heating or cooling costs are for equipment maintenance, a chimney, fans, electric blankets, heat lamps, water for an evaporative cooler, or tools, fuel and permits to cut wood",
+      "law": [
+        { "text": "These costs do not give the standard utility allowance.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, sections “Standard Utility Allowance Expenses” and “Wood”" }
+      ],
+      "examples": [
+        { "household": "One person, income $1,200, rent $500, cuts own wood and pays for the permit and saw fuel", "program": "$99", "correct": "$24", "note": "the program amount can be $1 lower" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the question on heating or cooling costs with no. Enter the other utilities as they are."]
+    },
+    {
+      "n": 23,
+      "household": "The household buys wood to heat the home and has no utility bill",
+      "law": [
+        { "text": "It gets the standard utility allowance.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, section “Wood” and Example 1" }
+      ],
+      "examples": [
+        { "household": "One person, income $1,200, rent $500, buys wood", "program": "$24", "correct": "$99", "note": "the correct amount can be $1 lower" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the questions on a separate bill, on the duty to pay and on proved costs with yes, only if the cost of the wood is proved and the wood heats the home."]
+    },
+    {
+      "n": 24,
+      "household": "The household must pay all or part of a heating or cooling bill that is in the name of another person or household",
+      "law": [
+        { "text": "It gets the standard utility allowance, also when it pays only a part.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, sections “Shared Utilities” and “Utility Allowance Verification”" }
+      ],
+      "examples": [
+        { "household": "One person, income $1,200, rent $500, pays half of the electric heating bill of the main house", "program": "$24", "correct": "$99", "note": "the correct amount can be $1 lower" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the question on a separate bill with yes, only if the person who gets the bill confirms in a signed statement that the household must pay."]
+    },
+    {
+      "n": 25,
+      "household": "A utility cost that is a one-time deposit, or that is not proved while another one is",
+      "law": [
+        { "text": "A deposit does not count. The standard allowance needs proof of one heating or cooling cost. The limited allowance needs proof of two other utilities.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, sections “Utility Installation Fees” and “Utility Allowance Verification”" }
+      ],
+      "examples": [
+        { "household": "One person, income $1,200, rent $500, pays for a telephone and a deposit for trash service", "program": "$46", "correct": "$24" },
+        { "household": "Same person, heating cost not proved, telephone proved", "program": "$99", "correct": "$24", "note": "the program amount can be $1 lower" }
+      ],
+      "hasEntry": true,
+      "entry": ["Leave out each deposit and each cost that is not proved, then answer the utility questions. Do not use this for a household with an energy payment (situations 10 and 20)."]
+    },
+    {
+      "n": 26,
+      "household": "A medical bill of an elderly or disabled member with a part that Arizona does not count",
+      "law": [
+        { "text": "Not counted: amounts carried forward and late charges; bills paid before the month of application; card interest; costs paid by a second mortgage; accident and disability insurance; the premium share of other people in a group policy; lodging above $40 a day, or for a trip of 50 miles or less; food; special diets; medical marijuana.", "cite": "Arizona manual, “NA Medical Expenses and Deduction”" }
+      ],
+      "examples": [
+        { "household": "Age 70, income $1,200, rent $300, accident insurance of $60", "program": "$44", "correct": "$24" },
+        { "household": "Two people, one aged 70, income $1,500, rent $400, a proved group premium of $400 for both", "program": "$268", "correct": "$208" }
+      ],
+      "hasEntry": true,
+      "entry": ["Enter only the part that counts, as the cost and as the proved amount ($0 and $200 in the examples), only if that part is proved."]
+    },
+    {
+      "n": 27,
+      "household": "At a review, medical costs above $180 changed by $25 or less, and the new amount is not proved",
+      "law": [
+        { "text": "No new proof is necessary, and the full cost counts.", "cite": "Arizona manual, “NA Medical Expenses and Deduction”, section “Verification”" }
+      ],
+      "examples": [
+        { "household": "Age 70, income $1,200, rent $300, costs $320, proved at $300 before", "program": "$24", "correct": "$86" }
+      ],
+      "hasEntry": true,
+      "entry": ["Enter the new amount as proved too, only at a review, only if the earlier amount was proved and the new amount is not in doubt. In this case, use this entry and not rule 4."]
+    },
+    {
+      "n": 28,
+      "household": "The household pays the hospital or nursing home bill of an elderly or disabled person who was a member immediately before the stay",
+      "law": [
+        { "text": "The bill counts.", "cite": "7 CFR 273.9(d)(3)(ii); Arizona manual, “NA Medical Expenses and Deduction”, section “Hospital Costs”" }
+      ],
+      "examples": [
+        { "household": "One person aged 30, income $1,200, rent $300, pays $500 a month for a spouse aged 70 who moved to a nursing home", "program": "$24", "correct": "$151" }
+      ],
+      "hasEntry": false,
+      "entry": []
+    },
+    {
+      "n": 29,
+      "household": "An elderly or disabled member gives an attendant two or more meals a day",
+      "law": [
+        { "text": "An amount equal to the maximum benefit for one person ($298) is added to the medical costs.", "cite": "7 CFR 273.9(d)(3)(x); Arizona manual, “NA Medical Expenses and Deduction”, section “Medical Assistants”" }
+      ],
+      "examples": [
+        { "household": "Age 70, income $1,200, rent $300, pays an attendant $100 and gives two meals a day", "program": "$44", "correct": "$109" }
+      ],
+      "hasEntry": true,
+      "entry": ["Add $298 to the costs and to the proved amount, only if all other medical costs that you enter are proved."]
+    },
+    {
+      "n": 30,
+      "household": "A care cost that is not proved, or care for an incapacitated adult without a statement of a physician or psychologist",
+      "law": [
+        { "text": "The cost does not count.", "cite": "Arizona manual, “Dependent Care Expense”, section “Verification”" }
+      ],
+      "examples": [
+        { "household": "Parent and child aged 10, earnings $1,500, rent $300, care $300 not proved", "program": "$338", "correct": "$248" },
+        { "household": "Two adults, one incapacitated, same amounts, no statement", "program": "$338", "correct": "$248" }
+      ],
+      "hasEntry": true,
+      "entry": ["Do not enter the cost until the proof or the statement is there."]
+    },
+    {
+      "n": 31,
+      "household": "A person refused a work rule, and does all of it again before the penalty ends",
+      "law": [
+        { "text": "The penalty has a fixed length: at least 1 month the first time, 3 months the second time, 6 months the third time. The State can set longer periods. A person who becomes exempt can come back earlier.", "cite": "7 CFR 273.7(f)(2), (g)" }
+      ],
+      "examples": [
+        { "household": "One person, no income, second refusal, complies again in the second month", "program": "$298", "correct": "$0" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the question on the training activity with no until the penalty ends, only if the person lives alone and is not exempt. With other people in the household, see rule 9."]
+    },
+    {
+      "n": 32,
+      "household": "The month in which a person refused a work rule, and the month of the notice",
+      "law": [
+        { "text": "The penalty begins in the first month after the 10 days of the notice end. Before that month the person stays eligible.", "cite": "7 CFR 273.7(f)(1)(ii)" }
+      ],
+      "examples": [
+        { "household": "One person, no income, refused a training activity on March 10, notice period ends on March 25, month of March", "program": "$0", "correct": "$298" }
+      ],
+      "hasEntry": true,
+      "entry": ["Enter the person as having taken part, only for the months before the penalty begins. If the person asks for a hearing, the penalty can begin later."]
+    },
+    {
+      "n": 33,
+      "household": "A person who was exempt because of the work rules of cash aid or unemployment benefits lost that aid for not meeting those rules, without a good reason",
+      "law": [
+        { "text": "The person is treated as one who refused the SNAP work rules, unless another exemption applies.", "cite": "7 CFR 273.7(f)(7)" }
+      ],
+      "examples": [
+        { "household": "One person, no income, now registered for work", "program": "$298", "correct": "$0" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the question on the training activity with no for the length of the penalty, only if the person lives alone and has no other exemption. With other people in the household, see rule 9."]
     }
   ],
-  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 19 has a fix date yet.",
+  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 33 has a fix date yet.",
   "readings": [
     {
       "point": "Work time limit at age 65. The law says “over 65”; the USDA memo says 65 and older.",
@@ -620,10 +813,6 @@
   "moreGaps": [
     { "text": "A household with a member on strike.", "cite": "7 CFR 273.1(e)" },
     { "text": "Care by a relative who lives in the same household.", "cite": "7 CFR 273.9(d)(4)" },
-    { "text": "Care costs that are not proved." },
-    { "text": "Meals that the household gives to an attendant.", "cite": "7 CFR 273.9(d)(3)(x)" },
-    { "text": "Medical costs of a former member.", "cite": "7 CFR 273.9(d)(3)(ii)" },
-    { "text": "Medical costs that change by $25 or less at a review." },
     { "text": "A first month that is also the only month and gives less than $10." },
     {
       "text": "Three or more people with a result of $0: the State must refuse the household or approve it without payment. The program does not show which.",
@@ -637,6 +826,10 @@
     { "text": "The separate household rule for an elderly and disabled person who lives with others (165% limit)." },
     { "text": "Wages from a work supplementation program." },
     { "text": "The real utility cost when only one utility is paid." },
-    { "text": "The start date of medical costs for a person who gets SSI." }
+    { "text": "The start date of medical costs for a person who gets SSI." },
+    { "text": "The income and resources of a sponsor of an immigrant. The program has no question for them.", "cite": "7 CFR 273.4(c)" },
+    { "text": "Workfare for a person who gets unemployment benefits, or who does less than 20 hours a week of cash aid work activities: such a person is exempt from the other work rules, but not from workfare.", "cite": "7 CFR 273.7(m)(5)" },
+    { "text": "A State option: a cash aid penalty that also applies in SNAP to a person who is exempt from the SNAP work rules.", "cite": "7 CFR 273.7(f)(7)(iv)" },
+    { "text": "Past overpayments: earnings that were not reported in time get no 20% deduction in that calculation.", "cite": "7 USC 2014(e)(2)(C)" }
   ]
 }
