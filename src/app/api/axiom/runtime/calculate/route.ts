@@ -20,7 +20,7 @@ import {
   isRuntimeApiConfigured,
 } from "@/lib/axiom/runtime/api";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
-import { contradictsItself, withheldBy } from "@/lib/axiom/runtime/withheld";
+import { contradictsItself, eachOnce, withheldBy } from "@/lib/axiom/runtime/withheld";
 import { CALCULATION_PAUSED } from "@/lib/axiom/runtime/paused-files";
 import { parseRunPeriod } from "@/lib/axiom/runtime/run-period";
 import { clientKey, isRateLimited } from "../run/limiter";
@@ -370,7 +370,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid_program" }, { status: 400 });
   }
 
-  // "Try again" on a page whose program has changed reads it past every copy.
+  // A page that has read a changed program anew asks for it past every copy.
   const detail = await getRuntimePackage(jurisdiction, programId, { fresh: body.fresh === true });
   if (!detail?.sample_request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
@@ -437,7 +437,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
   }
   if (contradictsItself(detail, result)) return contradictory();
-  const withheld = [...withheldBy(detail), ...(result.withheld ?? [])];
+  const withheld = eachOnce(withheldBy(detail), result.withheld);
   return NextResponse.json(
     {
       outputs: result.outputs,

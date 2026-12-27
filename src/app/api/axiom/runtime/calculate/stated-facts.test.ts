@@ -182,16 +182,20 @@ describe("a program that gives no answer for some results", () => {
     });
   });
 
-  it("asks no placeholder of it, and has no list for a program that answers in full", async () => {
+  it("has each reason once when the program and the answer bring the same one", async () => {
+    serve(partial([waits]), answered({ outputs: { gross_income: 900 }, withheld: [waits, open] }));
+    expect((await (await run("us-az/snap", {})).json()).withheld).toEqual([waits, open]);
+  });
+
+  it("asks for the answer in place of a placeholder as before, and has no list for a program that answers in full", async () => {
     const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
     const entities = [{ entity: "Household", inputs: [{ name, default: 292 }] }];
-    const sent = serve({ ...partial([waits]), entities });
-    expect((await run("us-az/snap", {})).status).toBe(200);
-    expect(sent).toHaveLength(1);
-    _resetRuntimeApiCache();
-    serve({ ...detailOf(packages[3]!), entities });
-    expect(await (await run("us-az/snap", {})).json()).toEqual({ error: "missing_input", inputs: [name] });
-    _resetRuntimeApiCache();
+    for (const detail of [partial([waits]), detailOf(packages[3]!)]) {
+      const sent = serve({ ...detail, entities });
+      expect(await (await run("us-az/snap", {})).json()).toEqual({ error: "missing_input", inputs: [name] });
+      expect(sent).toHaveLength(0);
+      _resetRuntimeApiCache();
+    }
     serve(detailOf(packages[0]!));
     expect(await (await run("us-co/co-snap", {})).json()).not.toHaveProperty("withheld");
   });
@@ -208,6 +212,8 @@ describe("a program that gives no answer for some results", () => {
   it.each([
     ["without a list", partial(), { outputs: { gross_income: 900 } }],
     ["with an empty list", partial([]), { outputs: { gross_income: 900 } }],
+    ["with a list that names no result", partial([{ outputs: [], reason: "Some results wait." }]), { outputs: { gross_income: 900 } }],
+    ["and a value for one person under a listed name", partial([waits]), { outputs: { gross_income: 900 }, trace: [{ variable: "na_benefit", value: null, instances: [{ entity_id: "p1", value: 413 }] }] }],
     ["and a number under a listed name", partial([waits]), { outputs: { gross_income: 900, benefit_amount: 413 } }],
     ["and a listed name in the trace", partial([waits]), { outputs: { gross_income: 900 }, trace: [{ variable: "na_benefit", value: 413 }] }],
     ["and a number that the answer refuses", detailOf(packages[3]!), { outputs: { benefit_amount: 413 }, withheld: [waits] }],
@@ -219,7 +225,7 @@ describe("a program that gives no answer for some results", () => {
     expect(body).toEqual({ error: "contradictory_answer" });
   });
 
-  it("reads the program past the kept copy when the visitor tries again", async () => {
+  it("reads the program past the kept copy after the visitor has reloaded it", async () => {
     let detail: object = detailOf(packages[3]!);
     vi.stubGlobal("fetch", async (url: string) => url.endsWith("/calculate")
       ? Response.json({ status: "ok", data: { outputs: { gross_income: 900 } } })

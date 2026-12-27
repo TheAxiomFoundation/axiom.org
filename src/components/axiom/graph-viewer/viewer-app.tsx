@@ -69,7 +69,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_UNREAD, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
 import { WithheldNotes } from "@/components/axiom/withheld-notes";
 import { trackAxiomEvent } from "@/lib/analytics";
@@ -83,8 +83,8 @@ import type { CorpusModule } from "@/lib/axiom/corpus-field";
 /** Why a run waits: the Month field holds part of a month. */
 const RUN_PERIOD_INCOMPLETE = "Type a whole month as YYYY-MM in the Month field to run.";
 
-/** The errors that void a whole answer. The visitor can ask again. */
-const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, PROGRAM_UNREAD, ANSWER_CONTRADICTS]);
+/** The errors that void a whole answer. The visitor can reload the program. */
+const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, ANSWER_CONTRADICTS]);
 
 export function GraphViewerApp({
   onBackToOverview,
@@ -172,11 +172,9 @@ export function GraphViewerApp({
   // A run has cleared the last result and brought none, or none yet. The way
   // to run again stays where that result was.
   const [resultCleared, setResultCleared] = useState(false);
-  // After "Try again" this visit reads the program past every kept copy, and
-  // the run goes out once it has been read.
+  // Once the visitor has reloaded a changed program, this visit reads it past
+  // every kept copy.
   const readAnew = useRef(false);
-  const runWhenRead = useRef(false);
-  const [rerunNonce, setRerunNonce] = useState(0);
   // The month a composed run computes ("YYYY-MM"), from `period=` in the
   // URL or the run panel's month field. Null leaves the runtime's own
   // default month, which predates rules that take effect later.
@@ -1402,7 +1400,6 @@ export function GraphViewerApp({
     setResultsStale(false);
     ranScenarioKey.current = null;
     readAnew.current = false;
-    runWhenRead.current = false;
     setBaseInputMeta({ dtypes: {}, defaults: {} });
     setLensTrail([]);
     savedSelection.current = null;
@@ -1871,23 +1868,13 @@ export function GraphViewerApp({
     }
   };
 
-  // Reads the program anew, then runs what the visitor has entered.
-  const tryAgain = () => {
-    if (composeFocus) {
-      void runScenario();
-      return;
-    }
+  // Only reads: the household stays, and running it is the visitor's choice.
+  const reloadProgram = () => {
     setRunError(null);
-    setRunning(true);
     readAnew.current = true;
-    runWhenRead.current = true;
     setReloadNonce((n) => n + 1);
   };
-  useEffect(() => {
-    if (rerunNonce > 0) void runScenario();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rerunNonce]);
-  const runErrorNote = runError && VOID_ANSWERS.has(runError) ? (
+  const runErrorNote = runError && !composeFocus && VOID_ANSWERS.has(runError) ? (
     <>
       {runError}{" "}
       <button
@@ -1896,10 +1883,10 @@ export function GraphViewerApp({
         disabled={running}
         onClick={(event) => {
           event.stopPropagation();
-          tryAgain();
+          reloadProgram();
         }}
       >
-        Try again
+        Reload the program
       </button>
     </>
   ) : runError;
@@ -2013,21 +2000,17 @@ export function GraphViewerApp({
     const owner = programKey(program);
     let meta: InputMeta | null = null;
     const fresh = readAnew.current;
-    let drawn = false;
-    let known = false;
-    const details = fetchInputMeta(program, { fresh }).then((result) => {
+    void fetchInputMeta(program, { fresh }).then((result) => {
       if (cancelled) return;
-      known = Object.keys(result.dtypes).length > 0;
       // What a visitor has entered goes with the list of inputs, so one that
       // couldn't be read again doesn't replace the list on screen.
-      if (fresh && !known) return;
+      if (fresh && Object.keys(result.dtypes).length === 0) return;
       meta = result;
       if (shownGraph.current === null || shownGraph.current === owner) setBaseInputMeta(result);
     });
-    const graphRead = fetchProgramGraph(program, { fresh })
+    fetchProgramGraph(program, { fresh })
       .then((nextGraph) => {
         if (cancelled) return;
-        drawn = true;
         graphJustLoaded.current = true;
         // The package on screen keeps its registry while retry metadata is
         // pending. A resolved response replaces it, even with empty maps.
@@ -2090,15 +2073,6 @@ export function GraphViewerApp({
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    void Promise.all([details, graphRead]).then(() => {
-      if (cancelled || !runWhenRead.current) return;
-      setRunning(false);
-      // A graph that failed to load has a notice, and a retry, of its own.
-      if (!drawn) return;
-      runWhenRead.current = false;
-      if (known) setRerunNonce((n) => n + 1);
-      else setRunError(PROGRAM_UNREAD);
-    });
     return () => {
       cancelled = true;
     };

@@ -7,7 +7,7 @@ import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
 import { GraphViewerApp } from "./viewer-app";
 import { fetchAllPrograms, fetchInputMeta, fetchProgramGraph, fetchRootCatalog, fetchRootInputs, type RootCatalog, type RootInputSlot } from "./api";
-import { ANSWER_CONTRADICTS, PROGRAM_CHANGED, PROGRAM_UNREAD } from "./run-request";
+import { ANSWER_CONTRADICTS, PROGRAM_CHANGED } from "./run-request";
 import { DISPUTE_CEASE_INPUTS, regF1006_26, regF1006_38 } from "@/test/reg-f-graph";
 import { humanizeRuleName } from "./citations";
 import { readRecentRules, type RecentRule } from "./library-state";
@@ -3117,6 +3117,7 @@ describe("a program that gives no answer for some results", () => {
     ["a refusal of such a result", refused, PROGRAM_CHANGED],
     ["an answer that contradicts itself", contradictory, ANSWER_CONTRADICTS],
     ["a value beside its own refusal", () => Response.json({ outputs: { credit: 8765 }, trace: [], withheld: [{ outputs: ["credit"], reason: "Open." }] }), ANSWER_CONTRADICTS],
+    ["a value for one person beside its own refusal", () => Response.json({ outputs: {}, trace: [{ variable: "credit", value: null, instances: [{ entity_id: "p1", value: 8765 }] }], withheld: [{ outputs: ["credit"], reason: "Open." }] }), ANSWER_CONTRADICTS],
     ["a missing fact", () => missingInput("household_size"), "This program has no default for Household Size. Answer it and run again."],
     ["a rate limit", () => new Response(null, { status: 429 }), "Too many runs in the last minute — wait a moment and run again."],
     ["an outage", () => new Response(null, { status: 500 }), "run failed (500)"],
@@ -3132,7 +3133,7 @@ describe("a program that gives no answer for some results", () => {
     expect(await screen.findByTestId("canvas-evidence")).not.toHaveTextContent(/4321|8765/);
   });
 
-  it("says that the program has changed, asks nothing by itself, and tries again with the household entered", async () => {
+  it("says that the program has changed, reloads it when told to, and leaves the run to the visitor, with the household entered", async () => {
     let answer = refused;
     const requests = await runPackage(() => answer());
     expect(requests).toHaveLength(1);
@@ -3144,12 +3145,17 @@ describe("a program that gives no answer for some results", () => {
 
     answer = () => Response.json({ outputs: { credit: 4321 }, trace: [], withheld: [waits] });
     vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), withheld: [waits] });
-    await press("Try again");
-    await waitFor(() => expect(dismiss()).toBeInTheDocument());
+    await press("Reload the program");
     expect(reads()).toEqual([{ fresh: true }, { fresh: true }]);
+    expect(requests).toHaveLength(2);
+    expect(dismiss()).not.toBeInTheDocument();
+    expect(screen.queryByText(PROGRAM_CHANGED)).not.toBeInTheDocument();
+    expect(screen.getByText(waits.reason)).toBeInTheDocument();
+    expect(await amount()).toHaveValue(1000);
+    await press("Run scenario");
+    await waitFor(() => expect(dismiss()).toBeInTheDocument());
     expect(requests).toHaveLength(3);
     expect(requests[2]).toMatchObject({ values: { payment_amount: 1000 }, fresh: true });
-    expect(screen.queryByText(PROGRAM_CHANGED)).not.toBeInTheDocument();
     expect(screen.getByText(waits.reason)).toBeInTheDocument();
   });
 
@@ -3159,19 +3165,17 @@ describe("a program that gives no answer for some results", () => {
     fireEvent.change(await amount(), { target: { value: "1000" } });
     await press("Run scenario");
     vi.mocked(fetchInputMeta).mockResolvedValueOnce({ dtypes: {}, defaults: {} });
-    await press("Try again");
-    expect(screen.getAllByText(PROGRAM_UNREAD).length).toBeGreaterThan(0);
+    await press("Reload the program");
     expect(await amount()).toHaveValue(1000);
     expect(requests).toHaveLength(2);
 
     answer = () => computedCredit(4321);
-    vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(3));
-    await press("Try again");
+    await press("Run scenario");
     await waitFor(() => expect(dismiss()).toBeInTheDocument());
-    expect(requests[2]).toMatchObject({ values: { payment_amount: 1000 } });
+    expect(requests[2]).toMatchObject({ values: { payment_amount: 1000 }, fresh: true });
   });
 
-  it("drops a repeat that the visitor left for another program", async () => {
+  it("reads the next program in the ordinary way when the visitor leaves during a reload", async () => {
     const programs = await openPackage("co-snap", "ny-snap");
     const requests = stubCalculate(refused);
     openView("Run");
@@ -3179,7 +3183,7 @@ describe("a program that gives no answer for some results", () => {
     const late = Promise.withResolvers<ProgramGraph>();
     vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(3));
     vi.mocked(fetchProgramGraph).mockReturnValueOnce(late.promise);
-    await press("Try again");
+    await press("Reload the program");
     vi.mocked(fetchInputMeta).mockResolvedValueOnce(amountMeta(9));
     vi.mocked(fetchProgramGraph).mockResolvedValueOnce(withSample(7.25));
     fireEvent.change(programs, { target: { value: "us-ny/ny-snap" } });
@@ -3187,7 +3191,6 @@ describe("a program that gives no answer for some results", () => {
     await act(async () => late.resolve(withSample(7.25)));
     await settle();
     expect(requests).toHaveLength(1);
-    // The next program is read, and run, in the ordinary way.
     expect(reads()).toEqual([{ fresh: false }, { fresh: false }]);
     await press("Run scenario");
     expect(requests[1]).toMatchObject({ jurisdiction: "us-ny" });
@@ -3220,6 +3223,8 @@ describe("a program that gives no answer for some results", () => {
     await press("Run scenario");
     expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
     expect(requests).toHaveLength(1);
+    // No program stands behind a file: there is only Run.
+    expect(screen.queryByRole("button", { name: "Reload the program" })).not.toBeInTheDocument();
     expect(await runButton()).toBeEnabled();
   });
 });

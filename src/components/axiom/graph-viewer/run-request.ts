@@ -1,7 +1,7 @@
 import { fileLegalIdOf, humanizeRuleName } from "./citations";
 import type { LegalId, ProgramGraph } from "./types";
 import type { CalculateProvenance } from "@/lib/axiom/runtime/api";
-import type { WithheldOutputs } from "@/lib/axiom/runtime/withheld";
+import { eachOnce, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 
 /**
  * The calculate request for a run: compose mode speaks the
@@ -108,10 +108,9 @@ export interface RunPayload {
   withheld?: WithheldOutputs[];
 }
 
-/** Why no number is shown. Each comes with "Try again". */
+/** Why no number is shown. Beside each the page offers to reload the program. */
 export const PROGRAM_CHANGED =
-  "This program gives no answer for some of the results that this page asked for. It may have changed since you opened the page.";
-export const PROGRAM_UNREAD = "This program couldn't be read again.";
+  "This program gives no answer for some of the results that this page asked for. It may have changed since you opened the page. Reload it, then run again.";
 export const ANSWER_CONTRADICTS = "This answer can't be shown: what it says about its own results doesn't fit together.";
 
 /** What an unanswered fact counts as, for the Run form and its result. */
@@ -146,7 +145,7 @@ export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayl
   const provenance = primary.provenance ?? extra.provenance;
   const defaulted = [...(primary.defaulted_inputs ?? []), ...(extra.defaulted_inputs ?? [])];
   // Each batch brings the program's whole list: one that repeats counts once.
-  const withheld = [...new Map([...(primary.withheld ?? []), ...(extra.withheld ?? [])].map((group) => [JSON.stringify(group), group])).values()];
+  const withheld = eachOnce(primary.withheld, extra.withheld);
   return {
     ...primary,
     ...(withheld.length > 0 && { withheld }),

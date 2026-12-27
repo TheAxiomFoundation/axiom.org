@@ -6,7 +6,7 @@ import {
 } from "@/lib/axiom/runtime/api";
 import { isCalculationRuleId, isRuleId } from "@/lib/axiom/rule-id";
 import { placeholderInputsOf, sampleAnswers } from "@/lib/axiom/runtime/placeholder-inputs";
-import { contradictsItself, withheldBy } from "@/lib/axiom/runtime/withheld";
+import { contradictsItself, eachOnce, withheldBy } from "@/lib/axiom/runtime/withheld";
 import { clientKey, isRateLimited } from "./limiter";
 
 export const dynamic = "force-dynamic";
@@ -193,7 +193,7 @@ export async function POST(request: Request) {
   if (contradictsItself(detail, result)) {
     return NextResponse.json({ error: "contradictory_answer" }, { status: 422 });
   }
-  const withheld = [...withheldBy(detail), ...(result.withheld ?? [])];
+  const withheld = eachOnce(withheldBy(detail), result.withheld);
   // Never kept: a package can change what it answers for at any time.
   return NextResponse.json(
     {
