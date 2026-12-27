@@ -169,6 +169,9 @@ export function GraphViewerApp({
   // (edits never fire the engine by themselves).
   const [resultsStale, setResultsStale] = useState(false);
   const ranScenarioKey = useRef<string | null>(null);
+  // A run has cleared the last result and brought none, or none yet. The way
+  // to run again stays where that result was.
+  const [resultCleared, setResultCleared] = useState(false);
   // After "Try again" this visit reads the program past every kept copy, and
   // the run goes out once it has been read.
   const readAnew = useRef(false);
@@ -971,6 +974,7 @@ export function GraphViewerApp({
     setRunPeriodText("");
     setRunPeriodPartial(false);
     setRunResult(null);
+    setResultCleared(false);
     setRunError(null);
     setRunPanelOpen(false);
     setRequestedProgramKey(null);
@@ -1385,6 +1389,7 @@ export function GraphViewerApp({
     // replay steps through a foreign graph, lens crumbs point at dead
     // rules, and "Edit inputs" would show another program's fields.
     setRunResult(null);
+    setResultCleared(false);
     setRunError(null);
     setRunBlocked(null);
     setRunPanelOpen(false);
@@ -1427,6 +1432,7 @@ export function GraphViewerApp({
     if (composeFocus ? composeRunReady !== true : !packageGraphReady) return;
     // A run clears what the last one left, at once and also where it goes no
     // further: what is on screen always belongs to the last request.
+    if (runResult) setResultCleared(true);
     setRunResult(null);
     setRunError(null);
     setResultsStale(false);
@@ -1828,6 +1834,7 @@ export function GraphViewerApp({
         .filter((entry): entry is [string, string] => typeof entry[1] === "string");
       ranScenarioKey.current = runKey;
       setResultsStale(false);
+      setResultCleared(false);
       setRunResult({
         ...data,
         missingInputs: [...missingInputs],
@@ -2332,7 +2339,7 @@ export function GraphViewerApp({
       })),
     [graph, selectedOutputs],
   );
-  const runModeActive = runPanelOpen || Boolean(runResult);
+  const runModeActive = runPanelOpen || Boolean(runResult) || resultCleared;
   // The Person-entity subset, stable across member edits — the
   // member-values map must not refilter the whole catalog (and
   // invalidate every canvas card) on each keystroke.
@@ -2913,8 +2920,30 @@ export function GraphViewerApp({
 
   const graphKey = composeFocus ?? selectedPackageKey ?? "workspace";
   const defaultsMatchScope = shownGraph.current === (composeFocus ? `compose:${composeFocus}` : graphKey);
-  const showRunResult = Boolean(runResult && !editingRunInputs);
+  const showRunResult = Boolean((runResult || (resultCleared && running)) && !editingRunInputs);
+  const runAgainActions = (
+    <>
+      <button
+        type="button"
+        className={`results-rerun ${resultsStale ? "is-stale" : ""}`}
+        disabled={running || (!composeFocus && !packageGraphReady)}
+        onClick={() => void runScenario()}
+      >
+        {running ? "Running…" : "Run again"}
+      </button>
+      <button
+        type="button"
+        className="results-edit-inputs"
+        disabled={running}
+        onClick={() => { setEditingRunInputs(true); setWorkspaceView("run"); document.querySelector(".workspace-run")?.scrollIntoView({ block: "start", behavior: "instant" }); }}
+        title="Reopen the full input list to add or change answers"
+      >
+        Edit inputs
+      </button>
+    </>
+  );
   // The reasons stand in the results while those are on screen, else above.
+  const reasons = runResult?.withheld ?? (composeFocus ? undefined : baseInputMeta.withheld);
   const resultOnScreen = ruleChoices.length === 0 && Boolean(runResult) && (workspaceView === "map" || (workspaceView === "run" && showRunResult));
   const openingWorkspace = launcher !== "open" && !error && (
     (!graph && (programsLoading || Boolean(composeFocus))) || loading || (workspaceView === "map" && spec && Object.keys(structureTraces).length > 0 && readyGraphKey !== graphKey)
@@ -3083,7 +3112,7 @@ export function GraphViewerApp({
             runUnavailableIssue={runUnavailableIssue}
             onRun={() => void runScenario()}
             runError={runErrorNote}
-            programNote={resultOnScreen ? null : <WithheldNotes groups={runResult?.withheld ?? (composeFocus ? undefined : baseInputMeta.withheld)} className="workspace-footnote" />}
+            programNote={resultOnScreen ? null : <WithheldNotes groups={reasons} className="workspace-footnote" />}
             running={running}
             members={extraMembers}
             roles={composeFocus ? (runResult?.submittedRoles ?? (rootRelations.mode === "explicit" ? rolesForRun(rootRelations.relations, relationRoles, ["person_1", ...extraMembers], scopeInstanceKeys) : undefined)) : undefined}
@@ -3240,13 +3269,28 @@ export function GraphViewerApp({
         {/* One right-docked panel is the execution home: run results on
             top, the selected node's card below, sharing one scroll —
             nothing floats over the graph itself. */}
-        {ruleChoices.length === 0 && ((workspaceView === "run" && showRunResult) || (workspaceView === "map" && (runResult || inspected))) && (
+        {ruleChoices.length === 0 && ((workspaceView === "run" && showRunResult) || (workspaceView === "map" && (runResult || resultCleared || inspected))) && (
           <aside
             ref={execPanelRef}
             className="exec-panel"
             aria-label="Run results and node details"
           >
         {workspaceView === "run" && !runResult && <section className="results-sheet"><h2>Scenario result</h2><p>{running ? "Calculating…" : "Run your scenario to see the result here."}</p></section>}
+        {workspaceView === "map" && !runResult && resultCleared && (
+          <section className="results-sheet" role="status">
+            <div className="results-head">
+              <div>
+                <span className="results-eyebrow">Scenario result</span>
+                <strong>{effectiveProgram?.displayName ?? "Program"}</strong>
+              </div>
+              <button type="button" className="results-close" onClick={() => setResultCleared(false)} aria-label="Close">
+                ×
+              </button>
+            </div>
+            <p>{running ? "Calculating…" : "The last run gave no result."}</p>
+            <div className="results-actions">{runAgainActions}</div>
+          </section>
+        )}
         {runResult && (
           <section className="results-sheet" role="status">
             {workspaceView === "run" && resultsStale && <p className="workspace-stale">Inputs have changed. Run again to update this result.</p>}
@@ -3265,7 +3309,7 @@ export function GraphViewerApp({
               </button>
             </div>
             {fallbackNote}
-            <WithheldNotes groups={runResult.withheld} className="workspace-result-fallback" />
+            <WithheldNotes groups={reasons} className="workspace-result-fallback" />
             {workspaceView === "run" && !composeFocus && resultsStopBeforeBenefit(runResult, baseInputMeta.benefitRule) && <p className="workspace-result-fallback" role="note">These results stop before the final benefit.</p>}
             {workspaceView !== "run" && graph && resultHeadline?.legalId && <EvidenceConflict graph={graph} run={runResult} id={resultHeadline.legalId} />}
             {workspaceView !== "run" && <div className="results-grid">
@@ -3420,23 +3464,7 @@ export function GraphViewerApp({
                     values changed — Run again
                   </p>
                 )}
-                <button
-                  type="button"
-                  className={`results-rerun ${resultsStale ? "is-stale" : ""}`}
-                  disabled={running || (!composeFocus && !packageGraphReady)}
-                  onClick={() => void runScenario()}
-                >
-                  {running ? "Running…" : "Run again"}
-                </button>
-                <button
-                  type="button"
-                  className="results-edit-inputs"
-                  disabled={running}
-                  onClick={() => { setEditingRunInputs(true); setWorkspaceView("run"); document.querySelector(".workspace-run")?.scrollIntoView({ block: "start", behavior: "instant" }); }}
-                  title="Reopen the full input list to add or change answers"
-                >
-                  Edit inputs
-                </button>
+                {runAgainActions}
               </div>
             </div>
             }

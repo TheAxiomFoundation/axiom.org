@@ -2155,12 +2155,13 @@ it.each(["before", "after"])("keeps a catalog outage and its retry visible when 
   const retry = await screen.findByText("Try again", { selector: "button" });
   expect(retry).toBeVisible();
   expect(screen.getByText("The runtime could not check whether this scope can run.")).toBeVisible();
-  expect(screen.getByRole("region", { name: "Result explanation" })).toBeVisible();
+  // The refused run took the last result with it.
+  expect(screen.queryByRole("region", { name: "Result explanation" })).not.toBeInTheDocument();
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
   fireEvent.click(retry);
   await waitFor(() => expect(screen.queryByText("Checking whether this scope can run…")).not.toBeInTheDocument());
   expect(screen.queryByText("The runtime could not check whether this scope can run.")).not.toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "Result explanation" })).toBeVisible();
+  expect(await runButton()).toBeEnabled();
 });
 
 it("keeps the whole form when the selected rule reads every input", async () => {
@@ -3100,6 +3101,15 @@ describe("a program that gives no answer for some results", () => {
     expect(dismiss()).not.toBeInTheDocument();
     openView("Graph");
     expect(await screen.findByTestId("canvas-evidence")).not.toHaveTextContent("4321");
+    // The way to run again stays where the result was.
+    expect(screen.getByText("Calculating…")).toBeInTheDocument();
+    await run.answer(1, new Response(null, { status: 429 }));
+    await settle();
+    expect(screen.getByText("The last run gave no result.")).toBeInTheDocument();
+    await press("Run again");
+    await run.answer(2, computedCredit(8765));
+    await waitFor(() => expect(dismiss()).toBeInTheDocument());
+    expect(screen.getByTestId("canvas-evidence")).toHaveTextContent("8765");
   });
 
   it.each([
@@ -3187,15 +3197,17 @@ describe("a program that gives no answer for some results", () => {
     const late = Promise.withResolvers<Awaited<ReturnType<typeof fetchInputMeta>>>();
     vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", "co-snap")]);
     vi.mocked(fetchInputMeta).mockReturnValueOnce(late.promise);
-    window.history.replaceState({}, "", "/app?program=us-co%2Fco-snap&view=run");
+    window.history.replaceState({}, "", "/app?program=us-co%2Fco-snap&view=structure");
     stubCalculate(() => Response.json({ outputs: {}, trace: [], withheld: [{ outputs: ["credit"], reason: open.reason }] }));
     render(<GraphViewerApp />);
     fireEvent.click(await runButton());
+    await settle();
+    openView("Graph");
     await waitFor(() => expect(dismiss()).toBeInTheDocument());
     await act(async () => late.resolve(amountMeta(3)));
     await settle();
+    expect(dismiss()).toBeInTheDocument();
     expect(screen.getAllByText(open.reason)).toHaveLength(1);
-    openView("Graph");
     expect(await screen.findByTestId("canvas-evidence")).not.toHaveTextContent("credit");
   });
 
