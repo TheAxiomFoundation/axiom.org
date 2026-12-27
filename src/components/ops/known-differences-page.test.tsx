@@ -15,14 +15,14 @@ describe("known differences data", () => {
 
   it("numbers every row in order and says what to enter, or that nothing can be entered", () => {
     expect(list.rules.map((row) => row.n)).toEqual(Array.from({ length: 15 }, (_, i) => i + 1));
-    expect(list.situations.map((row) => row.n)).toEqual(Array.from({ length: 35 }, (_, i) => i + 1));
+    expect(list.situations.map((row) => row.n)).toEqual(Array.from({ length: 34 }, (_, i) => i + 1));
     for (const row of [...list.rules, ...list.situations]) {
       expect(row.entry.length > 0).toBe(row.hasEntry);
       expect(row.examples.length).toBeGreaterThan(0);
       for (const example of row.examples) expect(example.program).not.toBe(example.correct);
     }
     expect(list.rules.filter((row) => !row.hasEntry).map((row) => row.n)).toEqual([3, 7]);
-    expect(list.situations.filter((row) => !row.hasEntry).map((row) => row.n)).toEqual([9, 11, 28]);
+    expect(list.situations.filter((row) => !row.hasEntry).map((row) => row.n)).toEqual([9, 11]);
   });
 });
 
@@ -62,8 +62,8 @@ describe("KnownDifferencesPage", () => {
     const rules = screen.getByRole("region", { name: "Rules that give a wrong result" });
     expect(rules).toHaveTextContent("15 rules. For 13 of them, an entry gives the correct result under the conditions stated.");
     const situations = screen.getByRole("region", { name: "Situations with no rule or no question yet" });
-    expect(situations).toHaveTextContent("35 situations. For 32 of them");
-    expect(within(situations).getAllByRole("row")).toHaveLength(36);
+    expect(situations).toHaveTextContent("34 situations. For 32 of them");
+    expect(within(situations).getAllByRole("row")).toHaveLength(35);
   });
 });
 
