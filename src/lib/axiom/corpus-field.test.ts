@@ -463,7 +463,9 @@ describe("door exclusions", () => {
     expect(marked).toContain("be-bru:statutes/family_benefits/eligibility");
     const paused = pausedTargets(corpusSubtrees.modules);
     expect(marked).toEqual(view.map((m) => m.target).filter((target) => paused.has(target)));
-    expect(filterViewModules(corpusSubtrees.modules).some((m) => m.paused)).toBe(false);
+    // In the US view too, these files are marked, and nothing else.
+    const inUs = filterViewModules(corpusSubtrees.modules).filter((m) => m.paused).map((m) => m.target);
+    expect(inUs.sort()).toEqual([...paused].filter((target) => target.startsWith("us")).sort());
   });
 
   it("never offers the known non-compiling roots as doors", () => {

@@ -10,9 +10,9 @@ describe("PAUSED_FILES", () => {
     expect(catalog.filter((target) => target === root)).toHaveLength(1);
     expect(PAUSED_FILES.filter((entry) => entry.root === root)).toHaveLength(1);
   });
-  it.each(PAUSED_FILES)("gives one sentence without numbers, and a public issue: $root", ({ reason, issue }) => {
-    expect(reason).toMatch(/^[A-Z][^.\d]+\.$/);
-    expect(issue).toMatch(/^https:\/\/github\.com\/TheAxiomFoundation\/rulespec-[a-z-]+\/issues\/\d+$/);
+  it.each(PAUSED_FILES)("gives one or two sentences without numbers, and a public issue if there is one: $root", ({ reason, issue }) => {
+    expect(reason).toMatch(/^[A-Z][^.\d]+\.( [A-Z][^.\d]+\.)?$/);
+    if (issue !== undefined) expect(issue).toMatch(/^https:\/\/github\.com\/TheAxiomFoundation\/rulespec-[a-z-]+\/issues\/\d+$/);
   });
 });
 
@@ -34,7 +34,7 @@ describe("pausedFileAmong", () => {
 
 describe("the list", () => {
   it("holds these files with these issues", () => {
-    expect(Object.fromEntries(PAUSED_FILES.map(({ root, issue }) => [root, Number(issue!.split("/").pop())]))).toEqual({
+    expect(Object.fromEntries(PAUSED_FILES.map(({ root, issue }) => [root, issue ? Number(issue.split("/").pop()) : null]))).toEqual({
       "be:regulations/social_security/self_employed/contributions": 170,
       "be:regulations/health_insurance/incapacity/indemnity_rates": 173,
       "be:statutes/disability/allowances": 174,
@@ -42,6 +42,7 @@ describe("the list", () => {
       "be:statutes/family_benefits/regional_routing": 163,
       "be-vlg:statutes/family_benefits/amounts": 163,
       "be-bru:statutes/family_benefits/basic_amounts": 163,
+      "be-bru:statutes/family_benefits/social_supplements": 163,
       "be-wal:statutes/family_benefits/amounts": 163,
       "be-dg:statutes/family_benefits/amounts": 163,
       "be:statutes/social_integration/minimum_income_amounts": 185,
@@ -54,7 +55,27 @@ describe("the list", () => {
       "be:regulations/career_break/parental_leave/allowance_amounts": 191,
       "be:regulations/social_security/workers/remuneration_base": 196,
       "be:statutes/social_security/workers/contribution_rates": 206,
+      "us-al:policies/dhr/public-assistance-payment-manual/appendix-n/section-2/payment-computation": null,
+      "us-ca:policies/cdss/calworks/monthly-aid-payment": null,
+      "us-de:regulations/title-16/4000-financial-responsibility/4007-standards-of-need-and-payment-standard": null,
+      "us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-21": null,
+      "us-fl:policies/dcf/ess-program-policy-manual/appendix-a-5-temporary-cash-assistance-income-standards/page-1": null,
+      "us-ga:policies/dfcs/tanf/1605/block-14": null,
+      "us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant": null,
     });
+  });
+  it.each([
+    ["us-al:policies/dhr/public-assistance-payment-manual/appendix-n/section-2/payment-computation", "Alabama", "Your State's cash assistance office"],
+    ["us-ca:policies/cdss/calworks/monthly-aid-payment", "California", "Your county's CalWORKs office"],
+    ["us-de:regulations/title-16/4000-financial-responsibility/4007-standards-of-need-and-payment-standard", "Delaware", "Your State's cash assistance office"],
+    ["us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-21", "Florida", "Your State's cash assistance office"],
+    ["us-fl:policies/dcf/ess-program-policy-manual/appendix-a-5-temporary-cash-assistance-income-standards/page-1", "Florida", "Your State's cash assistance office"],
+    ["us-ga:policies/dfcs/tanf/1605/block-14", "Georgia", "Your State's cash assistance office"],
+    ["us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant", "New York", "Your State's cash assistance office"],
+  ])("says of %s that cash assistance for %s can't be calculated yet, and who can tell", (root, state, office) => {
+    expect(pausedFileAmong([root])!.reason).toBe(
+      `Axiom can't calculate cash assistance for ${state} yet: its rules for it aren't complete. ${office} can tell you whether you qualify and for how much.`,
+    );
   });
 });
 
@@ -80,6 +101,7 @@ describe("pausedTargets", () => {
       "be-wal:statutes/family_benefits/eligibility",
       "be:statutes/income_guarantee_for_elderly/payable_amount",
       "be:statutes/social_integration/payable_amount",
+      "us-de:regulations/title-16/4000-financial-responsibility/4008-financial-eligibility-and-grant-computation",
     ]);
   });
 });

@@ -1,6 +1,7 @@
 import { load, CORE_SCHEMA } from "js-yaml";
 import { supabaseEncodings } from "@/lib/supabase";
 import { cachedCompose } from "./compose-cache";
+import { knownErrorsAmong, type KnownError } from "./known-errors";
 import { pausedFileAmong, type PausedFile } from "./paused-files";
 import { classifyRelations, describeRelation, type RelationDecl } from "./relation-roles";
 
@@ -10,6 +11,7 @@ export interface CompositionScope {
   relations: RelationDecl[];
   /** With "paused": the listed file the root is, or takes in. */
   paused?: PausedFile;
+  knownErrors?: KnownError[];
 }
 const cache = new Map<string, {expires: number; value: CompositionScope}>();
 
@@ -75,6 +77,8 @@ export async function compositionScope(root: string): Promise<CompositionScope> 
       }
       value = {readiness: classifyRelations(relations), relations};
     }
+    const errors = knownErrorsAmong([root, ...data.files]);
+    if (errors.length) value.knownErrors = errors;
     if (cache.size >= 100) cache.delete(cache.keys().next().value!);
     cache.set(root, {value, expires: Date.now() + 60000});
     return value;

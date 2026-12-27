@@ -11,6 +11,8 @@
  * server props, never this module.
  */
 
+import type { WithheldOutputs } from "./withheld";
+
 // The hosted API's canonical host. api.axiom.org is an alias the API owns,
 // so a rename on the hosting side cannot break this default the way the old
 // axiom-api-eta.vercel.app name could.
@@ -24,7 +26,9 @@ export interface RuntimePackageSummary {
   jurisdiction: string;
   runtime_id: string;
   mode: "fixture" | "compiled";
-  status: "ready" | "unavailable";
+  /** `partial`: it runs, and gives no answer for the results in `withheld`. */
+  status: "ready" | "partial" | "unavailable";
+  withheld?: WithheldOutputs[];
   default_outputs: string[];
   output_count?: number;
   entity_count?: number;
@@ -160,11 +164,12 @@ export function _resetRuntimeApiCache() {
 /**
  * Every 2xx payload is a `{ status: "ok", data: … }` envelope;
  * returns the endpoint payload or null on any transport, HTTP, or
- * envelope failure.
+ * envelope failure. `fresh` passes the kept copies by, and replaces this
+ * instance's.
  */
-async function runtimeGet<T>(path: string): Promise<T | null> {
+async function runtimeGet<T>(path: string, { fresh = false }: { fresh?: boolean } = {}): Promise<T | null> {
   if (!isRuntimeApiConfigured()) return null;
-  const cached = memoryCache.get(path);
+  const cached = fresh ? undefined : memoryCache.get(path);
   if (cached && Date.now() - cached.at < REVALIDATE_SECONDS * 1000) {
     return cached.value as T;
   }
@@ -178,7 +183,7 @@ async function runtimeGet<T>(path: string): Promise<T | null> {
       // the key goes to the URL checked above and nowhere else.
       redirect: "error",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      next: { revalidate: REVALIDATE_SECONDS },
+      ...(fresh ? { cache: "no-store" as const } : { next: { revalidate: REVALIDATE_SECONDS } }),
     });
     if (!response.ok) return null;
     const envelope = (await response.json()) as {
@@ -254,12 +259,14 @@ export interface RuntimePackageDetail extends RuntimePackageSummary {
 
 export async function getRuntimePackage(
   jurisdiction: string,
-  programId: string
+  programId: string,
+  options: { fresh?: boolean } = {}
 ): Promise<RuntimePackageDetail | null> {
   const data = await runtimeGet<{ package: RuntimePackageDetail }>(
     `/runtime/packages/${encodeURIComponent(jurisdiction)}/${encodeURIComponent(
       programId
-    )}`
+    )}`,
+    options
   );
   return data?.package ?? null;
 }
@@ -299,6 +306,8 @@ export interface CalculateResult {
   /** Inputs the request left out that took a default, where the runtime
    *  lists them. */
   defaulted_inputs?: Array<{ name: string; value: unknown }>;
+  /** Results the runtime left out for this household, with why. */
+  withheld?: WithheldOutputs[];
 }
 
 /** An input as the scenario form names it: the runtime can name it by its
@@ -313,7 +322,9 @@ export const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/
  * present) from a transport failure, so it surfaces as
  * `{ uncertified: true }` instead of null. A 422 `missing_input`, an input
  * the request left out that has no default, surfaces as `missingInput`: its
- * name, or null when the message doesn't give one.
+ * name, or null when the message doesn't give one. A 422 `withheld_output`, a
+ * request that names a result the package gives no answer for, surfaces as
+ * `withheldRefusal`.
  *
  * Any other 422 (an output the package doesn't define, say) and a run the
  * engine rejects (502 `runtime_error`) stay null, and `onRefused` is called,
@@ -323,7 +334,7 @@ export const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/
 export async function runCalculate(
   request: unknown,
   onRefused?: () => void
-): Promise<CalculateResult | { uncertified: true } | { missingInput: string | null } | null> {
+): Promise<CalculateResult | { uncertified: true } | { missingInput: string | null } | { withheldRefusal: true } | null> {
   if (!isRuntimeApiConfigured()) return null;
   const key = process.env.AXIOM_RUNTIME_API_KEY;
   try {
@@ -353,6 +364,9 @@ export async function runCalculate(
             // The message opens with "Input" and the input's name.
             const id = /^Input (\S+)/.exec(failure.error?.message ?? "")?.[1];
             return { missingInput: id ? inputNameOf(id) : null };
+          }
+          if (response.status === 422 && code === "withheld_output") {
+            return { withheldRefusal: true };
           }
         } catch {
           // Unparseable body — fall through to the generic null.
