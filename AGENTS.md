@@ -183,7 +183,8 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   it, and the bundle's page in the Program coverage tab links to it. Known
   differences of a program without its own list go in `other-programs.json`
   (`/ops/known-differences/other-programs`); each row's `bundles` names the
-  bundle pages that link to it. Change an amount, condition or citation only
+  bundle pages that link to it, and `rules` holds the landed rules with a wrong
+  result in one stated case. Change an amount, condition or citation only
   from a new review, and set `checkedOn`.
 - **Everything executable** (packages, graphs, calculate): the hosted
   axiom-api via `src/lib/axiom/runtime/api.ts`, server-side only.

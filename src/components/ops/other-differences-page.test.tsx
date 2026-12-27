@@ -5,12 +5,17 @@ import { knownDifferences, knownDifferencesHref, otherDifferences } from "@/lib/
 
 describe("differences of programs without a list of their own", () => {
   it("numbers the rows in order, and each example shows two different results", () => {
-    expect(otherDifferences.rows.map((row) => row.n)).toEqual(otherDifferences.rows.map((_, i) => i + 1));
-    for (const row of otherDifferences.rows) {
+    const all = [...otherDifferences.rows, ...otherDifferences.rules];
+    expect(all.map((row) => row.n)).toEqual(all.map((_, i) => i + 1));
+    for (const row of all) {
       expect(row.law.length).toBeGreaterThan(0);
       expect(row.examples.length).toBeGreaterThan(0);
       for (const example of row.examples) expect(example.program).not.toBe(example.correct);
-      for (const id of row.bundles) expect(knownDifferences(id)).toBeNull();
+      for (const id of row.bundles) {
+        expect(knownDifferences(id)).toBeNull();
+        // The names of the program pages, not of the program files.
+        expect(id).toMatch(/^us(-[a-z]{2})?\/(snap|medicaid|chip|tanf|ssi|ccdf|liheap|wic|ui|medicare|income_tax|eitc|ctc)$/);
+      }
     }
   });
 
@@ -21,12 +26,24 @@ describe("differences of programs without a list of their own", () => {
     expect(knownDifferencesHref("us-tx/snap")).toBeNull();
   });
 
+  it("shows each rule once and counts the runs", () => {
+    const { container } = render(<OpsOtherDifferencesPage />);
+    const rows = (id: string) => container.querySelectorAll(`section[aria-labelledby="${id}"] tbody tr`).length;
+    expect(rows("rules-read")).toBe(otherDifferences.rules.length);
+    const runs = otherDifferences.rules.filter((rule) => rule.run).length;
+    expect(container).toHaveTextContent(`${runs} of the ${otherDifferences.rules.length} rule results come from a run`);
+    expect(screen.getAllByText("Result from a run")).toHaveLength(runs);
+    // The heading says that a program uses each rule, so each row names one.
+    for (const rule of otherDifferences.rules) expect(rule.bundles.length).toBeGreaterThan(0);
+    expect(knownDifferencesHref("us-ks/tanf")).toMatch(/other-programs#row-\d+$/);
+  });
+
   it("shows the amounts, what to do instead and the fix, and stays out of search", () => {
     const { container } = render(<OpsOtherDifferencesPage />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Other programs: where our rules and the law differ");
     const row = container.querySelector<HTMLElement>("#row-1")!;
     // Each link of a program page ends at a row of this page.
-    for (const id of otherDifferences.rows.flatMap((other) => other.bundles))
+    for (const id of [...otherDifferences.rows, ...otherDifferences.rules].flatMap((other) => other.bundles))
       expect(container.querySelector(`#${knownDifferencesHref(id)!.split("#")[1]}`)).not.toBeNull();
     expect(container).toHaveTextContent("This list is not complete");
     expect(row).toHaveTextContent("Program $3,576");
