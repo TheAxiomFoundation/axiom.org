@@ -29,9 +29,9 @@ describe("differences of programs without a list of their own", () => {
     for (const id of otherDifferences.rows.flatMap((other) => other.bundles))
       expect(container.querySelector(`#${knownDifferencesHref(id)!.split("#")[1]}`)).not.toBeNull();
     expect(container).toHaveTextContent("This list is not complete");
-    expect(row).toHaveTextContent("Program $298");
-    expect(row).toHaveTextContent("Correct $306");
-    expect(row).toHaveTextContent("Do not use these programs for October 2026 or later.");
+    expect(row).toHaveTextContent("Program $3,576");
+    expect(row).toHaveTextContent("Correct $3,600");
+    expect(row).toHaveTextContent("Ask for each month by itself.");
     expect(row).toHaveTextContent("No fix date yet");
     expect(metadata.robots).toEqual({ index: false, follow: false });
   });
