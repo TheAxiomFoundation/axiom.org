@@ -56,7 +56,7 @@ describe("the list", () => {
       "be:regulations/social_security/workers/remuneration_base": 196,
       "be:statutes/social_security/workers/contribution_rates": 206,
       "us-al:policies/dhr/public-assistance-payment-manual/appendix-n/section-2/payment-computation": null,
-      "us-ca:policies/cdss/calworks/monthly-aid-payment": 949,
+      "us-ca:policies/cdss/calworks/monthly-aid-payment": null,
       "us-de:regulations/title-16/4000-financial-responsibility/4007-standards-of-need-and-payment-standard": null,
       "us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-21": null,
       "us-fl:policies/dcf/ess-program-policy-manual/appendix-a-5-temporary-cash-assistance-income-standards/page-1": null,
@@ -65,16 +65,16 @@ describe("the list", () => {
     });
   });
   it.each([
-    ["us-al:policies/dhr/public-assistance-payment-manual/appendix-n/section-2/payment-computation", "Alabama"],
-    ["us-ca:policies/cdss/calworks/monthly-aid-payment", "California"],
-    ["us-de:regulations/title-16/4000-financial-responsibility/4007-standards-of-need-and-payment-standard", "Delaware"],
-    ["us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-21", "Florida"],
-    ["us-fl:policies/dcf/ess-program-policy-manual/appendix-a-5-temporary-cash-assistance-income-standards/page-1", "Florida"],
-    ["us-ga:policies/dfcs/tanf/1605/block-14", "Georgia"],
-    ["us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant", "New York"],
-  ])("says of %s that cash assistance for %s can't be calculated yet, and who can tell", (root, state) => {
+    ["us-al:policies/dhr/public-assistance-payment-manual/appendix-n/section-2/payment-computation", "Alabama", "Your State's cash assistance office"],
+    ["us-ca:policies/cdss/calworks/monthly-aid-payment", "California", "Your county's CalWORKs office"],
+    ["us-de:regulations/title-16/4000-financial-responsibility/4007-standards-of-need-and-payment-standard", "Delaware", "Your State's cash assistance office"],
+    ["us-fl:policies/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-21", "Florida", "Your State's cash assistance office"],
+    ["us-fl:policies/dcf/ess-program-policy-manual/appendix-a-5-temporary-cash-assistance-income-standards/page-1", "Florida", "Your State's cash assistance office"],
+    ["us-ga:policies/dfcs/tanf/1605/block-14", "Georgia", "Your State's cash assistance office"],
+    ["us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant", "New York", "Your State's cash assistance office"],
+  ])("says of %s that cash assistance for %s can't be calculated yet, and who can tell", (root, state, office) => {
     expect(pausedFileAmong([root])!.reason).toBe(
-      `Axiom can't calculate cash assistance for ${state} yet: its rules for it aren't complete. Your State's cash assistance office can tell you whether you qualify and for how much.`,
+      `Axiom can't calculate cash assistance for ${state} yet: its rules for it aren't complete. ${office} can tell you whether you qualify and for how much.`,
     );
   });
 });

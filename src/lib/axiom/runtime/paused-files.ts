@@ -1,7 +1,8 @@
 /**
- * Encoded files that are known to give wrong results. The site calculates
- * neither a listed file nor a file that takes one in through its imports.
- * Reading, the map and the relationships don't change.
+ * Encoded files that give wrong results, or that need a figure which a
+ * visitor can't know. The site calculates neither a listed file nor a file
+ * that takes one in through its imports. Reading, the map and the
+ * relationships don't change.
  *
  * Delete an entry once the site serves the file's repaired encoding.
  */
@@ -16,8 +17,8 @@ export interface PausedFile {
 }
 
 /** What a visitor reads on a State's cash assistance files. */
-const cashAssistance = (state: string) =>
-  `Axiom can't calculate cash assistance for ${state} yet: its rules for it aren't complete. Your State's cash assistance office can tell you whether you qualify and for how much.`;
+const cashAssistance = (state: string, office = "Your State's cash assistance office") =>
+  `Axiom can't calculate cash assistance for ${state} yet: its rules for it aren't complete. ${office} can tell you whether you qualify and for how much.`;
 
 export const PAUSED_FILES: readonly PausedFile[] = [
   {
@@ -149,8 +150,7 @@ export const PAUSED_FILES: readonly PausedFile[] = [
   },
   {
     root: "us-ca:policies/cdss/calworks/monthly-aid-payment",
-    reason: cashAssistance("California"),
-    issue: "https://github.com/TheAxiomFoundation/rulespec-us/issues/949",
+    reason: cashAssistance("California", "Your county's CalWORKs office"),
   },
   {
     root: "us-de:regulations/title-16/4000-financial-responsibility/4007-standards-of-need-and-payment-standard",
