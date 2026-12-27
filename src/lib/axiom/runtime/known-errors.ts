@@ -20,6 +20,12 @@ export const KNOWN_ERRORS: readonly KnownError[] = [
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/157",
     rules: ["belgium_regulated_savings_deposit_interest_exemption_amount"],
   },
+  {
+    file: "us:statutes/26/3101/a",
+    text: "Axiom doesn't check whether an agreement with another country covers your job. If your pay is under that country's social security system instead of the US one, this tax may not be due.",
+    issue: "https://github.com/TheAxiomFoundation/rulespec-us/issues/4015",
+    rules: ["oasdi_wage_tax"],
+  },
 ];
 
 export function knownErrorsAmong(ids: readonly string[]): KnownError[] {
