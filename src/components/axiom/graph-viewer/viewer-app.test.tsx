@@ -2144,7 +2144,8 @@ it.each(["before", "after"])("keeps a catalog outage and its retry visible when 
   expect(await screen.findByRole("alert")).toHaveTextContent("no longer declared");
   if (when === "before") {
     fireEvent.click(screen.getByRole("button", { name: "Run" }));
-    expect(screen.getByText("Checking whether this scope can run…")).toBeVisible();
+    // The form stands where the result was, until the check answers.
+    expect(await runButton()).toBeVisible();
   }
   await act(async () => check.fail(new Error("The runtime could not check this source (503).")));
   if (when === "after") {
