@@ -747,7 +747,7 @@
       "n": 31,
       "household": "A person refused a work rule, and does all of it again before the penalty ends",
       "law": [
-        { "text": "The penalty lasts at least 1 month the first time, 3 months the second time, 6 months the third time. The State can set longer periods. A person who becomes exempt can come back earlier.", "cite": "7 CFR 273.7(f)(2), (g)" }
+        { "text": "The penalty has a fixed length: at least 1 month the first time, 3 months the second time, 6 months the third time. The State can set longer periods. A person who becomes exempt can come back earlier.", "cite": "7 CFR 273.7(f)(2), (g)" }
       ],
       "examples": [
         { "household": "One person, no income, second refusal, complies again in the second month", "program": "$298", "correct": "$0" }
@@ -781,13 +781,12 @@
     },
     {
       "n": 34,
-      "household": "A person who used all months of the time limit starts to work, or starts a work program, 20 hours a week, and has not yet done 80 hours",
+      "household": "A person who used all months of the time limit starts a work program, 20 hours a week, and has not yet done 80 hours",
       "law": [
         { "text": "The person gets SNAP again only after 80 hours in 30 days in a row, or after joining a workfare program, or after becoming exempt. A State can also accept proof that the person will do the 80 hours in the 30 days after the application.", "cite": "7 CFR 273.24(d)(1)" }
       ],
       "examples": [
-        { "household": "One person, no income, four months used, work program of 20 hours a week, 50 hours done", "program": "$298", "correct": "$0" },
-        { "household": "One person, new job of 20 hours a week, 50 hours done, earnings $750, rent $500", "program": "$272", "correct": "$0" }
+        { "household": "One person, no income, four months used, work program of 20 hours a week, 50 hours done", "program": "$298", "correct": "$0" }
       ],
       "hasEntry": true,
       "entry": ["Answer the question on the work program with no, and enter 0 weekly hours and the real monthly hours, until the 80 hours are done. Do this only if the person lives alone and the State agency did not accept proof of future hours. With other people in the household, see rule 9."]
