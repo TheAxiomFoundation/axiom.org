@@ -12,6 +12,11 @@
  *  and of the runtime's monthly periods. */
 export const RUN_PERIOD_RE = /^(19|20|21)\d{2}-(0[1-9]|1[0-2])$/;
 
+/** The month that a run by root computes when it names none, in words: the
+ *  runtime's own default (2026-01, in axiom-api's `household.period`). Change
+ *  it together with that default. */
+export const DEFAULT_RUN_MONTH = "January 2026";
+
 /** The run period a `period=` URL value or month field names, or null
  *  when it is absent or not a month (never a guess). */
 export function parseRunPeriod(raw: string | null | undefined): string | null {
