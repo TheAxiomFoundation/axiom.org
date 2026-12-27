@@ -63,6 +63,23 @@ describe("rule workspace", () => {
     const { container } = render(<RuleWorkspace {...props} runReady hasRun knownErrors={[]} />);
     expect(container.querySelector(".workspace-known-errors")).toBeNull();
   });
+  it("shows two known errors of one file in their order, each with its issue, under one label", () => {
+    const failed = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const note = (file: string, text: string, issue: number) => ({ file, text, issue: `https://github.com/example/issues/${issue}`, rules: ["tax"] });
+    const own = [note("us:statutes/26/3101/a", "The limit is missing.", 1), note("us:statutes/26/3101/a", "The agreement is missing.", 2)];
+    const props = { graph, rootTarget: "us:statutes/26/3101/a", selectedId: "result", onSelect: vi.fn(), view: "map" as WorkspaceView, onViewChange: vi.fn(), scopeLabel: "Test", truncated: false, scenario: null, stale: false, valueOf: () => undefined, runReady: true, hasRun: false };
+    const lines = () => [...document.querySelectorAll(".workspace-known-errors > p")].map((line) => line.textContent);
+    const { rerender } = render(<RuleWorkspace {...props} knownErrors={own} />);
+    expect(lines()).toEqual(["Known error. The limit is missing. See the issue on GitHub ↗", "The agreement is missing. See the issue on GitHub ↗"]);
+    expect([...document.querySelectorAll(".workspace-known-errors a")].map((link) => link.getAttribute("href"))).toEqual(own.map(({ issue }) => issue));
+    // A file that the run takes in is named once, and another file has its own label.
+    rerender(<RuleWorkspace {...props} rootTarget="us:statutes/26/1" knownErrors={[...own, note("us:statutes/26/1", "The rate is old.", 3)]} />);
+    expect(lines()[0]).toMatch(/^Known error\. In .*3101.*: The limit is missing\./);
+    expect(lines()[1]).toBe("The agreement is missing. See the issue on GitHub ↗");
+    expect(lines()[2]).toBe("Known error. The rate is old. See the issue on GitHub ↗");
+    expect(failed.mock.calls.flat().join(" ")).not.toContain("same key");
+    failed.mockRestore();
+  });
   it("puts known errors above the heading, the form and the result on a wide screen", () => {
     // jsdom lays nothing out, so this reads the rows that the stylesheet gives.
     const css = readFileSync("src/components/axiom/graph-viewer/workspace.css", "utf8");

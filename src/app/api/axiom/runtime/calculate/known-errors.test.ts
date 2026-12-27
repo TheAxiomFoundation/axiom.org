@@ -52,6 +52,12 @@ const savings = {
   issue,
   rules: ["belgium_regulated_savings_deposit_interest_exemption_amount"],
 };
+const wageLimit = {
+  file: "us:statutes/26/3101/a",
+  text: "Axiom doesn't apply the wage limit on Social Security tax yet ($184,500 from each employer in 2026). Count wages only up to that limit, or the amount comes out too high.",
+  issue: "https://github.com/TheAxiomFoundation/rulespec-us/issues/951",
+  rules: ["oasdi_wage_tax"],
+};
 const agreement = {
   file: "us:statutes/26/3101/a",
   text: "Axiom doesn't check whether an agreement with another country covers your job. If your pay is under that country's social security system instead of the US one, this tax may not be due.",
@@ -63,7 +69,7 @@ it.each([
   { root: child.file, notes: [child] },
   { root: savings.file, notes: [savings] },
   { root: "be:statutes/income_tax/individual/final_tax", notes: [child, savings] },
-  { root: agreement.file, notes: [agreement] },
+  { root: "us:statutes/26/3101/a", notes: [wageLimit, agreement] },
 ])("keeps results and identifies known errors for $root", async ({ root, notes }) => {
   const response = await run(root);
   expect(response.status).toBe(200);

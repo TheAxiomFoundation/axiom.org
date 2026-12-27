@@ -292,9 +292,10 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
     </nav>
     {!runReady && runUnavailableReason && <p className="workspace-run-unavailable" role="status"><Play size={14} aria-hidden /><span><strong>Run unavailable.</strong> {runUnavailableReason}{runUnavailableIssue && <> <a href={runUnavailableIssue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></>}</span></p>}
     {/* A result that stays on the page keeps its note, also after a refused run. */}
-    {(runReady || hasRun) && !!knownErrors?.length && <div className="workspace-known-errors">{knownErrors.map(({ file, text, issue }) => (
-      <p key={file} className="workspace-run-unavailable" role="status">
-        <span><strong>Known error.</strong> {file !== rootTarget && <>In {humanizeCitation(file)}: </>}{text} <a href={issue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></span>
+    {(runReady || hasRun) && !!knownErrors?.length && <div className="workspace-known-errors">{knownErrors.map(({ file, text, issue }, i, all) => (
+      <p key={text} className="workspace-run-unavailable" role="status">
+        {/* The first note on a file has the label and the file's name for all of them. */}
+        <span>{file !== all[i - 1]?.file && <><strong>Known error.</strong> {file !== rootTarget && <>In {humanizeCitation(file)}: </>}</>}{text} <a href={issue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></span>
       </p>
     ))}</div>}
     <div className="workspace-subject">
