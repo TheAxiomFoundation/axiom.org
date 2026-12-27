@@ -682,7 +682,8 @@ it.each(PAUSED_FILES.flatMap(({ root, reason, issue }) => {
   render(<GraphViewerApp />);
   const line = (await screen.findByText("Run unavailable.")).closest<HTMLElement>("[role=status]")!;
   expect(line).toHaveTextContent(reason);
-  expect(within(line).getByRole("link")).toHaveAttribute("href", issue);
+  if (issue) expect(within(line).getByRole("link")).toHaveAttribute("href", issue);
+  else expect(within(line).queryByRole("link")).not.toBeInTheDocument();
   // The graph opens in place of Run, and the page offers no run.
   await waitFor(() => expect(graphTab()).toHaveAttribute("aria-current", "page"));
   expect(screen.queryByRole("button", { name: /^Run/ })).not.toBeInTheDocument();
