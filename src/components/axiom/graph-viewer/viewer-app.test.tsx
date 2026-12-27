@@ -3173,7 +3173,10 @@ describe("a program that gives no answer for some results", () => {
     await press("Reload the program");
     expect(reads()).toEqual([{ fresh: true }, { fresh: true }]);
     expect(screen.queryByText(PROGRAM_NEEDS_MORE)).not.toBeInTheDocument();
+    await press("Household");
     expect(await screen.findByRole("spinbutton", { name: /^Thrifty Food Plan Amount For Budgetary Unit Size/ })).toHaveValue(null);
+    await press("Run scenario");
+    expect((await screen.findAllByText(/^Answer this before you run: Thrifty Food Plan Amount/)).length).toBeGreaterThan(0);
     expect(requests).toHaveLength(1);
   });
 
