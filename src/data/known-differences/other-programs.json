@@ -473,7 +473,7 @@
       ],
       "examples": [
         {
-          "household": "March 2026; ongoing case, parent and two children, maximum $513 entered by hand (row 17 says why), gross earnings $400, only the $90 work expense disregard, no other income",
+          "household": "March 2026; ongoing case, parent and two children, maximum $513 read from the table for “recipient parent children only” (the program’s other table has no amount for this size, row 17), gross earnings $400, only the $90 work expense disregard, no other income",
           "program": "$513 - ($400 - $90) = $203",
           "correct": "$513 - 25% of $400 = $413",
           "note": "For this income level the manual says \"the benefits are determined as above\" and does not repeat the 75% rule. Both readers call this a close case."
