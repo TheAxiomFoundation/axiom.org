@@ -36,7 +36,7 @@
       "examples": [
         { "household": "Three people, no income, one of them also gets SNAP elsewhere", "program": "$0", "correct": "$546" },
         {
-          "household": "Two people, no income, both also get SNAP elsewhere, only one of them is a resident of a shelter",
+          "household": "Two people, no income, both also get SNAP elsewhere, only one of them is a resident of a shelter for battered women and children",
           "program": "$546",
           "correct": "$298"
         }
@@ -46,7 +46,7 @@
         "Leave that member out and enter the size of the others, only if that member has no income, pays none of the household’s costs and gives no money to the others.",
         "In all other cases: no correct entry. Do not rely on the program’s result.",
         "For the household of a resident of a shelter for battered women and children: keep the resident, answer the shelter question with yes, and enter only that household’s own income, resources and costs. Do not do this for the household that the resident left; there, leave out the people who moved to the shelter. 7 CFR 273.11(g)",
-        "If two members also get SNAP elsewhere and only one of them is a resident of a shelter: keep the resident. Leave the other member out, under the conditions of this row."
+        "If two members also get SNAP elsewhere and only one of them is a resident of a shelter for battered women and children: keep the resident and answer the shelter question with yes. Leave the other member out, only if the conditions at the start of this entry are true for that member."
       ],
       "fix": { "work": "Apply the rule to each person, with one answer for each member.", "date": "Late January 2027 at the earliest" }
     },
@@ -223,7 +223,7 @@
       ],
       "examples": [
         { "household": "Two people, one aged 70 with a proved bill of $50, the other aged 30 with a proved bill of $250, income $1,200, rent $300", "program": "$328", "correct": "$292" },
-        { "household": "The same household, with the answer “no” to that question", "program": "$248", "correct": "$292" }
+        { "household": "The same household, with the answer “no” to the question on whose bills they are", "program": "$248", "correct": "$292" }
       ],
       "hasEntry": true,
       "entry": ["Enter only the bills of the elderly or disabled member, as the cost and as the proved amount, and answer “yes”."],
@@ -234,13 +234,13 @@
       "household": "A care bill that another person, a program or a vendor payment pays in part",
       "program": "Refuses the whole bill",
       "law": [
-        { "text": "Only the part that another pays does not count.", "cite": "Arizona manual, “NA Dependent Care Expense”; 7 CFR 273.9(d)(4)" }
+        { "text": "Only the part that another pays does not count.", "cite": "Arizona manual, “Dependent Care Expense”; 7 CFR 273.9(d)(4)" }
       ],
       "examples": [
         { "household": "Parent and child aged 10, earnings $1,500, rent $300, bill $500, another pays $200", "program": "$248", "correct": "$338" }
       ],
       "hasEntry": true,
-      "entry": ["Enter only the part that the household pays ($300), and answer the questions on other payers with no."],
+      "entry": ["Enter only the part that the household pays ($300 in the example), and answer the questions on other payers with no."],
       "fix": { "work": "Ask for the amount that another pays.", "date": "No fix date yet" }
     },
     {
