@@ -263,7 +263,7 @@
     },
     {
       "n": 13,
-      "household": "A member without a Social Security number whose papers are missing because of illness, no transport or a temporary absence",
+      "household": "A member without a Social Security number: the papers are missing because of illness, no transport or a temporary absence, or the member had good cause and did not show it again for this month",
       "program": "Lets the member in when the question on missing papers is yes",
       "law": [
         { "text": "Good cause needs evidence of an application or of every effort to make one. These three reasons are not good cause. Good cause must be shown again each month. Without that, it lasts for the month of application and one more month.", "cite": "7 CFR 273.6(d)" }
@@ -465,7 +465,7 @@
       ],
       "hasEntry": true,
       "entry": [
-        "Enter the payment as LIHEAP, only if all conditions of this situation are met and the household also pays at least one utility bill that is separate from the rent.",
+        "Enter the payment as LIHEAP, only if all conditions of this situation are met and the household also pays at least one utility bill that is separate from the rent, and a utility bill is proved (if not, see situation 20).",
         "If all utilities are in the rent: no correct entry. Do not rely on the program’s result."
       ]
     },
@@ -609,7 +609,7 @@
     },
     {
       "n": 20,
-      "household": "An elderly or disabled member, a LIHEAP or Power AZ payment above $20 a year, and a utility bill that is not proved",
+      "household": "An elderly or disabled member, a LIHEAP, Power AZ or similar energy payment above $20 a year, and a utility bill that is not proved",
       "law": [
         { "text": "The payment itself is the proof, and gives the standard utility allowance.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, section “Utility Allowance Verification”" }
       ],
@@ -617,7 +617,7 @@
         { "household": "Elderly person, income $1,200, rent $500, LIHEAP payment $100 a year, electricity bill not proved", "program": "$24", "correct": "$99", "note": "the correct amount can be $1 lower" }
       ],
       "hasEntry": true,
-      "entry": ["Answer the question on proved utility costs with yes and enter the payment as LIHEAP, only if the household pays at least one utility bill that is separate from the rent, and the payment is proved and was received in the application month or the 12 months before it."]
+      "entry": ["Answer the question on proved utility costs with yes and enter the payment as LIHEAP, only if the household pays at least one utility bill that is separate from the rent, and the payment is proved and was received in the application month or the 12 months before it. For a Power AZ or similar payment with a bill that is not proved, use this entry and not situation 10."]
     },
     {
       "n": 21,
@@ -634,7 +634,7 @@
     },
     {
       "n": 22,
-      "household": "The only heating or cooling costs are for equipment maintenance, a chimney, fans, electric blankets, heat lamps, water for an evaporative cooler, or tools, fuel and permits to cut wood",
+      "household": "The only heating or cooling costs are for heating or cooling equipment maintenance, chimney maintenance, fans, electric blankets, heat lamps, water for an evaporative cooler, or tools, fuel and permits to cut wood",
       "law": [
         { "text": "These costs do not give the standard utility allowance.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, sections “Standard Utility Allowance Expenses” and “Wood”" }
       ],
@@ -747,7 +747,7 @@
       "n": 31,
       "household": "A person refused a work rule, and does all of it again before the penalty ends",
       "law": [
-        { "text": "The penalty has a fixed length: at least 1 month the first time, 3 months the second time, 6 months the third time. The State can set longer periods. A person who becomes exempt can come back earlier.", "cite": "7 CFR 273.7(f)(2), (g)" }
+        { "text": "The penalty lasts at least 1 month the first time, 3 months the second time, 6 months the third time. The State can set longer periods. A person who becomes exempt can come back earlier.", "cite": "7 CFR 273.7(f)(2), (g)" }
       ],
       "examples": [
         { "household": "One person, no income, second refusal, complies again in the second month", "program": "$298", "correct": "$0" }
@@ -778,9 +778,22 @@
       ],
       "hasEntry": true,
       "entry": ["Answer the question on the training activity with no for the length of the penalty, only if the person lives alone and has no other exemption. With other people in the household, see rule 9."]
+    },
+    {
+      "n": 34,
+      "household": "A person who used all months of the time limit starts to work, or starts a work program, 20 hours a week, and has not yet done 80 hours",
+      "law": [
+        { "text": "The person gets SNAP again only after 80 hours in 30 days in a row, or after joining a workfare program, or after becoming exempt. A State can also accept proof that the person will do the 80 hours in the 30 days after the application.", "cite": "7 CFR 273.24(d)(1)" }
+      ],
+      "examples": [
+        { "household": "One person, no income, four months used, work program of 20 hours a week, 50 hours done", "program": "$298", "correct": "$0" },
+        { "household": "One person, new job of 20 hours a week, 50 hours done, earnings $750, rent $500", "program": "$272", "correct": "$0" }
+      ],
+      "hasEntry": true,
+      "entry": ["Answer the question on the work program with no, and enter 0 weekly hours and the real monthly hours, until the 80 hours are done. Do this only if the person lives alone and the State agency did not accept proof of future hours. With other people in the household, see rule 9."]
     }
   ],
-  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 33 has a fix date yet.",
+  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 34 has a fix date yet.",
   "readings": [
     {
       "point": "Work time limit at age 65. The law says “over 65”; the USDA memo says 65 and older.",
