@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef } from "react";
 import type { MutableRefObject, ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useSearchParams } from "next/navigation";
 import type { RuleReference } from "@/lib/supabase";
 import {

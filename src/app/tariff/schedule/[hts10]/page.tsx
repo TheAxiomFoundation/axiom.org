@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { notFound } from "next/navigation";
 import { TariffStatusBlock } from "@/components/tariff/status-block";
 import { findTariffLine } from "@/lib/tariff-schedule";

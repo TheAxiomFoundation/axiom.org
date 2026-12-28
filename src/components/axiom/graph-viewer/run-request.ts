@@ -111,6 +111,8 @@ export interface RunPayload {
 /** Why no number is shown. Beside each the page offers to reload the program. */
 export const PROGRAM_CHANGED =
   "This program gives no answer for some of the results that this page asked for. It may have changed since you opened the page. Reload it, then run again.";
+export const PROGRAM_NEEDS_MORE = "This program needs an answer that this page doesn't ask for. It may have changed since you opened the page. Reload it, then run again.";
+export const TOO_MANY_ANSWERS = "This run has more answers than the calculator takes at once. Clear some of them, then run again.";
 export const ANSWER_CONTRADICTS = "This answer can't be shown: what it says about its own results doesn't fit together.";
 
 /** What an unanswered fact counts as, for the Run form and its result. */
