@@ -115,8 +115,8 @@ export default async function sitemap({
 }: {
   id: Promise<string>;
 }): Promise<MetadataRoute.Sitemap> {
-  const chunk = Number(await id);
-  const offset = chunk * CHUNK_SIZE;
+  const safeChunk = Number(await id);
+  const offset = safeChunk * CHUNK_SIZE;
   const { data, error } = await supabaseCorpus
     .from("current_provisions")
     .select("citation_path, updated_at, has_rulespec")
@@ -125,10 +125,10 @@ export default async function sitemap({
     .range(offset, offset + CHUNK_SIZE - 1);
 
   if (error) {
-    return chunk === 0 ? STATIC_ENTRIES : [];
+    return safeChunk === 0 ? STATIC_ENTRIES : [];
   }
   if (!data || data.length === 0) {
-    return chunk === 0 ? STATIC_ENTRIES : [];
+    return safeChunk === 0 ? STATIC_ENTRIES : [];
   }
 
   const ruleEntries: MetadataRoute.Sitemap = data
@@ -144,5 +144,5 @@ export default async function sitemap({
       priority: row.has_rulespec ? 0.8 : 0.6,
     }));
 
-  return chunk === 0 ? [...STATIC_ENTRIES, ...ruleEntries] : ruleEntries;
+  return safeChunk === 0 ? [...STATIC_ENTRIES, ...ruleEntries] : ruleEntries;
 }
