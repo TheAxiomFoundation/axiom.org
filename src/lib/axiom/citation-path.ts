@@ -67,6 +67,15 @@ export function inListValue(path: string): string {
 }
 
 /**
+ * The ``LIKE`` pattern of everything below a path. ``_``, ``%`` and a
+ * backslash in the path stand for themselves. (PostgREST reads every ``*``
+ * as a wildcard; no citation path has one.)
+ */
+export function belowPattern(path: string): string {
+  return `${path.replace(/[\\%_]/g, "\\$&")}/*`;
+}
+
+/**
  * A value inside an ``.or()`` string. The client sends that string as it
  * is, and PostgREST rejects a filter whose value holds a bare comma or
  * parenthesis (``us/statute/26/32(a)``), so such a value goes in quotes.

@@ -578,7 +578,7 @@ async function findEncodingRun(
   // Some encoding_runs rows are telemetry-only (rulespec_content is
   // null); displaying them would render an empty encoding rail, so
   // treat them as misses.
-  const withContent = (data ?? []).filter(
+  const withContent = (Array.isArray(data) ? data : []).filter(
     (row) => row.rulespec_content && row.rulespec_content.trim().length > 0
   )
   if (!error && withContent.length > 0) {
@@ -607,7 +607,7 @@ async function findEncodingRun(
     }
     return { run, error: null }
   }
-  return { run: null, error: error ?? (data ? null : new Error('no data')) }
+  return { run: null, error: error ?? (Array.isArray(data) ? null : new Error('no rows')) }
 }
 
 // ---- Axiom full-text search ----

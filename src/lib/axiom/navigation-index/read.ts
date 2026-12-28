@@ -1,4 +1,4 @@
-import { DataUnavailableError } from "@/lib/data-unavailable";
+import { DataUnavailableError, sentRows } from "@/lib/data-unavailable";
 import { supabaseCorpus, type Rule } from "@/lib/supabase";
 import type { TreeNode } from "@/lib/tree-data";
 import type {
@@ -111,9 +111,9 @@ async function scanNavigationDocTypes(
   }
 
   const result = await withTimeout(query, DOC_TYPE_SCAN_TIMEOUT_MS);
-  if (!result || result.error) return null;
+  if (!sentRows(result)) return null;
 
-  const rows = (result.data ?? []) as Array<{
+  const rows = result.data as Array<{
     doc_type?: string | null;
     path?: string | null;
   }>;
@@ -145,11 +145,11 @@ async function probeNavigationDocTypes(
       }
 
       const result = await withTimeout(query, NAVIGATION_QUERY_TIMEOUT_MS);
-      if (!result || result.error) {
+      if (!sentRows(result)) {
         return { docType: null, failed: docType };
       }
 
-      const [row] = (result.data ?? []) as Array<{
+      const [row] = result.data as Array<{
         doc_type?: string | null;
         path?: string | null;
       }>;
@@ -184,9 +184,9 @@ async function provisionsHoldDocType(
       .limit(1),
     NAVIGATION_QUERY_TIMEOUT_MS
   );
-  if (!docTypeResult || docTypeResult.error) return null;
+  if (!sentRows(docTypeResult)) return null;
 
-  const docTypeRows = (docTypeResult.data ?? []) as Array<{
+  const docTypeRows = docTypeResult.data as Array<{
     doc_type: string | null;
   }>;
   if (docTypeRows.some((row) => row.doc_type === docType)) return true;
@@ -203,9 +203,9 @@ async function provisionsHoldDocType(
       .limit(1),
     NAVIGATION_QUERY_TIMEOUT_MS
   );
-  if (!result || result.error) return null;
+  if (!sentRows(result)) return null;
 
-  const rows = (result.data ?? []) as Array<{
+  const rows = result.data as Array<{
     citation_path: string | null;
   }>;
   return rows.some((row) => row.citation_path?.split("/")[1] === docType);
@@ -309,11 +309,12 @@ export async function getNavigationIndexChildren({
     !isSentPage(result, from)
   ) {
     // A later page with no rows names the level's last page, so it too has
-    // to be a page PostgREST sent. Page 0 keeps its answer.
+    // to be a page PostgREST sent. Page 0 keeps an empty answer.
     throw new NavigationIndexUnavailableError();
   }
+  if (!sentRows(result)) throw new NavigationIndexUnavailableError();
 
-  const rows = (result.data ?? []) as NavigationNodeRow[];
+  const rows = result.data as NavigationNodeRow[];
   const total = isRowCount(result.count) ? result.count : rows.length;
 
   return {
@@ -372,9 +373,8 @@ export async function getNavigationIndexNode(
       .limit(1),
     NAVIGATION_QUERY_TIMEOUT_MS
   );
-  if (!result) throw new NavigationIndexUnavailableError();
-  if (result.error) throw new NavigationIndexUnavailableError();
-  const rows = (result.data ?? []) as NavigationNodeRow[];
+  if (!sentRows(result)) throw new NavigationIndexUnavailableError();
+  const rows = result.data as NavigationNodeRow[];
   return rows[0] ?? null;
 }
 
@@ -399,9 +399,8 @@ export async function getNavigationIndexPrefixRows({
   }
 
   const result = await withTimeout(query, NAVIGATION_QUERY_TIMEOUT_MS);
-  if (!result) throw new NavigationIndexUnavailableError();
-  if (result.error) throw new NavigationIndexUnavailableError();
-  return (result.data ?? []) as NavigationNodeRow[];
+  if (!sentRows(result)) throw new NavigationIndexUnavailableError();
+  return result.data as NavigationNodeRow[];
 }
 
 export async function getProvisionForNavigationNode(
@@ -475,9 +474,8 @@ export async function getResolvableNavigationNodeIds(
           .in("id", provisionIds.slice(i, i + 100)),
         NAVIGATION_QUERY_TIMEOUT_MS
       );
-      if (!result) throw new NavigationIndexUnavailableError();
-      if (result.error) throw new NavigationIndexUnavailableError();
-      for (const row of (result.data ?? []) as Array<{ id: string | null }>) {
+      if (!sentRows(result)) throw new NavigationIndexUnavailableError();
+      for (const row of result.data as Array<{ id: string | null }>) {
         if (row.id) matchedProvisionIds.add(row.id);
       }
     }
@@ -501,9 +499,8 @@ export async function getResolvableNavigationNodeIds(
           .or(filters.slice(i, i + 40).join(",")),
         NAVIGATION_QUERY_TIMEOUT_MS
       );
-      if (!result) throw new NavigationIndexUnavailableError();
-      if (result.error) throw new NavigationIndexUnavailableError();
-      for (const row of (result.data ?? []) as Array<{
+      if (!sentRows(result)) throw new NavigationIndexUnavailableError();
+      for (const row of result.data as Array<{
         citation_path: string | null;
       }>) {
         if (row.citation_path) matchedCitationPaths.add(row.citation_path);

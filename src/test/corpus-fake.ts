@@ -120,6 +120,33 @@ for (const file of ["policies/irs/notice-1/page-1", "statutes/42/700"]) {
     rulespec_content: yamlOf({ zz_unseen: "26 USC 1" }),
   });
 }
+// Its rules stand in the index under another spelling of its path.
+section("us/guidance/irs/notice-2", "Notice 2", null, true);
+section("us/guidance/irs/notice-2/page-1", "Page 1", "Words of notice 2.");
+rules("us/policy/irs/notice-2/page-1", "policies/irs/notice-2/page-1.yaml", {
+  zz_spelled: "Notice 2",
+});
+// The same, and it has a stored run of its own.
+section("us/guidance/irs/notice-3", "Notice 3", null, true);
+section("us/guidance/irs/notice-3/page-1", "Page 1", "Words of notice 3.");
+rules("us/policy/irs/notice-3/page-1", "policies/irs/notice-3/page-1.yaml", {
+  zz_other: "Notice 3",
+});
+tables.encoding_runs!.push({
+  id: "run-notice-3",
+  file_path: "guidance/irs/notice-3/page-1.yaml",
+  rulespec_content: yamlOf({ zz_own_run: "Notice 3" }),
+});
+// A path with wildcard characters, beside one that they would match.
+section("us/guidance/irs/tax_credit", "Tax credit", null, true);
+section("us/guidance/irs/tax_credit/3%", "Rate", "Words of the rate.");
+section("us/guidance/irs/tax_credit/4%", "Rate", "Words of the other rate.");
+rules("us/guidance/irs/tax_credit/4%", "guidance/irs/tax_credit/4%.yaml", {
+  zz_rate: "Tax credit",
+});
+for (const file of ["guidance/irs/tax-credit/3-5/a", "guidance/irs/tax-credit/4-5/a"]) {
+  rules(`us/${file}`, `${file}.yaml`, { zz_stranger: "26 USC 1" });
+}
 // Its rules are in a file below it only.
 section("us/statute/26/35", "Section 35", "(a) First text of 35.\n(b) Second text of 35.");
 rules("us/statute/26/35/b", "statutes/26/35/b.yaml", { zz_below: "26 USC 35(b)" });
@@ -166,7 +193,15 @@ export const LAW_TEXTS = tables.current_provisions!.flatMap((row) =>
     .map((line) => line.replace(/^\(\w\)\s*/, ""))
     .filter(Boolean)
 );
-export const RULE_NAMES = ["zz_credit", "zz_limit", "zz_income", "zz_stored", "zz_below"];
+export const RULE_NAMES = [
+  "zz_spelled",
+  "zz_own_run",
+  "zz_rate",
+  // On no page: see where each is stored.
+  "zz_unseen",
+  "zz_other",
+  "zz_stranger",
+  "zz_credit", "zz_limit", "zz_income", "zz_stored", "zz_below"];
 
 /** Splits at the commas outside parentheses and quotes. */
 function splitList(list: string): string[] {
@@ -188,6 +223,17 @@ function splitList(list: string): string[] {
 
 const unquote = (value: string) =>
   value.startsWith('"') ? value.slice(1, -1).replace(/\\(.)/g, "$1") : value;
+
+/** SQL's LIKE: `%` is any text, `_` any one character, and a backslash
+ *  makes the next one literal. */
+function like(text: string, pattern: string): boolean {
+  const source = pattern.replace(/\\([\s\S])|([\s\S])/g, (_, literal, char) => {
+    if (char === "%") return "[\\s\\S]*";
+    if (char === "_") return "[\\s\\S]";
+    return (literal ?? char).replace(/[^\w\s/]/g, "\\$&");
+  });
+  return new RegExp(`^${source}$`).test(text);
+}
 
 /** One filter, `<operator>.<value>`, on one column. */
 function holds(row: Row, column: string, filter: string): boolean {
@@ -218,7 +264,7 @@ function holds(row: Row, column: string, filter: string): boolean {
     case "fts":
       return value.split(" | ").some((word) => String(row.raw_yaml).includes(word));
     case "like":
-      return String(cell).startsWith(unquote(value).replace(/[*%]$/, ""));
+      return like(String(cell), unquote(value).replace(/\*/g, "%"));
     default:
       throw new Error(`The corpus fake has no operator ${operator}.`);
   }
@@ -297,6 +343,7 @@ export const FAILURES: Record<string, () => Promise<Response>> = {
   "status 404": async () =>
     Response.json({ code: "PGRST205", message: "schema cache" }, { status: 404 }),
   "status 404 without a body": async () => new Response("", { status: 404 }),
+  "a success without a body": async () => new Response(null, { status: 204 }),
 };
 
 /** The table or function each read asked. */

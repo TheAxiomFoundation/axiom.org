@@ -1,3 +1,4 @@
+import { sentRows } from "@/lib/data-unavailable";
 import { NavigationIndexMissingError } from "@/lib/axiom/navigation-index/read";
 import {
   resolveAxiomPath,
@@ -167,17 +168,17 @@ async function scanEncoded(
         .limit(ENCODED_COUNT_SCAN_LIMIT),
       deadline
     );
-    if (!result || result.error) return null;
+    if (!sentRows(result)) return null;
     // Truncation is a property of the query, so it is measured on the
     // raw rows, before the client-side gate and the dedupe.
-    const scanned = (result.data ?? []).length;
+    const scanned = result.data.length;
     // The mirror has shipped duplicate rows per path (the
     // axiom-corpus#400 class). Distinct paths feed both the coverage
     // marks and the list, so the two can never disagree on one page.
     const paths = Array.from(
       new Set(
         withoutGatedRows(
-          (result.data ?? []) as Array<{ citation_path: string }>,
+          result.data as Array<{ citation_path: string }>,
           (row) => row.citation_path,
         )
           .map((row) => row.citation_path)
@@ -239,8 +240,8 @@ async function getEncodedEntries(
         .in("citation_path", lookups.map(inListValue)),
       deadline
     );
-    if (result && !result.error) {
-      for (const row of (result.data ?? []) as Array<{
+    if (sentRows(result)) {
+      for (const row of result.data as Array<{
         citation_path: string;
         heading: string | null;
       }>) {

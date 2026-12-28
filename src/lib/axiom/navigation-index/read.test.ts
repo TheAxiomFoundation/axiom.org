@@ -806,21 +806,19 @@ describe("navigation index read helpers", () => {
     });
   });
 
-  it.each([
-    ["an empty 404", EMPTY_404],
-    ["a 404 with an empty array", ARRAY_404],
-  ])("still answers page 0 from %s as an empty level", async (_, answer) => {
-    enqueue(answer);
-
-    await expect(
+  it("answers page 0 with an empty level only from a list", async () => {
+    const pageZero = () =>
       getNavigationIndexChildren({
         jurisdiction: "us",
         docType: "statute",
         parentPath: "us/statute/26",
         encodedOnly: false,
         page: 0,
-      })
-    ).resolves.toEqual({ rows: [], total: 0, hasMore: false });
+      });
+    enqueue(ARRAY_404);
+    await expect(pageZero()).resolves.toEqual({ rows: [], total: 0, hasMore: false });
+    enqueue(EMPTY_404);
+    await expect(pageZero()).rejects.toThrow(NavigationIndexUnavailableError);
   });
 
   it("loads a single navigation node by path", async () => {
@@ -1294,13 +1292,9 @@ describe("child pages at the HTTP boundary", () => {
     }
   );
 
-  it("still answers page 0 from an empty 404 as an empty level", async () => {
+  it("reports unavailable when page 0 is an empty 404", async () => {
     replies.push(emptyNotFound());
 
-    await expect(childPage(0)).resolves.toEqual({
-      rows: [],
-      total: 0,
-      hasMore: false,
-    });
+    await expect(childPage(0)).rejects.toThrow(NavigationIndexUnavailableError);
   });
 });

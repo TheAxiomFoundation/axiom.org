@@ -1,4 +1,8 @@
-import { DataUnavailableError, isNotOneRow } from "@/lib/data-unavailable";
+import {
+  DataUnavailableError,
+  isNotOneRow,
+  sentRows,
+} from "@/lib/data-unavailable";
 import {
   supabaseCorpus,
   supabaseEncodings,
@@ -783,7 +787,10 @@ async function getSubtreeProvisions(
   // descendants — otherwise a nonexistent section synthesizes a page
   // out of its siblings' provisions.
   const prefix = `${citationPath}/`;
-  const rows = ((result.data ?? []) as Rule[]).filter(
+  if (!sentRows(result)) {
+    throw new DataUnavailableError("The provisions below did not load.");
+  }
+  const rows = (result.data as Rule[]).filter(
     (row): row is Rule & { citation_path: string } =>
       Boolean(row.citation_path?.startsWith(prefix)),
   );
@@ -817,8 +824,8 @@ async function getNeighbor(
         });
 
   const result = await withTimeout(query, SECTION_QUERY_TIMEOUT_MS, null);
-  if (!result || result.error) return null;
-  const row = (result.data ?? [])[0] as
+  if (!sentRows(result)) return null;
+  const row = result.data[0] as
     Pick<NavigationNodeRow, "path" | "citation_path" | "label"> | undefined;
   if (!row) return null;
   return {
@@ -997,14 +1004,17 @@ export async function rulespecSourceCitationPath(
   if (isGatedJurisdiction(slug)) return null;
   for (let end = ruleSegments.length; end >= 3; end--) {
     const candidate = [slug, ...ruleSegments.slice(0, end)].join("/");
-    const { data } = await answered(
+    const result = await answered(
       supabaseEncodings
         .from("rulespec_files")
         .select("raw_yaml")
         .eq("citation_path", candidate)
         .limit(3),
     );
-    for (const row of data ?? []) {
+    if (!sentRows(result)) {
+      throw new DataUnavailableError("The rule files did not load.");
+    }
+    for (const row of result.data) {
       const yaml = (row as { raw_yaml: string | null }).raw_yaml;
       if (!yaml) continue;
       const { singular, plural } = moduleSourcePaths(parseRuleSpec(yaml));
@@ -1483,12 +1493,13 @@ export async function getSectionPageDataFromResolution(
           children: [],
         }));
 
-  const encodingRoot = sectionEncoding.encodingRootPath ?? citationPath;
+  const foundFor = sectionEncoding.foundFor ?? citationPath;
+  const encodingRoot = sectionEncoding.encodingRootPath ?? foundFor;
   const encodedRules =
-    encodingRoot === citationPath
+    encodingRoot === foundFor
       ? applyFileAnchors(
           mapRulesToSubsections(
-            citationPath,
+            encodingRoot,
             encoding?.rulespec_content ?? null,
           ),
           sectionEncoding.fileAnchors,
@@ -1500,7 +1511,7 @@ export async function getSectionPageDataFromResolution(
         // page's own next-level units.
         mapRulesToDeepPath(
           encodingRoot,
-          citationPath.slice(encodingRoot.length + 1).split("/"),
+          foundFor.slice(encodingRoot.length + 1).split("/"),
           encoding?.rulespec_content ?? null,
         );
 

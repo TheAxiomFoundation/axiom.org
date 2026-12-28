@@ -113,11 +113,15 @@ export async function corpusReadFetch(
       }
     }
     // PostgREST answers 404 for a table or function it doesn't know, never
-    // for "no row". postgrest-js hands an empty 404 on as a success without
-    // rows, so it goes on as a 500, which the client reports as an error.
-    const status = response.status === 404 ? 500 : response.status;
+    // for "no row", and a GET always with a body. postgrest-js hands an empty
+    // answer on as a success without rows, so both go on as a 500, which the
+    // client reports as an error.
+    const blank =
+      response.ok && body.byteLength === 0 && (init?.method ?? "GET") === "GET";
+    if (blank) scope.failed = true;
+    const status = response.status === 404 || blank ? 500 : response.status;
     const empty = response.status === 204 || response.status === 205 || response.status === 304;
-    return new Response(empty ? null : body, {
+    return new Response(empty && !blank ? null : body, {
       status,
       statusText: response.statusText,
       headers: response.headers,

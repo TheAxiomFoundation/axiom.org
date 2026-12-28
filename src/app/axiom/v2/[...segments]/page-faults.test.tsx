@@ -95,6 +95,7 @@ describe("a law page when one of its reads fails", () => {
     ["us/statute/26/32", "a section with rules"],
     ["us/statute/26/33", "a section without rules"],
     ["us/statute/26/34", "a section whose rules are in a stored run only"],
+    ["us/guidance/irs/notice-2/page-1", "a page whose rules stand under another spelling"],
     ["us/statute/42/602/a/1/A", "a deep paragraph"],
     ["us/statute/42/700", "a section stored in parts only"],
     ["us/regulation/7/273/10", "a regulation with subsections and rules"],
@@ -152,21 +153,28 @@ describe("the rule lookup of a law page", () => {
   ];
   // Files, citations, stored runs. Most pages have no rules, so theirs is
   // the count to keep low.
-  it.each<[string, string, number[]]>([
-    ["us/statute/26/33", "a section without rules", [1, 1, 1]],
-    ["us/guidance/irs/notice-1/page-1", "a page with three spellings, without rules", [1, 1, 1]],
-    ["us/statute/42/700", "a section stored in parts only", [1, 1, 0]],
-    ["us/statute/42/602/a/1/A", "a deep paragraph, without rules", [1, 1, 1]],
-    ["us/statute/26/34", "rules in a stored run", [1, 1, 1]],
-    ["us/statute/26/32", "a section with rules", [2, 2, 0]],
-    ["us/statute/26/35", "a section whose rules are in a file below it", [3, 2, 0]],
-  ])("%s: %s", async (path, _, expected) => {
+  it.each<[string, string, number[], string[]]>([
+    ["us/statute/26/33", "a section without rules", [1, 1, 1], []],
+    ["us/guidance/irs/notice-1/page-1", "a page with three spellings, without rules", [1, 1, 1], []],
+    ["us/guidance/irs/tax_credit/3%", "a path with wildcard characters", [1, 1, 1], []],
+    ["us/guidance/irs/tax_credit/4%", "the same, with rules", [2, 2, 0], ["zz_rate"]],
+    ["us/statute/42/700", "a section stored in parts only", [1, 1, 0], []],
+    ["us/statute/42/602/a/1/A", "a deep paragraph, without rules", [1, 1, 1], []],
+    ["us/statute/26/34", "rules in a stored run", [1, 1, 1], ["zz_stored"]],
+    ["us/statute/26/32", "a section with rules", [2, 2, 0], ["zz_credit", "zz_limit"]],
+    ["us/statute/26/35", "a section whose rules are in a file below it", [3, 2, 0], ["zz_below"]],
+    ["us/guidance/irs/notice-2/page-1", "rules under another spelling", [4, 3, 1], ["zz_spelled"]],
+    ["us/guidance/irs/notice-3/page-1", "a stored run, and rules under another spelling", [3, 2, 1], ["zz_own_run"]],
+  ])("%s: %s", async (path, _, expected, names) => {
     const github = vi.fn();
     vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
       if (String(input).includes("github")) github(input);
       return corpusFetch(input, init);
     });
-    expect(await visit(path)).not.toContain("zz_unseen");
+    const page = await visit(path);
+    expect(found(RULE_NAMES, page)).toEqual(names);
+    // The page's heading counts the rules that it lists.
+    expect(Number(/∀ (\d+) rules?\b/.exec(page)?.[1] ?? 0)).toBe(names.length);
     expect(lookup(readsByTable())).toEqual(expected);
     expect(github).not.toHaveBeenCalled();
   });

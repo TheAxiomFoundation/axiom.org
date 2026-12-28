@@ -39,6 +39,17 @@ export function isNotOneRow(error: unknown): boolean {
   );
 }
 
+/**
+ * Whether a list read sent its rows. No answer, an error, and a success
+ * without an array (postgrest-js makes one of an empty answer) are failed
+ * reads; an empty array is an answer.
+ */
+export function sentRows<T extends { data: unknown; error: unknown }>(
+  result: T | null | undefined
+): result is T & { data: unknown[] } {
+  return Boolean(result) && !result!.error && Array.isArray(result!.data);
+}
+
 /** For `.catch()`: a failed read becomes "unavailable"; any other error goes on. */
 export function orUnavailable(error: unknown): "unavailable" {
   if (error instanceof DataUnavailableError) return "unavailable";

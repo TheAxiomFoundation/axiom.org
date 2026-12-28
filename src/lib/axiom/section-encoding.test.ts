@@ -289,10 +289,8 @@ describe("getSectionEncoding", () => {
     expect(getStoredEncodingMock).not.toHaveBeenCalled();
   });
 
-  it("returns null encoding when nothing exists anywhere", async () => {
-    getStoredEncodingMock.mockResolvedValue(null);
-    const result = await getSectionEncoding(SECTION);
-    expect(result.encoding).toBeNull();
+  it("returns null when nothing exists anywhere", async () => {
+    expect(await getSectionEncoding(SECTION)).toBeNull();
   });
 
   it("serves the mirror without touching legacy sources when synced", async () => {
@@ -944,9 +942,7 @@ describe("ancestor walk-up (request deeper than the encoded file)", () => {
 
   it("holds nothing when no ancestor file exists either", async () => {
     configureMirror();
-    const result = await getSectionEncoding("us/statute/26/32/a");
-    expect(result.encoding).toBeNull();
-    expect(result.encodingRootPath).toBeNull();
+    expect(await getSectionEncoding("us/statute/26/32/a")).toBeNull();
   });
 });
 
@@ -1030,11 +1026,26 @@ describe("a provision's rules under all of its paths", () => {
     expect(getStoredEncodingMock).not.toHaveBeenCalled();
   });
 
-  it("serves the index under a later path, and asks for no stored run", async () => {
-    index([PATHS[1]!]);
+  it("serves the index under a later path, and says which", async () => {
+    index([PATHS[2]!]);
     const result = await getEncodingAcrossPaths(ROOT, PATHS);
-    expect(result.encodingRootPath).toBe(PATHS[1]);
+    expect(result.encodingRootPath).toBe(PATHS[2]);
+    expect(result.foundFor).toBe(PATHS[2]);
     expect(Object.keys(result.ruleFiles)).toEqual(["rule_x"]);
+    // Asked once, after the first path.
+    expect(getStoredEncodingMock.mock.calls).toEqual([[ROOT]]);
+  });
+
+  it("serves the section's stored run before the index under a later path", async () => {
+    index([PATHS[1]!]);
+    const run = encodingRow("policies/x/page-1.yaml", ruleYaml("rule_old", "X"));
+    getStoredEncodingMock.mockResolvedValue(run);
+    expect((await getEncodingAcrossPaths(ROOT, PATHS)).encoding).toBe(run);
+  });
+
+  it("asks for no stored run where the index has the first path", async () => {
+    index([PATHS[0]!]);
+    expect((await getEncodingAcrossPaths(ROOT, PATHS)).foundFor).toBe(PATHS[0]);
     expect(getStoredEncodingMock).not.toHaveBeenCalled();
   });
 
@@ -1092,9 +1103,14 @@ describe("registered app_visibility gate", () => {
     ]);
     getStoredEncodingMock.mockResolvedValue(null);
 
-    const result = await getSectionEncoding(ISRAEL_SECTION);
-
-    expect(result).toEqual({
+    expect(await getSectionEncoding(ISRAEL_SECTION)).toBeNull();
+    // Refused before any read, and with all of the provision's paths.
+    expect(
+      await getEncodingAcrossPaths(
+        { id: "rule-il", citation_path: ISRAEL_SECTION, jurisdiction: "xg", rulespec_path: null },
+        [ISRAEL_SECTION],
+      ),
+    ).toEqual({
       encoding: null,
       encodingRootPath: null,
       fileAnchors: {},
@@ -1103,13 +1119,6 @@ describe("registered app_visibility gate", () => {
       citedByOverflow: 0,
       citedByOverflowUnit: "rules",
     });
-    // Refused before any read, and with all of the provision's paths.
-    expect(
-      await getEncodingAcrossPaths(
-        { id: "rule-il", citation_path: ISRAEL_SECTION, jurisdiction: "xg", rulespec_path: null },
-        [ISRAEL_SECTION],
-      ),
-    ).toEqual(result);
     expect(mirrorFromMock).not.toHaveBeenCalled();
     expect(getStoredEncodingMock).not.toHaveBeenCalled();
   });

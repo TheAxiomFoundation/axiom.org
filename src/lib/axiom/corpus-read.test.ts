@@ -212,10 +212,12 @@ describe("corpus read fetch", () => {
   // PostgREST answers "no row" with 200 or 406. A 404 is a table it doesn't
   // know, or a gateway; the client reads an empty one as a success.
   it.each([
-    ["an error body", () => json({ code: "PGRST205", message: "schema cache" }, 404)],
-    ["an empty body", () => new Response("", { status: 404 })],
-    ["an empty list", () => json([], 404)],
-  ])("reports a 404 with %s as a failed read", async (_, answer) => {
+    ["a 404 with an error body", () => json({ code: "PGRST205", message: "schema cache" }, 404)],
+    ["a 404 with an empty body", () => new Response("", { status: 404 })],
+    ["a 404 with an empty list", () => json([], 404)],
+    ["a success with an empty body", () => new Response("", { status: 200 })],
+    ["a success without content", () => new Response(null, { status: 204 })],
+  ])("reports %s as a failed read", async (_, answer) => {
     vi.stubGlobal("fetch", vi.fn(async () => answer()));
     const { value, degraded } = await withCorpusReads(() =>
       client.from("current_provisions").select("*").eq("id", "x").maybeSingle()
@@ -223,6 +225,18 @@ describe("corpus read fetch", () => {
     expect(value.error).not.toBeNull();
     expect(degraded).toBe(true);
     expect(dbSkipped()).toBe(false);
+  });
+
+  it("takes a count, which has no body, for an answer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 200, headers: { "content-range": "*/7" } }))
+    );
+    const { value, degraded } = await withCorpusReads(() =>
+      client.from("current_provisions").select("id", { count: "exact", head: true })
+    );
+    expect(value).toMatchObject({ count: 7, error: null });
+    expect(degraded).toBe(false);
   });
 
   it("counts a read that the caller stopped waiting for as failed", async () => {
