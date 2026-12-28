@@ -18,8 +18,9 @@
     "Unless the row says otherwise, each person meets the general work rules and has not used the months of the time limit.",
     "“Income” is not from work; “earnings” are from work.",
     "“Time limit used” means that the person already used the three months that a person without enough work can get.",
+    "In the examples with “time limit used”, the number of months entered is 4: the three used months and this month (see rule 15).",
     "“Expanded limit” is Arizona’s higher income limit, which also removes the resource test and the net income test (the manual calls it expanded categorical eligibility).",
-    "The rounding of cents is not settled. Because of this, the correct amounts in situations 3, 10, 11, 14, 20, 23 and 24, and the program amounts in situations 15, 21, 22 and 25 (second example), can be $1 lower.",
+    "The rounding of cents is not settled. Because of this, the correct amounts in situations 3, 10, 11, 14, 20, 23 and 24, and the program amounts in situations 15, 21, 22 and 25 (second example) and in rule 15 (second example), can be $1 lower.",
     "We checked each entry on the program with two households."
   ],
   "fixSummary": "No fix date is certain. The first fix is rule 3: early January 2027 is likely, and December 29, 2026 is possible only if every step succeeds at the first try.",
@@ -256,7 +257,7 @@
         { "text": "A self-employed student must also earn $145 a week.", "cite": "7 CFR 273.5(b)(5)" }
       ],
       "examples": [
-        { "household": "One person, 20 hours and $50 a week (earnings $215 a month)", "program": "$298", "correct": "$0" }
+        { "household": "One person aged 20, enrolled at least half time, no other student exemption, self-employed, 20 hours and $50 a week (earnings $215 a month)", "program": "$298", "correct": "$0" }
       ],
       "hasEntry": true,
       "entry": ["Answer the question on average hours with no, and enter the hours and the weekly earnings.", "If this member is refused and other people are in the household, rule 9 also applies."],
@@ -282,17 +283,32 @@
       "household": "A person who met the work rule again after the time limit, then stopped work and used the three extra months",
       "program": "Pays without an end",
       "law": [
-        { "text": "After that, no SNAP unless the person meets the work rule or an exception. The three extra months are given once in any three-year period.", "cite": "7 CFR 273.24(d), (e)" }
+        { "text": "After that, no SNAP unless the person meets the work rule or an exception. The three extra months are given once in any 36 months.", "cite": "7 CFR 273.24(d), (e); 7 USC 2015(o)(5)(C)" }
       ],
       "examples": [
-        { "household": "One person, no income, no work", "program": "$298", "correct": "$0" }
+        { "household": "One person aged 30, no exemption, no income, no work. Used the three months in January to March 2025, met the work rule again, then used the three extra months one after the other", "program": "$298", "correct": "$0" }
       ],
       "hasEntry": true,
-      "entry": ["Answer the question on regained eligibility with no from the first month after the three extra months.", "If this member is refused and other people are in the household, rule 9 also applies."],
+      "entry": ["Answer the question on regained eligibility with no from the first month after the three extra months, and enter all months used (at least 4).", "If this member is refused and other people are in the household, rule 9 also applies."],
       "fix": { "work": "Add the end.", "date": "No fix date yet" }
     },
     {
       "n": 15,
+      "household": "A person who already used the three months of the time limit, has not met the work rule again since then, and asks for a fourth month, without enough work and without an exemption",
+      "program": "Pays a fourth month when three used months are entered",
+      "law": [
+        { "text": "No SNAP. The statute stops the person after “not less than 3 months” in a 36-month period. The regulation says “more than three countable months”; the statute decides.", "cite": "7 USC 2015(o)(2); 7 CFR 273.24(b)" }
+      ],
+      "examples": [
+        { "household": "One person aged 30, no exemption, no income, no work, SNAP for the full months of October, November and December 2025", "program": "$298", "correct": "$0" },
+        { "household": "The same person, income $500, rent $400", "program": "$287", "correct": "$0", "note": "the program amount can be $1 lower" }
+      ],
+      "hasEntry": true,
+      "entry": ["Count the full months already used in the 36-month period that the State applies, and add this month, also if its amount is prorated. After three full months, enter 4, not 3. Do not count an earlier month with a prorated amount.", "If this person started to work or started a work program and has not yet done 80 hours, see situations 33 and 34.", "If this member is refused and other people are in the household, rule 9 also applies."],
+      "fix": { "work": "Say in the question that this month counts, or stop after three used months.", "date": "No fix date yet" }
+    },
+    {
+      "n": 16,
       "household": "A household that lives in Arizona and is on vacation in another part of Arizona",
       "program": "Refuses the household",
       "law": [
@@ -624,7 +640,7 @@
       "n": 21,
       "household": "A LIHEAP, Power AZ, housing or similar energy payment covers the full heating or cooling bill, no elderly or disabled member",
       "law": [
-        { "text": "No standard utility allowance: the heating or cooling cost must be more than the payment.", "cite": "7 USC 2014(e)(6)(C)(iv)(I); Arizona manual, “NA Utility Expenses and Allowances”, section “Energy Assistance Utility Expense”" },
+        { "text": "No standard utility allowance: the heating or cooling cost must be more than the payment.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, section “Energy Assistance Utility Expense”; see also 7 USC 2014(e)(6)(A)" },
         { "text": "For a payment under State law see situation 15." }
       ],
       "examples": [
@@ -671,16 +687,16 @@
     },
     {
       "n": 25,
-      "household": "A utility cost that is a one-time deposit, or that is not proved while another one is",
+      "household": "A utility cost that is a one-time deposit, or that is not proved when proof is necessary",
       "law": [
-        { "text": "A deposit does not count. The standard allowance needs proof of one heating or cooling cost. The limited allowance needs proof of two other utilities.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, sections “Utility Installation Fees” and “Utility Allowance Verification”" }
+        { "text": "A deposit does not count. The standard allowance needs proof of one heating or cooling cost. The limited allowance needs proof of two other utilities.", "cite": "Arizona manual, “NA Utility Expenses and Allowances”, sections “Utility Installation Fees”, “Utility Allowance Verification” and “Verification”" }
       ],
       "examples": [
         { "household": "One person, income $1,200, rent $500, pays for a telephone and a deposit for trash service", "program": "$46", "correct": "$24" },
         { "household": "New application. Same person, heating cost not proved, telephone proved", "program": "$99", "correct": "$24", "note": "the program amount can be $1 lower" }
       ],
       "hasEntry": true,
-      "entry": ["Leave out each deposit and each cost that is not proved, then answer the utility questions. Do not use this for a household with an energy payment (situations 10 and 20)."]
+      "entry": ["Leave out each deposit. Leave out a cost that is not proved only when proof is necessary: at a new application, a renewal, a reported change in the expense or the address, or when the amount is in doubt. Then answer the utility questions. At other times enter the cost, and answer the question on proved utility costs with yes. Do not use this for a household with an energy payment (situations 10 and 20)."]
     },
     {
       "n": 26,
@@ -721,7 +737,7 @@
     },
     {
       "n": 29,
-      "household": "A care cost that is not proved, or care for an incapacitated adult without a statement of a physician or psychologist",
+      "household": "A care cost that is not proved, or care for an incapacitated adult without a statement of a physician or psychologist, when proof is necessary",
       "law": [
         { "text": "The cost does not count.", "cite": "Arizona manual, “Dependent Care Expense”, section “Verification”" }
       ],
@@ -730,7 +746,7 @@
         { "household": "New application. Two adults, one said to be incapacitated but not disabled by the SNAP definition, same amounts, care cost proved, no statement", "program": "$338", "correct": "$248" }
       ],
       "hasEntry": true,
-      "entry": ["Do not enter the cost until the proof or the statement is there."]
+      "entry": ["Do not enter the cost until the proof or the statement is there, at a new application, a renewal, a reported change in the expense or the address, or when the amount is in doubt. At other times a cost that was proved before stays in, and a statement from an earlier month is enough."]
     },
     {
       "n": 30,
@@ -811,8 +827,8 @@
     },
     {
       "point": "Nursing home bill of a former member, when nobody left in the household is elderly or disabled. The law gives the medical deduction to a household with an elderly or disabled member; the regulation counts payments for a person who was a member immediately before the stay.",
-      "cite": "7 USC 2014(e)(5)(A); 7 CFR 273.9(d)(3)(ii)",
-      "household": "One person aged 30, income $1,200, rent $300, pays $500 a month for a spouse aged 70 who moved to a nursing home",
+      "cite": "7 USC 2014(e)(5)(A), 2012(c)(2); 7 CFR 273.9(d)(3)(ii)",
+      "household": "One person aged 30, income $1,200, rent $300, pays $500 a month, proved, for a spouse aged 70 who moved to a nursing home that the State recognizes",
       "program": "$24",
       "other": "$151"
     },
@@ -829,7 +845,7 @@
       "other": "$218.68: 17 people get $3,757"
     }
   ],
-  "openReadings": "Also open, without a worked example: a LIHEAP payment of exactly $20; LIHEAP when the rent includes all utilities; how cents are rounded; farm workers with a contract that starts within 30 days; the 185% limit from the table or from the formula.",
+  "openReadings": "Also open, without a worked example: a LIHEAP payment of exactly $20; LIHEAP when the rent includes all utilities; how cents are rounded; farm workers with a contract that starts within 30 days; the 185% limit from the table or from the formula; the nursing home bill of a former member, when an elderly or disabled member of the household pays it.",
   "moreGaps": [
     { "text": "A household with a member on strike.", "cite": "7 CFR 273.1(e)" },
     { "text": "Care by a relative who lives in the same household.", "cite": "7 CFR 273.9(d)(4)" },
