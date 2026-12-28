@@ -77,12 +77,6 @@ const DEFAULT_LINKS: NavLink[] = [
         ],
       },
       {
-        label: "Power products on rules you don't rebuild",
-        items: [
-          { href: "/demos?d=builder", label: "Build a form" },
-        ],
-      },
-      {
         label: "Simulate policy on real rules",
         items: [
           { href: "/demos?d=snap", label: "Explore benefits cliffs" },
