@@ -737,7 +737,7 @@
     },
     {
       "n": 29,
-      "household": "A care cost that is not proved when proof is necessary, or care for an incapacitated adult without a statement of a physician or psychologist",
+      "household": "A care cost that is not proved, or care for an incapacitated adult without a statement of a physician or psychologist, when proof is necessary",
       "law": [
         { "text": "The cost does not count.", "cite": "Arizona manual, “Dependent Care Expense”, section “Verification”" }
       ],
@@ -746,7 +746,7 @@
         { "household": "New application. Two adults, one said to be incapacitated but not disabled by the SNAP definition, same amounts, care cost proved, no statement", "program": "$338", "correct": "$248" }
       ],
       "hasEntry": true,
-      "entry": ["Do not enter the cost until the proof or the statement is there, at a new application, a renewal, a reported change in the expense or the address, or when the amount is in doubt. At other times a cost without proof stays in."]
+      "entry": ["Do not enter the cost until the proof or the statement is there, at a new application, a renewal, a reported change in the expense or the address, or when the amount is in doubt. At other times a cost that was proved before stays in, and a statement from an earlier month is enough."]
     },
     {
       "n": 30,
