@@ -919,29 +919,12 @@
     },
     {
       "n": 41,
-      "household": "A person who is not a United States citizen, when the question on citizenship is not answered",
-      "law": [
-        { "text": "A person who is not a citizen can take part only as a noncitizen national, a lawful permanent resident (green card; many adults must wait five years), a Cuban or Haitian entrant, or a person who lives lawfully in the United States under a Compact of Free Association.", "cite": "7 USC 2015(f)(2), as amended July 4, 2025. The list in 7 CFR 273.4(a) is older." },
-        { "text": "A noncitizen who has not given acceptable immigration papers cannot take part until they are given, unless a Federal agency still checks the papers or a status fact (situation 37), or the State did not give enough time (at least 10 days) to bring them. With fast (expedited) service the proof can come later. This does not apply to a noncitizen national.", "cite": "7 CFR 273.2(f)(1)(ii)(B), (C); 7 CFR 273.2(i)(4)(i)(B)" }
-      ],
-      "examples": [
-        { "household": "One person, not a citizen, cannot give immigration papers, no income, no fast service, question on citizenship not answered", "program": "$298", "correct": "$0" }
-      ],
-      "hasEntry": true,
-      "entry": [
-        "The program assumes that each person is a citizen if you do not answer the question on citizenship. For each person who is not a citizen, answer it with no. Then answer the question on the person’s group: noncitizen national, lawful permanent resident (green card), Cuban or Haitian entrant, or Compact of Free Association.",
-        "For a green card holder, also answer each question that can remove the five-year wait: five years in the status, 40 quarters of work, under age 18 (the program does not take this from the age, and its sample request answers it with no), benefits for blindness or disability, military connection, and the groups in situation 36.",
-        "If the person cannot or does not want to give immigration papers, answer the question on missing immigration papers with yes.",
-        "For a green card holder with an earlier status, such as a refugee, use the entry of situation 36. For a person whose papers or status facts are still checked, use the entry of situation 37.",
-        "If other people are in the household and this person cannot take part, rule 9 also applies: the program still counts this person in the size, so its amount can be too high."
-      ]
-    },
-    {
-      "n": 42,
       "household": "A fact that the program presumes, when its question is not answered",
       "law": [
         { "text": "A household applies in the State in which it lives.", "cite": "7 CFR 273.3(a)" },
         { "text": "A person who is not exempt must register for work, take part in assigned training or workfare, give the information on employment, report to an employer when referred, accept a suitable job offer, and not quit a job or cut the hours below 30 a week without good cause. A person who fails to do so without good cause cannot take part.", "cite": "7 CFR 273.7(a)(1), (f)(1)" },
+        { "text": "A person who is not a citizen can take part only as a noncitizen national, a lawful permanent resident (green card; many adults must wait five years), a Cuban or Haitian entrant, or a person who lives lawfully in the United States under a Compact of Free Association.", "cite": "7 USC 2015(f)(2), as amended July 4, 2025. The list in 7 CFR 273.4(a) is older." },
+        { "text": "A noncitizen who has not given acceptable immigration papers cannot take part until they are given, unless a Federal agency still checks the papers or a status fact (situation 37), or the State did not give enough time (at least 10 days) to bring them. With fast (expedited) service the proof can come later. This does not apply to a noncitizen national.", "cite": "7 CFR 273.2(f)(1)(ii)(B), (C); 7 CFR 273.2(i)(4)(i)(B)" },
         { "text": "Students aged 17 or younger, or 50 or older, are exempt from the student rule.", "cite": "7 CFR 273.5(b)(1)" },
         { "text": "The time limit does not apply to a person over 65.", "cite": "7 USC 2015(o)(3)(A)" }
       ],
@@ -953,15 +936,19 @@
       ],
       "hasEntry": true,
       "entry": [
-        "If you do not answer, the program presumes that the household lives in Arizona and that each person did six work duties: registered, took part in assigned training, took part in assigned workfare, gave the information on employment, reported to an employer when referred, and accepted a suitable job offer. For citizenship see situation 41.",
+        "If you do not answer, the program presumes that the household lives in Arizona and that each person did six work duties: registered, took part in assigned training, took part in assigned workfare, gave the information on employment, reported to an employer when referred, and accepted a suitable job offer. It asks if each person is a United States citizen.",
         "Answer the question on the State with no if the household does not live in Arizona. Answer the question on a work duty with no only for a person who had this duty, failed to do it without good cause, and cannot take part in this month because of that. See also situations 4, 5, 30, 31 and 39; if one of them fits, use its entry.",
+        "For a person who is not a citizen, answer the question on citizenship with no. Then answer the question on the person’s group: noncitizen national, lawful permanent resident (green card), Cuban or Haitian entrant, or Compact of Free Association. The program does not ask for the group: without it the person is refused.",
+        "For a green card holder, also answer each question that can remove the five-year wait: five years in the status, 40 quarters of work, under age 18 (the program asks this; it does not take it from the age, and its sample request answers it with no), benefits for blindness or disability, military connection, and the groups in situation 36.",
+        "If the person cannot or does not want to give immigration papers, answer the question on missing immigration papers with yes.",
+        "For a green card holder with an earlier status, such as a refugee, use the entry of situation 36. For a person whose papers or status facts are still checked, use the entry of situation 37.",
         "If a member is refused and other people are in the household, rule 9 also applies.",
         "Enter the age of each person, and for a student also the student’s age, which is a separate question. The program uses 30 for each one that you do not enter.",
-        "The program does not take other facts from the age. For a person aged 60 or older, also answer the question on an elderly or disabled member with yes. For a person responsible for a child, also enter the age of the youngest child. Most other questions without an answer count as no, or as 0, for example the question on quitting a job without good cause."
+        "The program does not take other facts from the age. For a person aged 60 or older, also answer the question on an elderly or disabled member with yes. For a person responsible for a child, the program asks for the age of the youngest child: enter the real age. Most other questions without an answer count as no, or as 0, for example the question on quitting a job without good cause."
       ]
     }
   ],
-  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 42 has a fix date yet.",
+  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 41 has a fix date yet.",
   "readings": [
     {
       "point": "Work time limit at age 65. The law says “over 65”; the USDA memo says 65 and older.",
