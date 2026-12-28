@@ -121,6 +121,7 @@ function chain(result: { data: unknown; error: unknown }) {
     "is",
     "order",
     "limit",
+    "abortSignal",
     "or",
     "in",
     "not",
