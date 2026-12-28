@@ -27,7 +27,7 @@ import {
   SINGLE_TOKEN_PROGRAM_ALIASES,
   type TokenImplication,
 } from "@/lib/axiom/search-lexicon";
-import { DataUnavailableError } from "@/lib/data-unavailable";
+import { DataUnavailableError, OnlyHeadingsError } from "@/lib/data-unavailable";
 import { fetchIndexedRuleSpecCandidates } from "@/lib/axiom/rulespec-index";
 import {
   githubGraphqlCached,
@@ -158,6 +158,7 @@ export async function searchAxiom(
   if (!q) return { query: "", programs: [], encoded: [], corpus: [] };
 
   const limit = Math.max(1, Math.min(options.limit ?? CORPUS_LIMIT_DEFAULT, 50));
+  let headings: SearchHit[] = [];
   const [rawPrograms, encodedFiles, provisions] = await Promise.all([
     searchProgramResults(q, options),
     searchEncodedRuleSpecs(q, options, Math.min(limit, ENCODED_LIMIT_DEFAULT)).catch(
@@ -167,13 +168,16 @@ export async function searchAxiom(
       jurisdiction: options.jurisdiction,
       docType: options.docType,
       limit,
-    }).catch(() => null),
+    }).catch((error: unknown) => {
+      if (error instanceof OnlyHeadingsError) headings = error.headings;
+      return null;
+    }),
   ]);
 
   const encoded = encodedFiles ?? [];
   const encodedPaths = new Set(encoded.map((hit) => hit.citationPath));
   const programs = pruneProgramResults(q, rawPrograms, encoded);
-  const corpus = (provisions ?? []).filter(
+  const corpus = (provisions ?? headings).filter(
     (hit) => !encodedPaths.has(hit.citation_path)
   );
   const results = { query: q, programs, encoded, corpus };

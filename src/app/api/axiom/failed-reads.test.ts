@@ -3,10 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sitemap from "@/app/sitemap";
 import { resetOpsLive } from "@/lib/axiom/ops-live";
 import { resetGitHubClient } from "@/lib/github/client";
-import { corpusFetch, FAILURES, failWith, readCount } from "@/test/corpus-fake";
+import {
+  corpusFetch,
+  FAILURES,
+  failGitHub,
+  failWith,
+  readCount,
+} from "@/test/corpus-fake";
 import { GET as documents } from "./documents/route";
 import { GET as documentAt } from "./documents/[...path]/route";
 import { GET as resolve } from "./resolve/[...path]/route";
+import { GET as search } from "./search/route";
 import { GET as source } from "./source/[...path]/route";
 import { GET as tree } from "./tree/route";
 
@@ -27,6 +34,7 @@ beforeEach(() => {
   resetOpsLive();
   resetGitHubClient();
   failWith(null);
+  failGitHub(false);
   vi.stubGlobal("fetch", corpusFetch);
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -71,6 +79,28 @@ describe("an interface when one of its reads fails", () => {
     }
     expect(failed).toBeGreaterThan(0);
   });
+});
+
+it("says in the tree when the rule marks did not load", async () => {
+  const level = async () =>
+    (await tree(request("?jurisdiction=us&segments=statute/26"))).json();
+  expect(await level()).not.toHaveProperty("encodingsUnavailable");
+  resetGitHubClient();
+  failGitHub(true);
+  expect(await level()).toMatchObject({ encodingsUnavailable: true });
+});
+
+it("keeps no search that found headings only", async () => {
+  const find = () => search(request("?q=Section 602"));
+  const complete = await find();
+  expect(complete.headers.get("cache-control")).toBe("public, max-age=60");
+  failWith((_, name) => (name === "search_provisions" ? FAILURES["status 500"]!() : null));
+  const partial = await find();
+  expect(await partial.json()).toMatchObject({
+    incomplete: true,
+    corpus: [{ citation_path: "us/statute/42/602" }],
+  });
+  expect(partial.headers.get("cache-control")).toBe("no-store");
 });
 
 it("says that a document id is wrong, rather than ask to try again", async () => {

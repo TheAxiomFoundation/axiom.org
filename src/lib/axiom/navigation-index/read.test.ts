@@ -111,6 +111,7 @@ function enqueue(result: QueryResult | Promise<QueryResult>): QueryBuilder {
 }
 
 const DOC_TYPE_CANDIDATES = [
+  "district-plan",
   "form",
   "guidance",
   "legislation",
@@ -122,7 +123,7 @@ const DOC_TYPE_CANDIDATES = [
 ] as const;
 
 /**
- * Enqueue the 8 candidate probe queries plus the trailing best-effort scan
+ * Enqueue the 9 candidate probe queries plus the trailing best-effort scan
  * query that `getNavigationDocTypes` issues. `probes` maps a candidate to a
  * path that should be returned for it (omit to return an empty probe);
  * `scan` overrides the scan response (defaults to an empty success).
@@ -385,6 +386,7 @@ describe("navigation index read helpers", () => {
     ["doesn't hold it", { data: [] }, ["statute"]],
   ])("asks the provisions for a doc type whose probe failed: the corpus %s", async (_, held, docTypes) => {
     // The form probe errors; the statute probe matches.
+    enqueue({ data: [] });
     enqueue({ error: { message: "statement timeout" } });
     for (let i = 0; i < 6; i++) enqueue({ data: [] });
     enqueue({ data: [{ doc_type: "statute", path: "us/statute/26" }] });
@@ -396,6 +398,7 @@ describe("navigation index read helpers", () => {
   });
 
   it("throws an unavailable error when a doc type's probe and its provisions both fail", async () => {
+    enqueue({ data: [] });
     enqueue({ error: { message: "statement timeout" } });
     for (let i = 0; i < 6; i++) enqueue({ data: [] });
     enqueue({ data: [{ doc_type: "statute", path: "us/statute/26" }] });
@@ -416,7 +419,7 @@ describe("navigation index read helpers", () => {
   });
 
   it("throws an unavailable error when every probe and the scan fail", async () => {
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 9; i++) {
       enqueue({ error: { message: "statement timeout" } });
     }
     enqueue({ error: { message: "statement timeout" } });
@@ -427,7 +430,7 @@ describe("navigation index read helpers", () => {
   });
 
   it("throws an unavailable error when every probe rejects and the scan fails", async () => {
-    for (let i = 0; i < 8; i++) enqueue(Promise.reject(new Error("network")));
+    for (let i = 0; i < 9; i++) enqueue(Promise.reject(new Error("network")));
     enqueue(Promise.reject(new Error("network")));
 
     await expect(getNavigationDocTypes("us", false)).rejects.toThrow(

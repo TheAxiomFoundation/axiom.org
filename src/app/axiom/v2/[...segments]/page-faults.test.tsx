@@ -107,6 +107,7 @@ describe("a law page when one of its reads fails", () => {
     ["us", "a jurisdiction"],
     ["us/statute/26/99999", "a section that doesn't exist"],
     ["us/statute/99", "a title that doesn't exist"],
+    ["us/statute/90/5", "a section that doesn't exist, in a title that stands twice"],
   ])("%s: shows all of the law or the unavailable screen (%s)", async (path, what) => {
     const healthy = await visit(path);
     expect(healthy === NOT_FOUND).toBe(what.includes("doesn't exist"));
