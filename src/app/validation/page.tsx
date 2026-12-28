@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { AsOf } from "@/components/as-of";
 import { ArrowRightIcon } from "@/components/icons";
 import { Reveal, RevealGroup, RevealItem } from "@/components/landing/reveal";

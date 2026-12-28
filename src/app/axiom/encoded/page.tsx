@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { JURISDICTIONS_SEED } from "@/lib/axiom/jurisdictions-seed";
 import {
   getRuleSpecRepoLocation,

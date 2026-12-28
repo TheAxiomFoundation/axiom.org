@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { useSearchParams } from "next/navigation";
 import type { Rule, RuleReference } from "@/lib/supabase";
 import { RuleBody } from "./rule-body";
