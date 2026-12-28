@@ -132,6 +132,12 @@ describe("a question of the package", () => {
     expect(sent[0]!.household).toEqual({ period: pkg.period, entities: { Household: { unit_a: {} }, Person: { member_a: {} } } });
   });
 
+  it("has one place where the package lists it among its inputs, too", async () => {
+    const sent = serve({ ...detailOf(pkg), questions: [{ ...questions[0]!, name: "is_student" }] });
+    expect(await (await run(pkg.key, { is_student: true })).json()).toMatchObject({ applied: ["is_student"], dropped: [] });
+    expect(sent[0]!.household).toEqual({ period: pkg.period, entities: { Household: { unit_a: {} }, Person: { member_a: { is_student: true } } } });
+  });
+
   it("isn't known where the package doesn't ask it", async () => {
     const sent = serve(detailOf(pkg));
     expect(await (await run(pkg.key, { [name]: true })).json()).toMatchObject({ applied: [], dropped: [name] });

@@ -407,14 +407,12 @@ export async function POST(request: Request) {
 
   // Graft each value onto the entity that owns the input per the
   // package registry — adding the key when the sample omits it. An answer
-  // to a question of the package goes the same way.
+  // to a question of the package goes the same way, unless it is an input too.
   const applied: string[] = [];
   const { entities } = sample.household;
-  const known = [
-    ...(detail.entities ?? []).flatMap(({ entity, inputs }) => (inputs ?? []).map(({ name }) => ({ entity, name }))),
-    ...(detail.questions ?? []),
-  ];
-  for (const { entity, name } of known) {
+  const inputs = (detail.entities ?? []).flatMap(({ entity, inputs }) => (inputs ?? []).map(({ name }) => ({ entity, name })));
+  const questions = (detail.questions ?? []).filter(({ name }) => !inputs.some((input) => input.name === name));
+  for (const { entity, name } of [...inputs, ...questions]) {
     const container = entities[entity];
     // Own keys only: `in` also finds an unanswered `constructor`.
     if (!container || !Object.hasOwn(values, name)) continue;
