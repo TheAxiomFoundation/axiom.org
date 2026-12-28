@@ -1,3 +1,4 @@
+import { NavigationIndexMissingError } from "@/lib/axiom/navigation-index/read";
 import {
   resolveAxiomPath,
   buildBreadcrumbs,
@@ -41,9 +42,12 @@ export interface BrowsePageData {
    * Encoded-file counts from the encodings mirror, keyed by child
    * segment — the numerator for per-row coverage ("∀ 3 / 12").
    * Empty when the mirror is unreachable; rows fall back to the
-   * bare ∀ mark.
+   * bare ∀ mark, and `rulesUnavailable` is set.
    */
   encodedCounts: Record<string, number>;
+  /** The mirror or the repository listing did not load, so rule marks,
+   *  counts or the list of encodings may be missing. */
+  rulesUnavailable?: true;
   /**
    * Every encoded provision in the jurisdiction, listed on its root
    * page when there are few enough to read (a pilot's dozen, not
@@ -130,8 +134,9 @@ async function within<T>(
 
 /**
  * One mirror range-scan for the browsed prefix, aggregated per child
- * segment. Uses each node's canonical citation path where known so
- * deep containers with flattened children still count correctly.
+ * segment, or null when the scan failed. Uses each node's canonical
+ * citation path where known so deep containers with flattened children
+ * still count correctly.
  */
 interface EncodedScan {
   counts: Record<string, number>;
@@ -147,7 +152,7 @@ async function scanEncoded(
   segments: string[],
   nodes: TreeNode[],
   deadline: number
-): Promise<EncodedScan> {
+): Promise<EncodedScan | null> {
   const prefix = segments.join("/");
   // Coverage marks for a gated pilot family would advertise encodings
   // no page on the site can open — the same refusal the section reader
@@ -162,7 +167,7 @@ async function scanEncoded(
         .limit(ENCODED_COUNT_SCAN_LIMIT),
       deadline
     );
-    if (!result || result.error) return EMPTY_SCAN;
+    if (!result || result.error) return null;
     // Truncation is a property of the query, so it is measured on the
     // raw rows, before the client-side gate and the dedupe.
     const scanned = (result.data ?? []).length;
@@ -191,7 +196,7 @@ async function scanEncoded(
     }
     return { counts, paths, truncated: scanned >= ENCODED_COUNT_SCAN_LIMIT };
   } catch {
-    return EMPTY_SCAN;
+    return null;
   }
 }
 
@@ -382,14 +387,17 @@ async function browseLevel(
 
   // A backend failure must not become a 404: transient
   // navigation-index outages are common enough that v1 had an error
-  // banner + retry for exactly this.
+  // banner + retry for exactly this. A level the index doesn't have is
+  // the 404.
   const result = await loadTreeNodes({
     dbJurisdictionId: resolved.jurisdiction.slug,
     ruleSegments: resolved.ruleSegments,
     hasCitationPaths: resolved.jurisdiction.hasCitationPaths ?? true,
     encodedOnly: false,
     page,
-  }).catch(() => "unavailable" as const);
+  }).catch((error) =>
+    error instanceof NavigationIndexMissingError ? null : ("unavailable" as const)
+  );
   if (result === "unavailable") return "unavailable";
   if (!result) return null;
   if (result.lastPage !== undefined) return { lastPage: result.lastPage };
@@ -497,9 +505,8 @@ async function browseData(
   { jurisdictionLabel, result, nodes }: BrowseLevel
 ): Promise<BrowsePageData> {
   const deadline = Date.now() + ENCODED_BUDGET_MS;
-  const scan = await scanEncoded(segments, nodes, deadline).catch(
-    () => EMPTY_SCAN
-  );
+  const scanned = await scanEncoded(segments, nodes, deadline);
+  const scan = scanned ?? EMPTY_SCAN;
   const listsEncodings =
     segments.length === 1 &&
     page === 0 &&
@@ -517,6 +524,9 @@ async function browseData(
     currentRule: result.currentRule ?? null,
     nodes,
     encodedCounts: scan.counts,
+    ...(scanned === null || result.encodingsUnavailable
+      ? { rulesUnavailable: true as const }
+      : {}),
     ...(encodedEntries ? { encodedEntries } : {}),
     hasMore: result.hasMore,
     page,

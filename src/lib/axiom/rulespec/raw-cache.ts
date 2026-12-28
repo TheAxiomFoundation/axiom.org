@@ -11,6 +11,16 @@
 
 const TTL_MS = 5 * 60 * 1000;
 
+/** A failed fetch (no answer, or an error status other than 404) says
+ *  nothing about the file. It is kept only so that callers in the same
+ *  moment don't each retry, and its status tells them that it failed. */
+const FAILURE_TTL_MS = 30 * 1000;
+
+function ttlOf(entry: { status: number }): number {
+  const answered = (entry.status >= 200 && entry.status < 300) || entry.status === 404;
+  return answered ? TTL_MS : FAILURE_TTL_MS;
+}
+
 interface CacheEntry {
   status: number;
   body: string;
@@ -32,7 +42,7 @@ export async function cachedRawFetch(
 ): Promise<CachedFetchResult> {
   const now = Date.now();
   const hit = cache.get(url);
-  if (hit && now - hit.storedAt < TTL_MS) {
+  if (hit && now - hit.storedAt < ttlOf(hit)) {
     return { ok: hit.status >= 200 && hit.status < 300, status: hit.status, body: hit.body };
   }
 
@@ -52,8 +62,8 @@ export async function cachedRawFetch(
       cache.set(url, entry);
       return entry;
     } catch {
-      // Bubble up as a cacheable miss so concurrent callers don't
-      // each retry the same dead URL within the TTL.
+      // Status 0: no answer. Kept briefly so concurrent callers don't
+      // each retry the same dead URL.
       const entry: CacheEntry = { status: 0, body: "", storedAt: Date.now() };
       cache.set(url, entry);
       return entry;

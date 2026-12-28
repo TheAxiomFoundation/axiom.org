@@ -27,6 +27,7 @@ import {
   SINGLE_TOKEN_PROGRAM_ALIASES,
   type TokenImplication,
 } from "@/lib/axiom/search-lexicon";
+import { DataUnavailableError } from "@/lib/data-unavailable";
 import { fetchIndexedRuleSpecCandidates } from "@/lib/axiom/rulespec-index";
 import {
   githubGraphqlCached,
@@ -82,6 +83,8 @@ export interface AxiomSearchResults {
   programs: ProgramSearchResult[];
   encoded: EncodedSearchResult[];
   corpus: SearchHit[];
+  /** A part of the search did not load, so there may be more matches. */
+  incomplete?: true;
 }
 
 interface GitHubRepo {
@@ -144,6 +147,8 @@ const DOC_TYPE_TO_REPO_BUCKET: Readonly<Record<string, string>> = Object.freeze(
   guidance: "guidance",
 });
 
+/** Throws a DataUnavailableError when a part of the search failed and the
+ *  rest found nothing: that is not "no matches". */
 export async function searchAxiom(
   query: string,
   options: AxiomSearchOptions = {}
@@ -152,26 +157,30 @@ export async function searchAxiom(
   if (!q) return { query: "", programs: [], encoded: [], corpus: [] };
 
   const limit = Math.max(1, Math.min(options.limit ?? CORPUS_LIMIT_DEFAULT, 50));
-  const [rawPrograms, encoded, corpus] = await Promise.all([
+  const [rawPrograms, encodedFiles, provisions] = await Promise.all([
     searchProgramResults(q, options),
     searchEncodedRuleSpecs(q, options, Math.min(limit, ENCODED_LIMIT_DEFAULT)).catch(
-      () => []
+      () => null
     ),
     searchRules(q, {
       jurisdiction: options.jurisdiction,
       docType: options.docType,
       limit,
-    }),
+    }).catch(() => null),
   ]);
 
+  const encoded = encodedFiles ?? [];
   const encodedPaths = new Set(encoded.map((hit) => hit.citationPath));
   const programs = pruneProgramResults(q, rawPrograms, encoded);
-  return {
-    query: q,
-    programs,
-    encoded,
-    corpus: corpus.filter((hit) => !encodedPaths.has(hit.citation_path)),
-  };
+  const corpus = (provisions ?? []).filter(
+    (hit) => !encodedPaths.has(hit.citation_path)
+  );
+  const results = { query: q, programs, encoded, corpus };
+  if (encodedFiles && provisions) return results;
+  if (programs.length + encoded.length + corpus.length === 0) {
+    throw new DataUnavailableError("The search did not load.");
+  }
+  return { ...results, incomplete: true };
 }
 
 function pruneProgramResults(
@@ -862,7 +871,7 @@ async function discoverRuleSpecSearchRoots(): Promise<RuleSpecSearchRoot[]> {
     (await listRuleSpecReposByGraphql()) ??
     (await githubJson<GitHubRepo[]>(
       `https://api.github.com/orgs/${GITHUB_ORG}/repos?per_page=100&type=all&sort=pushed`
-    ).catch(() => []));
+    ).catch(listingFailed));
   const roots = (
     await Promise.all(
       repos
@@ -895,7 +904,7 @@ async function rootsFromRepo(repo: GitHubRepo): Promise<RuleSpecSearchRoot[]> {
     ? { tree: repo.rootEntries }
     : await githubJson<GitHubTreeResponse>(
         `https://api.github.com/repos/${GITHUB_ORG}/${repo.name}/git/trees/${repo.default_branch}`
-      ).catch(() => null);
+      ).catch(listingFailed);
   if (!tree) return [];
   const entries = tree.tree ?? [];
   const jurisdictionDirs = entries
@@ -934,11 +943,18 @@ async function listEncodedFileCandidatesFromRoot(
     : root.branch;
   const body = await githubJson<GitHubTreeResponse>(
     `https://api.github.com/repos/${GITHUB_ORG}/${root.repo}/git/trees/${treePath}?recursive=1`
-  ).catch(() => null);
+  ).catch(listingFailed);
   return parseTreeEntries(body, root.jurisdiction).map((file) => ({
     ...file,
     root,
   }));
+}
+
+/** A listing GitHub didn't answer is not an empty one. */
+function listingFailed(error: unknown): never {
+  throw new DataUnavailableError("The repository listing did not load.", {
+    cause: error,
+  });
 }
 
 async function fetchAppVisibility(repo: GitHubRepo): Promise<AppVisibility> {

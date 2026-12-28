@@ -9,6 +9,9 @@ import {
   listRuleSpecJurisdictions,
   type EncodedFile,
 } from "@/lib/axiom/rulespec/repo-listing";
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
+import { RefreshingUnavailable } from "@/components/unavailable/refreshing-unavailable";
+import { orUnavailable } from "@/lib/data-unavailable";
 
 export const dynamic = "force-static";
 export const revalidate = 600;
@@ -53,8 +56,21 @@ async function loadGroups(): Promise<JurisdictionGroup[]> {
     .sort((a, b) => b.files.length - a.files.length);
 }
 
+/**
+ * A regeneration that throws leaves the last good page in place, and the
+ * next request tries again. A build has no earlier page, so it gets the
+ * unavailable screen, which the first regeneration replaces.
+ */
+function unavailableAtBuild(error: unknown): "unavailable" {
+  if (process.env.NEXT_PHASE !== PHASE_PRODUCTION_BUILD) throw error;
+  return orUnavailable(error);
+}
+
 export default async function EncodedRulesIndexPage() {
-  const groups = await loadGroups();
+  const groups = await loadGroups().catch(unavailableAtBuild);
+  if (groups === "unavailable") {
+    return <RefreshingUnavailable subject="Encoded rules" />;
+  }
   const total = groups.reduce((sum, g) => sum + g.files.length, 0);
   return (
     <div className="px-8 py-10 max-w-[1100px] mx-auto">

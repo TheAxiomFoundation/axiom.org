@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const { mockGetDescendants } = vi.hoisted(() => ({
@@ -36,10 +36,17 @@ describe("useRuleDescendants", () => {
     expect(result.current.loading).toBe(false);
   });
 
-  it("drops the descendants list on rejected fetch rather than surfacing stale data", async () => {
-    mockGetDescendants.mockRejectedValue(new Error("boom"));
+  it("reports a rejected fetch, with no descendants, and asks again on retry", async () => {
+    mockGetDescendants.mockRejectedValueOnce(new Error("boom"));
     const { result } = renderHook(() => useRuleDescendants("rule-1"));
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.failed).toBe(true));
     expect(result.current.descendants).toEqual([]);
+    expect(result.current.attempt).toBe(0);
+
+    mockGetDescendants.mockResolvedValue([{ id: "a" }]);
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.descendants).toEqual([{ id: "a" }]));
+    expect(result.current.failed).toBe(false);
+    expect(result.current.attempt).toBe(1);
   });
 });

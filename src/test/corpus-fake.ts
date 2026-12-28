@@ -1,0 +1,292 @@
+import type { NavigationNodeRow } from "@/lib/axiom/navigation-index/types";
+
+/**
+ * A small corpus behind the site's own Supabase client: `fetch` answers the
+ * PostgREST queries the pages send, from the rows below. A test makes a
+ * read fail with `failWith`. Every law text and rule name is made up.
+ */
+
+type Row = Record<string, unknown>;
+
+const tables: Record<string, Row[]> = {
+  current_provisions: [],
+  current_navigation_nodes: [],
+  rulespec_files: [],
+  rule_citations: [],
+  encoding_runs: [],
+};
+
+const sortKey = (path: string) =>
+  path.replace(/\d+/g, (digits) => digits.padStart(8, "0"));
+
+function node(path: string, label: string, hasChildren: boolean, parent?: string) {
+  const parts = path.split("/");
+  const row: NavigationNodeRow = {
+    id: `nav:${parent ?? ""}:${path}`,
+    jurisdiction: parts[0]!,
+    doc_type: parts[1]!,
+    path,
+    parent_path: parent ?? (parts.length > 2 ? parts.slice(0, -1).join("/") : null),
+    segment: parts.at(-1)!,
+    label,
+    sort_key: sortKey(path),
+    depth: parts.length - 1,
+    provision_id: null,
+    citation_path: path,
+    has_children: hasChildren,
+    child_count: hasChildren ? 1 : 0,
+    has_rulespec: false,
+    encoded_descendant_count: 0,
+    status: null,
+    created_at: "2026-01-01",
+    updated_at: "2026-01-01",
+  };
+  tables.current_navigation_nodes!.push(row as unknown as Row);
+}
+
+function provision(path: string, heading: string, body: string | null) {
+  const [jurisdiction, docType] = path.split("/");
+  tables.current_provisions!.push({
+    id: `row:${path}`,
+    jurisdiction,
+    doc_type: docType,
+    parent_id: null,
+    level: path.split("/").length - 1,
+    ordinal: null,
+    heading,
+    body,
+    effective_date: null,
+    repeal_date: null,
+    source_url: null,
+    source_path: null,
+    citation_path: path,
+    rulespec_path: null,
+    has_rulespec: false,
+    created_at: "2026-01-01",
+    updated_at: "2026-01-01",
+  });
+}
+
+/** A provision with its place in the index. */
+function section(path: string, heading: string, body: string | null, hasChildren = false) {
+  provision(path, heading, body);
+  node(path, heading, hasChildren);
+}
+
+function rules(path: string, filePath: string, names: Record<string, string>) {
+  tables.rulespec_files!.push({
+    citation_path: path,
+    file_path: filePath,
+    raw_yaml: [
+      "format: rulespec/v1",
+      "rules:",
+      ...Object.entries(names).flatMap(([name, source]) => [
+        `  - name: ${name}`,
+        "    kind: derived",
+        `    source: ${source}`,
+        "    versions:",
+        "      - effective_from: '2026-01-01'",
+        "        formula: '1'",
+      ]),
+    ].join("\n"),
+  });
+}
+
+node("us/statute", "Statutes", true);
+node("us/regulation", "Regulations", true);
+node("us/guidance", "Guidance", true);
+section("us/statute/26", "Title 26", null, true);
+section("us/statute/26/31", "Section 31", "(a) First text of 31.\n(b) Second text of 31.");
+section("us/statute/26/32", "Section 32", "(a) First text of 32.\n(b) Second text of 32.");
+section("us/statute/26/33", "Section 33", "(a) First text of 33.\n(b) Second text of 33.");
+rules("us/statute/26/32", "statutes/26/32.yaml", {
+  zz_credit: "26 USC 32(a)",
+  zz_limit: "26 USC 32(b)",
+});
+section("us/statute/42", "Title 42", null, true);
+section("us/statute/42/602", "Section 602", "Opening words of 602.");
+section("us/statute/42/602/a", "Subsection a", "Words of 602 a.");
+section("us/statute/42/602/a/1", "Paragraph 1", "Words of 602 a 1.");
+section("us/statute/42/602/a/1/A", "Subparagraph A", "Words of 602 a 1 A.");
+section("us/statute/42/602/a/1/B", "Subparagraph B", "Words of 602 a 1 B.");
+// Stored in parts only: no row and no index entry for the section itself.
+provision("us/statute/42/700/a", "Part a", "Words of 700 a.");
+provision("us/statute/42/700/b", "Part b", "Words of 700 b.");
+section("us/regulation/7", "Title 7", null, true);
+node("us/regulation/7/273", "Part 273", true);
+section("us/regulation/7/273/9", "273.9", "(a) First text of 273.9.\n(b) Second text of 273.9.");
+section("us/regulation/7/273/10", "273.10", "Opening words of 273.10.");
+section("us/regulation/7/273/10/a", "Paragraph a", "Words of 273.10 a.");
+section("us/regulation/7/273/10/e", "Paragraph e", "Words of 273.10 e.");
+rules("us/regulation/7/273/10", "regulations/7-cfr/273/10.yaml", {
+  zz_income: "7 CFR 273.10(e)",
+});
+// A list without a row of its own; its sections sit under the part, too.
+node("us/regulation/7/273/subpart-D", "Subpart D", true);
+node("us/regulation/7/273/9", "273.9", false, "us/regulation/7/273/subpart-D");
+node("us/regulation/7/273/10", "273.10", false, "us/regulation/7/273/subpart-D");
+section("us/guidance/irs", "IRS", null, true);
+section("us/guidance/irs/notice-1", "Notice 1", null, true);
+section("us/guidance/irs/notice-1/page-1", "Page 1", "Words of page 1.");
+section("us/guidance/irs/notice-1/page-2", "Page 2", "Words of page 2.");
+
+/** The words of the law and the names of the rules, to look for on a page. */
+export const LAW_TEXTS = tables.current_provisions!.flatMap((row) =>
+  String(row.body ?? "")
+    .split("\n")
+    .map((line) => line.replace(/^\(\w\)\s*/, ""))
+    .filter(Boolean)
+);
+export const RULE_NAMES = ["zz_credit", "zz_limit", "zz_income"];
+
+/** Splits at the commas outside parentheses and quotes. */
+function splitList(list: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let part = "";
+  for (const char of list) {
+    if (char === '"') quoted = !quoted;
+    if (!quoted && char === "(") depth += 1;
+    if (!quoted && char === ")") depth -= 1;
+    if (char === "," && depth === 0 && !quoted) {
+      parts.push(part);
+      part = "";
+    } else part += char;
+  }
+  return part ? [...parts, part] : parts;
+}
+
+const unquote = (value: string) =>
+  value.startsWith('"') ? value.slice(1, -1).replace(/\\(.)/g, "$1") : value;
+
+/** One filter, `<operator>.<value>`, on one column. */
+function holds(row: Row, column: string, filter: string): boolean {
+  const dot = filter.indexOf(".");
+  const operator = filter.slice(0, dot);
+  const value = filter.slice(dot + 1);
+  const cell = row[column];
+  switch (operator) {
+    case "not":
+      return !holds(row, column, value);
+    case "is":
+      return value === "null" ? cell == null : String(cell) === value;
+    case "eq":
+      return String(cell) === unquote(value);
+    case "gt":
+      return String(cell) > unquote(value);
+    case "gte":
+      return String(cell) >= unquote(value);
+    case "lt":
+      return String(cell) < unquote(value);
+    case "in":
+      return splitList(value.slice(1, -1)).map(unquote).includes(String(cell));
+    case "like":
+      return String(cell).startsWith(unquote(value).replace(/[*%]$/, ""));
+    default:
+      throw new Error(`The corpus fake has no operator ${operator}.`);
+  }
+}
+
+/** `or(...)`, `and(...)` or `<column>.<filter>`. */
+function matches(row: Row, condition: string): boolean {
+  const group = /^(and|or)\(([\s\S]*)\)$/.exec(condition);
+  if (group) {
+    const parts = splitList(group[2]!).map((part) => matches(row, part));
+    return group[1] === "and" ? parts.every(Boolean) : parts.some(Boolean);
+  }
+  const dot = condition.indexOf(".");
+  return holds(row, condition.slice(0, dot), condition.slice(dot + 1));
+}
+
+function answer(url: URL, init: RequestInit): Response {
+  if (url.pathname.includes("/rpc/")) return Response.json([]);
+  const table = url.pathname.split("/").at(-1)!;
+  if (!tables[table]) throw new Error(`The corpus fake has no table ${table}.`);
+  let rows = [...tables[table]];
+  for (const [key, value] of url.searchParams) {
+    if (["select", "order", "limit", "offset"].includes(key)) continue;
+    rows = rows.filter((row) =>
+      key === "or" || key === "and"
+        ? matches(row, `${key}${value}`)
+        : holds(row, key, value)
+    );
+  }
+  const order = (url.searchParams.get("order") ?? "").split(",").filter(Boolean);
+  for (const [column, direction] of order.reverse().map((o) => o.split("."))) {
+    const sign = direction === "desc" ? -1 : 1;
+    rows.sort((a, b) => {
+      const [x, y] = [String(a[column!]), String(b[column!])];
+      return x === y ? 0 : x < y ? -sign : sign;
+    });
+  }
+  const total = rows.length;
+  const offset = Number(url.searchParams.get("offset") ?? 0);
+  rows = rows.slice(offset, offset + Number(url.searchParams.get("limit") ?? 1000));
+  // `.single()` asks for an object: anything but one row is a 406.
+  if (new Headers(init.headers).get("accept")?.includes("pgrst.object")) {
+    return rows.length === 1
+      ? Response.json(rows[0])
+      : Response.json({ code: "PGRST116", message: "not one row" }, { status: 406 });
+  }
+  const range = rows.length ? `${offset}-${offset + rows.length - 1}` : "*";
+  return Response.json(rows, {
+    status: 200,
+    headers: { "content-range": `${range}/${total}` },
+  });
+}
+
+/** The ways a read fails. A 404 is a table or function PostgREST doesn't
+ *  know; a gateway can send one without a body. */
+export const FAILURES: Record<string, () => Promise<Response>> = {
+  "status 500": async () =>
+    Response.json({ code: "57014", message: "statement timeout" }, { status: 500 }),
+  "status 522": async () => new Response("origin", { status: 522 }),
+  "no answer in time": async () => {
+    throw new DOMException("timed out", "TimeoutError");
+  },
+  "status 404": async () =>
+    Response.json({ code: "PGRST205", message: "schema cache" }, { status: 404 }),
+  "status 404 without a body": async () => new Response("", { status: 404 }),
+};
+
+let reads = 0;
+let fail: ((read: number) => Promise<Response> | null) | null = null;
+
+/** Counts from zero again; `failure` answers the reads it returns for. */
+export function failWith(failure: typeof fail): void {
+  reads = 0;
+  fail = failure;
+}
+
+let gitHubDown = false;
+
+/** Until the next call, GitHub answers 502 to everything. */
+export function failGitHub(down: boolean): void {
+  gitHubDown = down;
+}
+
+/** Database reads since the last `failWith`. */
+export const readCount = () => reads;
+
+/** Stands in for the global fetch. GitHub lists the rule files, and has no
+ *  raw file. */
+export async function corpusFetch(
+  input: RequestInfo | URL,
+  init: RequestInit = {}
+): Promise<Response> {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  const gitHub = /(^|\.)github(usercontent)?\.com$/.test(url.hostname);
+  if (gitHub && gitHubDown) return new Response("down", { status: 502 });
+  if (url.hostname === "api.github.com") {
+    return Response.json({
+      tree: tables.rulespec_files!.map((row) => ({ path: row.file_path, type: "blob" })),
+    });
+  }
+  if (url.hostname === "raw.githubusercontent.com") {
+    return new Response("not found", { status: 404 });
+  }
+  const failure = fail?.(reads++);
+  if (!fail) reads += 1;
+  return failure ?? answer(url, init);
+}

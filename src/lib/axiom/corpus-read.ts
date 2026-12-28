@@ -105,16 +105,20 @@ export async function corpusReadFetch(
       markDbUnreachable();
     } else {
       noteDbAnswered();
-      // Any error status but "no row" (404, 406 for .single()) may have
-      // left the page without data: never cache it (a 401 or 403 would
+      // Any error status but 406 (.single() without exactly one row) may
+      // have left the page without data: never cache it (a 401 or 403 would
       // otherwise cache empty lists).
-      if (response.status >= 400 && response.status !== 404 && response.status !== 406) {
+      if (response.status >= 400 && response.status !== 406) {
         scope.failed = true;
       }
     }
+    // PostgREST answers 404 for a table or function it doesn't know, never
+    // for "no row". postgrest-js hands an empty 404 on as a success without
+    // rows, so it goes on as a 500, which the client reports as an error.
+    const status = response.status === 404 ? 500 : response.status;
     const empty = response.status === 204 || response.status === 205 || response.status === 304;
     return new Response(empty ? null : body, {
-      status: response.status,
+      status,
       statusText: response.statusText,
       headers: response.headers,
     });

@@ -10,6 +10,7 @@ import {
   isGatedCitationPath,
   isGatedJurisdiction,
 } from '@/lib/axiom/rulespec/index-visibility'
+import { DataUnavailableError, isNotOneRow } from '@/lib/data-unavailable'
 import { cachedRawFetch } from '@/lib/axiom/rulespec/raw-cache'
 import { listEncodedFiles } from '@/lib/axiom/rulespec/repo-listing'
 import { ruleSpecReadLocation } from '@/lib/axiom/rulespec/visibility'
@@ -400,13 +401,17 @@ async function fetchRuleSpecFromGitHub(
   const loc = await ruleSpecReadLocation(jurisdiction)
   if (!loc) return null
   /* v8 ignore start -- network fetch to GitHub, tested via integration */
+  let failed = false
   for (const filePath of candidates) {
     // ``filePath`` is bucket-rooted (``statutes/26/32.yaml``); the
     // helper injects the monorepo jurisdiction-dir prefix the layout
     // requires.
     const url = ruleSpecRawFileUrlForLocation(loc, filePath)
     const res = await cachedRawFetch(url, { next: { revalidate: 3600 } } as RequestInit)
-    if (!res.ok) continue
+    if (!res.ok) {
+      if (res.status !== 404) failed = true
+      continue
+    }
     return {
       encoding_run_id: `github:${filePath}`,
       citation: filePath.replace('.yaml', ''),
@@ -425,11 +430,13 @@ async function fetchRuleSpecFromGitHub(
       encoder_version: null,
     }
   }
+  if (failed) throw new DataUnavailableError('The rule file did not load.')
   return null
 }
 /* v8 ignore stop */
 
-// Fetch encoding data for a source provision by its ID
+// Fetch encoding data for a source provision by its ID. Null when there is
+// none; throws a DataUnavailableError when a lookup failed.
 export async function getRuleEncoding(ruleId: string): Promise<RuleEncodingData | null> {
   // Synthesised IDs ("github:<citation_path>") are minted client-side
   // for citation paths that have a YAML in the rulespec-* repo but no
@@ -459,7 +466,10 @@ export async function getRuleEncoding(ruleId: string): Promise<RuleEncodingData 
       .select('citation_path, jurisdiction, rulespec_path, has_rulespec')
       .eq('id', ruleId)
       .single()
-    if (error || !data) return null
+    if (isNotOneRow(error)) return null
+    if (error || !data) {
+      throw new DataUnavailableError('The provision did not load.', { cause: error })
+    }
     rule = data
   }
 
@@ -555,7 +565,11 @@ export async function getRuleEncoding(ruleId: string): Promise<RuleEncodingData 
   // dedupes 404 probes per URL inside the TTL window, so the
   // "noisy ancestor probes" worry from the original guard is
   // already mitigated.
-  return fetchRuleSpecFromGitHub(candidates, rule.jurisdiction)
+  const fromRepo = await fetchRuleSpecFromGitHub(candidates, rule.jurisdiction)
+  if (!fromRepo && error) {
+    throw new DataUnavailableError('The encoding runs did not load.', { cause: error })
+  }
+  return fromRepo
 }
 
 // ---- Axiom full-text search ----
@@ -604,8 +618,8 @@ export async function searchRules(
     limit_in: limit,
   })
 
-  if (!error) {
-    return (data || []) as SearchHit[]
+  if (!error && data) {
+    return data as SearchHit[]
   }
 
   // The new corpus schema doesn't expose ``search_provisions`` yet
@@ -615,7 +629,13 @@ export async function searchRules(
   // try to mimic ts_rank scoring here; results are ranked by
   // citation_path alphabetical for predictability.
   console.warn('search_provisions RPC unavailable; falling back to heading ILIKE')
-  return await searchRulesFallback(q, options, limit)
+  const hits = await searchRulesFallback(q, options, limit)
+  // Headings alone can't say that nothing matches, unless the schema has no
+  // such RPC and headings are all there is to search.
+  if (hits.length === 0 && error?.code !== 'PGRST202') {
+    throw new DataUnavailableError('The search did not load.', { cause: error })
+  }
+  return hits
 }
 
 async function searchRulesFallback(
@@ -644,8 +664,9 @@ async function searchRulesFallback(
   builder = builder.not('heading', 'is', null).order('citation_path').limit(limit)
 
   const { data, error } = await builder
-  /* v8 ignore next 1 -- defensive: ilike+order+limit shouldn't error in practice */
-  if (error || !data) return []
+  if (error || !data) {
+    throw new DataUnavailableError('The search did not load.', { cause: error })
+  }
 
   return (data as Array<{
     id: string
@@ -847,7 +868,7 @@ async function getRuleSpecGitHubJurisdictionCounts(
   )
   const rows = await Promise.all(
     fallbackJurisdictions.map(async (jurisdiction) => {
-      const files = await listEncodedFiles(jurisdiction)
+      const files = await listEncodedFiles(jurisdiction).catch(() => [])
       if (files.length === 0) return null
       return { jurisdiction, count: files.length }
     })

@@ -52,6 +52,7 @@ function encodedCountRows(result: { data: unknown; error: unknown }) {
   });
 }
 
+import { NavigationIndexMissingError } from "@/lib/axiom/navigation-index/read";
 import {
   browsePageHref,
   browseTitle,
@@ -135,6 +136,29 @@ describe("getBrowsePageData", () => {
   it("reports backend failures as unavailable, not nonexistence", async () => {
     loadTreeNodesMock.mockRejectedValue(new Error("db down"));
     expect(await getBrowsePageData(["us"])).toBe("unavailable");
+  });
+
+  it("reports a level that the index doesn't have as nonexistent", async () => {
+    loadTreeNodesMock.mockRejectedValue(new NavigationIndexMissingError("none"));
+    expect(await getBrowsePageData(["us", "statute", "99"])).toBeNull();
+  });
+
+  it("says when rule marks may be missing", async () => {
+    expect(await getBrowsePageData(["us"])).not.toHaveProperty("rulesUnavailable");
+
+    encodedCountRows({ data: null, error: { message: "down" } });
+    expect(await getBrowsePageData(["us"])).toMatchObject({
+      rulesUnavailable: true,
+      nodes: [{ segment: "statute" }],
+    });
+
+    encodedCountRows({ data: [], error: null });
+    loadTreeNodesMock.mockResolvedValue({
+      nodes: [{ segment: "statute", label: "Statute", hasChildren: true }],
+      hasMore: false,
+      encodingsUnavailable: true,
+    });
+    expect(await getBrowsePageData(["us"])).toMatchObject({ rulesUnavailable: true });
   });
 
   describe("past the last page", () => {

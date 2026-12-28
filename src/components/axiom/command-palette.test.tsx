@@ -60,6 +60,22 @@ describe("CommandPalette", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    ["the search fails", 503, { error: "Search is temporarily unavailable." }],
+    ["a part of it did not load", 200, { ...emptySearchResponse(), incomplete: true }],
+  ])("doesn't say that nothing matched when %s", async (_, status, body) => {
+    mockFetch.mockImplementation(
+      async () => new Response(JSON.stringify(body), { status })
+    );
+    render(<CommandPalette open={true} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "qwertz" } });
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Please try again in a few minutes."
+    );
+    expect(screen.queryByText(/No citations, programs, or rules matched/)).toBeNull();
+  });
+
   it("shows a citation row when the input parses as a citation", () => {
     render(<CommandPalette open={true} onClose={vi.fn()} />);
     const input = screen.getByLabelText("Search");

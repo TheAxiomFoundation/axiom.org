@@ -59,9 +59,9 @@ export async function fetchIndexedRuleSpecCandidates(
     }
     if (bucket) builder = builder.eq("bucket", bucket);
     const { data, error } = await builder;
-    if (error) return null;
+    if (error || !data) return null;
 
-    if (!data || data.length === 0) {
+    if (data.length === 0) {
       // Distinguish "no match" from "index not populated yet" — asked of
       // the rows this reader may actually return, so an index holding
       // nothing but gated rows still reads as unpopulated and the caller

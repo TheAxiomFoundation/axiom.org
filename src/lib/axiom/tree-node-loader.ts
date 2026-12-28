@@ -1,4 +1,5 @@
 import { topLevelLabel } from "@/lib/axiom/top-level-label";
+import { DataUnavailableError } from "@/lib/data-unavailable";
 import type { Rule } from "@/lib/supabase";
 import type { TreeNode } from "@/lib/tree-data";
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
@@ -23,6 +24,7 @@ import {
   navigationDocTypeToTreeNode,
   navigationRowToTreeNode,
   NavigationIndexMissingError,
+  NavigationIndexUnavailableError,
 } from "@/lib/axiom/navigation-index/read";
 import type { NavigationNodeRow } from "@/lib/axiom/navigation-index/types";
 
@@ -44,7 +46,21 @@ export interface TreeNodeLoadResult {
   /** Only when the requested page starts past the level's last child:
    *  that level's last page (0 when it has no children). */
   lastPage?: number;
+  /** The repository listing did not load: rule marks and branches that
+   *  exist only as encodings may be missing. */
+  encodingsUnavailable?: true;
+  /** The level's own provision did not load, so `currentRule` is null
+   *  although there may be one. */
+  currentRuleUnavailable?: true;
 }
+
+/** What did not load while a level was put together. */
+interface LoadFailures {
+  listing: boolean;
+  currentRule: boolean;
+}
+
+type EncodedFileListing = () => Promise<EncodedFile[]>;
 
 /**
  * Load browse-tree nodes from the precomputed navigation index, read through
@@ -58,13 +74,50 @@ export interface TreeNodeLoadResult {
  * those are surfaced as synthetic encoded leaves so checked-in encodings are
  * not hidden just because the source corpus has not ingested the document.
  */
-export async function loadTreeNodes({
-  dbJurisdictionId,
-  ruleSegments: segs,
-  encodedOnly,
-  page,
-  encodedPaths: existingEncodedPaths,
-}: TreeNodeLoadParams): Promise<TreeNodeLoadResult> {
+export async function loadTreeNodes(
+  params: TreeNodeLoadParams
+): Promise<TreeNodeLoadResult> {
+  // Without the repository listing a level still lists what the index
+  // holds, and says so. It never says that there is nothing.
+  const failed: LoadFailures = { listing: false, currentRule: false };
+  const listFiles: EncodedFileListing = () =>
+    listEncodedFiles(params.dbJurisdictionId).catch((error) => {
+      if (!(error instanceof DataUnavailableError)) throw error;
+      failed.listing = true;
+      return [];
+    });
+  let result: TreeNodeLoadResult;
+  try {
+    result = await loadLevel(params, listFiles, failed);
+  } catch (error) {
+    if (failed.listing && error instanceof NavigationIndexMissingError) {
+      throw new NavigationIndexUnavailableError();
+    }
+    throw error;
+  }
+  if (failed.currentRule) result = { ...result, currentRuleUnavailable: true };
+  if (!failed.listing) return result;
+  if (
+    result.nodes.length === 0 &&
+    !result.leafRule &&
+    result.lastPage === undefined
+  ) {
+    throw new NavigationIndexUnavailableError();
+  }
+  return { ...result, encodingsUnavailable: true };
+}
+
+async function loadLevel(
+  {
+    dbJurisdictionId,
+    ruleSegments: segs,
+    encodedOnly,
+    page,
+    encodedPaths: existingEncodedPaths,
+  }: TreeNodeLoadParams,
+  listFiles: EncodedFileListing,
+  failed: LoadFailures
+): Promise<TreeNodeLoadResult> {
   if (segs.length === 0) {
     // Treat a missing navigation index as "no doc types yet" rather than a
     // hard error: jurisdictions seeded for the picker (uk, canada, us-ar,
@@ -77,7 +130,7 @@ export async function loadTreeNodes({
         if (error instanceof NavigationIndexMissingError) return [] as string[];
         throw error;
       });
-    const encodedDocTypes = await getEncodedDocTypes(dbJurisdictionId);
+    const encodedDocTypes = encodedDocTypesOf(await listFiles());
     const provisionDocTypes =
       encodedOnly || docTypes.length === 0
         ? new Set<string>()
@@ -135,9 +188,9 @@ export async function loadTreeNodes({
   const levelFound = (result: TreeNodeLoadResult) =>
     emptyPastEnd ? pastEnd(0) : result;
   let encodedFilesPromise: Promise<EncodedFile[]> | null =
-    childResult.rows.length > 0 ? listEncodedFiles(dbJurisdictionId) : null;
+    childResult.rows.length > 0 ? listFiles() : null;
   const getEncodedFiles = async () => {
-    encodedFilesPromise ??= listEncodedFiles(dbJurisdictionId);
+    encodedFilesPromise ??= listFiles();
     return encodedFilesPromise;
   };
   const encodedFiles =
@@ -226,7 +279,7 @@ export async function loadTreeNodes({
       if (rulespecOnly.nodes.length > 0) {
         return levelFound({
           ...rulespecOnly,
-          currentRule: await getOptionalProvisionForNode(currentNode, files),
+          currentRule: await getOptionalProvisionForNode(currentNode, files, failed),
         });
       }
       // The synthesised rulespec leaf is a stand-in for encodings with
@@ -245,7 +298,8 @@ export async function loadTreeNodes({
     if (currentNode.has_children) {
       const rule = await getOptionalProvisionForNode(
         currentNode,
-        await getEncodedFiles()
+        await getEncodedFiles(),
+        failed
       );
       return levelFound({
         nodes: [],
@@ -267,7 +321,7 @@ export async function loadTreeNodes({
   }
 
   const currentRule = currentNode
-    ? await getOptionalProvisionForNode(currentNode, encodedFiles)
+    ? await getOptionalProvisionForNode(currentNode, encodedFiles, failed)
     : null;
 
   return {
@@ -302,12 +356,14 @@ async function requireProvisionForNode(
 
 async function getOptionalProvisionForNode(
   node: NavigationNodeRow,
-  encodedFiles: EncodedFile[]
+  encodedFiles: EncodedFile[],
+  failed: LoadFailures
 ): Promise<Rule | null> {
   try {
     const rule = await getProvisionForNavigationNode(node);
     return rule ? ruleWithActualRuleSpec(rule, encodedFiles) : null;
   } catch {
+    failed.currentRule = true;
     return null;
   }
 }
@@ -469,8 +525,7 @@ async function filterNavigableRows(
   });
 }
 
-async function getEncodedDocTypes(jurisdiction: string): Promise<string[]> {
-  const files = await listEncodedFiles(jurisdiction);
+function encodedDocTypesOf(files: EncodedFile[]): string[] {
   return Array.from(
     new Set(
       files
@@ -582,8 +637,7 @@ async function loadRulespecOnlyTreeNodes(
   jurisdiction: string,
   segs: string[],
   page: number,
-  getEncodedFiles: () => Promise<EncodedFile[]> = () =>
-    listEncodedFiles(jurisdiction)
+  getEncodedFiles: EncodedFileListing
 ): Promise<TreeNodeLoadResult | null> {
   if (page > 0 || segs.length === 0) return null;
   const files = await getEncodedFiles();

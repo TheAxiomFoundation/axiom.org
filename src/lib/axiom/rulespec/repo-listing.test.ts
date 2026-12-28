@@ -9,6 +9,7 @@ import {
   findEncodedDescendants,
 } from "./repo-listing";
 import { _resetRawFetchCache } from "./raw-cache";
+import { DataUnavailableError } from "@/lib/data-unavailable";
 
 
 // A synthetic gated ("xg") family: with every real family public, the
@@ -172,12 +173,22 @@ describe("listEncodedFiles", () => {
     expect(await listEncodedFiles("us")).toEqual([]);
   });
 
-  it("returns an empty list when the fetch throws", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockRejectedValue(new Error("network down"))
-    );
+  it("returns an empty list for a directory GitHub doesn't have", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
     expect(await listEncodedFiles("us")).toEqual([]);
+  });
+
+  it.each([
+    ["the fetch throws", () => Promise.reject(new Error("network down"))],
+    ["GitHub answers 502", async () => new Response("{}", { status: 502 })],
+    ["GitHub answers 403", async () => new Response("{}", { status: 403 })],
+  ])("throws when %s", async (_, answer) => {
+    vi.stubGlobal("fetch", vi.fn(answer));
+    await expect(listEncodedFiles("us")).rejects.toThrow(DataUnavailableError);
+    await expect(listRuleSpecJurisdictions()).rejects.toThrow(DataUnavailableError);
+    await expect(findEncodedDescendants("us/statute/26")).rejects.toThrow(
+      DataUnavailableError
+    );
   });
 
   it("fetches the jurisdiction subtree and parses encoding YAMLs", async () => {
@@ -490,7 +501,7 @@ describe("fetchEncodedFile", () => {
   });
 
   it("returns null for a 404 from raw.githubusercontent", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 404 }));
     expect(await fetchEncodedFile("us/statute/26/9999/z")).toBeNull();
   });
 
@@ -524,12 +535,14 @@ describe("fetchEncodedFile", () => {
     );
   });
 
-  it("returns null when the fetch throws", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockRejectedValue(new Error("dns"))
+  it.each([
+    ["the fetch throws", () => Promise.reject(new Error("dns"))],
+    ["GitHub answers 500", async () => ({ ok: false, status: 500 })],
+  ])("throws when %s", async (_, answer) => {
+    vi.stubGlobal("fetch", vi.fn(answer));
+    await expect(fetchEncodedFile("us/statute/26/3101/a")).rejects.toThrow(
+      DataUnavailableError
     );
-    expect(await fetchEncodedFile("us/statute/26/3101/a")).toBeNull();
   });
 
   it("refuses to serve a YAML from a repo the app must not read", async () => {

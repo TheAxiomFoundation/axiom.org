@@ -47,12 +47,18 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   text) or 1 h (anything with encodings), per deployment. Every database read
   in a unit stops after `OPS_DB_TIMEOUT_MS` and shares the `/ops` skip window
   (`src/lib/axiom/corpus-read.ts`). A unit with a failed (any error status
-  but 404 or 406), skipped or pending read, or a unit that ran 1.5 s or more
-  (a caller may have used its fallback), is served to that request only and
-  never cached; a path that resolves to nothing while a read failed shows the
-  unavailable notice instead of a 404.
+  but 406), skipped or pending read, or a unit that ran 1.5 s or more (a
+  caller may have used its fallback), is served to that request only and
+  never cached. A read that failed is never taken for "no rows": it throws a
+  `DataUnavailableError` (`src/lib/data-unavailable.ts`). When the law itself
+  (a provision, its subsections, its level or a list) didn't load, the page
+  shows the unavailable screen; when only its rules didn't, it shows the law
+  and one line in place of the rules (`RulesUnavailable`); an interface
+  answers 503. Only side information (neighbours, citations, program links)
+  may be left out without a word.
 - **RuleSpec encodings**: `encodings.rulespec_files` mirror first (live-synced
-  from the rulespec-* repos), legacy GitHub-raw fallback second. Never add
+  from the rulespec-* repos), legacy GitHub-raw fallback second, and only when
+  the mirror answered that it has no file. Never add
   request-time GitHub reads to hot paths. Each mirror row's
   `source_citation_paths` records every corpus provision declared by its module
   and proof atoms, and `value_citation_paths` records the singular module source
