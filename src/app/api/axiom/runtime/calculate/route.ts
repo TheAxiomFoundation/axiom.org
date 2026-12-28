@@ -103,9 +103,10 @@ const VARIABLE_RE = /^[\w.:#/–-]{1,1024}$/;
 // pattern (src/lib/axiom/rule-id.ts) on purpose: the API and the engine still
 // refuse a colon in a root's path (TheAxiomFoundation/rulespec-us#1049).
 const ROOT_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]{1,200}$/;
-// More answers than any form asks for. A request above it is refused whole:
-// an answer left out would give the result of another household.
-const MAX_ANSWERS = 2000;
+// More answers than a form can send: the longest asks 212 questions, and a
+// household has at most 12 people. A request above it is refused whole: an
+// answer left out would give the result of another household.
+const MAX_ANSWERS = 5000;
 const MAX_VARIABLES = 96;
 
 /** In place of an answer whose own statements don't fit together. */

@@ -168,14 +168,14 @@ it("uses every answer of a long form, the last one too", async () => {
   expect(sent[0]).toMatchObject({ household: { entities: { Household: { unit_a: answers } } } });
 });
 
-it("refuses a run with more than 2,000 answers instead of leaving some out", async () => {
-  const answers = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => [`answer_${index}`, index]));
+it("refuses a run with more than 5,000 answers instead of leaving some out", async () => {
+  const answers = Object.fromEntries(Array.from({ length: 5000 }, (_, index) => [`answer_${index}`, index]));
   const sent = serve(detailOf({ ...snap("us-ny/snap"), entities: { Household: { id: "unit_a", inputs: answers } } }));
   expect((await run("us-ny/snap", answers)).status).toBe(200);
   expect(sent).toHaveLength(1);
   const response = await run("us-ny/snap", { ...answers, one_more: 1 });
   expect(response.status).toBe(422);
-  expect(await response.json()).toEqual({ error: "too_many_answers", message: "A run takes at most 2000 answers." });
+  expect(await response.json()).toEqual({ error: "too_many_answers", message: "A run takes at most 5000 answers." });
   expect(sent).toHaveLength(1);
 });
 
