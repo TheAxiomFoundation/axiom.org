@@ -1604,7 +1604,7 @@ export function GraphViewerApp({
           );
         }
         if (response.status === 422) {
-          // No request follows either of these: whether to ask again is the
+          // No request follows any of these: whether to ask again is the
           // visitor's choice.
           const refused = ((await response.clone().json().catch(() => null)) as { error?: string } | null)?.error;
           if (refused === "contradictory_answer") throw new Error(ANSWER_CONTRADICTS);
