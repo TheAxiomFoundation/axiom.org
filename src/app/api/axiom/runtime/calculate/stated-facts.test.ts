@@ -160,10 +160,13 @@ describe("a household larger than the sample's", () => {
       "person:1:1": answered, "person:1:2": answered, "person:1:3": answered, "person:1:4": answered,
     });
   });
+  it("goes up to fifty members", async () => {
+    expect(Object.keys(await people(counted(true), { household_size: 50, is_student: false }) as object)).toHaveLength(50);
+  });
   it.each<[string, boolean, Record<string, unknown>]>([
     ["where every member input has a default", false, { household_size: 4, is_student: false }],
     ["where the size is not stated", true, { is_student: false }],
-    ["for a size past the bound", true, { household_size: 1e6, is_student: false }],
+    ["for a size past the bound", true, { household_size: 51, is_student: false }],
     ["for a smaller household", true, { household_size: 1, is_student: false }],
   ])("adds no member %s", async (_, noDefault, values) => {
     expect(await people(counted(noDefault), values)).toEqual({ "person:1:1": answered, "person:1:2": answered });

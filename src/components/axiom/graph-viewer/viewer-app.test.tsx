@@ -2698,6 +2698,47 @@ describe("a program that asks for one fact after another", () => {
     expect(screen.queryAllByRole("spinbutton", { name: /^Household Size/ })).toHaveLength(needed ? 1 : 0);
   });
 
+  it("keeps an entered answer on a reload whose graph has the input and arrives after the details", async () => {
+    let changed = false;
+    const requests = await runPackage(() => changed ? Response.json({ outputs: { credit: 7 }, trace: [], package_version: "2" }) : missingInput("household_size"), withFacts());
+    changed = true;
+    await answer(/^Household Size/);
+    // The new version gives the input a default.
+    const meta = amountMeta(3);
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce({
+      ...withFacts(), packageVersion: "2",
+      dtypes: { ...meta.dtypes, household_size: "integer" }, defaults: { ...meta.defaults, household_size: 1 },
+    });
+    let land = (_: ProgramGraph) => {};
+    vi.mocked(fetchProgramGraph).mockImplementationOnce(() => new Promise((resolve) => { land = resolve; }));
+    await act(async () => fireEvent.click((await screen.findAllByRole("button", { name: "Reload the program" }))[0]!));
+    await settle();
+    const amount = withSample(7.25);
+    const size = `${fixture.root}#input.household_size`;
+    await act(async () => land({
+      ...amount,
+      rules: [{ ...amount.rules[0]!, inputDeps: [fixture.input, size] }],
+      inputs: [...amount.inputs, { ...amount.inputs[0]!, legalId: size, name: "household_size" }],
+    }));
+    await settle();
+    expect(screen.getByRole("spinbutton", { name: /^Household Size/ })).toHaveValue(2);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" })));
+    await settle();
+    expect(requests.at(-1)?.values).toEqual({ household_size: 2 });
+  });
+
+  it("says so where the rate limit stops only the second batch of the trace", async () => {
+    composedGraph = withUntraceables(110);
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", "co-snap")]);
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce(withFacts());
+    window.history.replaceState({}, "", "/app?program=us-co%2Fco-snap&view=run");
+    const requests = stubCalculate(({ variables }) => variables.length === 96 ? computed() : new Response(null, { status: 429 }));
+    render(<GraphViewerApp />);
+    fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+    expect(await screen.findByText(/^In this run, unanswered facts/)).toHaveTextContent("Too many runs in the last minute");
+    expect(requests).toHaveLength(2);
+  });
+
   it("leaves its fields behind when another program opens, also where the refusal is still being read", async () => {
     let read = () => {};
     const slow = () => {

@@ -1549,7 +1549,7 @@ export function GraphViewerApp({
       // A program's answer without a trace, once a run has asked for it.
       let outputsOnly: Response | null = null;
       let probes = 0;
-      // The rate limit's refusal, once the answer is in and only its trace is left.
+      // The rate limit's refusal of a program's request.
       let limited: Response | null = null;
       // A program can move to another version after its page was opened. The
       // graph, the inputs and the notes on screen are then not those of the
@@ -1613,10 +1613,8 @@ export function GraphViewerApp({
         if (response.status === 429) {
           // The program has answered, and only its trace is left: the answer
           // stands, and no further request goes out.
-          if (!composeFocus && outputsOnly) {
-            limited = response;
-            return response;
-          }
+          if (!composeFocus) limited = response;
+          if (!composeFocus && outputsOnly) return response;
           throw new Error(
             "Too many runs in the last minute — wait a moment and run again.",
           );
@@ -2030,15 +2028,21 @@ export function GraphViewerApp({
     const owner = programKey(program);
     let meta: InputMeta | null = null;
     const fresh = readAnew.current;
+    // Another version may not have an input that a run stopped at, or may give
+    // it a default. Its field goes only once the new graph is in too: a graph
+    // that has the input shows it itself, with what the visitor entered.
+    let graphIn = false;
+    const dropUnneededFields = () => {
+      const needed = meta?.unconfirmed;
+      if (fresh && meta && graphIn) setStoppedAt((current) => current.filter((name) => needed?.[name]));
+    };
     void fetchInputMeta(program, { fresh }).then((result) => {
       if (cancelled) return;
       // What a visitor has entered goes with the list of inputs, so one that
       // couldn't be read again doesn't replace the list on screen.
       if (fresh && Object.keys(result.dtypes).length === 0) return;
-      // Another version may not have an input that a run stopped at, or may
-      // give it a default.
-      if (fresh) setStoppedAt((current) => current.filter((name) => result.unconfirmed?.[name]));
       meta = result;
+      dropUnneededFields();
       if (shownGraph.current === null || shownGraph.current === owner) setBaseInputMeta(result);
     });
     fetchProgramGraph(program, { fresh })
@@ -2050,6 +2054,8 @@ export function GraphViewerApp({
         if (shownGraph.current !== owner) setBaseInputMeta(meta ?? { dtypes: {}, defaults: {} });
         shownGraph.current = owner;
         setGraph(nextGraph);
+        graphIn = true;
+        dropUnneededFields();
         setRetryAttempt(0);
         if (surveyPendingRef.current || !pendingFocusRef.current) {
           // The survey IS the default view: first render shows the
