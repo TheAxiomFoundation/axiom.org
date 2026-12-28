@@ -2,7 +2,7 @@
   "id": "us-az/snap",
   "program": "Arizona SNAP",
   "period": "October 2025 to September 2026",
-  "checkedOn": "2026-12-27",
+  "checkedOn": "2026-12-28",
   "warning": {
     "served": "Since December 27, 2026, the API’s current Arizona program gives no SNAP eligibility or benefit amount, because it does not test whether a household is eligible. This list is about our newer Arizona program, which does test it. The amounts and entries below are for the newer program only.",
     "headline": "Do not use the program for October 2026 or later.",
@@ -271,7 +271,7 @@
         { "text": "Good cause needs evidence of an application or of every effort to make one. These three reasons are not good cause. Good cause must be shown again each month. Without that, it lasts for the month of application and one more month.", "cite": "7 CFR 273.6(d)" }
       ],
       "examples": [
-        { "household": "One person, no income", "program": "$298", "correct": "$0" },
+        { "household": "One person, no income, no fast service or from the second full month", "program": "$298", "correct": "$0" },
         { "household": "One person, no income, third month, good cause not shown again", "program": "$298", "correct": "$0" }
       ],
       "hasEntry": true,
@@ -807,9 +807,110 @@
       ],
       "hasEntry": true,
       "entry": ["Enter at least 4 as the number of months used, 0 weekly hours, the real monthly hours and the real weekly pay, and answer the question on regained eligibility with no, until the 80 hours are done. Do this only if the person lives alone, has no other exemption, and the State agency did not accept proof of future hours. With other people in the household, see rule 9."]
+    },
+    {
+      "n": 35,
+      "household": "A household lost SNAP because a member won $4,500 or more in one lottery or gambling game, has not been approved again since then, and applies again",
+      "law": [
+        { "text": "SNAP stops when the money is received, also if it is spent before the household applies again. No SNAP until the household meets the normal resource and income tests. It cannot use the expanded limit or basic categorical eligibility. The resource limit is $3,000, or $4,500 with a member who is 60 or older or disabled.", "cite": "7 CFR 273.11(r), 273.2(j)(2)(i); 7 USC 2015(s); Arizona manual, “Maximum NA Resource Limit”, note" }
+      ],
+      "examples": [
+        { "household": "One person, no income, $20,000 left", "program": "$298", "correct": "$0" },
+        { "household": "One person, income $2,000, $500 left", "program": "$24", "correct": "$0" }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Do not enter the expanded limit or basic categorical eligibility, and answer the question on the exemption from the resource limit with no.",
+        "Enter all countable resources, with the money that is left.",
+        "Do not enter the winnings as income."
+      ]
+    },
+    {
+      "n": 36,
+      "household": "A lawful permanent resident (green card granted) with less than five years in a qualified status, who before the green card was a refugee, an asylee, a person whose deportation was withheld, a victim of severe trafficking, an Afghan or Iraqi special immigrant, an Afghan paroled from July 31, 2021 to September 30, 2023, or a Ukrainian paroled from February 24, 2022 to September 30, 2024. Not: other parolees, conditional entrants and battered noncitizens.",
+      "law": [
+        { "text": "No five-year wait.", "cite": "USDA questions and answers of December 9, 2025, question 5 (pages 3 and 4); USDA memo of November 19, 2026, page 1; 7 CFR 273.4(a)(6)(iv)" }
+      ],
+      "examples": [
+        { "household": "One person aged 30, no income", "program": "$0", "correct": "$298" }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Answer both questions on an earlier status with yes (eligibility based on an earlier, less strict status; later change to a more limited status).",
+        "This person is not a refused member. Do not leave the person out under rule 9."
+      ]
+    },
+    {
+      "n": 37,
+      "household": "A noncitizen whose papers the State sent to the immigration service, or whose 40 quarters of work or other status facts a Federal agency still checks",
+      "law": [
+        { "text": "The State must not refuse, delay or stop SNAP while the immigration service checks the papers. For the other checks the State must let the person in for up to 6 months.", "cite": "7 CFR 273.2(f)(1)(ii)(B)" }
+      ],
+      "examples": [
+        { "household": "One person aged 40, lawful permanent resident for 3 years, no sponsor, 34 quarters shown, Social Security confirms in writing that it checks for more, no income", "program": "$0", "correct": "$298" },
+        { "household": "One person, more than five years in status, no sponsor, papers sent to the immigration service, question on missing papers answered with yes", "program": "$0", "correct": "$298" }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Quarters under check: answer the question on 40 quarters with yes, only if the person has a paper from Social Security that says it is checking, and for at most 6 months from the first finding of too few quarters.",
+        "Papers sent to the immigration service: answer the question on missing papers with no, and enter the status that the papers show, until the service answers.",
+        "Another fact under check at a Federal agency: answer the question on that fact with yes, for at most 6 months from the date of the request.",
+        "This person is not a refused member. Do not leave the person out under rule 9."
+      ]
+    },
+    {
+      "n": 38,
+      "household": "An application with the right to fast (expedited) service, and a person who does not have a Social Security number and has not applied for one yet, but does not refuse to do so",
+      "law": [
+        { "text": "The person can take part first. The number or the application is due before the second full month. After that the person stays only with good cause (rule 13).", "cite": "7 CFR 273.2(i)(4)(i)(B)" }
+      ],
+      "examples": [
+        { "household": "One person, no income, first month", "program": "$0", "correct": "$298", "note": "before the first-month reduction" }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Enter that the number was not refused, only for the months before the second full month of participation. In these months use this entry and not rule 13. For a newborn see situation 8.",
+        "This person is not a refused member. Do not leave the person out under rule 9."
+      ]
+    },
+    {
+      "n": 39,
+      "household": "An application with fast (expedited) service, and an adult who is not registered for work yet because the State could not do it in time, when an authorized representative (a person outside the household) applied, or when the person who applied is not eligible for a reason other than registration",
+      "law": [
+        { "text": "The State must postpone the registration of the other members if it cannot be done in time. The person who applies must register first, unless exempt. If an authorized representative applied, no member has to register first.", "cite": "7 CFR 273.2(i)(4)(i)(B), (n)(1)" },
+        { "text": "A person who refuses to register is not eligible.", "cite": "7 CFR 273.7(a)(1)(i), (f)(1); 7 USC 2015(d)(1)(A)(i)" }
+      ],
+      "examples": [
+        { "household": "One person, no income, an authorized representative applied, first month", "program": "$0", "correct": "$298", "note": "before the first-month reduction" },
+        { "household": "Two people, no income. An ineligible student, who is registered, applied. The other adult is not registered yet. First month", "program": "$0", "correct": "$298", "note": "before the first-month reduction" }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Enter as registered each adult whose registration the State postponed. Do this only for the months approved with fast service, and only until the State does the registration or the person refuses it.",
+        "Do not do this for a person who applied for himself or herself and did not register, or for a person who refuses to register.",
+        "If any member is refused, also use rule 9 for that member. If the conditions of rule 9 are not met: no correct entry. Do not rely on the program’s result.",
+        "A person is not refused only because the Social Security number is not there yet (situation 38)."
+      ]
+    },
+    {
+      "n": 40,
+      "household": "A household in which all members are homeless, that does not get free shelter for the whole month and has a small shelter cost, if the State agency does not refuse the deduction because the cost is extremely low",
+      "law": [
+        { "text": "The deduction is a fixed amount ($198.99), not the cost that the household has.", "cite": "7 USC 2014(e)(6)(D)(i), (ii); 7 CFR 273.9(d)(6)(i); USDA table for fiscal year 2026" },
+        { "text": "The State can refuse the deduction to a household with extremely low shelter costs. We did not find out if Arizona does this.", "cite": "7 USC 2014(e)(6)(D)(iii)" }
+      ],
+      "examples": [
+        { "household": "One person, income $1,000, shelter cost $50, accepted by the State agency, entered as the homeless deduction", "program": "$75", "correct": "$120" }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Enter $198.99 as the homeless shelter deduction, only if the household itself must pay something for shelter this month, and the State agency accepts the cost and does not refuse the deduction because the cost is extremely low.",
+        "If the rent and the utility allowance together are more than $199 and the real costs are proved, run the program twice: once with $198.99, and once with $0 as the homeless deduction and the real shelter and utility costs. Use the higher result. Do not enter both together: the program then ignores the real costs.",
+        "If the State agency refuses the deduction: enter $0 as the homeless deduction, and the real costs."
+      ]
     }
   ],
-  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 34 has a fix date yet.",
+  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 40 has a fix date yet.",
   "readings": [
     {
       "point": "Work time limit at age 65. The law says “over 65”; the USDA memo says 65 and older.",
@@ -845,7 +946,7 @@
       "other": "$218.68: 17 people get $3,757"
     }
   ],
-  "openReadings": "Also open, without a worked example: a LIHEAP payment of exactly $20; LIHEAP when the rent includes all utilities; how cents are rounded; farm workers with a contract that starts within 30 days; the 185% limit from the table or from the formula; the nursing home bill of a former member, when an elderly or disabled member of the household pays it.",
+  "openReadings": "Also open, without a worked example: a LIHEAP payment of exactly $20; LIHEAP when the rent includes all utilities; how cents are rounded; farm workers with a contract that starts within 30 days; the 185% limit from the table or from the formula; the nursing home bill of a former member, when an elderly or disabled member of the household pays it; lottery or gambling winnings in a household where all members get SSI or cash aid; the minimum benefit ($24) for one or two people in the first month: the regulation gives none (7 CFR 273.10(e)(2)(ii)(C)); the statute states the minimum without that exception and reduces it by the days of the month (7 USC 2017(a), (c)(1)). In the first month the program uses the prorated amount that you enter.",
   "moreGaps": [
     { "text": "A household with a member on strike.", "cite": "7 CFR 273.1(e)" },
     { "text": "Care by a relative who lives in the same household.", "cite": "7 CFR 273.9(d)(4)" },
