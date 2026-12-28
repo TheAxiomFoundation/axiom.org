@@ -54,7 +54,7 @@ describe("KnownDifferencesPage", () => {
 
   it("marks the amounts that the rounding of cents can lower by $1", () => {
     const marked = list.situations.filter((row) => row.examples.some((e) => e.note?.includes("can be $1 lower")));
-    expect(marked.map((row) => row.n)).toEqual([3, 10, 11, 14, 15, 20, 21, 22, 23, 24, 25]);
+    expect(marked.map((row) => row.n)).toEqual([3, 10, 11, 14, 15, 20, 21, 22, 23, 24, 25, 33]);
   });
 
   it("counts the rows an entry can correct", () => {

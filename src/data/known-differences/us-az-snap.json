@@ -19,7 +19,7 @@
     "“Income” is not from work; “earnings” are from work.",
     "“Time limit used” means that the person already used the three months that a person without enough work can get.",
     "“Expanded limit” is Arizona’s higher income limit, which also removes the resource test and the net income test (the manual calls it expanded categorical eligibility).",
-    "The rounding of cents is not settled. Because of this, the correct amounts in situations 3, 10, 11, 14, 20, 23 and 24, and the program amounts in situations 15, 21, 22 and 25 (second example), can be $1 lower.",
+    "The rounding of cents is not settled. Because of this, the correct amounts in situations 3, 10, 11, 14, 20, 23 and 24, and the program amounts in situations 15, 21, 22, 25 (second example) and 33 (second example), can be $1 lower.",
     "We checked each entry on the program with two households."
   ],
   "fixSummary": "No fix date is certain. The first fix is rule 3: early January 2027 is likely, and December 29, 2026 is possible only if every step succeeds at the first try.",
@@ -680,7 +680,7 @@
         { "household": "New application. Same person, heating cost not proved, telephone proved", "program": "$99", "correct": "$24", "note": "the program amount can be $1 lower" }
       ],
       "hasEntry": true,
-      "entry": ["Leave out each deposit. Leave out a cost that is not proved only when proof is necessary: at a new application, a renewal, a reported change in the expense or the address, or when the amount is in doubt. At other times enter the cost. Do not use this for a household with an energy payment (situations 10 and 20)."]
+      "entry": ["Leave out each deposit. Leave out a cost that is not proved only when proof is necessary: at a new application, a renewal, a reported change in the expense or the address, or when the amount is in doubt. Then answer the utility questions. At other times enter the cost, and answer the question on proved utility costs with yes. Do not use this for a household with an energy payment (situations 10 and 20)."]
     },
     {
       "n": 26,
@@ -721,7 +721,7 @@
     },
     {
       "n": 29,
-      "household": "A care cost that is not proved, or care for an incapacitated adult without a statement of a physician or psychologist",
+      "household": "A care cost that is not proved when proof is necessary, or care for an incapacitated adult without a statement of a physician or psychologist",
       "law": [
         { "text": "The cost does not count.", "cite": "Arizona manual, “Dependent Care Expense”, section “Verification”" }
       ],
@@ -730,7 +730,7 @@
         { "household": "New application. Two adults, one said to be incapacitated but not disabled by the SNAP definition, same amounts, care cost proved, no statement", "program": "$338", "correct": "$248" }
       ],
       "hasEntry": true,
-      "entry": ["Do not enter the cost until the proof or the statement is there, at a new application, a renewal, a reported change in the expense, or when the amount is in doubt. At other times a cost without proof stays in."]
+      "entry": ["Do not enter the cost until the proof or the statement is there, at a new application, a renewal, a reported change in the expense or the address, or when the amount is in doubt. At other times a cost without proof stays in."]
     },
     {
       "n": 30,
@@ -770,16 +770,16 @@
     },
     {
       "n": 33,
-      "household": "A person who already used the three months of the time limit and asks for a fourth month, without enough work and without an exemption",
+      "household": "A person who already used the three months of the time limit, has not met the work rule again since then, and asks for a fourth month, without enough work and without an exemption",
       "law": [
         { "text": "No SNAP. The statute stops the person after “not less than 3 months” in the 36 months before. The regulation says “more than three countable months”; the statute decides.", "cite": "7 USC 2015(o)(2); 7 CFR 273.24(b)" }
       ],
       "examples": [
         { "household": "One person aged 30, no exemption, no income, no work, SNAP for the full months of October, November and December 2025", "program": "$298", "correct": "$0" },
-        { "household": "The same person, income $500, rent $400", "program": "$287", "correct": "$0" }
+        { "household": "The same person, income $500, rent $400", "program": "$287", "correct": "$0", "note": "the program amount can be $1 lower" }
       ],
       "hasEntry": true,
-      "entry": ["Count this month too when you enter the number of months used: enter 4, not 3. Do not count a first month with a prorated amount.", "If this member is refused and other people are in the household, rule 9 also applies."]
+      "entry": ["Count the full months already used, and add this month, also if its amount is prorated. After three full months, enter 4, not 3. Do not count an earlier month with a prorated amount.", "If this member is refused and other people are in the household, rule 9 also applies."]
     },
     {
       "n": 34,
