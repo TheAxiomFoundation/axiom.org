@@ -130,6 +130,15 @@ it.each([
   expect(sent).toHaveLength(1);
 });
 
+it("says which version it ran, beside a result and beside a missing fact", async () => {
+  const detail = { ...detailOf(packages[0]!), package_version: "2" };
+  const sent = serve(detail, () => Response.json({ status: "ok", data: { outputs: { answer: 1 }, package_version: "2" } }));
+  expect(await (await run("us-co/co-snap", {})).json()).toMatchObject({ outputs: { answer: 1 }, package_version: "2" });
+  expect(sent[0]).toMatchObject({ package_version: "2" });
+  serve(detail, refusal("Input household_size is missing."));
+  expect(await (await run("us-co/co-snap", {})).json()).toEqual({ error: "missing_input", inputs: ["household_size"], package_version: "2" });
+});
+
 it("passes on the defaults the runtime lists", async () => {
   const defaulted_inputs = [{ name: "us:made/up#input.member_age", value: 21 }, { name: "monthly_rent", value: 0 }];
   serve(detailOf(packages[0]!), () => Response.json({ status: "ok", data: { outputs: { answer: 1 }, defaulted_inputs } }));

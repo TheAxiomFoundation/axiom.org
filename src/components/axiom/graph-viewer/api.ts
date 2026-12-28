@@ -226,12 +226,15 @@ export interface InputMeta {
   benefitRule?: string;
   /** The results the package gives no answer for, with why. */
   withheld?: WithheldOutputs[];
+  /** The package's version, stated for every version but the current one. */
+  packageVersion?: string;
 }
 
 /** The result name every SNAP package maps to its final benefit rule. */
 const BENEFIT_RESULT = "snap_benefit_amount";
 
 interface PackageOutputs {
+  package_version?: string;
   status?: string;
   withheld?: WithheldOutputs[];
   outputs?: Array<{ name: string; legal_id?: string }>;
@@ -304,7 +307,7 @@ export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { f
       placeholderInputsOf(program, json.data?.package).map(({ name, hint }) => [name, hint]),
     );
     for (const name of Object.keys(placeholders)) unconfirmed[name] = true;
-    return { dtypes, defaults, defaultEntities, unconfirmed, placeholders, options, optionLabels, benefitRule: benefitRuleOf(json.data?.package), withheld: withheldBy(json.data?.package) };
+    return { dtypes, defaults, defaultEntities, unconfirmed, placeholders, options, optionLabels, benefitRule: benefitRuleOf(json.data?.package), withheld: withheldBy(json.data?.package), packageVersion: json.data?.package?.package_version };
   } catch {
     return { dtypes: {}, defaults: {} };
   }

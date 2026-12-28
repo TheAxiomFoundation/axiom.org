@@ -1544,6 +1544,15 @@ export function GraphViewerApp({
       const askedFor = new WeakMap<Response, string[]>();
       // Inputs without a default that a program's requests stopped at.
       const missingInputs = new Set<string>();
+      // A program's answer without a trace, once a run has asked for it.
+      let outputsOnly: Response | null = null;
+      let probes = 0;
+      // A program can move to another version after its page was opened. The
+      // graph, the inputs and the notes on screen are then not those of the
+      // answer. A page whose own details did not load can't tell, and reloads.
+      const stopIfOtherVersion = (payload: { package_version?: string } | null) => {
+        if (!composeFocus && payload && payload.package_version !== inputMeta.packageVersion) throw new Error(PROGRAM_CHANGED);
+      };
       const attempt = async (variables: string[]) => {
         stopIfLeft();
         refusal.coverage = null;
@@ -1597,6 +1606,12 @@ export function GraphViewerApp({
         // Rate limited: more requests only dig deeper — stop the whole
         // run (including chunk probing) with an honest message.
         if (response.status === 429) {
+          // The program has answered, and only its trace is left: the answer
+          // stands, and no further request goes out.
+          if (!composeFocus && outputsOnly) {
+            probes = Infinity;
+            return response;
+          }
           throw new Error(
             "Too many runs in the last minute — wait a moment and run again.",
           );
@@ -1662,10 +1677,11 @@ export function GraphViewerApp({
             }
             return response;
           }
-          const payload = (await response.clone().json().catch(() => null)) as { error?: string; inputs?: string[] } | null;
+          const payload = (await response.clone().json().catch(() => null)) as { error?: string; inputs?: string[]; package_version?: string } | null;
           // A traced rule can read an input the answer itself doesn't
           // need: recovery sheds that rule, or stops at the bare run.
           if (payload?.error === "missing_input") {
+            stopIfOtherVersion(payload);
             for (const name of payload.inputs ?? []) missingInputs.add(name);
             return response;
           }
@@ -1681,6 +1697,7 @@ export function GraphViewerApp({
           );
         }
         if (root && response.ok) rootAnswer = response.clone();
+        if (!composeFocus && response.ok) stopIfOtherVersion(await response.clone().json().catch(() => null));
         askedFor.set(response, variables);
         return response;
       };
@@ -1722,6 +1739,7 @@ export function GraphViewerApp({
             } catch {
               // Anonymous refusal.
             }
+            stopIfLeft();
             if (!composeFocus && payload.error === "missing_input") {
               const names = payload.inputs ?? [];
               setStoppedAt((current) => [...new Set([...current, ...names])]);
@@ -1757,16 +1775,17 @@ export function GraphViewerApp({
       // failure, probe chunks under a bounded request budget and keep
       // the good ones — so the middle of the graph still lights up
       // instead of collapsing to outputs-only.
+      // Where an earlier run stopped for want of an answer, the program often
+      // needs the next one too: one untraced request tells.
+      if (!composeFocus && stoppedAt.length > 0) outputsOnly = await runOutputsOnly();
       let response = await tryVariables(bareNames);
       let names = bareNames;
-      let outputsOnly: Response | null = null;
-      let probes = 0;
       if (!response && missingInputs.size > 0) {
         // Does the answer itself lack the fact? If so this stops here and
         // names it. If not, a few probes: each run must leave requests
         // for the next one.
-        outputsOnly = await runOutputsOnly();
-        probes = 5;
+        outputsOnly ??= await runOutputsOnly();
+        probes += 5;
       }
       if (!response && refusal.coverage) {
         // A traced rule has no version at the run's month. Only the root

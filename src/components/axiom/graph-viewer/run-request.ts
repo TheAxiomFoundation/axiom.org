@@ -106,6 +106,8 @@ export interface RunPayload {
   defaulted_inputs?: Array<{ name: string; value: unknown }>;
   /** Results the program gives no answer for, with why. */
   withheld?: WithheldOutputs[];
+  /** The version that ran, stated for every version but the current one. */
+  package_version?: string;
 }
 
 /** Why no number is shown. Beside each the page offers to reload the program. */

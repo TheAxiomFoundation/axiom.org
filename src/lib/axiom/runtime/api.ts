@@ -11,7 +11,7 @@
  * server props, never this module.
  */
 
-import { answersItsVersion, atItsVersion, versionedPath } from "./package-versions";
+import { answersItsVersion, atItsVersion, reportOtherVersion, versionedPath } from "./package-versions";
 import type { WithheldOutputs } from "./withheld";
 
 // The hosted API's canonical host. api.axiom.org is an alias the API owns,
@@ -272,7 +272,9 @@ export async function getRuntimePackage(
     )}`,
     options
   );
-  return data?.package ? atItsVersion(data.package) : null;
+  if (!data?.package) return null;
+  reportOtherVersion(`${jurisdiction}/${programId}`, data.package);
+  return atItsVersion(data.package);
 }
 
 export interface CalculateTraceEntry {

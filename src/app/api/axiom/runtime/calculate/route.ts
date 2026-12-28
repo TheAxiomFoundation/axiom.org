@@ -389,6 +389,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "missing_input", inputs: unanswered }, { status: 422 });
   }
 
+  // For the page: a version other than its own means that the page is old.
+  const ofVersion = detail.package_version ? { package_version: detail.package_version } : {};
   const sample = blankScenario(detail.sample_request);
   const baseVariables = Array.isArray(sample.variables)
     ? (sample.variables as string[])
@@ -424,7 +426,7 @@ export async function POST(request: Request) {
     // An unanswered input without a default. The client names it; nothing
     // is filled in for it here.
     return NextResponse.json(
-      { error: "missing_input", inputs: result.missingInput ? [result.missingInput] : [] },
+      { error: "missing_input", inputs: result.missingInput ? [result.missingInput] : [], ...ofVersion },
       { status: 422 }
     );
   }
@@ -444,6 +446,7 @@ export async function POST(request: Request) {
       trace: result.trace ?? [],
       ...(Array.isArray(result.defaulted_inputs) ? { defaulted_inputs: result.defaulted_inputs.map((input) => ({ ...input, name: inputNameOf(input.name) })) } : {}),
       period: detail.default_period ?? null,
+      ...ofVersion,
       provenance: result.provenance ?? null,
       ...(withheld.length > 0 ? { withheld } : {}),
       applied,

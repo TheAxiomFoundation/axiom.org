@@ -203,8 +203,9 @@ Dev needs `.env.local` (gitignored) with:
   keyless base override counts as configured.
 - `AXIOM_RUNTIME_PACKAGE_VERSIONS` — optional; the package versions the site
   asks axiom-api for, such as `us-az/snap=2` (commas between several). Unset,
-  every program is on the API's current version. The API has to serve that
-  version (its `AXIOM_PACKAGE_VERSIONS_FILE`); see
+  every program is on the API's current version. Set it only after the API
+  serves that version (its `AXIOM_PACKAGE_VERSIONS_FILE`), and unset it here
+  before the API stops: copies are kept for ten minutes. See
   `src/lib/axiom/runtime/package-versions.ts`.
 - `AXIOM_OPS_PIPELINE_FILE` — optional, dev only: a collector dry run
   (`bun scripts/collect-encoding-pipeline.mjs --out <file>`) that `/ops`

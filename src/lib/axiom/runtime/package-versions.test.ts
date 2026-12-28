@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { _resetRuntimeApiCache, getProgramGraph, getRuntimePackage, runCalculate, runtimeProxyGet } from "./api";
-import { answersItsVersion, atItsVersion, namedPackageVersions, versionedPath } from "./package-versions";
+import { _resetPackageVersionReports, answersItsVersion, atItsVersion, namedPackageVersions, versionedPath } from "./package-versions";
 
 const SETTING = "AXIOM_RUNTIME_PACKAGE_VERSIONS";
 const BASE = "http://localhost:8787/v1";
@@ -29,6 +29,7 @@ beforeEach(() => {
   vi.stubEnv("AXIOM_RUNTIME_API_BASE", BASE);
   vi.stubEnv(SETTING, "");
   _resetRuntimeApiCache();
+  _resetPackageVersionReports();
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -74,14 +75,16 @@ describe("requests to the API", () => {
   const everyRequest = async () => {
     const detail = await getRuntimePackage("us-az", "snap");
     await getProgramGraph("us-az", "snap");
+    // What the page itself reads.
     await runtimeProxyGet("/runtime/packages/us-az/snap");
+    await runtimeProxyGet("/runtime/packages/us-az/snap/graph");
     return runCalculate(detail?.sample_request);
   };
 
   it("name no version while the setting is unset", async () => {
     const requests = api();
     expect(await everyRequest()).toEqual({ outputs: { snap_benefit: 298 } });
-    expect(requests).toHaveLength(4);
+    expect(requests).toHaveLength(5);
     expect(JSON.stringify(requests)).not.toContain("package_version");
   });
 
@@ -93,15 +96,21 @@ describe("requests to the API", () => {
       { url: `${BASE}/runtime/packages/us-az/snap?package_version=2` },
       { url: `${BASE}/runtime/packages/us-az/snap/graph?package_version=2` },
       { url: `${BASE}/runtime/packages/us-az/snap?package_version=2` },
+      { url: `${BASE}/runtime/packages/us-az/snap/graph?package_version=2` },
       { url: `${BASE}/calculate`, body: { program_id: "snap", household: {}, package_version: "2" } }
     ]);
   });
 
-  it("stay on the current version where the API serves no other", async () => {
+  it("stay on the current version, and say so once, where the API serves no other", async () => {
     vi.stubEnv(SETTING, "us-az/snap=2");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const requests = api({ servesVersions: false });
     expect(await everyRequest()).toEqual({ outputs: { snap_benefit: 298 } });
     expect(requests.at(-1)?.body).not.toHaveProperty("package_version");
+    await getRuntimePackage("us-az", "snap");
+    expect(warn.mock.calls).toEqual([
+      ["AXIOM_RUNTIME_PACKAGE_VERSIONS: us-az/snap: version 2 is named, the API's detail is of the current version"],
+    ]);
   });
 
   it("keep a program's versions apart in the cache", async () => {

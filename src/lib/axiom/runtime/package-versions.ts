@@ -16,6 +16,13 @@ const ENTRY_RE = /^([a-z0-9-]{1,64}\/[a-z0-9-]{1,64})=([1-9][0-9]{0,3})$/;
 const PACKAGE_PATH_RE = /^\/runtime\/packages\/([^/?#]+\/[^/?#]+?)(?:\/graph)?$/;
 
 let reported: string | null = null;
+const reportedDetails = new Set<string>();
+
+/** Test hook: each report goes out once for a server instance. */
+export function _resetPackageVersionReports() {
+  reported = null;
+  reportedDetails.clear();
+}
 
 /** By `jurisdiction/program_id`. An entry that can't be read names no version,
  *  and is reported once: the program then stays on its current version. */
@@ -51,6 +58,18 @@ export function atItsVersion<T extends { package_version?: string; sample_reques
   const { package_version: version, sample_request: sample } = detail;
   if (version === undefined || !sample || typeof sample !== "object") return detail;
   return { ...detail, sample_request: { ...sample, package_version: version } };
+}
+
+/** Reports, once, a detail of another version than the setting names: the API
+ *  doesn't serve that version yet, or a copy from before it did is still kept.
+ *  The site then shows the version that the detail is of. */
+export function reportOtherVersion(program: string, detail: { package_version?: string }): void {
+  const named = namedPackageVersions().get(program);
+  if (named === undefined || detail.package_version === named) return;
+  const report = `${program}: version ${named} is named, the API's detail is of ${detail.package_version ?? "the current version"}`;
+  if (reportedDetails.has(report)) return;
+  reportedDetails.add(report);
+  console.warn(`AXIOM_RUNTIME_PACKAGE_VERSIONS: ${report}`);
 }
 
 /** Whether an answer is of the version that its request names. An API that
