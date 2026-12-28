@@ -6,8 +6,8 @@
   "warning": {
     "served": "Since December 27, 2026, the API’s current Arizona program gives no SNAP eligibility or benefit amount, because it does not test whether a household is eligible. This list is about our newer Arizona program, which does test it. The amounts and entries below are for the newer program only.",
     "headline": "Do not use the program for October 2026 or later.",
-    "reason": "It holds only the amounts of fiscal year 2026 and still uses them after September 2026. The standard medical deduction also changed. The program gives $145 for every month. From October 2026 it is $160 when the proved costs are $35.01 to $195 a month, even if the total costs are higher. When the proved costs are above $195, the proved costs minus $35 count. Arizona manual, “SNAP Medical Expenses and Deduction”, section “The Standard Medical Deduction (SMD) Rule”; What’s Changed, September 14, 2026.",
-    "example": { "household": "One person without income, October 2026", "program": "$298", "correct": "$306" }
+    "reason": "It holds only the amounts of fiscal year 2026. For a month from October 2026 it gives no amount. For the year 2026, or without a period, it gives the amount of January 2026 and does not say so (situation 46). Enter the month, for example 2026-03. The standard medical deduction also changed. The program has only the amount of $145. From October 2026 it is $160 when the proved costs are $35.01 to $195 a month, even if the total costs are higher. When the proved costs are above $195, the proved costs minus $35 count. Arizona manual, “SNAP Medical Expenses and Deduction”, section “The Standard Medical Deduction (SMD) Rule”; What’s Changed, September 14, 2026.",
+    "example": { "household": "One person without income, October 2026, period entered as 2026", "program": "$298", "correct": "$306" }
   },
   "useRule": {
     "headline": "For a household in a row below, do not rely on the program’s result.",
@@ -919,49 +919,127 @@
     },
     {
       "n": 41,
-      "household": "A person who is not a United States citizen, when the question on citizenship is not answered",
-      "law": [
-        { "text": "A person who is not a citizen can take part only as a noncitizen national, a lawful permanent resident (green card; many adults must wait five years), a Cuban or Haitian entrant, or a person who lives lawfully in the United States under a Compact of Free Association.", "cite": "7 USC 2015(f)(2), as amended July 4, 2025. The list in 7 CFR 273.4(a) is older." },
-        { "text": "A noncitizen who has not given acceptable immigration papers cannot take part until they are given, unless a Federal agency still checks the papers or a status fact (situation 37), or the State did not give enough time (at least 10 days) to bring them. With fast (expedited) service the proof can come later. This does not apply to a noncitizen national.", "cite": "7 CFR 273.2(f)(1)(ii)(B), (C); 7 CFR 273.2(i)(4)(i)(B)" }
-      ],
-      "examples": [
-        { "household": "One person, not a citizen, cannot give immigration papers, no income, no fast service, question on citizenship not answered", "program": "$298", "correct": "$0" }
-      ],
-      "hasEntry": true,
-      "entry": [
-        "The program assumes that each person is a citizen if you do not answer the question on citizenship. For each person who is not a citizen, answer it with no. Then answer the question on the person’s group: noncitizen national, lawful permanent resident (green card), Cuban or Haitian entrant, or Compact of Free Association.",
-        "For a green card holder, also answer each question that can remove the five-year wait: five years in the status, 40 quarters of work, under age 18 (the program does not take this from the age, and its sample request answers it with no), benefits for blindness or disability, military connection, and the groups in situation 36.",
-        "If the person cannot or does not want to give immigration papers, answer the question on missing immigration papers with yes.",
-        "For a green card holder with an earlier status, such as a refugee, use the entry of situation 36. For a person whose papers or status facts are still checked, use the entry of situation 37.",
-        "If other people are in the household and this person cannot take part, rule 9 also applies: the program still counts this person in the size, so its amount can be too high."
-      ]
-    },
-    {
-      "n": 42,
-      "household": "A fact that the program presumes, when its question is not answered",
+      "household": "A fact that the program presumes, or a noncitizen’s group, when its question is not answered",
       "law": [
         { "text": "A household applies in the State in which it lives.", "cite": "7 CFR 273.3(a)" },
         { "text": "A person who is not exempt must register for work, take part in assigned training or workfare, give the information on employment, report to an employer when referred, accept a suitable job offer, and not quit a job or cut the hours below 30 a week without good cause. A person who fails to do so without good cause cannot take part.", "cite": "7 CFR 273.7(a)(1), (f)(1)" },
+        { "text": "A person who is not a citizen can take part only as a noncitizen national, a lawful permanent resident (green card; many adults must wait five years), a Cuban or Haitian entrant, or a person who lives lawfully in the United States under a Compact of Free Association.", "cite": "7 USC 2015(f)(2), as amended July 4, 2025. The list in 7 CFR 273.4(a) is older." },
+        { "text": "A noncitizen who has not given acceptable immigration papers cannot take part until they are given, unless a Federal agency still checks the papers or a status fact (situation 37), or the State did not give enough time (at least 10 days) to bring them. With fast (expedited) service the proof can come later. This does not apply to a noncitizen national.", "cite": "7 CFR 273.2(f)(1)(ii)(B), (C); 7 CFR 273.2(i)(4)(i)(B)" },
         { "text": "Students aged 17 or younger, or 50 or older, are exempt from the student rule.", "cite": "7 CFR 273.5(b)(1)" },
         { "text": "The time limit does not apply to a person over 65.", "cite": "7 USC 2015(o)(3)(A)" }
       ],
       "examples": [
         { "household": "One person who does not live in Arizona, no income, question on the State not answered", "program": "$298", "correct": "$0" },
         { "household": "One person aged 30, no exemption, no income, applies and refuses without good cause to register for work, question on registration not answered", "program": "$298", "correct": "$0" },
+        { "household": "One Cuban or Haitian entrant, no income, question on citizenship answered with no, question on the group not answered", "program": "$0", "correct": "$298" },
         { "household": "One person aged 70, no income, time limit used, age not entered", "program": "$0", "correct": "$298" },
         { "household": "One person aged 55, no income, in college at least half time, age entered but not the student’s age", "program": "$0", "correct": "$298" }
       ],
       "hasEntry": true,
       "entry": [
-        "If you do not answer, the program presumes that the household lives in Arizona and that each person did six work duties: registered, took part in assigned training, took part in assigned workfare, gave the information on employment, reported to an employer when referred, and accepted a suitable job offer. For citizenship see situation 41.",
+        "If you do not answer, the program presumes that the household lives in Arizona and that each person did six work duties: registered, took part in assigned training, took part in assigned workfare, gave the information on employment, reported to an employer when referred, and accepted a suitable job offer. It asks if each person is a United States citizen, but its sample request answers this with yes for each person.",
         "Answer the question on the State with no if the household does not live in Arizona. Answer the question on a work duty with no only for a person who had this duty, failed to do it without good cause, and cannot take part in this month because of that. See also situations 4, 5, 30, 31 and 39; if one of them fits, use its entry.",
+        "For a person who is not a citizen, answer the question on citizenship with no. Then answer the question on the person’s group: noncitizen national, lawful permanent resident (green card), Cuban or Haitian entrant, or Compact of Free Association. The program does not ask for the group: without it the person is refused.",
+        "For a green card holder, also answer each question that can remove the five-year wait: five years in the status, 40 quarters of work, under age 18 (the program does not take this from the age, and its sample request answers it with no), benefits for blindness or disability, military connection, and the groups in situation 36.",
+        "If the person cannot or does not want to give immigration papers, answer the question on missing immigration papers with yes.",
+        "For a green card holder with an earlier status, such as a refugee, use the entry of situation 36. For a person whose papers or status facts are still checked, use the entry of situation 37.",
         "If a member is refused and other people are in the household, rule 9 also applies.",
         "Enter the age of each person, and for a student also the student’s age, which is a separate question. The program uses 30 for each one that you do not enter.",
-        "The program does not take other facts from the age. For a person aged 60 or older, also answer the question on an elderly or disabled member with yes. For a person responsible for a child, also enter the age of the youngest child. Most other questions without an answer count as no, or as 0, for example the question on quitting a job without good cause."
+        "The program does not take other facts from the age. For a person aged 60 or older, also answer both questions on an elderly or disabled member with yes (situation 44). For a person responsible for a child, answer the question on that responsibility with yes; the program then asks for the age of the youngest child. Most other questions without an answer count as no, or as 0, for example the question on quitting a job without good cause."
       ]
+    },
+    {
+      "n": 42,
+      "household": "A person with the time limit used who has enough work, enough pay, disability benefits or tribal membership, or is under 18, when the answer is not in the question that the time limit reads",
+      "law": [
+        { "text": "Work of 20 hours a week, as an average of the month (80 hours a month), meets the work rule of the time limit. Unpaid work counts if it is verified.", "cite": "7 USC 2015(o)(2)(A); 7 CFR 273.24(a)(1)(i), (a)(2)" },
+        { "text": "A person who earns $217.50 a week or more is exempt.", "cite": "7 USC 2015(d)(2)(E), (o)(3)(D); 7 CFR 273.7(b)(1)(vii)" },
+        { "text": "A person who gets disability benefits, or is medically certified as unfit for work, is exempt. An age of 60 to 64 is not an exemption.", "cite": "7 USC 2015(o)(3)(A), (B); 7 CFR 273.24(c)(2)" },
+        { "text": "An Indian, an Urban Indian and a California Indian are exempt. A member of a federally recognized tribe is an Indian.", "cite": "7 USC 2015(o)(3)(F), (G); 25 USC 1603(13), (14), (28), 1679(a)" },
+        { "text": "A person under 18 is exempt.", "cite": "7 USC 2015(o)(3)(A)" }
+      ],
+      "examples": [
+        { "household": "One person, no income, verified unpaid work of 20 hours a week, entered only in the general question on weekly hours", "program": "$0", "correct": "$298" },
+        { "household": "One person, earnings $1,290 a month ($300 a week), weekly pay not entered", "program": "$0", "correct": "$51" },
+        { "household": "One person aged 30, disability benefits of $1,009, rent $500, question on medical certification not answered", "program": "$0", "correct": "$88" },
+        { "household": "One member of a federally recognized tribe, no income, only the question for noncitizens answered with yes", "program": "$0", "correct": "$298" },
+        { "household": "One person aged 17, no income, question on under age 18 answered with yes, age not entered", "program": "$0", "correct": "$298" }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Work: enter the hours of the month in the question on monthly hours for the time limit. If the person missed hours for a good reason, use rule 6. If the person lost SNAP because of the time limit and has not yet done 80 hours, use situation 33 or 34.",
+        "Pay: enter the pay of a week for the person who earns it. The program does not take it from the household’s earnings. For the minimum wage see rule 2.",
+        "Disability: if the person gets disability benefits or is medically certified as unfit for work, answer the question on medical certification with yes. Do not do this only because the person is elderly. Answer the two questions on an elderly or disabled member with yes only if the person meets that definition (7 CFR 271.2); see situation 44.",
+        "Tribe: for a member of a federally recognized tribe, answer the question on an Indian or Urban Indian with yes. The question on a tribe member or an American Indian born in Canada is for noncitizens only. Birth in Canada alone is not enough.",
+        "Age: enter the age. The program uses 30 if you do not enter it, also when the question on under age 18 is answered with yes (see also situation 41)."
+      ]
+    },
+    {
+      "n": 43,
+      "household": "A person in college at least half time who has paid work of 20 hours a week or is unfit for work, when only a general question says so",
+      "law": [
+        { "text": "A student with paid work of at least 20 hours a week can take part. Unpaid work does not count here.", "cite": "7 USC 2015(e)(4); 7 CFR 273.5(b)(5)" },
+        { "text": "A student who is physically or mentally unfit can take part.", "cite": "7 USC 2015(e)(2); 7 CFR 273.5(b)(2)" }
+      ],
+      "examples": [
+        { "household": "One student aged 20, paid work of 20 hours a week, earnings $650, rent $316.50, paid hours of the student not entered", "program": "$0", "correct": "$253" },
+        { "household": "One student aged 20, unfit for work, no income, student question on unfitness not answered", "program": "$0", "correct": "$298" }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Work: enter the paid hours of a week also as the student’s paid hours. For a self-employed student see rule 12.",
+        "Unfit: answer the student question on being physically or mentally unfit with yes. It is a separate question."
+      ]
+    },
+    {
+      "n": 44,
+      "household": "An elderly or disabled member, when only one of the two questions on this is answered with yes",
+      "law": [
+        { "text": "A LIHEAP payment above $20 a year, received in the application month or the 12 months before it, gives a household with an elderly or disabled member the standard utility allowance: $323 for one to three people, $438 for four or more.", "cite": "7 USC 2014(e)(6)(C)(iv); Arizona manual, “NA Utility Expenses and Allowances”" },
+        { "text": "A household with an elderly or disabled member has no gross income limit and no limit on the shelter deduction.", "cite": "7 USC 2014(c)(2), (e)(6)(B); 7 CFR 273.9(a), (d)(6)(ii)" }
+      ],
+      "examples": [
+        { "household": "One person aged 70, income $1,101, rent $515, LIHEAP payment of $100 received in the 12 months before, proved water bill, only the question for the person answered with yes", "program": "$51", "correct": "$148" },
+        { "household": "Two people, one of them aged 70, income $2,501, rent $1,938, only the question for the household answered with yes", "program": "$0", "correct": "$96" }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "Answer both questions with yes: the one for the person and the one for the household. The rule on the energy payment uses the second, and the income and shelter limits use the first.",
+        "For a Power AZ payment or a utility bill that is not proved, also use situation 10 or 20."
+      ]
+    },
+    {
+      "n": 45,
+      "household": "A person who is disqualified, when only a question with the word “disqualified” says so",
+      "law": [
+        { "text": "A disqualified person cannot take part and does not count in the size.", "cite": "7 USC 2015(b), (d), (j), (k); 7 CFR 273.11(c)(1)(ii), (c)(2)(iv), (m), (n)" }
+      ],
+      "examples": [
+        { "household": "One person, no income, question on being disqualified answered with yes", "program": "$298", "correct": "$0" },
+        { "household": "Two people, no income, the same question answered with yes for one of them", "program": "$546", "correct": "$298" }
+      ],
+      "hasEntry": true,
+      "entry": [
+        "The program does not use the general question on being disqualified, or the ten questions on being disqualified for a named reason. Do not rely on them.",
+        "No Social Security number: answer the question on refusing or failing to give a number with yes (see rule 13). Work rules, a job offer refused or a job left: use the question on that duty, or on quitting a job (see situation 41). If this member is refused and other people are in the household, rule 9 also applies.",
+        "Fleeing felon, drug felony, false identity or residence, trading or trafficking of benefits, or another intentional violation: no correct entry (see situation 9). Do not rely on the program’s result."
+      ]
+    },
+    {
+      "n": 46,
+      "household": "A month after September 2026, when the request gives the year 2026 or no period",
+      "law": [
+        { "text": "The amounts change each October 1. The maximum for one person is $298 from October 2025 and $306 from October 2026. For two people it is $546 and $562.", "cite": "7 USC 2012(u), 2017(a); USDA tables for fiscal years 2026 and 2027" }
+      ],
+      "examples": [
+        { "household": "One person, no income, October 2026, period entered as 2026", "program": "$298", "correct": "$306" },
+        { "household": "Two people, no income, October 2026, no period entered", "program": "$546", "correct": "$562" }
+      ],
+      "hasEntry": false,
+      "entry": []
     }
   ],
-  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 42 has a fix date yet.",
+  "situationsFixSummary": "Situations 1 to 9 need new federal rules. One fix can solve situations 10 and 11. None of the 46 has a fix date yet.",
   "readings": [
     {
       "point": "Work time limit at age 65. The law says “over 65”; the USDA memo says 65 and older.",
