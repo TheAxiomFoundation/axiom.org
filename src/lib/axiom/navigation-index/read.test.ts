@@ -380,17 +380,39 @@ describe("navigation index read helpers", () => {
     );
   });
 
-  it("treats a single failing probe as missing rather than unavailable when others succeed", async () => {
-    // The form probe errors but the statute probe matches, so we still
-    // surface the statute root instead of failing the whole response.
+  it.each([
+    ["holds it", { data: [{ doc_type: "form" }] }, ["form", "statute"]],
+    ["doesn't hold it", { data: [] }, ["statute"]],
+  ])("asks the provisions for a doc type whose probe failed: the corpus %s", async (_, held, docTypes) => {
+    // The form probe errors; the statute probe matches.
     enqueue({ error: { message: "statement timeout" } });
     for (let i = 0; i < 6; i++) enqueue({ data: [] });
     enqueue({ data: [{ doc_type: "statute", path: "us/statute/26" }] });
     enqueue({ data: [] });
+    enqueue(held);
+    enqueue({ data: [] });
 
-    await expect(getNavigationDocTypes("us", false)).resolves.toEqual({
-      docTypes: ["statute"],
-    });
+    await expect(getNavigationDocTypes("us", false)).resolves.toEqual({ docTypes });
+  });
+
+  it("throws an unavailable error when a doc type's probe and its provisions both fail", async () => {
+    enqueue({ error: { message: "statement timeout" } });
+    for (let i = 0; i < 6; i++) enqueue({ data: [] });
+    enqueue({ data: [{ doc_type: "statute", path: "us/statute/26" }] });
+    enqueue({ data: [] });
+    enqueue({ error: { message: "statement timeout" } });
+
+    await expect(getNavigationDocTypes("us", false)).rejects.toThrow(
+      NavigationIndexUnavailableError
+    );
+  });
+
+  it("doesn't take a failing scan for an empty jurisdiction", async () => {
+    enqueueDocTypeQueries({ scan: { error: { message: "statement timeout" } } });
+
+    await expect(getNavigationDocTypes("us", false)).rejects.toThrow(
+      NavigationIndexUnavailableError
+    );
   });
 
   it("throws an unavailable error when every probe and the scan fail", async () => {

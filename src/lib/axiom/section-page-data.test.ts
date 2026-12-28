@@ -3,6 +3,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SectionReader } from "@/components/axiom/section/section-reader";
+import { DataUnavailableError } from "@/lib/data-unavailable";
 import type { Rule, RuleEncodingData } from "@/lib/supabase";
 
 vi.mock("next/navigation", () => ({
@@ -120,10 +121,16 @@ function chain(result: { data: unknown; error: unknown }) {
     "is",
     "order",
     "limit",
+    "or",
+    "in",
+    "not",
+    "contains",
   ]) {
     self[method] = () => self;
   }
-  self.maybeSingle = () => Promise.resolve(result);
+  // An empty list is "no row" for a single one.
+  self.maybeSingle = () =>
+    Promise.resolve(Array.isArray(result.data) ? { ...result, data: null } : result);
   self.then = (resolve: (value: unknown) => unknown) =>
     Promise.resolve(result).then(resolve);
   return self;
@@ -187,7 +194,7 @@ const YAML = [
 function queueTables(queues: Record<string, Array<{ data: unknown; error: unknown }>>) {
   fromMock.mockImplementation((table: string) => {
     const next = queues[table]?.shift();
-    return chain(next ?? { data: null, error: { message: `no queued result for ${table}` } });
+    return chain(next ?? { data: [], error: null });
   });
 }
 
@@ -421,21 +428,46 @@ describe("getSectionPageData", () => {
     expect(await getSectionPageData(["us"])).toBeNull();
   });
 
-  it("survives query errors with empty neighbors and subtree", async () => {
+  it("shows the law without its neighbors and citations when those reads fail", async () => {
     getProvisionByCitationPathMock.mockResolvedValue(rule("us/statute/26/32"));
     getRuleReferencesMock.mockRejectedValue(new Error("rpc down"));
-    getRuleEncodingMock.mockRejectedValue(new Error("encoding down"));
     queueTables({
-      current_provisions: [{ data: null, error: { message: "boom" } }],
       current_navigation_nodes: [{ data: null, error: { message: "boom" } }],
     });
 
     const data = await getSectionPageData(["us", "statute", "26", "32"]);
-    expect(data).not.toBeNull();
+    expect(data!.bodyChunks.map((chunk) => chunk.anchor)).toEqual(["a", "b"]);
     expect(data!.rootRefs).toEqual([]);
-    expect(data!.encoding).toBeNull();
     expect(data!.prev).toBeNull();
     expect(data!.next).toBeNull();
+    expect(data!.rulesUnavailable).toBeUndefined();
+  });
+
+  it("shows the law and says so when its rules did not load", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    getProvisionByCitationPathMock.mockResolvedValue(rule("us/statute/26/32"));
+    getRuleEncodingMock.mockRejectedValue(new DataUnavailableError());
+    queueTables({});
+
+    const data = await getSectionPageData(["us", "statute", "26", "32"]);
+    expect(data!.rulesUnavailable).toBe(true);
+    expect(data!.encoding).toBeNull();
+    expect(data!.encodedRules).toEqual([]);
+    const html = renderToStaticMarkup(createElement(SectionReader, { data: data! }));
+    expect(html).toContain("rules-unavailable");
+    expect(html).toContain("First subsection text.");
+    expect(html).toContain("Second subsection text.");
+  });
+
+  it("throws when the subsections did not load", async () => {
+    getProvisionByCitationPathMock.mockResolvedValue(rule("us/statute/26/32"));
+    queueTables({
+      current_provisions: [{ data: null, error: { message: "boom" } }],
+    });
+
+    await expect(getSectionPageData(["us", "statute", "26", "32"])).rejects.toThrow(
+      DataUnavailableError
+    );
   });
 
   it.each([
@@ -763,27 +795,11 @@ describe("resolveSection policy-adjacent fallbacks (#191)", () => {
     expect(resolution!.citationPath).toBe("us-ak/guidance/dpa/standards/page-1");
   });
 
-  it("survives rejecting lookups at every rung of the ladder", async () => {
-    // Every provision lookup rejects outright — the .catch guards on
-    // each rung must swallow the failure and keep walking.
-    getProvisionByCitationPathMock.mockRejectedValue(new Error("boom"));
-    encodingsFromMock.mockImplementation(() => {
-      throw new Error("mirror down");
-    });
-    queueTables({
-      current_provisions: Array.from({ length: 8 }, () => ({
-        data: [],
-        error: null,
-      })),
-    });
-    expect(
-      // A hyphen past the first segment exercises the en-dash retry too.
-      await resolveSection(["us-nc", "policy", "dhh-s", "glossary"])
-    ).toBeNull();
-
-    // Mirror answers with a corpus path whose provision lookup rejects:
-    // the source-path guard swallows that as well.
-    encodingsFromMock.mockImplementation(() =>
+  it("throws at whichever rung of the ladder a lookup fails", async () => {
+    // A hyphen past the first segment exercises the en-dash retry too, and
+    // the mirror names a corpus path of its own for the last rung.
+    const segments = ["us-nc", "policy", "dhh-s", "glossary"];
+    const mirror = () =>
       chain({
         data: [
           {
@@ -792,17 +808,42 @@ describe("resolveSection policy-adjacent fallbacks (#191)", () => {
           },
         ],
         error: null,
-      })
-    );
-    queueTables({
-      current_provisions: Array.from({ length: 8 }, () => ({
-        data: [],
-        error: null,
-      })),
+      });
+    let lookups = 0;
+    let failing = -1;
+    const lookup = () => {
+      if (lookups++ === failing) throw new DataUnavailableError();
+    };
+    getProvisionByCitationPathMock.mockImplementation(async () => {
+      lookup();
+      return null;
     });
-    expect(
-      await resolveSection(["us-nc", "policy", "dhh-s", "glossary"])
-    ).toBeNull();
+    fromMock.mockImplementation(() => {
+      const failed = lookups++ === failing;
+      return chain(failed ? { data: null, error: { message: "boom" } } : { data: [], error: null });
+    });
+    encodingsFromMock.mockImplementation(() => {
+      const failed = lookups++ === failing;
+      return failed ? chain({ data: null, error: { message: "boom" } }) : mirror();
+    });
+
+    expect(await resolveSection(segments)).toBeNull();
+    const all = lookups;
+    expect(all).toBeGreaterThan(10);
+    for (failing = 0; failing < all; failing++) {
+      lookups = 0;
+      await expect(resolveSection(segments), `lookup ${failing}`).rejects.toThrow(
+        DataUnavailableError
+      );
+    }
+  });
+
+  it("takes two rows at one path for no single row, not for a failure", async () => {
+    getProvisionByCitationPathMock.mockRejectedValue(
+      new DataUnavailableError(undefined, { cause: { code: "PGRST116" } })
+    );
+    queueTables({});
+    expect(await resolveSection(["us", "statute", "26", "32"])).toBeNull();
   });
 
   it("ignores an empty corpus_citation_path scalar instead of eating the next line", async () => {

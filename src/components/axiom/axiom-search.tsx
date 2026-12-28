@@ -184,6 +184,7 @@ export function AxiomSearch({ jurisdiction, initialQuery }: AxiomSearchProps) {
         if (token !== inflightToken.current) return;
         setResults(hits);
         setSubmitted(true);
+        if (hits.incomplete) setError(SEARCH_UNAVAILABLE);
         trackAxiomEvent("axiom_search", {
           query: trimmed,
           query_length: trimmed.length,

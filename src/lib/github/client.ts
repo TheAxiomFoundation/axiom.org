@@ -57,6 +57,15 @@ export class GitHubHttpError extends Error {
   }
 }
 
+/** GitHub answered that there is no such repository or directory (404), or
+ *  that the repository is still empty (409). */
+export function isNothingThere(error: unknown): boolean {
+  return (
+    error instanceof GitHubHttpError &&
+    (error.status === 404 || error.status === 409)
+  );
+}
+
 export class GitHubRateLimited extends Error {
   constructor(
     readonly until: number,

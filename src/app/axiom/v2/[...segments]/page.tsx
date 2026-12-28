@@ -7,6 +7,7 @@ import {
   metadataForResolution,
   unresolvedMetadata,
 } from "@/lib/axiom/metadata";
+import { orUnavailable } from "@/lib/data-unavailable";
 import { JsonLd } from "@/components/json-ld";
 import { DEFAULT_SHARE_IMAGE, SITE_NAME } from "@/lib/share";
 import {
@@ -93,10 +94,11 @@ export async function generateMetadata({
   }
   // Metadata describes what the reader renders, so canonical and og:url
   // name the resolved section, never an unmatched suffix of the request.
-  const { value: resolution } = await resolveDecoded(decoded);
-  const meta = resolution
-    ? readerMetadata(resolution)
-    : unresolvedMetadata(decoded.join("/"));
+  const resolution = await resolveDecoded(decoded);
+  const meta =
+    resolution && resolution !== "unavailable"
+      ? readerMetadata(resolution)
+      : unresolvedMetadata(decoded.join("/"));
   return {
     title: meta.title,
     description: meta.description,
@@ -120,15 +122,19 @@ export async function generateMetadata({
 
 async function SectionBody({
   resolution,
+  path,
   highlightRule,
 }: {
   resolution: SectionResolution;
+  path: string;
   highlightRule: string | null;
 }) {
   const data = await getSectionPageDataFromResolution(
     resolution,
     CACHED_SECTION_READS,
-  );
+  ).catch(orUnavailable);
+  // Part of the law is never shown as the whole.
+  if (data === "unavailable") return <BrowseUnavailable path={path} />;
   if (!data) notFound();
 
   const jsonLd = buildLegislationJsonLd(readerMetadata(resolution));
@@ -188,7 +194,12 @@ export default async function SectionPage({
     return shell(<BrowseView data={browse} />);
   }
 
-  const { value: resolution, degraded } = await resolveDecoded(decoded);
+  // A read failed on the way to the provision: the path may exist, and what
+  // was found may be the wrong level. Say so rather than answer 404.
+  const resolution = await resolveDecoded(decoded);
+  if (resolution === "unavailable") {
+    return shell(<BrowseUnavailable path={decoded.join("/")} />);
+  }
 
   // Container paths (a CFR part, a statute chapter) — bodyless roots
   // whose subtrees blow the reader cap — divert to the browse view
@@ -197,22 +208,25 @@ export default async function SectionPage({
   if (!resolution || resolution.containerCandidate) {
     const browse = await cachedBrowsePageData(decoded, page, {
       allowDeep: true,
-    }).catch(() => null);
-    if (browse && browse !== "unavailable") {
+    });
+    // The path may have a list that didn't load.
+    if (browse === "unavailable") {
+      return shell(<BrowseUnavailable path={decoded.join("/")} />);
+    }
+    if (browse) {
       if ("lastPage" in browse) return toLastPage(browse.lastPage);
       if (browse.nodes.length > 0) return shell(<BrowseView data={browse} />);
     }
-  }
-  // No provision found while the database did not answer: the path may
-  // exist, so say the data is unavailable rather than answer 404.
-  if (!resolution && degraded) {
-    return shell(<BrowseUnavailable path={decoded.join("/")} />);
   }
   if (!resolution) notFound();
 
   return shell(
     <Suspense fallback={<SectionSkeleton />}>
-      <SectionBody resolution={resolution} highlightRule={highlightRule} />
+      <SectionBody
+        resolution={resolution}
+        path={decoded.join("/")}
+        highlightRule={highlightRule}
+      />
     </Suspense>,
   );
 }

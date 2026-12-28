@@ -60,6 +60,7 @@ import {
   getAxiomStats,
 } from './supabase'
 import { _resetRawFetchCache } from '@/lib/axiom/rulespec/raw-cache'
+import { DataUnavailableError } from '@/lib/data-unavailable'
 
 describe('supabase lib', () => {
   beforeEach(() => {
@@ -705,20 +706,18 @@ describe('supabase lib', () => {
       expect(result).toBeNull()
     })
 
-    it('returns null when rule fetch errors', async () => {
+    it.each([
+      ['null for an id without a row', { data: null, error: { code: 'PGRST116', message: 'no rows' } }, null],
+      ['a failure when the read failed', { data: null, error: { message: 'down' } }, 'throws'],
+      ['a failure when nothing came back', { data: null, error: null }, 'throws'],
+    ])('answers %s', async (_, answer, expected) => {
       mockFrom.mockReturnValue({
-        select: () => ({
-          eq: () => ({
-            single: () => Promise.resolve({
-              data: null,
-              error: { message: 'not found' },
-            }),
-          }),
-        }),
+        select: () => ({ eq: () => ({ single: () => Promise.resolve(answer) }) }),
       })
 
-      const result = await getRuleEncoding('rule-missing')
-      expect(result).toBeNull()
+      const result = getRuleEncoding('rule-missing')
+      if (expected === 'throws') await expect(result).rejects.toThrow(DataUnavailableError)
+      else expect(await result).toBeNull()
     })
 
     it('returns null when neither encoding_runs nor the rulespec-* repo has the path', async () => {
@@ -749,7 +748,11 @@ describe('supabase lib', () => {
       vi.unstubAllGlobals()
     })
 
-    it('returns null when encoding_runs query errors', async () => {
+    it.each([
+      ['the runs did not load', { data: null, error: { message: 'err' } }, 404],
+      ['the file did not load', { data: [], error: null }, 502],
+    ])('throws when %s and nothing else has the rules', async (_, runs, status) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status, text: async () => '' }))
       mockFrom.mockImplementation((table: string) => {
         if (table === 'current_provisions') {
           return {
@@ -763,11 +766,11 @@ describe('supabase lib', () => {
             }),
           }
         }
-        return mockEncodingRunsChain({ data: null, error: { message: 'err' } })
+        return mockEncodingRunsChain(runs)
       })
 
-      const result = await getRuleEncoding('rule-err')
-      expect(result).toBeNull()
+      await expect(getRuleEncoding('rule-err')).rejects.toThrow(DataUnavailableError)
+      vi.unstubAllGlobals()
     })
 
     it('falls back to the repo file when stored runs are telemetry-only (null content)', async () => {
@@ -1227,31 +1230,44 @@ describe('supabase lib', () => {
       warnSpy.mockRestore()
     })
 
-    it('handles a null data response as an empty array', async () => {
-      mockRpc.mockResolvedValue({ data: null, error: null })
-      const result = await searchRules('anything')
-      expect(result).toEqual([])
-    })
-
-    it('returns an empty list when the fallback finds nothing either', async () => {
+    it('asks the headings when the RPC sent no data', async () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {})
-      mockRpc.mockResolvedValue({ data: null, error: new Error('rpc down') })
+      mockRpc.mockResolvedValue({ data: null, error: null })
       const builder = {
         select: () => builder,
-        eq: () => builder,
         ilike: () => builder,
         not: () => builder,
         order: () => builder,
         limit: () => Promise.resolve({ data: [], error: null }),
       } as never
       mockFrom.mockReturnValue(builder)
-      const result = await searchRules('xyzzy')
-      expect(result).toEqual([])
+      await expect(searchRules('foo')).rejects.toThrow(DataUnavailableError)
+    })
+
+    it.each([
+      ['finds nothing when the schema has no such RPC', { code: 'PGRST202' }, { data: [], error: null }, []],
+      ['throws when the RPC failed and no heading matches', { message: 'rpc down' }, { data: [], error: null }, 'throws'],
+      ['throws when the headings failed too', { code: 'PGRST202' }, { data: null, error: { message: 'down' } }, 'throws'],
+    ])('%s', async (_, error, headings, expected) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      mockRpc.mockResolvedValue({ data: null, error })
+      const builder = {
+        select: () => builder,
+        eq: () => builder,
+        ilike: () => builder,
+        not: () => builder,
+        order: () => builder,
+        limit: () => Promise.resolve(headings),
+      } as never
+      mockFrom.mockReturnValue(builder)
+      const result = searchRules('xyzzy')
+      if (expected === 'throws') await expect(result).rejects.toThrow(DataUnavailableError)
+      else expect(await result).toEqual(expected)
     })
 
     it('forwards jurisdiction and doc_type filters into the fallback query', async () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {})
-      mockRpc.mockResolvedValue({ data: null, error: new Error('rpc down') })
+      mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST202' } })
       const eqSpy = vi.fn()
       const builder = {
         select: () => builder,

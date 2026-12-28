@@ -188,7 +188,7 @@ describe("corpus read fetch", () => {
     expect(dbSkipped()).toBe(true);
   });
 
-  it("calls a gateway error degraded and unreachable, another error status degraded only, and a 404 or 406 an answer", async () => {
+  it("calls a gateway error degraded and unreachable, another error status degraded only, and a 406 an answer", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ message: "origin" }, 522)));
     expect((await withCorpusReads(() => client.from("current_provisions").select("*"))).degraded).toBe(true);
     expect(dbSkipped()).toBe(true);
@@ -205,10 +205,24 @@ describe("corpus read fetch", () => {
       expect(dbSkipped()).toBe(false);
     }
 
-    for (const status of [404, 406]) {
-      vi.stubGlobal("fetch", vi.fn(async () => json({ message: "no rows" }, status)));
-      expect((await withCorpusReads(() => client.from("current_provisions").select("*"))).degraded).toBe(false);
-    }
+    vi.stubGlobal("fetch", vi.fn(async () => json({ message: "no rows" }, 406)));
+    expect((await withCorpusReads(() => client.from("current_provisions").select("*"))).degraded).toBe(false);
+  });
+
+  // PostgREST answers "no row" with 200 or 406. A 404 is a table it doesn't
+  // know, or a gateway; the client reads an empty one as a success.
+  it.each([
+    ["an error body", () => json({ code: "PGRST205", message: "schema cache" }, 404)],
+    ["an empty body", () => new Response("", { status: 404 })],
+    ["an empty list", () => json([], 404)],
+  ])("reports a 404 with %s as a failed read", async (_, answer) => {
+    vi.stubGlobal("fetch", vi.fn(async () => answer()));
+    const { value, degraded } = await withCorpusReads(() =>
+      client.from("current_provisions").select("*").eq("id", "x").maybeSingle()
+    );
+    expect(value.error).not.toBeNull();
+    expect(degraded).toBe(true);
+    expect(dbSkipped()).toBe(false);
   });
 
   it("counts a read that the caller stopped waiting for as failed", async () => {
