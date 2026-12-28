@@ -60,7 +60,7 @@ import {
   getAxiomStats,
 } from './supabase'
 import { _resetRawFetchCache } from '@/lib/axiom/rulespec/raw-cache'
-import { DataUnavailableError } from '@/lib/data-unavailable'
+import { DataUnavailableError, OnlyHeadingsError } from '@/lib/data-unavailable'
 
 describe('supabase lib', () => {
   beforeEach(() => {
@@ -750,9 +750,13 @@ describe('supabase lib', () => {
 
     it.each([
       ['the runs did not load', { data: null, error: { message: 'err' } }, 404],
-      ['the file did not load', { data: [], error: null }, 502],
-    ])('throws when %s and nothing else has the rules', async (_, runs, status) => {
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status, text: async () => '' }))
+      ['the closest file did not load', { data: [], error: null }, 429],
+    ])('throws when %s, although a file above it has rules', async (_, runs, status) => {
+      vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) =>
+        url.endsWith('/statutes/26.yaml')
+          ? { ok: true, status: 200, text: async () => 'format: rulespec/v1\n' }
+          : { ok: false, status, text: async () => '' }
+      ))
       mockFrom.mockImplementation((table: string) => {
         if (table === 'current_provisions') {
           return {
@@ -1193,9 +1197,9 @@ describe('supabase lib', () => {
       )
     })
 
-    it('falls back to a direct heading ILIKE when the RPC errors', async () => {
+    it('falls back to a direct heading ILIKE when the schema has no RPC', async () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      mockRpc.mockResolvedValue({ data: null, error: new Error('boom') })
+      mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST202' } })
 
       // Wire up a chainable ``provisions`` builder that the fallback
       // walks through (ilike → not → order → limit) and returns one
@@ -1227,6 +1231,12 @@ describe('supabase lib', () => {
         citation_path: 'us-co/policy/co-cdhs-snap-page',
       })
       expect(warnSpy).toHaveBeenCalled()
+
+      // When the RPC failed, the headings are not the whole answer.
+      mockRpc.mockResolvedValue({ data: null, error: new Error('boom') })
+      const failure = await searchRules('snap').catch((error: unknown) => error)
+      expect(failure).toBeInstanceOf(OnlyHeadingsError)
+      expect((failure as OnlyHeadingsError).headings).toEqual(result)
       warnSpy.mockRestore()
     })
 
@@ -1288,7 +1298,7 @@ describe('supabase lib', () => {
 
     it('escapes HTML and wraps each query term in <mark> in the fallback snippet', async () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {})
-      mockRpc.mockResolvedValue({ data: null, error: new Error('rpc down') })
+      mockRpc.mockResolvedValue({ data: null, error: { code: 'PGRST202' } })
       const builder = {
         select: () => builder,
         eq: () => builder,

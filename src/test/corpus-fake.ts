@@ -130,6 +130,11 @@ section("us/guidance/irs/notice-1", "Notice 1", null, true);
 section("us/guidance/irs/notice-1/page-1", "Page 1", "Words of page 1.");
 section("us/guidance/irs/notice-1/page-2", "Page 2", "Words of page 2.");
 
+// A title that stands twice in the corpus.
+section("us/statute/90", "Title 90", null, true);
+provision("us/statute/90", "Title 90", null);
+section("us/statute/90/1", "Section 1", "Words of 90 1.");
+
 /** The words of the law and the names of the rules, to look for on a page. */
 export const LAW_TEXTS = tables.current_provisions!.flatMap((row) =>
   String(row.body ?? "")
@@ -181,6 +186,13 @@ function holds(row: Row, column: string, filter: string): boolean {
       return String(cell) < unquote(value);
     case "in":
       return splitList(value.slice(1, -1)).map(unquote).includes(String(cell));
+    case "ilike":
+      return String(cell)
+        .toLowerCase()
+        .includes(unquote(value).replace(/^[*%]|[*%]$/g, "").toLowerCase());
+    // The rule files' full-text column.
+    case "fts":
+      return value.split(" | ").some((word) => String(row.raw_yaml).includes(word));
     case "like":
       return String(cell).startsWith(unquote(value).replace(/[*%]$/, ""));
     default:
@@ -264,9 +276,10 @@ export const FAILURES: Record<string, () => Promise<Response>> = {
 };
 
 let reads = 0;
-let fail: ((read: number) => Promise<Response> | null) | null = null;
+let fail: ((read: number, name: string) => Promise<Response> | null) | null = null;
 
-/** Counts from zero again; `failure` answers the reads it returns for. */
+/** Counts from zero again; `failure` answers the reads it returns for, by
+ *  number and by the name of the table or function. */
 export function failWith(failure: typeof fail): void {
   reads = 0;
   fail = failure;
@@ -299,7 +312,7 @@ export async function corpusFetch(
   if (url.hostname === "raw.githubusercontent.com") {
     return new Response("not found", { status: 404 });
   }
-  const failure = fail?.(reads++);
+  const failure = fail?.(reads++, url.pathname.split("/").at(-1)!);
   if (!fail) reads += 1;
   return failure ?? answer(url, init);
 }

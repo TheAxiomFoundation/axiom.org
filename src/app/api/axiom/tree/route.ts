@@ -45,6 +45,8 @@ async function handleGet(request: NextRequest) {
       hasMore: result.hasMore,
       currentRule: result.currentRule ?? null,
       leafRule: result.leafRule ?? null,
+      // Without the listing `hasRuleSpec: false` says nothing.
+      ...(result.encodingsUnavailable && { encodingsUnavailable: true }),
     });
   } catch (error) {
     const missing = error instanceof NavigationIndexMissingError;

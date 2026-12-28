@@ -20,6 +20,7 @@ const DOC_TYPE_SCAN_TIMEOUT_MS = 1500;
 // us-ca) where the scan times out. A best-effort small scan still runs to
 // catch novel doc_types; add new ones here once they appear.
 const DOC_TYPE_DISCOVERY_CANDIDATES = [
+  "district-plan",
   "form",
   "guidance",
   "legislation",
@@ -56,7 +57,8 @@ export async function getNavigationDocTypes(
   // complete quickly; the scan catches novel doc_types not in the candidate
   // list. One slow query must not take the whole response down, so a doc
   // type whose probe failed is looked up in the provisions instead. What
-  // cannot be told either way is unavailable, never left out.
+  // cannot be told either way is unavailable. Only a doc type that is not in
+  // the candidate list can still be left out, when the scan fails.
   const [probed, scanned] = await Promise.all([
     probeNavigationDocTypes(jurisdiction, encodedOnly),
     scanNavigationDocTypes(jurisdiction, encodedOnly),

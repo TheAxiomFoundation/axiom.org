@@ -1,3 +1,5 @@
+import type { SearchHit } from "@/lib/supabase";
+
 /**
  * A read that failed, timed out or was skipped. It says nothing about what
  * the source holds, so it is thrown and never handed on as "no rows": the
@@ -11,6 +13,16 @@ export class DataUnavailableError extends Error {
   ) {
     super(message, options);
     this.name = "DataUnavailableError";
+  }
+}
+
+/** The full-text search failed. `headings` holds what the headings alone
+ *  match: something to show, and never the whole answer. */
+export class OnlyHeadingsError extends DataUnavailableError {
+  readonly headings: SearchHit[];
+  constructor(headings: SearchHit[], options?: ErrorOptions) {
+    super("The search did not load.", options);
+    this.headings = headings;
   }
 }
 

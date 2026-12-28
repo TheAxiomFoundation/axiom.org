@@ -10,7 +10,7 @@ import {
   isGatedCitationPath,
   isGatedJurisdiction,
 } from '@/lib/axiom/rulespec/index-visibility'
-import { DataUnavailableError, isNotOneRow } from '@/lib/data-unavailable'
+import { DataUnavailableError, isNotOneRow, OnlyHeadingsError } from '@/lib/data-unavailable'
 import { cachedRawFetch, isNoFile } from '@/lib/axiom/rulespec/raw-cache'
 import { listEncodedFiles } from '@/lib/axiom/rulespec/repo-listing'
 import { ruleSpecReadLocation } from '@/lib/axiom/rulespec/visibility'
@@ -401,7 +401,6 @@ async function fetchRuleSpecFromGitHub(
   const loc = await ruleSpecReadLocation(jurisdiction)
   if (!loc) return null
   /* v8 ignore start -- network fetch to GitHub, tested via integration */
-  let failed = false
   for (const filePath of candidates) {
     // ``filePath`` is bucket-rooted (``statutes/26/32.yaml``); the
     // helper injects the monorepo jurisdiction-dir prefix the layout
@@ -409,8 +408,9 @@ async function fetchRuleSpecFromGitHub(
     const url = ruleSpecRawFileUrlForLocation(loc, filePath)
     const res = await cachedRawFetch(url, { next: { revalidate: 3600 } } as RequestInit)
     if (!res.ok) {
-      if (!isNoFile(res.status)) failed = true
-      continue
+      if (isNoFile(res.status)) continue
+      // The next file is a less specific one: it can't stand in for this.
+      throw new DataUnavailableError('The rule file did not load.')
     }
     return {
       encoding_run_id: `github:${filePath}`,
@@ -430,7 +430,6 @@ async function fetchRuleSpecFromGitHub(
       encoder_version: null,
     }
   }
-  if (failed) throw new DataUnavailableError('The rule file did not load.')
   return null
 }
 /* v8 ignore stop */
@@ -557,6 +556,11 @@ export async function getRuleEncoding(ruleId: string): Promise<RuleEncodingData 
     }
   }
 
+  // A run may be there: a file from the repo can't stand in for it.
+  if (error) {
+    throw new DataUnavailableError('The encoding runs did not load.', { cause: error })
+  }
+
   // Fallback: fetch from the jurisdiction's rulespec-* repo. We used to
   // gate this on ``has_rulespec`` or an explicit ``rulespec_path``,
   // but the corpus flag is far behind the actual repo state during
@@ -565,11 +569,7 @@ export async function getRuleEncoding(ruleId: string): Promise<RuleEncodingData 
   // dedupes 404 probes per URL inside the TTL window, so the
   // "noisy ancestor probes" worry from the original guard is
   // already mitigated.
-  const fromRepo = await fetchRuleSpecFromGitHub(candidates, rule.jurisdiction)
-  if (!fromRepo && error) {
-    throw new DataUnavailableError('The encoding runs did not load.', { cause: error })
-  }
-  return fromRepo
+  return fetchRuleSpecFromGitHub(candidates, rule.jurisdiction)
 }
 
 // ---- Axiom full-text search ----
@@ -630,11 +630,9 @@ export async function searchRules(
   // citation_path alphabetical for predictability.
   console.warn('search_provisions RPC unavailable; falling back to heading ILIKE')
   const hits = await searchRulesFallback(q, options, limit)
-  // Headings alone can't say that nothing matches, unless the schema has no
-  // such RPC and headings are all there is to search.
-  if (hits.length === 0 && error?.code !== 'PGRST202') {
-    throw new DataUnavailableError('The search did not load.', { cause: error })
-  }
+  // Headings alone are not the whole answer, unless the schema has no such
+  // RPC and headings are all there is to search.
+  if (error?.code !== 'PGRST202') throw new OnlyHeadingsError(hits, { cause: error })
   return hits
 }
 

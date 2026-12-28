@@ -363,12 +363,14 @@ async function getOptionalProvisionForNode(
     const rule = await getProvisionForNavigationNode(node);
     return rule ? ruleWithActualRuleSpec(rule, encodedFiles) : null;
   } catch (error) {
-    // Two rows share the path: an answer, and no single provision.
-    if (!(error instanceof Error && isNotOneRow(error.cause))) {
-      failed.currentRule = true;
-    }
+    if (!hasNoSingleRow(error)) failed.currentRule = true;
     return null;
   }
+}
+
+/** Two rows share the path: an answer, and no single provision. */
+function hasNoSingleRow(error: unknown): boolean {
+  return error instanceof Error && isNotOneRow(error.cause);
 }
 
 async function getOptionalNavigationLeaf(
@@ -385,7 +387,10 @@ async function getNearestProvisionForMissingNode(
   encodedFiles: EncodedFile[]
 ): Promise<Rule | null> {
   for (const { path, exact } of provisionFallbackPaths(currentPath)) {
-    const rule = await getProvisionByCitationPath(path);
+    const rule = await getProvisionByCitationPath(path).catch((error) => {
+      if (hasNoSingleRow(error)) return null;
+      throw error;
+    });
     if (!rule) continue;
     if (exact || (rule.body && rule.body.trim().length > 0)) {
       return ruleWithActualRuleSpec(rule, encodedFiles);
