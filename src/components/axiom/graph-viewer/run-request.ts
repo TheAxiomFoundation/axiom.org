@@ -113,6 +113,9 @@ export interface RunPayload {
 /** Why no number is shown. Beside each the page offers to reload the program. */
 export const PROGRAM_CHANGED =
   "This program gives no answer for some of the results that this page asked for. It may have changed since you opened the page. Reload it, then run again.";
+/** The page's own details are of another version, or did not load. */
+export const OTHER_VERSION =
+  "The program that ran is not the one that this page shows, so its answer is left out. Reload the program, then run again.";
 export const ANSWER_CONTRADICTS = "This answer can't be shown: what it says about its own results doesn't fit together.";
 
 /** What an unanswered fact counts as, for the Run form and its result. */

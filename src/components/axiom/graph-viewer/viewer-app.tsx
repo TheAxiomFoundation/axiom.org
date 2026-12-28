@@ -69,7 +69,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, OTHER_VERSION, PROGRAM_CHANGED, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
 import { WithheldNotes } from "@/components/axiom/withheld-notes";
 import { trackAxiomEvent } from "@/lib/analytics";
@@ -84,7 +84,7 @@ import type { CorpusModule } from "@/lib/axiom/corpus-field";
 const RUN_PERIOD_INCOMPLETE = "Type a whole month as YYYY-MM in the Month field to run.";
 
 /** The errors that void a whole answer. The visitor can reload the program. */
-const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, ANSWER_CONTRADICTS]);
+const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, OTHER_VERSION, ANSWER_CONTRADICTS]);
 
 export function GraphViewerApp({
   onBackToOverview,
@@ -1547,14 +1547,17 @@ export function GraphViewerApp({
       // A program's answer without a trace, once a run has asked for it.
       let outputsOnly: Response | null = null;
       let probes = 0;
+      // The rate limit's refusal, once the answer is in and only its trace is left.
+      let limited: Response | null = null;
       // A program can move to another version after its page was opened. The
       // graph, the inputs and the notes on screen are then not those of the
       // answer. A page whose own details did not load can't tell, and reloads.
       const stopIfOtherVersion = (payload: { package_version?: string } | null) => {
-        if (!composeFocus && payload && payload.package_version !== inputMeta.packageVersion) throw new Error(PROGRAM_CHANGED);
+        if (!composeFocus && payload && payload.package_version !== inputMeta.packageVersion) throw new Error(OTHER_VERSION);
       };
       const attempt = async (variables: string[]) => {
         stopIfLeft();
+        if (limited) return limited;
         refusal.coverage = null;
         const root = asksForRoot(variables);
         if (root && rootAnswer && refusal.seen) {
@@ -1609,7 +1612,7 @@ export function GraphViewerApp({
           // The program has answered, and only its trace is left: the answer
           // stands, and no further request goes out.
           if (!composeFocus && outputsOnly) {
-            probes = Infinity;
+            limited = response;
             return response;
           }
           throw new Error(

@@ -238,6 +238,11 @@ describe("fetchInputMeta's default owners (#441)", () => {
   });
 });
 
+it.each(["2", undefined])("reads which version the package is of: %s", async (package_version) => {
+  vi.stubGlobal("fetch", async () => Response.json({ data: { package: { package_version, entities: [] } } }));
+  expect((await fetchInputMeta({ jurisdiction: "us-az", programId: "snap" })).packageVersion).toBe(package_version);
+});
+
 it("reads known errors before the first calculation", async () => {
   const knownErrors = [{ file: "be:example", text: "Wrong amount.", issue: "https://github.com/example", rules: ["amount"] }];
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { inputs: [], known_errors: knownErrors } })));

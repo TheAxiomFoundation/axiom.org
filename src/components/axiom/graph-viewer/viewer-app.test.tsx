@@ -2667,6 +2667,24 @@ describe("a program that asks for one fact after another", () => {
     expect(requests).toHaveLength(4);
   });
 
+  it("sends nothing after the rate limit, also where part of the trace came through", async () => {
+    composedGraph = withUntraceables(16);
+    let traced = 0;
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", "co-snap")]);
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce(withFacts());
+    window.history.replaceState({}, "", "/app?program=us-co%2Fco-snap&view=run");
+    // The whole trace lacks a fact, its first part computes, the next is limited.
+    const requests = stubCalculate(({ variables }) => {
+      if (variables.length === 0) return computed();
+      traced += 1;
+      return traced === 1 ? missingInput("monthly_rent") : traced === 2 ? computed() : new Response(null, { status: 429 });
+    });
+    render(<GraphViewerApp />);
+    fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+    expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
+    expect(requests).toHaveLength(4);
+  });
+
   it("leaves its fields behind when another program opens, also where the refusal is still being read", async () => {
     let read = () => {};
     const slow = () => {
@@ -2694,7 +2712,7 @@ describe("a program that asks for one fact after another", () => {
 });
 
 describe("a program that moved to another version after its page was opened", () => {
-  const changed = /It may have changed since you opened the page/;
+  const changed = /^The program that ran is not the one that this page shows/;
   const ofVersion = (version: string | undefined) => ({ ...amountMeta(3), packageVersion: version });
   it.each<[string, string | undefined, () => Response]>([
     ["an answer of version 2 on a page of the current version", undefined, () => Response.json({ outputs: { credit: 7 }, trace: [], package_version: "2" })],
