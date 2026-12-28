@@ -405,20 +405,22 @@ export async function POST(request: Request) {
   sample.variables = [...new Set([...baseVariables, ...variables])];
 
   // Graft each value onto the entity that owns the input per the
-  // package registry — adding the key when the sample omits it.
+  // package registry — adding the key when the sample omits it. An answer
+  // to a question of the package goes the same way.
   const applied: string[] = [];
   const { entities } = sample.household;
-  for (const entity of detail.entities ?? []) {
-    const container = entities[entity.entity];
-    if (!container) continue;
-    for (const input of entity.inputs ?? []) {
-      // Own keys only: `in` also finds an unanswered `constructor`.
-      if (!Object.hasOwn(values, input.name)) continue;
-      for (const instance of Object.values(container)) {
-        instance[input.name] = values[input.name];
-      }
-      applied.push(input.name);
+  const known = [
+    ...(detail.entities ?? []).flatMap(({ entity, inputs }) => (inputs ?? []).map(({ name }) => ({ entity, name }))),
+    ...(detail.questions ?? []),
+  ];
+  for (const { entity, name } of known) {
+    const container = entities[entity];
+    // Own keys only: `in` also finds an unanswered `constructor`.
+    if (!container || !Object.hasOwn(values, name)) continue;
+    for (const instance of Object.values(container)) {
+      instance[name] = values[name];
     }
+    applied.push(name);
   }
 
   const result = await runCalculate(sample);

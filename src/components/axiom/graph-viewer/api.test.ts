@@ -49,6 +49,24 @@ it("doesn't ask for the food plan amount while the package withholds every resul
   expect(meta.withheld).toEqual(withheld);
 });
 
+it("takes a package's questions for yes/no facts without a default, and has none where the package asks none", async () => {
+  const read = async (more: object) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: { entities: [{ entity: "Household", inputs: [{ name: "rent", dtype: "decimal", default: 0 }] }], ...more } } })));
+    return fetchInputMeta({ jurisdiction: "us-ny", programId: "snap" });
+  };
+  const without = await read({});
+  expect(without).toMatchObject({ dtypes: { rent: "decimal" }, questions: {}, unconfirmed: {} });
+  const ask = "Does the household live on a boat?";
+  const asked = await read({ questions: [{ name: "lives_on_a_boat", entity: "Household", ask }] });
+  expect(asked).toEqual({
+    ...without,
+    dtypes: { rent: "decimal", lives_on_a_boat: "bool" },
+    defaultEntities: new Map([["rent", "Household"], ["lives_on_a_boat", "Household"]]),
+    unconfirmed: { lives_on_a_boat: true },
+    questions: { lives_on_a_boat: ask },
+  });
+});
+
 describe("the rule behind the final benefit", () => {
   const benefit = "us-az:policies/des/benefit#na_regular_month_allotment";
   const graphOf = (...ids: string[]) => ({ rules: ids.map((legalId) => ({ legalId })) }) as Awaited<ReturnType<typeof fetchProgramGraph>>;

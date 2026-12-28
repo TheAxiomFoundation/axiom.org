@@ -115,6 +115,30 @@ it("doesn't take an unanswered input named like an object member for an answer",
   expect(await (await run("us-co/co-snap", {})).json()).toMatchObject({ applied: [] });
 });
 
+describe("a question of the package", () => {
+  const name = "lives_on_a_boat";
+  const pkg = packages.find(({ key }) => key === "us-ny/snap")!;
+  const questions = [{ name, entity: "Household", ask: "Does the household live on a boat?" }];
+
+  it.each([true, false])("passes the answer %s on under its entity", async (answer) => {
+    const sent = serve({ ...detailOf(pkg), questions });
+    expect(await (await run(pkg.key, { [name]: answer, member_age: 70 })).json()).toMatchObject({ applied: ["member_age", name], dropped: [] });
+    expect(sent[0]!.household).toEqual({ period: pkg.period, entities: { Household: { unit_a: { [name]: answer } }, Person: { member_a: { member_age: 70 } } } });
+  });
+
+  it("sends nothing for one that nobody answered", async () => {
+    const sent = serve({ ...detailOf(pkg), questions });
+    expect(await (await run(pkg.key, {})).json()).toMatchObject({ applied: [], dropped: [] });
+    expect(sent[0]!.household).toEqual({ period: pkg.period, entities: { Household: { unit_a: {} }, Person: { member_a: {} } } });
+  });
+
+  it("isn't known where the package doesn't ask it", async () => {
+    const sent = serve(detailOf(pkg));
+    expect(await (await run(pkg.key, { [name]: true })).json()).toMatchObject({ applied: [], dropped: [name] });
+    expect(sent[0]!.household).toEqual({ period: pkg.period, entities: { Household: { unit_a: {} }, Person: { member_a: {} } } });
+  });
+});
+
 const refusal = (message: string) => () => Response.json({ status: "error", error: { code: "missing_input", message } }, { status: 422 });
 
 it.each([
