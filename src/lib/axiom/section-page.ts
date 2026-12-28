@@ -33,7 +33,7 @@ import {
 } from "@/lib/axiom/runtime/api";
 import {
   getSectionEncoding,
-  indexHolds,
+  indexHoldsNothing,
   SYNTHETIC_ROOT_PREFIX,
   type SectionEncoding,
 } from "@/lib/axiom/section-encoding";
@@ -1384,16 +1384,19 @@ function hasEncodingContent(
 }
 
 async function getSectionEncodingAcrossPaths(
-  rootId: string,
+  root: Pick<Rule, "id" | "rulespec_path">,
   resolution: Pick<SectionResolution, "citationPath" | "requestedPath">,
 ): Promise<Awaited<ReturnType<typeof getSectionEncoding>>> {
   const candidates = encodingPathCandidates(resolution);
-  if (!(await indexHolds(candidates))) {
-    return getSectionEncoding(rootId, candidates[0], { held: false });
+  // The index can't be asked for a rule file that the provision names: such
+  // a provision keeps the whole look-up, with GitHub at its end.
+  const github = Boolean(root.rulespec_path);
+  if (!github && (await indexHoldsNothing(candidates))) {
+    return getSectionEncoding(root.id, candidates[0], { indexed: false });
   }
   let first: Awaited<ReturnType<typeof getSectionEncoding>> | null = null;
   for (const candidate of candidates) {
-    const section = await getSectionEncoding(rootId, candidate);
+    const section = await getSectionEncoding(root.id, candidate, { github });
     if (hasEncodingContent(section)) return section;
     first = first ?? section;
   }
@@ -1440,7 +1443,7 @@ export async function getSectionCorpusReads(
 export function getSectionEncodingReads(
   resolution: Pick<SectionResolution, "root" | "citationPath" | "requestedPath">,
 ): Promise<SectionEncoding> {
-  return getSectionEncodingAcrossPaths(resolution.root.id, resolution);
+  return getSectionEncodingAcrossPaths(resolution.root, resolution);
 }
 
 /** Where the section page's database reads come from. The route passes

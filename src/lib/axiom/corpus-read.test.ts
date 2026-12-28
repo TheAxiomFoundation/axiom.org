@@ -188,7 +188,7 @@ describe("corpus read fetch", () => {
     expect(dbSkipped()).toBe(true);
   });
 
-  it("calls a gateway error degraded and unreachable, another error status degraded only, and a 406 an answer", async () => {
+  it("calls a gateway error degraded and unreachable, another error status degraded only, and the 406 of a single row an answer", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ message: "origin" }, 522)));
     expect((await withCorpusReads(() => client.from("current_provisions").select("*"))).degraded).toBe(true);
     expect(dbSkipped()).toBe(true);
@@ -199,14 +199,14 @@ describe("corpus read fetch", () => {
     expect(dbSkipped()).toBe(false);
 
     // A 401 or 403 (a key or grant problem) would otherwise cache empty lists.
-    for (const status of [400, 401, 403, 429]) {
+    for (const status of [400, 401, 403, 406, 429]) {
       vi.stubGlobal("fetch", vi.fn(async () => json({ message: "bad" }, status)));
       expect((await withCorpusReads(() => client.from("current_provisions").select("*"))).degraded).toBe(true);
       expect(dbSkipped()).toBe(false);
     }
 
     vi.stubGlobal("fetch", vi.fn(async () => json({ message: "no rows" }, 406)));
-    expect((await withCorpusReads(() => client.from("current_provisions").select("*"))).degraded).toBe(false);
+    expect((await withCorpusReads(() => client.from("current_provisions").select("*").single())).degraded).toBe(false);
   });
 
   // PostgREST answers "no row" with 200 or 406. A 404 is a table it doesn't
@@ -219,6 +219,8 @@ describe("corpus read fetch", () => {
     ["a success without content", () => new Response(null, { status: 204 })],
     ["a success with a null", () => json(null)],
     ["an object in place of a list", () => json({ message: "ok" })],
+    ["a list that is cut off", () => new Response('[{"id":', { status: 200 })],
+    ["a part of a list", () => json([], 206)],
   ])("reports %s as a failed read", async (_, answer) => {
     vi.stubGlobal("fetch", vi.fn(async () => answer()));
     const { value, degraded } = await withCorpusReads(() =>
@@ -235,6 +237,20 @@ describe("corpus read fetch", () => {
       client.from("current_provisions").select("*").eq("id", "x").single()
     );
     expect(value.data).toEqual({ id: "x" });
+    expect(degraded).toBe(false);
+  });
+
+  it("takes a part of a list for the answer where the client asked for the count", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json([{ id: "x" }], { status: 206, headers: { "content-range": "0-0/7" } })
+      )
+    );
+    const { value, degraded } = await withCorpusReads(() =>
+      client.from("current_provisions").select("id", { count: "exact" }).range(0, 0)
+    );
+    expect(value).toMatchObject({ data: [{ id: "x" }], count: 7 });
     expect(degraded).toBe(false);
   });
 

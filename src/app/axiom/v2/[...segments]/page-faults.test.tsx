@@ -151,6 +151,16 @@ describe("the rule lookup of a law page", () => {
     counts.rule_citations ?? 0,
     counts.encoding_runs ?? 0,
   ];
+  /** Called with every address on GitHub that a page asks for. */
+  const watchGitHub = () => {
+    const github = vi.fn();
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+      if (String(input).includes("github")) github(input);
+      return corpusFetch(input, init);
+    });
+    return github;
+  };
+
   /** The names of the rules that a page lists; its heading counts them. */
   const listed = (page: string) => {
     const count = Number(/∀ (\d+) rules?\b/.exec(page)?.[1] ?? 0);
@@ -162,18 +172,13 @@ describe("the rule lookup of a law page", () => {
   it.each<[string, string, number[], string[]]>([
     ["us/statute/26/33", "a section without rules", [1, 1, 1], []],
     ["us/guidance/irs/notice-1/page-1", "a page with three spellings, without rules", [1, 1, 1], []],
-    ["us/guidance/irs/tax_credit/3%", "a path with wildcard characters", [1, 1, 1], []],
     ["us/statute/42/700", "a section stored in parts only", [1, 1, 0], []],
     ["us/statute/42/602/a/1/A", "a deep paragraph, without rules", [1, 1, 1], []],
     ["us/statute/26/34", "rules in a stored run", [1, 1, 1], ["zz_stored"]],
     ["us/statute/26/32", "a section with rules", [2, 2, 0], ["zz_credit", "zz_limit"]],
     ["us/statute/26/35", "a section whose rules are in a file below it", [3, 2, 0], ["zz_below"]],
   ])("%s: %s", async (path, _, expected, names) => {
-    const github = vi.fn();
-    vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
-      if (String(input).includes("github")) github(input);
-      return corpusFetch(input, init);
-    });
+    const github = watchGitHub();
     expect(listed(await visit(path))).toEqual(names);
     expect(lookup(readsByTable())).toEqual(expected);
     expect(github).not.toHaveBeenCalled();
@@ -191,9 +196,40 @@ describe("the rule lookup of a law page", () => {
     ["us/statute/42/1396u-1", "a file under the number with a hyphen", []],
     ["us/statute/26/36", "files below without a rule, and a stored run", []],
   ])("%s lists the same rules as without the question: %s", async (path, _, names) => {
+    const github = watchGitHub();
     const page = await visit(path);
     expect(found(LAW_TEXTS, page)).not.toEqual([]);
     expect(listed(page)).toEqual(names);
+    expect(github).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an error", FAILURES["status 500"]!],
+    ["a part of a list", async () => Response.json([], { status: 206 })],
+    ["a list that is cut off", FAILURES["a list that is cut off"]!],
+    ["a status 406", async () => Response.json({ message: "x" }, { status: 406 })],
+    ["a null", FAILURES["a success with a null"]!],
+  ])("looks up as without the question when that got %s", async (_, answer) => {
+    for (const table of ["rulespec_files", "rule_citations"]) {
+      kept.clear();
+      restart();
+      let first = true;
+      failWith((_, name) => {
+        if (name !== table || !first) return null;
+        first = false;
+        return answer();
+      });
+      // The section has an older stored run, too.
+      expect(listed(await visit("us/statute/26/37"))).toEqual(["zz_current"]);
+      // What followed the failed read is not kept.
+      failWith(null);
+      expect(listed(await visit("us/statute/26/37"))).toEqual(["zz_current"]);
+      expect(readsByTable()).toMatchObject({ rulespec_files: 2 });
+    }
+  });
+
+  it("asks GitHub for a rule file that the provision names", async () => {
+    expect(listed(await visit("us/statute/26/38"))).toEqual(["zz_linked"]);
   });
 });
 

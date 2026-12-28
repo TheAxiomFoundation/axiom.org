@@ -11,7 +11,7 @@ vi.mock("@/lib/supabase", () => ({
 }));
 
 import { DataUnavailableError } from "@/lib/data-unavailable";
-import { getSectionEncoding, indexHolds, SYNTHETIC_ROOT_PREFIX } from "./section-encoding";
+import { getSectionEncoding, indexHoldsNothing, SYNTHETIC_ROOT_PREFIX } from "./section-encoding";
 import { parseRuleSpec } from "@/lib/axiom/rulespec/doc";
 
 
@@ -1100,17 +1100,18 @@ describe("registered app_visibility gate", () => {
   });
 });
 
-describe("the question whether the index holds anything for a provision", () => {
+describe("the question whether the index holds nothing for a provision", () => {
   const PATHS = ["us/guidance/x/page-1", "us/policy/x/page-1", "us/manual/x/page-1"];
   const GATED = "xg/statute/income-tax-ordinance/section-121";
-  /** Answers each table with its rows or an error; returns what was asked. */
-  function index(files: string[] | "fails", citations: string[] | "fails" = []) {
+  const NOTHING = { data: [], error: null, status: 200 };
+  const answering = (data: unknown) => ({ ...NOTHING, data });
+  /** Answers the read of each table; returns what was asked. */
+  function index(files: unknown, citations: unknown = NOTHING) {
     const asked: Record<string, string> = {};
     mirrorFromMock.mockReset().mockImplementation((table: string) => {
-      const rows = table === "rule_citations" ? citations : files;
       const read: Record<string, unknown> = {
         select: () => read,
-        limit: () => Promise.resolve(rows === "fails" ? FAILED : { data: rows, error: null }),
+        limit: () => Promise.resolve(table === "rule_citations" ? citations : files),
       };
       for (const method of ["or", "in"]) {
         read[method] = (...filter: unknown[]) => {
@@ -1124,53 +1125,72 @@ describe("the question whether the index holds anything for a provision", () => 
   }
 
   it("asks for files at, below and above all of the paths, and for rules that cite one", async () => {
-    const asked = index([]);
-    expect(await indexHolds(PATHS)).toBe(false);
+    const asked = index(NOTHING);
+    expect(await indexHoldsNothing(PATHS)).toBe(true);
+    const files = asked.rulespec_files!.split(/[(),]/);
     for (const path of [...PATHS, "us/guidance/x", "us/policy/x", "us/manual/x"]) {
-      expect(asked.rulespec_files!.split(/[(),]/)).toContain(path);
+      expect(files).toContain(path);
     }
     for (const path of PATHS) {
-      expect(asked.rulespec_files).toContain(`citation_path.like.${path}/*`);
+      expect(files).toContain(`citation_path.like.${path}/*`);
       expect(asked.rule_citations).toContain(path);
     }
-    expect(asked.rulespec_files!.split(/[(),]/)).not.toContain("us/guidance");
+    expect(files).not.toContain("us/guidance");
     expect(mirrorFromMock).toHaveBeenCalledTimes(2);
   });
 
-  it("says yes for a file, and for a rule that only cites the provision", async () => {
-    index([PATHS[1]!]);
-    expect(await indexHolds(PATHS)).toBe(true);
-    index([], [PATHS[0]!]);
-    expect(await indexHolds(PATHS)).toBe(true);
+  it.each([
+    ["a row", answering([{ citation_path: PATHS[0] }])],
+    ["an error", FAILED],
+    ["a part of a list", { ...NOTHING, status: 206 }],
+    ["no list", answering(null)],
+    ["an object", answering({})],
+  ])("doesn't take %s for a no, from either read", async (_, answer) => {
+    index(answer);
+    expect(await indexHoldsNothing(PATHS)).toBe(false);
+    index(NOTHING, answer);
+    expect(await indexHoldsNothing(PATHS)).toBe(false);
   });
 
-  it("says yes without the citation index, which has a fallback in the look-up", async () => {
-    index([], "fails");
-    expect(await indexHolds(PATHS)).toBe(true);
+  it("doesn't wait longer than a second", async () => {
+    vi.useFakeTimers();
+    index(NOTHING);
+    const quick = mirrorFromMock.getMockImplementation()!;
+    mirrorFromMock.mockImplementation((table: string) =>
+      Object.assign(quick(table) as object, { limit: () => new Promise(() => {}) }),
+    );
+    const answer = indexHoldsNothing(PATHS);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await answer).toBe(false);
+    vi.useRealTimers();
   });
 
-  it("throws when the files did not load", async () => {
-    index("fails", [PATHS[0]!]);
-    await expect(indexHolds(PATHS)).rejects.toThrow(DataUnavailableError);
-  });
-
-  it("asks nothing about a family that the app does not read", async () => {
-    index([GATED]);
-    expect(await indexHolds([GATED])).toBe(false);
+  it("isn't asked when its address would grow too long", async () => {
+    index(NOTHING);
+    const deep = Array.from({ length: 22 }, (_, level) => `part-${level}`).join("/");
+    expect(
+      await indexHoldsNothing(PATHS.map((path) => `${path}/${deep}`)),
+    ).toBe(false);
     expect(mirrorFromMock).not.toHaveBeenCalled();
   });
 
-  it("goes straight to the stored run after a no", async () => {
-    index([PATHS[0]!]);
+  it("asks nothing about a family that the app does not read", async () => {
+    index(answering([{ citation_path: GATED }]));
+    expect(await indexHoldsNothing([GATED])).toBe(true);
+    expect(mirrorFromMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves the stored run after a no", async () => {
+    index(NOTHING);
     const run = encodingRow("guidance/x/page-1.yaml", ruleYaml("rule_old", "X"));
     getRuleEncodingMock.mockReset().mockResolvedValue(run);
-    const section = await getSectionEncoding("rule-1", PATHS[0]!, { held: false });
+    const section = await getSectionEncoding("rule-1", PATHS[0]!, { indexed: false });
     expect(section).toMatchObject({ encoding: run, encodingRootPath: PATHS[0] });
     expect(getRuleEncodingMock.mock.calls).toEqual([["rule-1", { github: false }]]);
 
     const standIn = `${SYNTHETIC_ROOT_PREFIX}${PATHS[0]}`;
-    expect((await getSectionEncoding(standIn, PATHS[0]!, { held: false })).encoding).toBeNull();
-    expect((await getSectionEncoding("rule-1", GATED, { held: false })).encoding).toBeNull();
+    expect((await getSectionEncoding(standIn, PATHS[0]!, { indexed: false })).encoding).toBeNull();
+    expect((await getSectionEncoding("rule-1", GATED, { indexed: false })).encoding).toBeNull();
     expect(getRuleEncodingMock).toHaveBeenCalledTimes(1);
     expect(mirrorFromMock).not.toHaveBeenCalled();
   });

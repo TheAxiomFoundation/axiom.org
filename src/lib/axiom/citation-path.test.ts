@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { belowPattern, enDashCitationSegments, orValue } from "./citation-path";
+import { enDashCitationSegments, orValue } from "./citation-path";
 
 const EN = String.fromCharCode(0x2013);
 
@@ -28,13 +28,6 @@ describe("enDashCitationSegments", () => {
     expect(enDashCitationSegments(["us-mt"])).toEqual(["us-mt"]);
     expect(enDashCitationSegments([])).toEqual([]);
   });
-});
-
-it("belowPattern lets the wildcards of a path stand for themselves", () => {
-  expect(belowPattern("us/statute/26/32")).toBe("us/statute/26/32/*");
-  expect(belowPattern("us/policy/tax_credit/3%\\")).toBe(
-    "us/policy/tax\\_credit/3\\%\\\\/*",
-  );
 });
 
 describe("orValue", () => {

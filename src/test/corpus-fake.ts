@@ -171,12 +171,18 @@ tables.encoding_runs!.push({
   file_path: "statutes/26/36.yaml",
   rulespec_content: yamlOf({ zz_unasked: "26 USC 36(a)" }),
 });
-// A path with wildcard characters, beside one that they would match.
-section("us/guidance/irs/tax_credit", "Tax credit", null, true);
-section("us/guidance/irs/tax_credit/3%", "Rate", "Words of the rate.");
-rules("us/guidance/irs/tax-credit/3-5/a", "guidance/irs/tax-credit/3-5/a.yaml", {
-  zz_stranger: "26 USC 1",
+// A file, and an older stored run.
+section("us/statute/26/37", "Section 37", "(a) First text of 37.\n(b) Second text of 37.");
+rules("us/statute/26/37", "statutes/26/37.yaml", { zz_current: "26 USC 37(a)" });
+tables.encoding_runs!.push({
+  id: "run-37",
+  file_path: "statutes/26/37.yaml",
+  rulespec_content: yamlOf({ zz_outdated: "26 USC 37(a)" }),
 });
+// The provision names its rule file, which GitHub has, too.
+section("us/statute/26/38", "Section 38", "(a) First text of 38.\n(b) Second text of 38.");
+tables.current_provisions!.at(-1)!.rulespec_path = "policies/irs/credit.yaml";
+rules("us/policy/irs/credit", "policies/irs/credit.yaml", { zz_linked: "26 USC 38(a)" });
 // Its rules are in a file below it only.
 section("us/statute/26/35", "Section 35", "(a) First text of 35.\n(b) Second text of 35.");
 rules("us/statute/26/35/b", "statutes/26/35/b.yaml", { zz_below: "26 USC 35(b)" });
@@ -288,6 +294,10 @@ function holds(row: Row, column: string, filter: string): boolean {
       return String(cell)
         .toLowerCase()
         .includes(unquote(value).replace(/^[*%]|[*%]$/g, "").toLowerCase());
+    case "cs":
+      return splitList(value.slice(1, -1))
+        .map(unquote)
+        .every((item) => Array.isArray(cell) && cell.includes(item));
     // The rule files' full-text column.
     case "fts":
       return value.split(" | ").some((word) => String(row.raw_yaml).includes(word));
@@ -373,6 +383,7 @@ export const FAILURES: Record<string, () => Promise<Response>> = {
   "status 404 without a body": async () => new Response("", { status: 404 }),
   "a success without a body": async () => new Response(null, { status: 204 }),
   "a success with a null": async () => Response.json(null),
+  "a list that is cut off": async () => new Response('[{"id":', { status: 200 }),
 };
 
 /** The table or function each read asked. */
@@ -403,8 +414,8 @@ export function readsByTable(): Record<string, number> {
   return counts;
 }
 
-/** Stands in for the global fetch. GitHub lists the rule files, and has no
- *  raw file. */
+/** Stands in for the global fetch. GitHub lists the rule files, and has the
+ *  raw file of a provision that names one. */
 export async function corpusFetch(
   input: RequestInfo | URL,
   init: RequestInit = {}
@@ -416,6 +427,9 @@ export async function corpusFetch(
     return Response.json({
       tree: tables.rulespec_files!.map((row) => ({ path: row.file_path, type: "blob" })),
     });
+  }
+  if (url.pathname.endsWith("/us/policies/irs/credit.yaml")) {
+    return new Response(yamlOf({ zz_linked: "26 USC 38(a)" }));
   }
   if (url.hostname === "raw.githubusercontent.com") {
     return new Response("not found", { status: 404 });

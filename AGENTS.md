@@ -58,9 +58,10 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   may be left out without a word.
 - **RuleSpec encodings**: `encodings.rulespec_files` mirror first (live-synced
   from the rulespec-* repos). The section reader first asks it once whether it
-  holds anything for a provision (`indexHolds`), and looks path by path only
-  then. Where it holds nothing, the stored run is next. The legacy GitHub-raw
-  fallback is left to the older reader. Never add
+  holds nothing for a provision (`indexHoldsNothing`); only a plain empty answer
+  skips the look-up path by path. The stored run is next. The legacy GitHub-raw
+  fallback is left to the older reader and to provisions that name their own
+  rule file (`rulespec_path`). Never add
   request-time GitHub reads to hot paths. Each mirror row's
   `source_citation_paths` records every corpus provision declared by its module
   and proof atoms, and `value_citation_paths` records the singular module source

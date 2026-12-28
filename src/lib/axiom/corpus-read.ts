@@ -78,13 +78,24 @@ function abortError(message: string): Error {
   return new DOMException(message, "AbortError");
 }
 
-/** Whether a GET's answer is what PostgREST sends for one: a list, or an
- *  object where the client asked for a single row. */
-function holdsRows(body: ArrayBuffer, init?: RequestInit): boolean {
+/** Whether the client asked for one row as an object (`.single()`). */
+function asksOneRow(init?: RequestInit): boolean {
+  return Boolean(new Headers(init?.headers).get("accept")?.includes("pgrst.object"));
+}
+
+/** Whether a GET's answer is whole: a list, or an object where the client
+ *  asked for one row. A part of a list (206) is an answer only to a read
+ *  that asked for the count, which says how much is missing. */
+function isWhole(response: Response, body: ArrayBuffer, init?: RequestInit): boolean {
   if ((init?.method ?? "GET") !== "GET") return true;
-  const start = new TextDecoder().decode(body.slice(0, 64)).trimStart()[0];
-  const oneRow = new Headers(init?.headers).get("accept")?.includes("pgrst.object");
-  return start === "[" || (start === "{" && Boolean(oneRow));
+  const counted = new Headers(init?.headers).get("prefer")?.includes("count=");
+  if (response.status === 206 && !counted) return false;
+  try {
+    const rows: unknown = JSON.parse(new TextDecoder().decode(body));
+    return Array.isArray(rows) || (asksOneRow(init) && typeof rows === "object" && rows !== null);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -114,19 +125,19 @@ export async function corpusReadFetch(
       markDbUnreachable();
     } else {
       noteDbAnswered();
-      // Any error status but 406 (.single() without exactly one row) may
-      // have left the page without data: never cache it (a 401 or 403 would
-      // otherwise cache empty lists).
-      if (response.status >= 400 && response.status !== 406) {
+      // Any error status but the 406 of a .single() without exactly one row
+      // may have left the page without data: never cache it (a 401 or 403
+      // would otherwise cache empty lists).
+      if (response.status >= 400 && !(response.status === 406 && asksOneRow(init))) {
         scope.failed = true;
       }
     }
     // PostgREST answers 404 for a table or function it doesn't know, never
-    // for "no row", and a GET always with rows. postgrest-js hands an empty
-    // answer or a `null` on as a success without rows, so all of them go on as
-    // a 500, which the client reports as an error. It takes the error from
-    // the body, so a malformed one is replaced.
-    const malformed = response.ok && !holdsRows(body, init);
+    // for "no row". postgrest-js hands an empty 404, an empty answer or a
+    // `null` on as a success without rows, so each goes on as a 500, which the
+    // client reports as an error. It takes the error from the body, so a
+    // malformed one is replaced.
+    const malformed = response.ok && !isWhole(response, body, init);
     if (malformed) scope.failed = true;
     const status = response.status === 404 || malformed ? 500 : response.status;
     const empty = response.status === 204 || response.status === 205 || response.status === 304;

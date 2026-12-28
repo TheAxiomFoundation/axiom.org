@@ -6,7 +6,7 @@ import {
   type RuleEncodingData,
 } from "@/lib/supabase";
 import { DataUnavailableError, sentRows } from "@/lib/data-unavailable";
-import { belowPattern, inListValue, orValue } from "@/lib/axiom/citation-path";
+import { inListValue, orValue } from "@/lib/axiom/citation-path";
 import { ruleCitationRows } from "@/lib/axiom/rulespec/source-citations";
 import { parseRuleSpec } from "@/lib/axiom/rulespec/doc";
 import {
@@ -30,8 +30,9 @@ import {
  * section's encoding is the merge of every file at or under its
  * citation path. The legacy path (encoding_runs content) survives only
  * for sections the mirror has no file for. Most provisions have no rules,
- * so the page first asks whether the index holds anything for one
- * (`indexHolds`), and reads it path by path only then. GitHub is not asked.
+ * so the page first asks whether the index holds nothing for one
+ * (`indexHoldsNothing`), and otherwise reads it path by path. GitHub is
+ * asked only for a provision that names its own rule file.
  *
  * A read that failed throws a DataUnavailableError. The page then shows
  * the law and says that its rules didn't load, rather than some of them
@@ -102,6 +103,10 @@ export type CitedByOverflowUnit = "rules" | "modules";
 const MAX_SECTION_FILES = 60;
 export { MAX_CITED_RULES };
 const QUERY_TIMEOUT_MS = 4000;
+/** The question before the look-up (`indexHoldsNothing`) costs a page at
+ *  most this long, and its filter is at most this many characters. */
+const QUESTION_TIMEOUT_MS = 1000;
+const MAX_QUESTION_LENGTH = 4000;
 
 interface SectionFile {
   citationPath: string;
@@ -449,6 +454,12 @@ async function answered<T extends { data: unknown; error: unknown }>(
   return result;
 }
 
+/** The filter for the files below a path. The look-up and the question
+ *  before it share it, so they never disagree. */
+function isBelow(citationPath: string): string {
+  return `citation_path.like.${orValue(`${citationPath}/*`)}`;
+}
+
 /**
  * One range scan over the mirror: the section's own file plus every
  * descendant, ordered root-first then by path.
@@ -459,7 +470,7 @@ async function listMirrorFiles(citationPath: string): Promise<SectionFile[]> {
       .from("rulespec_files")
       .select("citation_path, file_path, raw_yaml")
       .or(
-        `citation_path.eq.${orValue(citationPath)},citation_path.like.${orValue(`${citationPath}/*`)}`,
+        `citation_path.eq.${orValue(citationPath)},${isBelow(citationPath)}`,
       )
       // Order in the database, before the limit — without this the
       // limit selects an arbitrary subset on sections with more
@@ -706,14 +717,16 @@ async function findAncestorFile(
 }
 
 /**
- * Whether the index holds anything for a provision under any of its paths:
- * a file at, below or above one of them, or a rule that cites one. It only
- * saves reads: false means that every look-up below would come back empty.
- * Throws when the read failed.
+ * Whether the index says that it holds nothing for a provision under any of
+ * its paths: no file at, below or above one of them, and no rule that cites
+ * one. Then every look-up below would come back empty. Only a plain answer
+ * to both reads says so. After anything else (an error, a part of a list, no
+ * answer in time, too many paths to ask at once) the page looks up as if it
+ * had not asked.
  */
-export async function indexHolds(citationPaths: string[]): Promise<boolean> {
+export async function indexHoldsNothing(citationPaths: string[]): Promise<boolean> {
   const readable = citationPaths.filter((path) => !isGatedCitationPath(path));
-  if (readable.length === 0) return false;
+  if (readable.length === 0) return true;
   const atOrAbove = new Set(readable);
   for (const path of readable) {
     const segments = path.split("/");
@@ -721,42 +734,38 @@ export async function indexHolds(citationPaths: string[]): Promise<boolean> {
       atOrAbove.add(segments.slice(0, depth).join("/"));
     }
   }
-  const [files, citations] = await Promise.all([
-    answered(
-      supabaseEncodings
-        .from("rulespec_files")
-        .select("citation_path")
-        .or(
-          [
-            `citation_path.in.(${[...atOrAbove].map(orValue).join(",")})`,
-            ...readable.map(
-              (path) => `citation_path.like.${orValue(belowPattern(path))}`,
-            ),
-          ].join(","),
-        )
-        .limit(1),
+  const files = [
+    `citation_path.in.(${[...atOrAbove].map(orValue).join(",")})`,
+    ...readable.map(isBelow),
+  ].join(",");
+  if (encodeURIComponent(files).length > MAX_QUESTION_LENGTH) return false;
+  const answers = await Promise.all([
+    withTimeout(
+      supabaseEncodings.from("rulespec_files").select("citation_path").or(files).limit(1),
+      QUESTION_TIMEOUT_MS,
+      null,
     ),
-    // Without this table the look-up has its own fallback.
-    answered(
+    withTimeout(
       supabaseEncodings
         .from("rule_citations")
         .select("citation_path")
         .in("citation_path", readable.map(inListValue))
         .limit(1),
-    ).catch(() => null),
+      QUESTION_TIMEOUT_MS,
+      null,
+    ),
   ]);
-  return (
-    (files.data as unknown[]).length > 0 ||
-    citations === null ||
-    (citations.data as unknown[]).length > 0
+  return answers.every(
+    (answer) => answer?.status === 200 && sentRows(answer) && answer.data.length === 0,
   );
 }
 
-/** `held: false` (from `indexHolds`) goes straight to the stored run. */
+/** `indexed: false` (the index holds nothing) goes straight to the stored
+ *  run. `github` lets a miss go on to the rulespec-* repo. */
 export async function getSectionEncoding(
   rootId: string,
   citationPath: string,
-  { held = true }: { held?: boolean } = {},
+  { indexed = true, github = false }: { indexed?: boolean; github?: boolean } = {},
 ): Promise<SectionEncoding> {
   // A provision in a family the app registers ``app_visibility =
   // "experimental"`` is refused outright — mirror rows, cited-by rows,
@@ -767,7 +776,7 @@ export async function getSectionEncoding(
   if (isGatedCitationPath(citationPath)) {
     return emptyResult(null, citationPath);
   }
-  if (!held) return storedEncoding(rootId, citationPath);
+  if (!indexed) return storedEncoding(rootId, citationPath, github);
   const [mirror, indexedCitations] = await Promise.all([
     listMirrorFiles(citationPath),
     listRuleCitations(citationPath),
@@ -843,16 +852,17 @@ export async function getSectionEncoding(
   // here" for the live-synced repos, and that is most corpus pages, so the
   // repo listing is never asked. What is left is the legacy path by the
   // provision's id, which a synthesized root doesn't have.
-  return storedEncoding(rootId, citationPath);
+  return storedEncoding(rootId, citationPath, github);
 }
 
 async function storedEncoding(
   rootId: string,
   citationPath: string,
+  github: boolean,
 ): Promise<SectionEncoding> {
   const primary = rootId.startsWith(SYNTHETIC_ROOT_PREFIX)
     ? null
-    : await getRuleEncoding(rootId, { github: false });
+    : await getRuleEncoding(rootId, { github });
   return emptyResult(primary, citationPath);
 }
 
