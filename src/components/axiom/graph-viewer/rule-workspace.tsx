@@ -294,8 +294,8 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
     {/* A result that stays on the page keeps its note, also after a refused run. */}
     {(runReady || hasRun) && !!knownErrors?.length && <div className="workspace-known-errors">{[...new Set(knownErrors.map(({ file }) => file))].map((file) => (
       <div key={file} className="workspace-run-unavailable" role="status">
-        <div>{knownErrors.filter((error) => error.file === file).map(({ text, issue }, i) => (
-          <p key={`${file} ${issue}`}>{i === 0 && <><strong>Known error.</strong> {file !== rootTarget && <>In {humanizeCitation(file)}: </>}</>}{text} <a href={issue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></p>
+        <div>{knownErrors.filter((error) => error.file === file).map(({ text, issue, about }, i) => (
+          <p key={`${file} ${issue}`}>{i === 0 && <><strong>Known error.</strong> {file !== rootTarget && <>In {humanizeCitation(file)}: </>}</>}{text} <a href={issue} target="_blank" rel="noreferrer" aria-label={about && `See the issue on GitHub about ${about}`}>See the issue on GitHub ↗</a></p>
         ))}</div>
       </div>
     ))}</div>}
