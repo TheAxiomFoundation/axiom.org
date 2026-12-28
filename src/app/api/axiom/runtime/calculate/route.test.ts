@@ -60,9 +60,9 @@ describe("POST /api/axiom/runtime/calculate (run-by-root)", () => {
     const answers = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, index) => [`answer_${index}`, index]));
     runCalculateRootMock.mockResolvedValue({ kind: "ok", result: { outputs: {}, trace: [] } });
     const request = (facts: number) => POST(post({ root: "us:statutes/26/32", facts: answers(facts), people: { person_2: answers(900) }, variables: [] }));
-    expect((await request(1100)).status).toBe(200);
-    expect(runCalculateRootMock).toHaveBeenCalledWith({ root: "us:statutes/26/32", facts: answers(1100), people: { person_2: answers(900) }, variables: [] });
-    const response = await request(1101);
+    expect((await request(4100)).status).toBe(200);
+    expect(runCalculateRootMock).toHaveBeenCalledWith({ root: "us:statutes/26/32", facts: answers(4100), people: { person_2: answers(900) }, variables: [] });
+    const response = await request(4101);
     expect(response.status).toBe(422);
     expect(await response.json()).toMatchObject({ error: "too_many_answers" });
     expect(runCalculateRootMock).toHaveBeenCalledTimes(1);
