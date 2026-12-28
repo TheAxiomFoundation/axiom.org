@@ -1348,13 +1348,15 @@ export function GraphViewerApp({
   }, [inputOutline, selectedLevers, runBrowseSearch, composeFocus]);
   // What a program's run waits for, by name, with what belongs there.
   const placeholders = composeFocus ? undefined : inputMeta.placeholders;
+  // Inputs that a run of this program stopped at, for want of an answer.
+  const [stoppedAt, setStoppedAt] = useState<readonly string[]>([]);
   const scenarioFields = useMemo(() => {
     const catalogued = new Set(inputCatalog.map((input) => input.name));
     return [
       ...inputCatalog,
       // The run waits for these answers even where no rule of the graph reads
       // the input, so the form asks for them from the package's own list.
-      ...Object.keys(placeholders ?? {})
+      ...[...new Set([...Object.keys(placeholders ?? {}), ...(composeFocus ? [] : stoppedAt)])]
         .filter((name) => !catalogued.has(name))
         .map((name) => ({ name, sample: 0, entity: inputMeta.defaultEntities?.get(name) ?? null })),
     ].map((input) => ({
@@ -1366,7 +1368,7 @@ export function GraphViewerApp({
       sample: input.sample,
       entity: input.entity,
     }));
-  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, placeholders]);
+  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, placeholders, composeFocus, stoppedAt]);
 
   const allScenarioFields = scenarioFields;
   useEffect(() => { setExplanationTrail([]); }, [composeFocus, selectedPackageKey]);
@@ -1393,6 +1395,7 @@ export function GraphViewerApp({
     setRunPanelOpen(false);
     setSelectedLevers(null);
     setScenario({});
+    setStoppedAt([]);
     setExtraMembers([]);
     setMemberScenario({});
     setRelationRoles({});
@@ -1720,7 +1723,9 @@ export function GraphViewerApp({
               // Anonymous refusal.
             }
             if (!composeFocus && payload.error === "missing_input") {
-              throw new Error(missingInputMessage(payload.inputs ?? []));
+              const names = payload.inputs ?? [];
+              setStoppedAt((current) => [...new Set([...current, ...names])]);
+              throw new Error(missingInputMessage(names));
             }
             const blocked = new Error(
               payload.message ??

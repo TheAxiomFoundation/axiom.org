@@ -118,7 +118,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-type CalculateRequest = { root?: string; period?: string; variables: string[] };
+type CalculateRequest = { root?: string; period?: string; values?: Record<string, unknown>; variables: string[] };
 /** Serves calculate requests from `answer`, recording each one. */
 function stubCalculate(answer: (request: CalculateRequest) => Response | Promise<Response>) {
   const requests: CalculateRequest[] = [];
@@ -2571,8 +2571,8 @@ it("applies the metadata a retry recovers for the package on screen, though its 
 });
 
 /** Opens a package's Run form; `answer` serves its calculations. */
-async function runPackage(answer: (request: CalculateRequest) => Response) {
-  await openPackage("co-snap", "ny-snap");
+async function runPackage(answer: (request: CalculateRequest) => Response, meta = amountMeta(3)) {
+  await openPackage("co-snap", "ny-snap", meta);
   const requests = stubCalculate(answer);
   fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Run" }));
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" })));
@@ -2605,6 +2605,21 @@ it("names the fact a program can't run without, and shows no result", async () =
   expect(requests.map(({ variables }) => variables)).toEqual([["credit"], []]);
   // Run stays: an answer is all it takes.
   expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
+});
+
+it("adds a field for the fact a run stopped at, where the program's graph lacks it", async () => {
+  const meta = amountMeta(3);
+  meta.defaultEntities.set("household_size", "TaxUnit");
+  const requests = await runPackage(
+    ({ values }) => Object.hasOwn(values ?? {}, "household_size") ? computed() : missingInput("household_size"),
+    meta,
+  );
+  const field = await screen.findByRole<HTMLInputElement>("spinbutton", { name: /^Household Size/ });
+  expect(field).toHaveValue(null);
+  fireEvent.change(field, { target: { value: "2" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" })));
+  expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
+  expect(requests.at(-1)).toMatchObject({ values: { household_size: 2 } });
 });
 
 it("keeps an answer whose traced rule alone lacks a fact, and names the fact", async () => {
