@@ -56,6 +56,18 @@ describe("POST /api/axiom/runtime/calculate (run-by-root)", () => {
     expect(await response.json()).toMatchObject({applied:[name],dropped:["invalid-key"]});
   });
 
+  it("passes on every answer of every person, and counts them all toward the limit", async () => {
+    const answers = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, index) => [`answer_${index}`, index]));
+    runCalculateRootMock.mockResolvedValue({ kind: "ok", result: { outputs: {}, trace: [] } });
+    const request = (facts: number) => POST(post({ root: "us:statutes/26/32", facts: answers(facts), people: { person_2: answers(900) }, variables: [] }));
+    expect((await request(1100)).status).toBe(200);
+    expect(runCalculateRootMock).toHaveBeenCalledWith({ root: "us:statutes/26/32", facts: answers(1100), people: { person_2: answers(900) }, variables: [] });
+    const response = await request(1101);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: "too_many_answers" });
+    expect(runCalculateRootMock).toHaveBeenCalledTimes(1);
+  });
+
   it("passes the run's month to the runtime and echoes it", async () => {
     runCalculateRootMock.mockResolvedValue({kind:"ok",result:{outputs:{applicable_individual:true},trace:[]}});
     const response = await POST(post({root:"us:statutes/42/1396a/xx",facts:{age:30},period:"2027-01",variables:[]}));
