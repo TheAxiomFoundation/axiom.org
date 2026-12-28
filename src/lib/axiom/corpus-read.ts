@@ -84,15 +84,19 @@ function asksOneRow(init?: RequestInit): boolean {
 }
 
 /** Whether a GET's answer is whole: a list, or an object where the client
- *  asked for one row. A part of a list (206) is an answer only to a read
- *  that asked for the count, which says how much is missing. */
+ *  asked for one row. A part of a list (206), or an empty list beside a total
+ *  of rows, is an answer only to a read that asked for the count, which says
+ *  how much is missing. */
 function isWhole(response: Response, body: ArrayBuffer, init?: RequestInit): boolean {
   if ((init?.method ?? "GET") !== "GET") return true;
   const counted = new Headers(init?.headers).get("prefer")?.includes("count=");
   if (response.status === 206 && !counted) return false;
   try {
     const rows: unknown = JSON.parse(new TextDecoder().decode(body));
-    return Array.isArray(rows) || (asksOneRow(init) && typeof rows === "object" && rows !== null);
+    if (!Array.isArray(rows)) return asksOneRow(init) && typeof rows === "object" && rows !== null;
+    // The total is `*` where nobody counted.
+    const total = Number(response.headers.get("content-range")?.split("/")[1]);
+    return Boolean(counted) || rows.length > 0 || !(total > 0);
   } catch {
     return false;
   }

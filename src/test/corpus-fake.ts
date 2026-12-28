@@ -295,9 +295,8 @@ function holds(row: Row, column: string, filter: string): boolean {
         .toLowerCase()
         .includes(unquote(value).replace(/^[*%]|[*%]$/g, "").toLowerCase());
     case "cs":
-      return splitList(value.slice(1, -1))
-        .map(unquote)
-        .every((item) => Array.isArray(cell) && cell.includes(item));
+      return Array.isArray(cell) &&
+        splitList(value.slice(1, -1)).map(unquote).every((item) => cell.includes(item));
     // The rule files' full-text column.
     case "fts":
       return value.split(" | ").some((word) => String(row.raw_yaml).includes(word));

@@ -739,9 +739,17 @@ export async function indexHoldsNothing(citationPaths: string[]): Promise<boolea
     ...readable.map(isBelow),
   ].join(",");
   if (encodeURIComponent(files).length > MAX_QUESTION_LENGTH) return false;
+  // Both reads end with the wait for them. One that stayed open would later
+  // count as a time-out, and two of those stop every read for a while.
+  const waiting = new AbortController();
   const answers = await Promise.all([
     withTimeout(
-      supabaseEncodings.from("rulespec_files").select("citation_path").or(files).limit(1),
+      supabaseEncodings
+        .from("rulespec_files")
+        .select("citation_path")
+        .or(files)
+        .limit(1)
+        .abortSignal(waiting.signal),
       QUESTION_TIMEOUT_MS,
       null,
     ),
@@ -750,11 +758,13 @@ export async function indexHoldsNothing(citationPaths: string[]): Promise<boolea
         .from("rule_citations")
         .select("citation_path")
         .in("citation_path", readable.map(inListValue))
-        .limit(1),
+        .limit(1)
+        .abortSignal(waiting.signal),
       QUESTION_TIMEOUT_MS,
       null,
     ),
   ]);
+  waiting.abort();
   return answers.every(
     (answer) => answer?.status === 200 && sentRows(answer) && answer.data.length === 0,
   );

@@ -1111,7 +1111,8 @@ describe("the question whether the index holds nothing for a provision", () => {
     mirrorFromMock.mockReset().mockImplementation((table: string) => {
       const read: Record<string, unknown> = {
         select: () => read,
-        limit: () => Promise.resolve(table === "rule_citations" ? citations : files),
+        limit: () => read,
+        abortSignal: () => Promise.resolve(table === "rule_citations" ? citations : files),
       };
       for (const method of ["or", "in"]) {
         read[method] = (...filter: unknown[]) => {
@@ -1157,7 +1158,7 @@ describe("the question whether the index holds nothing for a provision", () => {
     index(NOTHING);
     const quick = mirrorFromMock.getMockImplementation()!;
     mirrorFromMock.mockImplementation((table: string) =>
-      Object.assign(quick(table) as object, { limit: () => new Promise(() => {}) }),
+      Object.assign(quick(table) as object, { abortSignal: () => new Promise(() => {}) }),
     );
     const answer = indexHoldsNothing(PATHS);
     await vi.advanceTimersByTimeAsync(1000);

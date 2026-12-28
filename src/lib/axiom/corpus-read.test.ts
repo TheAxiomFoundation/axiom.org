@@ -35,6 +35,7 @@ import {
   withCorpusReads,
 } from "./corpus-read";
 import { DB_UNREACHABLE, OPS_DB_RETRY_MS, OPS_DB_TIMEOUT_MS, dbSkipped, resetOpsLive } from "./ops-live";
+import { indexHoldsNothing } from "./section-encoding";
 
 function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), {
@@ -176,6 +177,18 @@ describe("corpus read fetch", () => {
     }
   });
 
+  it("ends both reads of the question to the rule index with the wait for them, and counts neither as a timeout", async () => {
+    vi.useFakeTimers();
+    const fetchMock = hangingFetch();
+    vi.stubGlobal("fetch", fetchMock);
+    const asked = withCorpusReads(() => indexHoldsNothing(["us/statute/26/21"]));
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect((await asked).value).toBe(false);
+    expect(fetchMock.mock.calls.map(([, init]) => init?.signal?.aborted)).toEqual([true, true]);
+    await vi.advanceTimersByTimeAsync(OPS_DB_TIMEOUT_MS);
+    expect(dbSkipped()).toBe(false);
+  });
+
   it("does not retry a network error either", async () => {
     const fetchMock = vi.fn(async () => {
       throw new TypeError("fetch failed");
@@ -221,6 +234,7 @@ describe("corpus read fetch", () => {
     ["an object in place of a list", () => json({ message: "ok" })],
     ["a list that is cut off", () => new Response('[{"id":', { status: 200 })],
     ["a part of a list", () => json([], 206)],
+    ["an empty list beside a total of rows", () => Response.json([], { headers: { "content-range": "*/2" } })],
   ])("reports %s as a failed read", async (_, answer) => {
     vi.stubGlobal("fetch", vi.fn(async () => answer()));
     const { value, degraded } = await withCorpusReads(() =>
@@ -251,6 +265,17 @@ describe("corpus read fetch", () => {
       client.from("current_provisions").select("id", { count: "exact" }).range(0, 0)
     );
     expect(value).toMatchObject({ data: [{ id: "x" }], count: 7 });
+    expect(degraded).toBe(false);
+  });
+
+  it.each([
+    ["rows without a count", [{ id: "x" }], "0-0/*"],
+    ["an empty list without a count", [], "*/*"],
+    ["an empty list of none", [], "*/0"],
+  ])("takes %s for the answer", async (_, rows, range) => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(rows, { headers: { "content-range": range } })));
+    const { value, degraded } = await withCorpusReads(() => client.from("current_provisions").select("id"));
+    expect(value).toMatchObject({ data: rows, error: null });
     expect(degraded).toBe(false);
   });
 
