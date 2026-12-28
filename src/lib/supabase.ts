@@ -436,7 +436,11 @@ async function fetchRuleSpecFromGitHub(
 
 // Fetch encoding data for a source provision by its ID. Null when there is
 // none; throws a DataUnavailableError when a lookup failed.
-export async function getRuleEncoding(ruleId: string): Promise<RuleEncodingData | null> {
+// With `github: false` it asks only the stored runs.
+export async function getRuleEncoding(
+  ruleId: string,
+  { github = true }: { github?: boolean } = {}
+): Promise<RuleEncodingData | null> {
   // Synthesised IDs ("github:<citation_path>") are minted client-side
   // for citation paths that have a YAML in the rulespec-* repo but no
   // corpus row backing them. Skip the corpus lookup and resolve the
@@ -495,80 +499,29 @@ export async function getRuleEncoding(ruleId: string): Promise<RuleEncodingData 
     return null
   }
 
-  const candidates = candidatePaths(
-    repoBasePath(rule.citation_path, rule.jurisdiction),
-    rule.rulespec_path
-  )
+  // Match citation_path to encoding_runs.file_path
+  // citation_path: "us/statute/26/1/j/2" → file_path: "statute/26/1/j/2.yaml"
+  let basePath = rule.citation_path
+    ? rule.citation_path.replace(rule.jurisdiction + '/', '')
+    : null
+  // The rulespec-us repo prefixes federal-regulation titles with "-cfr"
+  // (``regulations/7-cfr/...``) while corpus drops it. Add the suffix
+  // back when assembling repo candidates so the GitHub fetch hits the
+  // right file.
+  /* v8 ignore start -- US-CFR title normalisation is exercised through getRuleEncoding integration paths */
+  if (basePath && rule.jurisdiction === 'us' && basePath.startsWith('regulation/')) {
+    const segs = basePath.split('/')
+    if (segs[1] && !segs[1].endsWith('-cfr')) {
+      segs[1] = `${segs[1]}-cfr`
+      basePath = segs.join('/')
+    }
+  }
+  /* v8 ignore stop */
+  const candidates = candidatePaths(basePath, rule.rulespec_path)
+
   if (candidates.length === 0) return null
 
-  const { run, error } = await findEncodingRun(candidates)
-  if (run) return run
-
-  // A run may be there: a file from the repo can't stand in for it.
-  if (error) {
-    throw new DataUnavailableError('The encoding runs did not load.', { cause: error })
-  }
-
-  // Fallback: fetch from the jurisdiction's rulespec-* repo. We used to
-  // gate this on ``has_rulespec`` or an explicit ``rulespec_path``,
-  // but the corpus flag is far behind the actual repo state during
-  // the rolling migration — most YAMLs that exist on GitHub don't
-  // have ``has_rulespec=true`` set yet. The ``cachedRawFetch`` layer
-  // dedupes 404 probes per URL inside the TTL window, so the
-  // "noisy ancestor probes" worry from the original guard is
-  // already mitigated.
-  return fetchRuleSpecFromGitHub(candidates, rule.jurisdiction)
-}
-
-/**
- * The stored encoding run for a provision: the same files as
- * getRuleEncoding asks for, in one read, and none of the rule
- * repositories. Null when there is none; throws a DataUnavailableError when
- * the read failed.
- */
-export async function getStoredEncoding(
-  rule: Pick<Rule, 'citation_path' | 'jurisdiction' | 'rulespec_path'>
-): Promise<RuleEncodingData | null> {
-  // The same gate, too: an old run must not show a family that the app
-  // doesn't read.
-  if (
-    isGatedJurisdiction(rule.jurisdiction) ||
-    isGatedCitationPath(rule.citation_path)
-  ) {
-    return null
-  }
-  const candidates = candidatePaths(
-    repoBasePath(rule.citation_path, rule.jurisdiction),
-    rule.rulespec_path
-  )
-  if (candidates.length === 0) return null
-  const { run, error } = await findEncodingRun(candidates)
-  if (!run && error) {
-    throw new DataUnavailableError('The encoding runs did not load.', { cause: error })
-  }
-  return run
-}
-
-/**
- * A citation path as the repo's files are named, without the jurisdiction:
- * "us/statute/26/1/j/2" → "statute/26/1/j/2". The rulespec-us repo names
- * federal-regulation titles with "-cfr" (``regulations/7-cfr/...``) while
- * the corpus drops it, so the suffix comes back here.
- */
-function repoBasePath(citationPath: string | null, jurisdiction: string): string | null {
-  if (!citationPath) return null
-  const path = citationPath.replace(jurisdiction + '/', '')
-  if (jurisdiction !== 'us' || !path.startsWith('regulation/')) return path
-  const segs = path.split('/')
-  if (segs[1] && !segs[1].endsWith('-cfr')) segs[1] = `${segs[1]}-cfr`
-  return segs.join('/')
-}
-
-/** Single query: try all candidate files at once, pick the most specific
- *  match (the earliest in the list). */
-async function findEncodingRun(
-  candidates: string[]
-): Promise<{ run: RuleEncodingData | null; error: unknown }> {
+  // Single query: try all candidate paths at once, pick the most specific match
   const { data, error } = await supabaseEncodings
     .from('encoding_runs')
     .select('id, citation, session_id, file_path, rulespec_content, final_scores, iterations, total_duration_ms, agent_type, agent_model, data_source, has_issues, note, timestamp, encoder_version')
@@ -577,8 +530,8 @@ async function findEncodingRun(
 
   // Some encoding_runs rows are telemetry-only (rulespec_content is
   // null); displaying them would render an empty encoding rail, so
-  // treat them as misses.
-  const withContent = (Array.isArray(data) ? data : []).filter(
+  // treat them as misses and let the repo-file fallback fire.
+  const withContent = (data ?? []).filter(
     (row) => row.rulespec_content && row.rulespec_content.trim().length > 0
   )
   if (!error && withContent.length > 0) {
@@ -588,7 +541,7 @@ async function findEncodingRun(
     const best = withContent.reduce((a, b) =>
       (pathPriority.get(a.file_path) ?? Infinity) <= (pathPriority.get(b.file_path) ?? Infinity) ? a : b
     )
-    const run = {
+    return {
       encoding_run_id: best.id,
       citation: best.citation,
       session_id: best.session_id,
@@ -605,9 +558,24 @@ async function findEncodingRun(
       timestamp: best.timestamp ?? null,
       encoder_version: best.encoder_version ?? null,
     }
-    return { run, error: null }
   }
-  return { run: null, error: error ?? (Array.isArray(data) ? null : new Error('no rows')) }
+
+  // A run may be there: a file from the repo can't stand in for it.
+  if (error) {
+    throw new DataUnavailableError('The encoding runs did not load.', { cause: error })
+  }
+
+  if (!github) return null
+
+  // Fallback: fetch from the jurisdiction's rulespec-* repo. We used to
+  // gate this on ``has_rulespec`` or an explicit ``rulespec_path``,
+  // but the corpus flag is far behind the actual repo state during
+  // the rolling migration — most YAMLs that exist on GitHub don't
+  // have ``has_rulespec=true`` set yet. The ``cachedRawFetch`` layer
+  // dedupes 404 probes per URL inside the TTL window, so the
+  // "noisy ancestor probes" worry from the original guard is
+  // already mitigated.
+  return fetchRuleSpecFromGitHub(candidates, rule.jurisdiction)
 }
 
 // ---- Axiom full-text search ----

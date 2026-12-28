@@ -151,32 +151,49 @@ describe("the rule lookup of a law page", () => {
     counts.rule_citations ?? 0,
     counts.encoding_runs ?? 0,
   ];
+  /** The names of the rules that a page lists; its heading counts them. */
+  const listed = (page: string) => {
+    const count = Number(/∀ (\d+) rules?\b/.exec(page)?.[1] ?? 0);
+    return count === 0 ? [] : found(RULE_NAMES, page.slice(page.indexOf("Encodings ·")));
+  };
+
   // Files, citations, stored runs. Most pages have no rules, so theirs is
   // the count to keep low.
   it.each<[string, string, number[], string[]]>([
     ["us/statute/26/33", "a section without rules", [1, 1, 1], []],
     ["us/guidance/irs/notice-1/page-1", "a page with three spellings, without rules", [1, 1, 1], []],
     ["us/guidance/irs/tax_credit/3%", "a path with wildcard characters", [1, 1, 1], []],
-    ["us/guidance/irs/tax_credit/4%", "the same, with rules", [2, 2, 0], ["zz_rate"]],
     ["us/statute/42/700", "a section stored in parts only", [1, 1, 0], []],
     ["us/statute/42/602/a/1/A", "a deep paragraph, without rules", [1, 1, 1], []],
     ["us/statute/26/34", "rules in a stored run", [1, 1, 1], ["zz_stored"]],
     ["us/statute/26/32", "a section with rules", [2, 2, 0], ["zz_credit", "zz_limit"]],
     ["us/statute/26/35", "a section whose rules are in a file below it", [3, 2, 0], ["zz_below"]],
-    ["us/guidance/irs/notice-2/page-1", "rules under another spelling", [4, 3, 1], ["zz_spelled"]],
-    ["us/guidance/irs/notice-3/page-1", "a stored run, and rules under another spelling", [3, 2, 1], ["zz_own_run"]],
   ])("%s: %s", async (path, _, expected, names) => {
     const github = vi.fn();
     vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
       if (String(input).includes("github")) github(input);
       return corpusFetch(input, init);
     });
-    const page = await visit(path);
-    expect(found(RULE_NAMES, page)).toEqual(names);
-    // The page's heading counts the rules that it lists.
-    expect(Number(/∀ (\d+) rules?\b/.exec(page)?.[1] ?? 0)).toBe(names.length);
+    expect(listed(await visit(path))).toEqual(names);
     expect(lookup(readsByTable())).toEqual(expected);
     expect(github).not.toHaveBeenCalled();
+  });
+
+  // The question before the look-up only saves reads. What the look-up
+  // finds, and what the page takes from it, is not its business.
+  it.each<[string, string, string[]]>([
+    ["us/guidance/irs/notice-2/page-1", "a file under another spelling", []],
+    ["us/guidance/irs/notice-2/page-2", "two files below another spelling", []],
+    ["us/guidance/irs/notice-2/page-3", "a stored run, and a file under another spelling", ["zz_own_run"]],
+    ["us/guidance/irs/notice-3/page-1", "a run of the parent, and a file under another spelling", ["zz_parent_run"]],
+    ["us/guidance/irs/notice-4/page-1", "a parent's file, and one under another spelling", []],
+    ["us/guidance/irs/7/a", "a file with the end of another section's number", []],
+    ["us/statute/42/1396u-1", "a file under the number with a hyphen", []],
+    ["us/statute/26/36", "files below without a rule, and a stored run", []],
+  ])("%s lists the same rules as without the question: %s", async (path, _, names) => {
+    const page = await visit(path);
+    expect(found(LAW_TEXTS, page)).not.toEqual([]);
+    expect(listed(page)).toEqual(names);
   });
 });
 

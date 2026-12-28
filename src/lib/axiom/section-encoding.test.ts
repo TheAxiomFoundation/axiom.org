@@ -1,17 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { getStoredEncodingMock, mirrorFromMock } = vi.hoisted(() => ({
-  getStoredEncodingMock: vi.fn(),
+const { getRuleEncodingMock, mirrorFromMock } = vi.hoisted(() => ({
+  getRuleEncodingMock: vi.fn(),
   mirrorFromMock: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase", () => ({
-  getStoredEncoding: getStoredEncodingMock,
+  getRuleEncoding: getRuleEncodingMock,
   supabaseEncodings: { from: mirrorFromMock },
 }));
 
 import { DataUnavailableError } from "@/lib/data-unavailable";
-import { getEncodingAcrossPaths, getSectionEncoding, SYNTHETIC_ROOT_PREFIX } from "./section-encoding";
+import { getSectionEncoding, indexHolds, SYNTHETIC_ROOT_PREFIX } from "./section-encoding";
 import { parseRuleSpec } from "@/lib/axiom/rulespec/doc";
 
 
@@ -222,12 +222,32 @@ function mirrorRows(
 
 describe("getSectionEncoding", () => {
   beforeEach(() => {
-    getStoredEncodingMock.mockReset();
+    getRuleEncodingMock.mockReset();
     mirrorFromMock.mockReset();
     mirrorQueryCalls.length = 0;
-    getStoredEncodingMock.mockResolvedValue(null);
+    getRuleEncodingMock.mockResolvedValue(null);
     // Default: the mirror answers with no rows.
     configureMirror();
+  });
+
+  it("asks for a run by the provision's id when the mirror has no file", async () => {
+    const primary = encodingRow(
+      "statutes/26/32.yaml",
+      ruleYaml("eitc_amount", "26 USC 32(a)"),
+    );
+    getRuleEncodingMock.mockResolvedValue(primary);
+
+    const result = await getSectionEncoding("rule-1", SECTION);
+    expect(getRuleEncodingMock).toHaveBeenCalledWith("rule-1", { github: false });
+    expect(result.encoding).toBe(primary);
+    expect(result.fileAnchors).toEqual({});
+    expect(result.citedByFiles).toEqual([]);
+  });
+
+  it("has no id to ask by for a root that stands in for the rows below it", async () => {
+    const result = await getSectionEncoding(`${SYNTHETIC_ROOT_PREFIX}${SECTION}`, SECTION);
+    expect(getRuleEncodingMock).not.toHaveBeenCalled();
+    expect(result.encoding).toBeNull();
   });
 
   it("serves a lone file below the section directly (7/2017 layout)", async () => {
@@ -239,7 +259,7 @@ describe("getSectionEncoding", () => {
       },
     ]);
 
-    const result = await getSectionEncoding("us/statute/7/2017");
+    const result = await getSectionEncoding("rule-1", "us/statute/7/2017");
     expect(result.encoding?.file_path).toBe("statutes/7/2017/a.yaml");
     expect(result.encoding?.encoding_run_id).toBe(
       "github:statutes/7/2017/a.yaml",
@@ -262,7 +282,7 @@ describe("getSectionEncoding", () => {
       },
     ]);
 
-    const result = await getSectionEncoding(SECTION);
+    const result = await getSectionEncoding("rule-1", SECTION);
     // The duplicate adds no new rule, so the section's file is served.
     expect(result.encoding?.encoding_run_id).toBe("github:statutes/26/32.yaml");
     expect(result.fileAnchors).toEqual({ eitc_amount: ["a"] });
@@ -282,15 +302,24 @@ describe("getSectionEncoding", () => {
     };
     for (const path of [{ data: [], error: null }, { data: [file], error: null }]) {
       configureMirror({ path, ...results });
-      await expect(getSectionEncoding(SECTION)).rejects.toThrow(
+      await expect(getSectionEncoding("rule-1", SECTION)).rejects.toThrow(
         DataUnavailableError,
       );
     }
-    expect(getStoredEncodingMock).not.toHaveBeenCalled();
+    expect(getRuleEncodingMock).not.toHaveBeenCalled();
   });
 
-  it("returns null when nothing exists anywhere", async () => {
-    expect(await getSectionEncoding(SECTION)).toBeNull();
+  it("throws when the run's lookup failed", async () => {
+    getRuleEncodingMock.mockRejectedValue(new DataUnavailableError());
+    await expect(getSectionEncoding("rule-1", SECTION)).rejects.toThrow(
+      DataUnavailableError,
+    );
+  });
+
+  it("returns null encoding when nothing exists anywhere", async () => {
+    getRuleEncodingMock.mockResolvedValue(null);
+    const result = await getSectionEncoding("rule-1", SECTION);
+    expect(result.encoding).toBeNull();
   });
 
   it("serves the mirror without touching legacy sources when synced", async () => {
@@ -307,7 +336,7 @@ describe("getSectionEncoding", () => {
       },
     ]);
 
-    const result = await getSectionEncoding(SECTION);
+    const result = await getSectionEncoding("rule-1", SECTION);
     expect(result.encoding?.encoding_run_id).toBe(`github:merged:${SECTION}`);
     const doc = parseRuleSpec(result.encoding!.rulespec_content!);
     expect(doc.rules.map((rule) => rule.name)).toEqual([
@@ -321,7 +350,7 @@ describe("getSectionEncoding", () => {
       earned_income: "statutes/26/32/c/2.yaml",
     });
     // Mirror hit → no telemetry lookup, no GitHub reads.
-    expect(getStoredEncodingMock).not.toHaveBeenCalled();
+    expect(getRuleEncodingMock).not.toHaveBeenCalled();
   });
 
   it("serves a lone mirror file directly with its real path", async () => {
@@ -332,7 +361,7 @@ describe("getSectionEncoding", () => {
         raw_yaml: ruleYaml("snap_allotment", "7 USC 2017(a)"),
       },
     ]);
-    const result = await getSectionEncoding("us/statute/7/2017");
+    const result = await getSectionEncoding("rule-1", "us/statute/7/2017");
     expect(result.encoding?.file_path).toBe("statutes/7/2017/a.yaml");
     expect(result.encoding?.encoding_run_id).toBe(
       "github:statutes/7/2017/a.yaml",
@@ -391,7 +420,7 @@ describe("getSectionEncoding", () => {
       },
     });
 
-    const result = await getSectionEncoding(SECTION);
+    const result = await getSectionEncoding("rule-1", SECTION);
     expect(
       parseRuleSpec(result.encoding!.rulespec_content!).rules.map(
         (rule) => rule.name,
@@ -509,7 +538,7 @@ describe("getSectionEncoding", () => {
       },
     });
 
-    const result = await getSectionEncoding(SECTION);
+    const result = await getSectionEncoding("rule-1", SECTION);
     const renderedNames = [
       canonicalName,
       `${canonicalName}@policy.snap.fy-2026-benefit-calculation`,
@@ -557,7 +586,7 @@ describe("getSectionEncoding", () => {
       },
     });
 
-    const result = await getSectionEncoding(SECTION);
+    const result = await getSectionEncoding("rule-1", SECTION);
     expect(result.citedByFiles).toHaveLength(2);
     expect(result.citedByOverflow).toBe(204);
     expect(result.citedByOverflowUnit).toBe("rules");
@@ -581,7 +610,7 @@ describe("getSectionEncoding", () => {
       },
     });
 
-    const result = await getSectionEncoding(SECTION);
+    const result = await getSectionEncoding("rule-1", SECTION);
     expect(SECTION.split("/")[0]).toBe("us");
     expect(result.citedByFiles.map((file) => file.jurisdiction)).toEqual(["us-co"]);
   });
@@ -602,7 +631,7 @@ describe("getSectionEncoding", () => {
       },
     });
 
-    const result = await getSectionEncoding(SECTION);
+    const result = await getSectionEncoding("rule-1", SECTION);
     expect(SECTION.split("/")[0]).toBe("us");
     expect(result.citedByFiles.map((file) => file.jurisdiction)).toEqual(["us-co"]);
   });
@@ -623,7 +652,7 @@ describe("getSectionEncoding", () => {
       },
     });
 
-    const result = await getSectionEncoding(SECTION);
+    const result = await getSectionEncoding("rule-1", SECTION);
     expect(result.citedByOverflow).toBe(74);
     expect(result.citedByOverflowUnit).toBe("modules");
   });
@@ -652,7 +681,7 @@ describe("getSectionEncoding", () => {
       },
     });
 
-    const result = await getSectionEncoding(SECTION);
+    const result = await getSectionEncoding("rule-1", SECTION);
     expect(result.citedByFiles).toEqual([
       {
         citationPath: fallbackModule,
@@ -717,7 +746,7 @@ describe("getSectionEncoding", () => {
       },
     });
 
-    const result = await getSectionEncoding(tariffPath);
+    const result = await getSectionEncoding("rule-1", tariffPath);
     expect(result.encodingRootPath).toBe(tariffPath);
     expect(
       parseRuleSpec(result.encoding!.rulespec_content!).rules.map(
@@ -738,7 +767,7 @@ describe("getSectionEncoding", () => {
         },
       ],
     });
-    expect(getStoredEncodingMock).not.toHaveBeenCalled();
+    expect(getRuleEncodingMock).not.toHaveBeenCalled();
   });
 
   it("excludes indexed rows whose file path is already path-matched", async () => {
@@ -770,7 +799,7 @@ describe("getSectionEncoding", () => {
       },
     });
 
-    const result = await getSectionEncoding(SECTION);
+    const result = await getSectionEncoding("rule-1", SECTION);
     expect(result.citedByFiles).toEqual([]);
     expect(result.encoding?.file_path).toBe(pathFile);
     expect(result.encoding?.rulespec_content).toBe(content);
@@ -801,6 +830,7 @@ describe("ancestor walk-up (request deeper than the encoded file)", () => {
     });
 
     const result = await getSectionEncoding(
+      "rule-1",
       "us/regulation/7/273/10/e/2/ii/A",
     );
     expect(result.encodingRootPath).toBe("us/regulation/7/273/10");
@@ -813,7 +843,7 @@ describe("ancestor walk-up (request deeper than the encoded file)", () => {
   it("escapes a quote or a backslash in an ancestor the client will quote", async () => {
     configureMirror();
     mirrorQueryCalls.length = 0;
-    await getSectionEncoding('us/statute/42/a"),\\b/c');
+    await getSectionEncoding("rule-1", 'us/statute/42/a"),\\b/c');
     expect(
       mirrorQueryCalls.filter((call) => call.method === "in").map((call) => call.args),
     ).toEqual([["citation_path", ['us/statute/42/a\\"),\\\\b', "us/statute/42"]]]);
@@ -854,7 +884,7 @@ describe("ancestor walk-up (request deeper than the encoded file)", () => {
       },
     });
 
-    const result = await getSectionEncoding(`${SECTION}/c`);
+    const result = await getSectionEncoding("rule-1", `${SECTION}/c`);
     const doc = parseRuleSpec(result.encoding!.rulespec_content!);
     expect(doc.rules.map((rule) => rule.name)).toEqual([
       "earned_income",
@@ -897,7 +927,7 @@ describe("ancestor walk-up (request deeper than the encoded file)", () => {
       },
     });
 
-    const result = await getSectionEncoding(`${regulation}/d`);
+    const result = await getSectionEncoding("rule-1", `${regulation}/d`);
     const doc = parseRuleSpec(result.encoding!.rulespec_content!);
     expect(doc.rules.map((rule) => rule.name)).toEqual([
       "homeless_shelter",
@@ -933,155 +963,25 @@ describe("ancestor walk-up (request deeper than the encoded file)", () => {
       },
     });
 
-    const result = await getSectionEncoding(`${SECTION}/c`);
+    const result = await getSectionEncoding("rule-1", `${SECTION}/c`);
     expect(result.encoding?.encoding_run_id).toBe(
       "github:statutes/26/32/c/2.yaml",
     );
     expect(result.fileAnchors).toEqual({ earned_income: ["2"] });
   });
 
-  it("holds nothing when no ancestor file exists either", async () => {
+  it("falls through to the legacy path when no ancestor file exists", async () => {
     configureMirror();
-    expect(await getSectionEncoding("us/statute/26/32/a")).toBeNull();
-  });
-});
-
-describe("a provision's rules under all of its paths", () => {
-  const PATHS = ["us/guidance/x/page-1", "us/policy/x/page-1", "us/manual/x/page-1"];
-  const ROOT = {
-    id: "rule-1",
-    citation_path: PATHS[0]!,
-    jurisdiction: "us",
-    rulespec_path: "policies/x.yaml",
-  };
-  /** Reads the index as `rows` holds it; each entry fails or lists paths. */
-  function index(files: string[] | "fails", citations: string[] | "fails" = []) {
-    const reads: string[] = [];
-    mirrorFromMock.mockImplementation((table: string) => {
-      const held = table === "rule_citations" ? citations : files;
-      reads.push(table);
-      let asked = "";
-      const self: Record<string, unknown> = {};
-      for (const method of ["select", "not", "order", "limit", "contains"]) {
-        self[method] = () => self;
-      }
-      for (const method of ["or", "in", "eq"]) {
-        self[method] = (...args: unknown[]) => {
-          asked += JSON.stringify(args);
-          return self;
-        };
-      }
-      self.then = (resolve: (value: unknown) => unknown) =>
-        Promise.resolve(
-          held === "fails"
-            ? FAILED
-            : {
-                error: null,
-                count: null,
-                data: held
-                  .filter((path) => new RegExp(`${path}[",)]`).test(asked))
-                  .map((path) => ({
-                    citation_path: path,
-                    file_path: `${path}.yaml`,
-                    raw_yaml: ruleYaml("rule_x", "X"),
-                    module_citation_path: "us/policy/y",
-                    rule_name: "rule_y",
-                    rank: 0,
-                    rule_yaml: citationRuleYaml("rule_y"),
-                  })),
-              },
-        ).then(resolve);
-      return self;
-    });
-    return reads;
-  }
-  beforeEach(() => {
-    getStoredEncodingMock.mockReset().mockResolvedValue(null);
-    mirrorFromMock.mockReset();
-  });
-
-  it("asks the index once, and then the stored runs once, when it holds nothing", async () => {
-    const reads = index([]);
-    const result = await getEncodingAcrossPaths(ROOT, PATHS);
+    getRuleEncodingMock.mockResolvedValue(null);
+    const result = await getSectionEncoding("rule-1", "us/statute/26/32/a");
     expect(result.encoding).toBeNull();
-    expect(reads.sort()).toEqual(["rule_citations", "rulespec_files"]);
-    expect(getStoredEncodingMock.mock.calls).toEqual([[ROOT]]);
-  });
-
-  it("serves a stored run where the index holds nothing", async () => {
-    index([]);
-    const run = encodingRow("policies/x/page-1.yaml", ruleYaml("rule_old", "X"));
-    getStoredEncodingMock.mockResolvedValue(run);
-    const result = await getEncodingAcrossPaths(ROOT, PATHS);
-    expect(result.encoding).toBe(run);
-    expect(result.encodingRootPath).toBe(PATHS[0]);
-    expect(result.ruleFiles).toEqual({ rule_old: "policies/x/page-1.yaml" });
-  });
-
-  it("asks for no stored run for a root that stands in for the rows below it", async () => {
-    index([]);
-    getStoredEncodingMock.mockResolvedValue(encodingRow("x.yaml", ruleYaml("rule_old", "X")));
-    const root = { ...ROOT, id: `${SYNTHETIC_ROOT_PREFIX}${PATHS[0]}` };
-    expect((await getEncodingAcrossPaths(root, PATHS)).encoding).toBeNull();
-    expect(getStoredEncodingMock).not.toHaveBeenCalled();
-  });
-
-  it("serves the index under a later path, and says which", async () => {
-    index([PATHS[2]!]);
-    const result = await getEncodingAcrossPaths(ROOT, PATHS);
-    expect(result.encodingRootPath).toBe(PATHS[2]);
-    expect(result.foundFor).toBe(PATHS[2]);
-    expect(Object.keys(result.ruleFiles)).toEqual(["rule_x"]);
-    // Asked once, after the first path.
-    expect(getStoredEncodingMock.mock.calls).toEqual([[ROOT]]);
-  });
-
-  it("serves the section's stored run before the index under a later path", async () => {
-    index([PATHS[1]!]);
-    const run = encodingRow("policies/x/page-1.yaml", ruleYaml("rule_old", "X"));
-    getStoredEncodingMock.mockResolvedValue(run);
-    expect((await getEncodingAcrossPaths(ROOT, PATHS)).encoding).toBe(run);
-  });
-
-  it("asks for no stored run where the index has the first path", async () => {
-    index([PATHS[0]!]);
-    expect((await getEncodingAcrossPaths(ROOT, PATHS)).foundFor).toBe(PATHS[0]);
-    expect(getStoredEncodingMock).not.toHaveBeenCalled();
-  });
-
-  it("finds a rule that only cites the provision", async () => {
-    index([], [PATHS[0]!]);
-    const result = await getEncodingAcrossPaths(ROOT, PATHS);
-    expect(result.citedByFiles.map((file) => file.citationPath)).toEqual(["us/policy/y"]);
-  });
-
-  it("finds a file above the provision", async () => {
-    index(["us/statute/26/32"]);
-    const result = await getEncodingAcrossPaths(ROOT, ["us/statute/26/32/a/1"]);
-    expect(result.encodingRootPath).toBe("us/statute/26/32");
-  });
-
-  it("throws when the files did not load, and when the stored runs did not", async () => {
-    index("fails");
-    await expect(getEncodingAcrossPaths(ROOT, PATHS)).rejects.toThrow(DataUnavailableError);
-    expect(getStoredEncodingMock).not.toHaveBeenCalled();
-
-    index([]);
-    getStoredEncodingMock.mockRejectedValue(new DataUnavailableError());
-    await expect(getEncodingAcrossPaths(ROOT, PATHS)).rejects.toThrow(DataUnavailableError);
-  });
-
-  it("goes path by path without the citation index, which has a fallback there", async () => {
-    const reads = index([], "fails");
-    await getEncodingAcrossPaths(ROOT, [PATHS[0]!]);
-    expect(reads.filter((table) => table === "rule_citations")).toHaveLength(2);
-    expect(getStoredEncodingMock).toHaveBeenCalledTimes(1);
+    expect(result.encodingRootPath).toBeNull();
   });
 });
 
 describe("registered app_visibility gate", () => {
   beforeEach(() => {
-    getStoredEncodingMock.mockReset();
+    getRuleEncodingMock.mockReset();
     mirrorFromMock.mockReset();
     mirrorQueryCalls.length = 0;
     configureMirror();
@@ -1101,16 +1001,16 @@ describe("registered app_visibility gate", () => {
         raw_yaml: ruleYaml("income_tax_liability", "פקודת מס הכנסה 121"),
       },
     ]);
-    getStoredEncodingMock.mockResolvedValue(null);
-
-    expect(await getSectionEncoding(ISRAEL_SECTION)).toBeNull();
-    // Refused before any read, and with all of the provision's paths.
-    expect(
-      await getEncodingAcrossPaths(
-        { id: "rule-il", citation_path: ISRAEL_SECTION, jurisdiction: "xg", rulespec_path: null },
-        [ISRAEL_SECTION],
+    getRuleEncodingMock.mockResolvedValue(
+      encodingRow(
+        "statutes/income-tax-ordinance/section-121.yaml",
+        ruleYaml("income_tax_liability", "פקודת מס הכנסה 121"),
       ),
-    ).toEqual({
+    );
+
+    const result = await getSectionEncoding("rule-il", ISRAEL_SECTION);
+
+    expect(result).toEqual({
       encoding: null,
       encodingRootPath: null,
       fileAnchors: {},
@@ -1119,8 +1019,10 @@ describe("registered app_visibility gate", () => {
       citedByOverflow: 0,
       citedByOverflowUnit: "rules",
     });
+    // Refused before any read — the mirror, the materialized citation
+    // index, and the legacy encoding_runs/GitHub fallback alike.
     expect(mirrorFromMock).not.toHaveBeenCalled();
-    expect(getStoredEncodingMock).not.toHaveBeenCalled();
+    expect(getRuleEncodingMock).not.toHaveBeenCalled();
   });
 
   it("keeps a gated family's module off a public provision's page", async () => {
@@ -1146,7 +1048,7 @@ describe("registered app_visibility gate", () => {
       },
     });
 
-    const result = await getSectionEncoding(SECTION);
+    const result = await getSectionEncoding("rule-1", SECTION);
 
     expect(result.citedByFiles.map((file) => file.citationPath)).toEqual([
       "us/policy/usda/snap/fy-2026-cola",
@@ -1190,10 +1092,86 @@ describe("registered app_visibility gate", () => {
       },
     });
 
-    const result = await getSectionEncoding(SECTION);
+    const result = await getSectionEncoding("rule-1", SECTION);
 
     expect(result.citedByFiles.map((file) => file.citationPath)).toEqual([
       "us/policy/usda/snap/fy-2026-cola",
     ]);
+  });
+});
+
+describe("the question whether the index holds anything for a provision", () => {
+  const PATHS = ["us/guidance/x/page-1", "us/policy/x/page-1", "us/manual/x/page-1"];
+  const GATED = "xg/statute/income-tax-ordinance/section-121";
+  /** Answers each table with its rows or an error; returns what was asked. */
+  function index(files: string[] | "fails", citations: string[] | "fails" = []) {
+    const asked: Record<string, string> = {};
+    mirrorFromMock.mockReset().mockImplementation((table: string) => {
+      const rows = table === "rule_citations" ? citations : files;
+      const read: Record<string, unknown> = {
+        select: () => read,
+        limit: () => Promise.resolve(rows === "fails" ? FAILED : { data: rows, error: null }),
+      };
+      for (const method of ["or", "in"]) {
+        read[method] = (...filter: unknown[]) => {
+          asked[table] = filter.flat().join(" ");
+          return read;
+        };
+      }
+      return read;
+    });
+    return asked;
+  }
+
+  it("asks for files at, below and above all of the paths, and for rules that cite one", async () => {
+    const asked = index([]);
+    expect(await indexHolds(PATHS)).toBe(false);
+    for (const path of [...PATHS, "us/guidance/x", "us/policy/x", "us/manual/x"]) {
+      expect(asked.rulespec_files!.split(/[(),]/)).toContain(path);
+    }
+    for (const path of PATHS) {
+      expect(asked.rulespec_files).toContain(`citation_path.like.${path}/*`);
+      expect(asked.rule_citations).toContain(path);
+    }
+    expect(asked.rulespec_files!.split(/[(),]/)).not.toContain("us/guidance");
+    expect(mirrorFromMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("says yes for a file, and for a rule that only cites the provision", async () => {
+    index([PATHS[1]!]);
+    expect(await indexHolds(PATHS)).toBe(true);
+    index([], [PATHS[0]!]);
+    expect(await indexHolds(PATHS)).toBe(true);
+  });
+
+  it("says yes without the citation index, which has a fallback in the look-up", async () => {
+    index([], "fails");
+    expect(await indexHolds(PATHS)).toBe(true);
+  });
+
+  it("throws when the files did not load", async () => {
+    index("fails", [PATHS[0]!]);
+    await expect(indexHolds(PATHS)).rejects.toThrow(DataUnavailableError);
+  });
+
+  it("asks nothing about a family that the app does not read", async () => {
+    index([GATED]);
+    expect(await indexHolds([GATED])).toBe(false);
+    expect(mirrorFromMock).not.toHaveBeenCalled();
+  });
+
+  it("goes straight to the stored run after a no", async () => {
+    index([PATHS[0]!]);
+    const run = encodingRow("guidance/x/page-1.yaml", ruleYaml("rule_old", "X"));
+    getRuleEncodingMock.mockReset().mockResolvedValue(run);
+    const section = await getSectionEncoding("rule-1", PATHS[0]!, { held: false });
+    expect(section).toMatchObject({ encoding: run, encodingRootPath: PATHS[0] });
+    expect(getRuleEncodingMock.mock.calls).toEqual([["rule-1", { github: false }]]);
+
+    const standIn = `${SYNTHETIC_ROOT_PREFIX}${PATHS[0]}`;
+    expect((await getSectionEncoding(standIn, PATHS[0]!, { held: false })).encoding).toBeNull();
+    expect((await getSectionEncoding("rule-1", GATED, { held: false })).encoding).toBeNull();
+    expect(getRuleEncodingMock).toHaveBeenCalledTimes(1);
+    expect(mirrorFromMock).not.toHaveBeenCalled();
   });
 });

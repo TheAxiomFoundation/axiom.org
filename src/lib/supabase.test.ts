@@ -55,7 +55,6 @@ import {
   getSDKSessionEvents,
   getSDKSessionMeta,
   getRuleEncoding,
-  getStoredEncoding,
   searchRules,
   getRuleReferences,
   getAxiomStats,
@@ -465,78 +464,45 @@ describe('supabase lib', () => {
     }
   }
 
-  describe('getStoredEncoding', () => {
-    const run = (file_path: string) => ({ id: file_path, file_path, rulespec_content: 'rules: []' })
-    /** The runs table; returns the files each read asked for. */
-    function runs(result: { data: unknown; error: unknown }) {
-      const asked: string[][] = []
-      mockFrom.mockImplementation((table: string) => {
-        expect(table).toBe('encoding_runs')
-        return {
-          select: () => ({
-            in: (_: string, files: string[]) => {
-              asked.push(files)
-              return { order: () => Promise.resolve(result) }
-            },
-          }),
-        }
-      })
-      return asked
-    }
-
-    const at = (citation_path: string | null, rulespec_path: string | null = null, jurisdiction = 'us') =>
-      getStoredEncoding({ citation_path, jurisdiction, rulespec_path })
-
-    it('asks once for the files of the section and above, and never GitHub', async () => {
+  describe('getRuleEncoding', () => {
+    it('stops at the stored runs when GitHub is not to be asked', async () => {
       const fetchMock = vi.fn()
       vi.stubGlobal('fetch', fetchMock)
-      const asked = runs({ data: [], error: null })
-      expect(await at('us/guidance/x/page-1', 'policies/own.yaml')).toBeNull()
-      expect(asked).toEqual([
-        [
-          'policies/own.yaml',
-          'guidance/x/page-1.yaml',
-          'guidance/x.yaml',
-        ],
-      ])
+      let runs: { data: unknown; error: unknown } = { data: [], error: null }
+      mockFrom.mockImplementation((table: string) =>
+        table === 'encoding_runs'
+          ? { select: () => ({ in: () => ({ order: () => Promise.resolve(runs) }) }) }
+          : {
+              select: () => ({
+                eq: () => ({
+                  single: () =>
+                    Promise.resolve({
+                      data: {
+                        citation_path: 'us/statute/26/32',
+                        jurisdiction: 'us',
+                        rulespec_path: null,
+                        has_rulespec: true,
+                      },
+                      error: null,
+                    }),
+                }),
+              }),
+            }
+      )
+      expect(await getRuleEncoding('r1', { github: false })).toBeNull()
+
+      runs = {
+        data: [{ id: 'run', file_path: 'statutes/26/32.yaml', rulespec_content: 'rules: []' }],
+        error: null,
+      }
+      expect(await getRuleEncoding('r1', { github: false })).toMatchObject({ encoding_run_id: 'run' })
+
+      runs = { data: null, error: { message: 'down' } }
+      await expect(getRuleEncoding('r1', { github: false })).rejects.toThrow(DataUnavailableError)
       expect(fetchMock).not.toHaveBeenCalled()
       vi.unstubAllGlobals()
     })
 
-    it('takes the closest file that has a run with rules', async () => {
-      const asked = runs({
-        data: [
-          run('regulations/7-cfr/273.yaml'),
-          run('regulations/7-cfr/273/9.yaml'),
-          { ...run('regulations/7-cfr/273/9/a.yaml'), rulespec_content: ' ' },
-        ],
-        error: null,
-      })
-      const found = await at('us/regulation/7/273/9/a')
-      expect(found?.file_path).toBe('regulations/7-cfr/273/9.yaml')
-      expect(asked[0]).toContain('regulations/7-cfr/273/9/a.yaml')
-    })
-
-    it.each([
-      ['an error', { data: null, error: { message: 'down' } }],
-      ['no data at all', { data: null, error: null }],
-    ])('throws on %s', async (_, result) => {
-      runs(result)
-      await expect(at('us/statute/26/32')).rejects.toThrow(
-        DataUnavailableError
-      )
-    })
-
-    it('asks for nothing in a family that the app does not read', async () => {
-      const asked = runs({ data: [run('statutes/x/1.yaml')], error: null })
-      expect(await at('xg/statute/x/1', null, 'xg')).toBeNull()
-      expect(await at('us/statute/x/1', null, 'xg')).toBeNull()
-      expect(await at('xg/statute/x/1', null, 'us')).toBeNull()
-      expect(asked).toEqual([])
-    })
-  })
-
-  describe('getRuleEncoding', () => {
     it('returns encoding data when rule has citation_path and encoding exists', async () => {
       // getRuleEncoding calls supabaseCorpus.from('current_provisions') then supabaseEncodings.from('encoding_runs')
       // Both clients use the same mockFrom since createClient is mocked once

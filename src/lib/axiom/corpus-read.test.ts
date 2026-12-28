@@ -217,6 +217,8 @@ describe("corpus read fetch", () => {
     ["a 404 with an empty list", () => json([], 404)],
     ["a success with an empty body", () => new Response("", { status: 200 })],
     ["a success without content", () => new Response(null, { status: 204 })],
+    ["a success with a null", () => json(null)],
+    ["an object in place of a list", () => json({ message: "ok" })],
   ])("reports %s as a failed read", async (_, answer) => {
     vi.stubGlobal("fetch", vi.fn(async () => answer()));
     const { value, degraded } = await withCorpusReads(() =>
@@ -225,6 +227,15 @@ describe("corpus read fetch", () => {
     expect(value.error).not.toBeNull();
     expect(degraded).toBe(true);
     expect(dbSkipped()).toBe(false);
+  });
+
+  it("takes one object for the answer where the client asked for one row", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ id: "x" })));
+    const { value, degraded } = await withCorpusReads(() =>
+      client.from("current_provisions").select("*").eq("id", "x").single()
+    );
+    expect(value.data).toEqual({ id: "x" });
+    expect(degraded).toBe(false);
   });
 
   it("takes a count, which has no body, for an answer", async () => {

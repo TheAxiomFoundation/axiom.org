@@ -120,13 +120,24 @@ for (const file of ["policies/irs/notice-1/page-1", "statutes/42/700"]) {
     rulespec_content: yamlOf({ zz_unseen: "26 USC 1" }),
   });
 }
-// Its rules stand in the index under another spelling of its path.
+// Where the index holds something under another spelling of a page's path.
 section("us/guidance/irs/notice-2", "Notice 2", null, true);
-section("us/guidance/irs/notice-2/page-1", "Page 1", "Words of notice 2.");
-rules("us/policy/irs/notice-2/page-1", "policies/irs/notice-2/page-1.yaml", {
-  zz_spelled: "Notice 2",
+for (const page of ["1", "2", "3", "4", "5", "6"]) {
+  section(`us/guidance/irs/notice-2/page-${page}`, `Page ${page}`, `Words of notice 2, page ${page}.`);
+}
+const spelled = (page: string, names: Record<string, string>) =>
+  rules(`us/policy/irs/notice-2/${page}`, `policies/irs/notice-2/${page}.yaml`, names);
+spelled("page-1", { zz_spelled: "Notice 2" });
+// Two files below that spelling, with one name.
+spelled("page-2/a", { zz_amount: "page 2(a)" });
+spelled("page-2/b", { zz_amount: "page 2(b)" });
+// The page has a stored run of its own, or its parent has one.
+spelled("page-3", { zz_other: "Notice 2" });
+tables.encoding_runs!.push({
+  id: "run-page-3",
+  file_path: "guidance/irs/notice-2/page-3.yaml",
+  rulespec_content: yamlOf({ zz_own_run: "Notice 2" }),
 });
-// The same, and it has a stored run of its own.
 section("us/guidance/irs/notice-3", "Notice 3", null, true);
 section("us/guidance/irs/notice-3/page-1", "Page 1", "Words of notice 3.");
 rules("us/policy/irs/notice-3/page-1", "policies/irs/notice-3/page-1.yaml", {
@@ -134,19 +145,38 @@ rules("us/policy/irs/notice-3/page-1", "policies/irs/notice-3/page-1.yaml", {
 });
 tables.encoding_runs!.push({
   id: "run-notice-3",
-  file_path: "guidance/irs/notice-3/page-1.yaml",
-  rulespec_content: yamlOf({ zz_own_run: "Notice 3" }),
+  file_path: "guidance/irs/notice-3.yaml",
+  rulespec_content: yamlOf({ zz_parent_run: "Notice 3" }),
+});
+// A parent with rules for another page, and a file for this one.
+section("us/guidance/irs/notice-4", "Notice 4", null, true);
+section("us/guidance/irs/notice-4/page-1", "Page 1", "Words of notice 4.");
+rules("us/guidance/irs/notice-4", "guidance/irs/notice-4.yaml", { zz_page_two: "Notice 4, page 2" });
+rules("us/policy/irs/notice-4/page-1", "policies/irs/notice-4/page-1.yaml", {
+  zz_other: "Notice 4",
+});
+// A file whose number is the end of the number that its rule cites.
+section("us/guidance/irs/7", "Notice 7", "Opening words of notice 7.");
+section("us/guidance/irs/7/a", "Part a", "Words of notice 7 a.");
+rules("us/policy/irs/7", "policies/irs/7.yaml", { zz_long_number: "7 USC 2017(a)" });
+// A section number with a dash, and a file whose path has a hyphen.
+section("us/statute/42/1396u\u20131", "Section 1396u", "(a) First text of 1396u.\n(b) Second text of 1396u.");
+rules("us/statute/42/1396u-1", "statutes/42/1396u-1.yaml", { zz_dash: "42 USC 1396u\u20131(a)" });
+// Files below without a rule, and a stored run.
+section("us/statute/26/36", "Section 36", "(a) First text of 36.\n(b) Second text of 36.");
+rules("us/statute/26/36/a", "statutes/26/36/a.yaml", {});
+rules("us/statute/26/36/b", "statutes/26/36/b.yaml", {});
+tables.encoding_runs!.push({
+  id: "run-36",
+  file_path: "statutes/26/36.yaml",
+  rulespec_content: yamlOf({ zz_unasked: "26 USC 36(a)" }),
 });
 // A path with wildcard characters, beside one that they would match.
 section("us/guidance/irs/tax_credit", "Tax credit", null, true);
 section("us/guidance/irs/tax_credit/3%", "Rate", "Words of the rate.");
-section("us/guidance/irs/tax_credit/4%", "Rate", "Words of the other rate.");
-rules("us/guidance/irs/tax_credit/4%", "guidance/irs/tax_credit/4%.yaml", {
-  zz_rate: "Tax credit",
+rules("us/guidance/irs/tax-credit/3-5/a", "guidance/irs/tax-credit/3-5/a.yaml", {
+  zz_stranger: "26 USC 1",
 });
-for (const file of ["guidance/irs/tax-credit/3-5/a", "guidance/irs/tax-credit/4-5/a"]) {
-  rules(`us/${file}`, `${file}.yaml`, { zz_stranger: "26 USC 1" });
-}
 // Its rules are in a file below it only.
 section("us/statute/26/35", "Section 35", "(a) First text of 35.\n(b) Second text of 35.");
 rules("us/statute/26/35/b", "statutes/26/35/b.yaml", { zz_below: "26 USC 35(b)" });
@@ -193,15 +223,13 @@ export const LAW_TEXTS = tables.current_provisions!.flatMap((row) =>
     .map((line) => line.replace(/^\(\w\)\s*/, ""))
     .filter(Boolean)
 );
-export const RULE_NAMES = [
-  "zz_spelled",
-  "zz_own_run",
-  "zz_rate",
-  // On no page: see where each is stored.
-  "zz_unseen",
-  "zz_other",
-  "zz_stranger",
-  "zz_credit", "zz_limit", "zz_income", "zz_stored", "zz_below"];
+export const RULE_NAMES = Array.from(
+  new Set(
+    [...tables.rulespec_files!, ...tables.encoding_runs!].flatMap((row) =>
+      String(row.raw_yaml ?? row.rulespec_content).match(/\bzz_\w+/g) ?? []
+    )
+  )
+);
 
 /** Splits at the commas outside parentheses and quotes. */
 function splitList(list: string): string[] {
@@ -344,6 +372,7 @@ export const FAILURES: Record<string, () => Promise<Response>> = {
     Response.json({ code: "PGRST205", message: "schema cache" }, { status: 404 }),
   "status 404 without a body": async () => new Response("", { status: 404 }),
   "a success without a body": async () => new Response(null, { status: 204 }),
+  "a success with a null": async () => Response.json(null),
 };
 
 /** The table or function each read asked. */

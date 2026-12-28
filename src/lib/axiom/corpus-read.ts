@@ -78,6 +78,15 @@ function abortError(message: string): Error {
   return new DOMException(message, "AbortError");
 }
 
+/** Whether a GET's answer is what PostgREST sends for one: a list, or an
+ *  object where the client asked for a single row. */
+function holdsRows(body: ArrayBuffer, init?: RequestInit): boolean {
+  if ((init?.method ?? "GET") !== "GET") return true;
+  const start = new TextDecoder().decode(body.slice(0, 64)).trimStart()[0];
+  const oneRow = new Headers(init?.headers).get("accept")?.includes("pgrst.object");
+  return start === "[" || (start === "{" && Boolean(oneRow));
+}
+
 /**
  * The fetch of the Supabase clients while a corpus read runs: one timeout
  * per read, the shared skip window, and a record of any read that got no
@@ -113,15 +122,15 @@ export async function corpusReadFetch(
       }
     }
     // PostgREST answers 404 for a table or function it doesn't know, never
-    // for "no row", and a GET always with a body. postgrest-js hands an empty
-    // answer on as a success without rows, so both go on as a 500, which the
-    // client reports as an error.
-    const blank =
-      response.ok && body.byteLength === 0 && (init?.method ?? "GET") === "GET";
-    if (blank) scope.failed = true;
-    const status = response.status === 404 || blank ? 500 : response.status;
+    // for "no row", and a GET always with rows. postgrest-js hands an empty
+    // answer or a `null` on as a success without rows, so all of them go on as
+    // a 500, which the client reports as an error. It takes the error from
+    // the body, so a malformed one is replaced.
+    const malformed = response.ok && !holdsRows(body, init);
+    if (malformed) scope.failed = true;
+    const status = response.status === 404 || malformed ? 500 : response.status;
     const empty = response.status === 204 || response.status === 205 || response.status === 304;
-    return new Response(empty && !blank ? null : body, {
+    return new Response(malformed ? "The answer holds no rows." : empty ? null : body, {
       status,
       statusText: response.statusText,
       headers: response.headers,

@@ -32,7 +32,8 @@ import {
   type ParityCaseSummary,
 } from "@/lib/axiom/runtime/api";
 import {
-  getEncodingAcrossPaths,
+  getSectionEncoding,
+  indexHolds,
   SYNTHETIC_ROOT_PREFIX,
   type SectionEncoding,
 } from "@/lib/axiom/section-encoding";
@@ -1376,6 +1377,29 @@ export function encodingPathCandidates(
   return candidates;
 }
 
+function hasEncodingContent(
+  section: Awaited<ReturnType<typeof getSectionEncoding>>,
+): boolean {
+  return section.encoding != null || Object.keys(section.ruleFiles).length > 0;
+}
+
+async function getSectionEncodingAcrossPaths(
+  rootId: string,
+  resolution: Pick<SectionResolution, "citationPath" | "requestedPath">,
+): Promise<Awaited<ReturnType<typeof getSectionEncoding>>> {
+  const candidates = encodingPathCandidates(resolution);
+  if (!(await indexHolds(candidates))) {
+    return getSectionEncoding(rootId, candidates[0], { held: false });
+  }
+  let first: Awaited<ReturnType<typeof getSectionEncoding>> | null = null;
+  for (const candidate of candidates) {
+    const section = await getSectionEncoding(rootId, candidate);
+    if (hasEncodingContent(section)) return section;
+    first = first ?? section;
+  }
+  return first ?? NO_RULES;
+}
+
 const NO_RULES: SectionEncoding = {
   encoding: null,
   encodingRootPath: null,
@@ -1416,7 +1440,7 @@ export async function getSectionCorpusReads(
 export function getSectionEncodingReads(
   resolution: Pick<SectionResolution, "root" | "citationPath" | "requestedPath">,
 ): Promise<SectionEncoding> {
-  return getEncodingAcrossPaths(resolution.root, encodingPathCandidates(resolution));
+  return getSectionEncodingAcrossPaths(resolution.root.id, resolution);
 }
 
 /** Where the section page's database reads come from. The route passes
@@ -1493,13 +1517,12 @@ export async function getSectionPageDataFromResolution(
           children: [],
         }));
 
-  const foundFor = sectionEncoding.foundFor ?? citationPath;
-  const encodingRoot = sectionEncoding.encodingRootPath ?? foundFor;
+  const encodingRoot = sectionEncoding.encodingRootPath ?? citationPath;
   const encodedRules =
-    encodingRoot === foundFor
+    encodingRoot === citationPath
       ? applyFileAnchors(
           mapRulesToSubsections(
-            encodingRoot,
+            citationPath,
             encoding?.rulespec_content ?? null,
           ),
           sectionEncoding.fileAnchors,
@@ -1511,7 +1534,7 @@ export async function getSectionPageDataFromResolution(
         // page's own next-level units.
         mapRulesToDeepPath(
           encodingRoot,
-          foundFor.slice(encodingRoot.length + 1).split("/"),
+          citationPath.slice(encodingRoot.length + 1).split("/"),
           encoding?.rulespec_content ?? null,
         );
 

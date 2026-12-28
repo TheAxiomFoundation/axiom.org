@@ -18,12 +18,12 @@ vi.mock("next/navigation", () => ({
  * resolution, encoding mapping) runs for real.
  */
 
-const { fromMock, encodingsFromMock, getRuleReferencesMock, getStoredEncodingMock } =
+const { fromMock, encodingsFromMock, getRuleReferencesMock, getRuleEncodingMock } =
   vi.hoisted(() => ({
     fromMock: vi.fn(),
     encodingsFromMock: vi.fn(),
     getRuleReferencesMock: vi.fn(),
-    getStoredEncodingMock: vi.fn(),
+    getRuleEncodingMock: vi.fn(),
   }));
 const { getProvisionByCitationPathMock } = vi.hoisted(() => ({
   getProvisionByCitationPathMock: vi.fn(),
@@ -33,7 +33,7 @@ vi.mock("@/lib/supabase", () => ({
   supabaseCorpus: { from: fromMock },
   supabaseEncodings: { from: encodingsFromMock },
   getRuleReferences: getRuleReferencesMock,
-  getStoredEncoding: getStoredEncodingMock,
+  getRuleEncoding: getRuleEncodingMock,
 }));
 
 vi.mock("@/lib/axiom/navigation-index/read", () => ({
@@ -42,7 +42,7 @@ vi.mock("@/lib/axiom/navigation-index/read", () => ({
 
 // The descendant-file aggregation has its own tests
 // (section-encoding.test.ts); here it stays inert so the primary
-// getStoredEncoding path drives the assertions.
+// getRuleEncoding path drives the assertions.
 vi.mock("@/lib/axiom/rulespec/repo-listing", () => ({
   findEncodedDescendants: vi.fn(async () => []),
   fetchEncodedFile: vi.fn(async () => null),
@@ -204,14 +204,14 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(() => chain({ data: [], error: null }));
   getRuleReferencesMock.mockReset().mockResolvedValue([]);
-  getStoredEncodingMock.mockReset().mockResolvedValue(null);
+  getRuleEncodingMock.mockReset().mockResolvedValue(null);
   getProvisionByCitationPathMock.mockReset();
 });
 
 describe("getSectionPageData", () => {
   it("assembles a section-granular page: chunks, toc, neighbors, encoding map", async () => {
     getProvisionByCitationPathMock.mockResolvedValue(rule("us/statute/26/32"));
-    getStoredEncodingMock.mockResolvedValue({ rulespec_content: YAML });
+    getRuleEncodingMock.mockResolvedValue({ rulespec_content: YAML });
     queueTables({
       current_provisions: [{ data: [], error: null }], // empty subtree
       current_navigation_nodes: [
@@ -446,7 +446,7 @@ describe("getSectionPageData", () => {
   it("shows the law and says so when its rules did not load", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     getProvisionByCitationPathMock.mockResolvedValue(rule("us/statute/26/32"));
-    getStoredEncodingMock.mockRejectedValue(new DataUnavailableError());
+    getRuleEncodingMock.mockRejectedValue(new DataUnavailableError());
     queueTables({});
 
     const data = await getSectionPageData(["us", "statute", "26", "32"]);
@@ -540,7 +540,7 @@ describe("getSectionPageData", () => {
       getProvisionByCitationPathMock.mockResolvedValue(rule("us-co/regulation/10-ccr/4.410", {
         jurisdiction: "us-co", doc_type: "regulation",
       }));
-      getStoredEncodingMock.mockResolvedValue({
+      getRuleEncodingMock.mockResolvedValue({
         encoding_run_id: "test-run",
         citation: "10 CCR 4.410",
         session_id: null,
@@ -1179,7 +1179,7 @@ describe("getSectionPageDataFromResolution read sources", () => {
 
   it("builds the same page from reads kept in the Data Cache, without querying", async () => {
     getProvisionByCitationPathMock.mockResolvedValue(rule("us/statute/26/32"));
-    getStoredEncodingMock.mockResolvedValue({ rulespec_content: YAML });
+    getRuleEncodingMock.mockResolvedValue({ rulespec_content: YAML });
     getRuleReferencesMock.mockResolvedValue([
       {
         direction: "outgoing",
@@ -1210,7 +1210,7 @@ describe("getSectionPageDataFromResolution read sources", () => {
     fromMock.mockReset();
     encodingsFromMock.mockReset();
     getRuleReferencesMock.mockReset();
-    getStoredEncodingMock.mockReset();
+    getRuleEncodingMock.mockReset();
 
     const cached = await getSectionPageDataFromResolution(resolution, {
       corpus: async () => stored.corpus,
@@ -1221,6 +1221,6 @@ describe("getSectionPageDataFromResolution read sources", () => {
     expect(fromMock).not.toHaveBeenCalled();
     expect(encodingsFromMock).not.toHaveBeenCalled();
     expect(getRuleReferencesMock).not.toHaveBeenCalled();
-    expect(getStoredEncodingMock).not.toHaveBeenCalled();
+    expect(getRuleEncodingMock).not.toHaveBeenCalled();
   });
 });
