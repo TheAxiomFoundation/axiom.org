@@ -109,16 +109,14 @@ const STATIC_ENTRIES: MetadataRoute.Sitemap = [
   },
 ];
 
+/** Next.js 16 passes the id of the part as a promise of a string. */
 export default async function sitemap({
   id,
 }: {
-  id: number | string;
+  id: Promise<string>;
 }): Promise<MetadataRoute.Sitemap> {
-  // Next 16 passes ``id`` as a string; coerce defensively so the
-  // offset math doesn't collapse to NaN.
-  const chunk = typeof id === "number" ? id : Number.parseInt(id, 10);
-  const safeChunk = Number.isFinite(chunk) ? chunk : 0;
-  const offset = safeChunk * CHUNK_SIZE;
+  const chunk = Number(await id);
+  const offset = chunk * CHUNK_SIZE;
   const { data, error } = await supabaseCorpus
     .from("current_provisions")
     .select("citation_path, updated_at, has_rulespec")
@@ -127,10 +125,10 @@ export default async function sitemap({
     .range(offset, offset + CHUNK_SIZE - 1);
 
   if (error) {
-    return safeChunk === 0 ? STATIC_ENTRIES : [];
+    return chunk === 0 ? STATIC_ENTRIES : [];
   }
   if (!data || data.length === 0) {
-    return safeChunk === 0 ? STATIC_ENTRIES : [];
+    return chunk === 0 ? STATIC_ENTRIES : [];
   }
 
   const ruleEntries: MetadataRoute.Sitemap = data
@@ -146,5 +144,5 @@ export default async function sitemap({
       priority: row.has_rulespec ? 0.8 : 0.6,
     }));
 
-  return safeChunk === 0 ? [...STATIC_ENTRIES, ...ruleEntries] : ruleEntries;
+  return chunk === 0 ? [...STATIC_ENTRIES, ...ruleEntries] : ruleEntries;
 }
