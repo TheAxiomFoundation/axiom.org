@@ -1214,7 +1214,14 @@ describe("loadTreeNodes", () => {
     expect(result.nodes.map((node) => node.segment)).toEqual(["4.401"]);
   });
 
-  it("keeps deep navigation available when the optional current provision lookup fails", async () => {
+  it.each([
+    ["fails, and says so", new Error("permission denied"), true],
+    [
+      "finds two rows, which is no failure",
+      new NavigationIndexUnavailableError(undefined, { cause: { code: "PGRST116" } }),
+      undefined,
+    ],
+  ])("keeps deep navigation available when the optional current provision lookup %s", async (_, error, unavailable) => {
     const child = navRow({
       path: "us-co/regulation/10-ccr-2506-1/4.401",
       parent_path: "us-co/regulation/10-ccr-2506-1",
@@ -1228,9 +1235,7 @@ describe("loadTreeNodes", () => {
       total: 1,
     });
     mockGetNavigationIndexNode.mockResolvedValue(current);
-    mockGetProvisionForNavigationNode.mockRejectedValue(
-      new Error("permission denied")
-    );
+    mockGetProvisionForNavigationNode.mockRejectedValue(error);
 
     const result = await loadTreeNodes({
       dbJurisdictionId: "us-co",
@@ -1241,6 +1246,7 @@ describe("loadTreeNodes", () => {
     });
 
     expect(result.currentRule).toBeNull();
+    expect(result.currentRuleUnavailable).toBe(unavailable);
     expect(result.nodes.map((node) => node.segment)).toEqual(["4.401"]);
   });
 

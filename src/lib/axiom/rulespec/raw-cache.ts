@@ -11,13 +11,19 @@
 
 const TTL_MS = 5 * 60 * 1000;
 
-/** A failed fetch (no answer, or an error status other than 404) says
- *  nothing about the file. It is kept only so that callers in the same
+/** Whether a status says that there is no such file: 404, or 400 for a
+ *  name that GitHub doesn't accept. */
+export function isNoFile(status: number): boolean {
+  return status === 404 || status === 400;
+}
+
+/** Any other failed fetch (no answer, or an error status) says nothing
+ *  about the file. It is kept only so that callers in the same
  *  moment don't each retry, and its status tells them that it failed. */
 const FAILURE_TTL_MS = 30 * 1000;
 
 function ttlOf(entry: { status: number }): number {
-  const answered = (entry.status >= 200 && entry.status < 300) || entry.status === 404;
+  const answered = (entry.status >= 200 && entry.status < 300) || isNoFile(entry.status);
   return answered ? TTL_MS : FAILURE_TTL_MS;
 }
 

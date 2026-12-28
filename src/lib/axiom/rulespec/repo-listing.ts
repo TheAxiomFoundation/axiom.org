@@ -1,5 +1,5 @@
 import { DataUnavailableError } from "@/lib/data-unavailable";
-import { GitHubHttpError, githubJson } from "@/lib/github/client";
+import { githubJson, isNothingThere } from "@/lib/github/client";
 import {
   isAppReadableJurisdiction,
   ruleSpecRawFileUrlForLocation,
@@ -8,7 +8,7 @@ import {
   ruleSpecRepoSubtreeApiUrl,
   RULESPEC_REPOS,
 } from "@/lib/axiom/repo-map";
-import { cachedRawFetch } from "./raw-cache";
+import { cachedRawFetch, isNoFile } from "./raw-cache";
 import { isRuleSpecRepoReadable, ruleSpecReadLocation } from "./visibility";
 
 /**
@@ -161,8 +161,7 @@ async function fetchTree(url: string): Promise<GitHubTreeResponse | null> {
   try {
     return await githubJson<GitHubTreeResponse>(url, { maxAgeMs: TREE_MAX_AGE_MS });
   } catch (error) {
-    // No such repo or directory: nothing is encoded there.
-    if (error instanceof GitHubHttpError && error.status === 404) return null;
+    if (isNothingThere(error)) return null;
     throw new DataUnavailableError("The repository listing did not load.", {
       cause: error,
     });
@@ -312,7 +311,7 @@ export async function fetchEncodedFile(
   const res = await cachedRawFetch(url, {
     next: { revalidate: REVALIDATE_SECONDS },
   } as RequestInit);
-  if (res.status === 404) return null;
+  if (isNoFile(res.status)) return null;
   if (!res.ok) throw new DataUnavailableError("The rule file did not load.");
   return { filePath, content: res.body };
 }

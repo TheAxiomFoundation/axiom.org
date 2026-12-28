@@ -414,6 +414,10 @@ function sortRowsByOrdinalThenCitation(rows: Rule[]): Rule[] {
 
 /** A read that failed doesn't say that there is no such document. */
 function documentsUnavailable(cause: unknown): AxiomApiError {
+  // Postgres refused the value itself: asking again can't help.
+  if (typeof cause === "object" && cause && "code" in cause && cause.code === "22P02") {
+    return new AxiomApiError(400, "Invalid document id.");
+  }
   console.error("Axiom documents did not load:", cause);
   return new AxiomApiError(503, "Axiom documents are temporarily unavailable.");
 }

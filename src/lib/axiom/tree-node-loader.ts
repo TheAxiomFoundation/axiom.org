@@ -1,5 +1,5 @@
 import { topLevelLabel } from "@/lib/axiom/top-level-label";
-import { DataUnavailableError } from "@/lib/data-unavailable";
+import { DataUnavailableError, isNotOneRow } from "@/lib/data-unavailable";
 import type { Rule } from "@/lib/supabase";
 import type { TreeNode } from "@/lib/tree-data";
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
@@ -362,8 +362,11 @@ async function getOptionalProvisionForNode(
   try {
     const rule = await getProvisionForNavigationNode(node);
     return rule ? ruleWithActualRuleSpec(rule, encodedFiles) : null;
-  } catch {
-    failed.currentRule = true;
+  } catch (error) {
+    // Two rows share the path: an answer, and no single provision.
+    if (!(error instanceof Error && isNotOneRow(error.cause))) {
+      failed.currentRule = true;
+    }
     return null;
   }
 }

@@ -97,6 +97,7 @@ describe("a law page when one of its reads fails", () => {
     ["us/statute/42/700", "a section stored in parts only"],
     ["us/regulation/7/273/10", "a regulation with subsections and rules"],
     ["us/regulation/7/273/10/e/2", "a citation deeper than the stored text"],
+    ["us/statute/26/33/(a)", "a citation typed with a parenthesis"],
     ["us/guidance/irs/notice-1/page-1", "a page of a notice"],
     ["us/regulation/7/273", "a part, listed"],
     ["us/regulation/7/273/subpart-D", "a subpart that only the index has"],

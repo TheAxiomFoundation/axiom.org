@@ -33,6 +33,7 @@ import {
   githubGraphqlCached,
   githubJson as githubClientJson,
   hasGitHubCredential,
+  isNothingThere,
 } from "@/lib/github/client";
 import {
   isGatedJurisdiction,
@@ -871,7 +872,8 @@ async function discoverRuleSpecSearchRoots(): Promise<RuleSpecSearchRoot[]> {
     (await listRuleSpecReposByGraphql()) ??
     (await githubJson<GitHubRepo[]>(
       `https://api.github.com/orgs/${GITHUB_ORG}/repos?per_page=100&type=all&sort=pushed`
-    ).catch(listingFailed));
+    ).catch(listingFailed)) ??
+    [];
   const roots = (
     await Promise.all(
       repos
@@ -950,8 +952,10 @@ async function listEncodedFileCandidatesFromRoot(
   }));
 }
 
-/** A listing GitHub didn't answer is not an empty one. */
-function listingFailed(error: unknown): never {
+/** For a listing: null when there is none. A listing GitHub didn't answer
+ *  is not an empty one. */
+function listingFailed(error: unknown): null {
+  if (isNothingThere(error)) return null;
   throw new DataUnavailableError("The repository listing did not load.", {
     cause: error,
   });

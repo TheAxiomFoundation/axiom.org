@@ -415,7 +415,9 @@ export async function getProvisionForNavigationNode(
     NAVIGATION_QUERY_TIMEOUT_MS
   );
   if (!result) throw new NavigationIndexUnavailableError();
-  if (result.error) throw new NavigationIndexUnavailableError();
+  if (result.error) {
+    throw new NavigationIndexUnavailableError(undefined, { cause: result.error });
+  }
   return (result.data as Rule | null) ?? null;
 }
 

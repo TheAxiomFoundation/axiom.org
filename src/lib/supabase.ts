@@ -11,7 +11,7 @@ import {
   isGatedJurisdiction,
 } from '@/lib/axiom/rulespec/index-visibility'
 import { DataUnavailableError, isNotOneRow } from '@/lib/data-unavailable'
-import { cachedRawFetch } from '@/lib/axiom/rulespec/raw-cache'
+import { cachedRawFetch, isNoFile } from '@/lib/axiom/rulespec/raw-cache'
 import { listEncodedFiles } from '@/lib/axiom/rulespec/repo-listing'
 import { ruleSpecReadLocation } from '@/lib/axiom/rulespec/visibility'
 
@@ -409,7 +409,7 @@ async function fetchRuleSpecFromGitHub(
     const url = ruleSpecRawFileUrlForLocation(loc, filePath)
     const res = await cachedRawFetch(url, { next: { revalidate: 3600 } } as RequestInit)
     if (!res.ok) {
-      if (res.status !== 404) failed = true
+      if (!isNoFile(res.status)) failed = true
       continue
     }
     return {

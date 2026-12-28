@@ -173,8 +173,11 @@ describe("listEncodedFiles", () => {
     expect(await listEncodedFiles("us")).toEqual([]);
   });
 
-  it("returns an empty list for a directory GitHub doesn't have", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
+  it.each([
+    ["a directory GitHub doesn't have", 404],
+    ["a repository without a commit", 409],
+  ])("returns an empty list for %s", async (_, status) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status })));
     expect(await listEncodedFiles("us")).toEqual([]);
   });
 
@@ -500,8 +503,8 @@ describe("fetchEncodedFile", () => {
     expect(await fetchEncodedFile("us")).toBeNull();
   });
 
-  it("returns null for a 404 from raw.githubusercontent", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 404 }));
+  it.each([404, 400])("returns null for a %i from raw.githubusercontent", async (status) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status }));
     expect(await fetchEncodedFile("us/statute/26/9999/z")).toBeNull();
   });
 

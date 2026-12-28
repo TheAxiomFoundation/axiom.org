@@ -6,7 +6,7 @@ import {
   type RuleEncodingData,
 } from "@/lib/supabase";
 import { DataUnavailableError } from "@/lib/data-unavailable";
-import { inListValue } from "@/lib/axiom/citation-path";
+import { inListValue, orValue } from "@/lib/axiom/citation-path";
 import { ruleCitationRows } from "@/lib/axiom/rulespec/source-citations";
 import { parseRuleSpec } from "@/lib/axiom/rulespec/doc";
 import {
@@ -457,7 +457,7 @@ async function listMirrorFiles(citationPath: string): Promise<SectionFile[]> {
       .from("rulespec_files")
       .select("citation_path, file_path, raw_yaml")
       .or(
-        `citation_path.eq.${citationPath},citation_path.like.${citationPath}/*`,
+        `citation_path.eq.${orValue(citationPath)},citation_path.like.${orValue(`${citationPath}/*`)}`,
       )
       // Order in the database, before the limit — without this the
       // limit selects an arbitrary subset on sections with more

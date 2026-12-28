@@ -188,6 +188,9 @@ function holds(row: Row, column: string, filter: string): boolean {
   }
 }
 
+/** PostgREST's answer to a filter it cannot parse. */
+class BadFilter extends Error {}
+
 /** `or(...)`, `and(...)` or `<column>.<filter>`. */
 function matches(row: Row, condition: string): boolean {
   const group = /^(and|or)\(([\s\S]*)\)$/.exec(condition);
@@ -195,8 +198,13 @@ function matches(row: Row, condition: string): boolean {
     const parts = splitList(group[2]!).map((part) => matches(row, part));
     return group[1] === "and" ? parts.every(Boolean) : parts.some(Boolean);
   }
-  const dot = condition.indexOf(".");
-  return holds(row, condition.slice(0, dot), condition.slice(dot + 1));
+  const [, column, filter, value] =
+    /^(\w+)\.((?:not\.)?\w+\.([\s\S]*))$/.exec(condition) ?? [];
+  // A value with a comma or a parenthesis has to be in quotes here.
+  if (!column || (/[()]/.test(value!) && !/^("[\s\S]*"|\([\s\S]*\))$/.test(value!))) {
+    throw new BadFilter(condition);
+  }
+  return holds(row, column, filter!);
 }
 
 function answer(url: URL, init: RequestInit): Response {
@@ -204,13 +212,18 @@ function answer(url: URL, init: RequestInit): Response {
   const table = url.pathname.split("/").at(-1)!;
   if (!tables[table]) throw new Error(`The corpus fake has no table ${table}.`);
   let rows = [...tables[table]];
-  for (const [key, value] of url.searchParams) {
-    if (["select", "order", "limit", "offset"].includes(key)) continue;
-    rows = rows.filter((row) =>
-      key === "or" || key === "and"
-        ? matches(row, `${key}${value}`)
-        : holds(row, key, value)
-    );
+  try {
+    for (const [key, value] of url.searchParams) {
+      if (["select", "order", "limit", "offset"].includes(key)) continue;
+      rows = rows.filter((row) =>
+        key === "or" || key === "and"
+          ? matches(row, `${key}${value}`)
+          : holds(row, key, value)
+      );
+    }
+  } catch (error) {
+    if (!(error instanceof BadFilter)) throw error;
+    return Response.json({ code: "PGRST100", message: error.message }, { status: 400 });
   }
   const order = (url.searchParams.get("order") ?? "").split(",").filter(Boolean);
   for (const [column, direction] of order.reverse().map((o) => o.split("."))) {

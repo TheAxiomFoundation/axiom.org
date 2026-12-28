@@ -73,6 +73,13 @@ describe("an interface when one of its reads fails", () => {
   });
 });
 
+it("says that a document id is wrong, rather than ask to try again", async () => {
+  failWith(async () =>
+    Response.json({ code: "22P02", message: "invalid input syntax for type uuid" }, { status: 400 })
+  );
+  expect((await documents(request("?id=abc"))).status).toBe(400);
+});
+
 describe("the sitemap when its read fails", () => {
   it("throws instead of listing fewer addresses", async () => {
     expect((await sitemap({ id: 0 })).length).toBeGreaterThan(20);
