@@ -5,11 +5,28 @@ import { CLUSTERS } from "../registry-snapshot";
 import {
   CAPTION_OPEN, OPEN, REST_AT, WALK, WALK_CUT, toClock, toScroll, PAGE, SPINE7, SPINES, TARGET_CELL, cellAt, GRID,
   AMBER, CAPTION_AT, CODE_CARD, DH, DRAFT, DW, GATE_X, HERO, NODE_AT, NODE_FIRE, NODE_H, NODE_W, SOURCE_CARD,
-  STATUTE_CARD, U, USER_CARD, USERS, clusterAt, draftX, panFor, rowIndex, seg,
+  STATUTE_CARD, U, USER_CARD, USERS, clusterAt, draftX, panFor, rowIndex, scrollWithoutRun, seg,
 } from "./layout";
 import { nextStop, prevStop, stepAt } from "./deck-clock";
 
 describe("journey-live layout", () => {
+  // The one-way story takes its run out of the track once it has played.
+  // The stage must not move on screen when it does: its place is the scroll
+  // less the scroll at which it pins, held at zero while it is pinned.
+  it("keeps the stage where it is when the run comes out of the track", () => {
+    const start = 3000;
+    const run = 19000;
+    const stageOffset = (y: number, pinnedOver: number) => Math.max(0, y - start - pinnedOver);
+    for (const y of [0, 2999, 3000, 3001, 12000, 21999, 22000, 22001, 24500]) {
+      const to = scrollWithoutRun(y, start, run);
+      expect(stageOffset(to, 0), `scroll ${y}`).toBe(stageOffset(y, run));
+      expect(to, `scroll ${y}`).toBeLessThanOrEqual(y);
+    }
+    // above the stage the page does not move; below it, it moves by the run
+    expect(scrollWithoutRun(1200, start, run)).toBe(1200);
+    expect(scrollWithoutRun(24500, start, run)).toBe(5500);
+  });
+
   it("finds every marked line and every graph node's line in the code card", () => {
     for (const m of MARKS) expect(rowIndex(m.line), `mark ${m.id}`).toBeGreaterThanOrEqual(0);
     for (const n of GRAPH_NODES) expect(rowIndex(n.line), `node ${n.id}`).toBeGreaterThanOrEqual(0);

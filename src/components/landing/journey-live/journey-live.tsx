@@ -29,7 +29,7 @@ import {
   AMBER, CAPTION_AT, CAPTION_OPEN, CODE_BAR, CODE_CARD, CODE_PAD, DH, DRAFT, DW, GATE_H, GATE_W, GATE_X, GATE_Y,
   GATES, GRID, HERO, LOOP_D, NODE_AT, NODE_FIRE, NODE_H, NODE_W, O, OPEN, PAGE, PROGRAMS, RAIL_Y, REGIONS, REGION_LEAD, ROW_H, SHELF, SHELVES, WALK, WALK_CUT, toClock, toScroll,
   SOURCE_CARD, SPINE7, SPINES, STATUTE_CARD, TARGET_CELL, U, USER_CARD, USERS, cellAt, clamp01, draftX,
-  easeInOut, easeOut, lerp, panFor, rowTop, seg, shelfBase,
+  easeInOut, easeOut, lerp, panFor, rowTop, scrollWithoutRun, seg, shelfBase,
 } from "./layout";
 import type { Aisle } from "../style-frames/aisle";
 import { PHRASE_PARENT, RULE_LINES, RULE_ROW_H, RULE_STEPS, RULE_THREADS, SUB_PHRASES } from "./rule";
@@ -158,6 +158,28 @@ function StatuteText({ marked = true }: { marked?: boolean }) {
   );
 }
 
+// The story plays one way. Once it has run to its end in a tab, that tab
+// keeps it at rest on its last frame (coming back to the page finds the
+// same layout it left), until the visitor asks to play it again.
+const PLAYED = "axiom:journey-played";
+const played = () => {
+  try {
+    return window.sessionStorage.getItem(PLAYED) === "1";
+  } catch {
+    return false;
+  }
+};
+const remember = (on: boolean) => {
+  try {
+    if (on) window.sessionStorage.setItem(PLAYED, "1");
+    else window.sessionStorage.removeItem(PLAYED);
+  } catch {
+    // no storage: the story is one-way for this visit to the page only
+  }
+};
+// a link to the section that holds the story plays it again
+const REPLAY_LINK = 'a[href$="#encoder"]';
+
 const links = (base: string) => ({
   href: (h: string) => (h.startsWith("http") ? h : base + h),
   away: base ? { target: "_blank", rel: "noopener noreferrer" } : {},
@@ -170,12 +192,21 @@ const links = (base: string) => ({
  * takes no scroll of its own: a deck (journey-deck.tsx) owns the clock.
  * `bare` leaves the words out and gives the whole stage to the picture:
  * a slide that frames the story writes the words itself.
+ *
+ * On the landing page the story is one-way. When the scroll passes its end
+ * the run is taken out of the track, so the stage is one screen at rest on
+ * the last frame and scrolling back up passes it instead of playing the
+ * story in reverse. A button skips to that state from any point, and then
+ * plays the story again.
  */
 export function LiveStory({ base = "", clock, bare = false }: { base?: string; clock?: { current: number }; bare?: boolean }) {
   const { href, away } = links(base);
   const trackRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const liveRef = useRef<HTMLDivElement>(null);
+  // the story has run to its end (or was skipped): the button plays it again
+  const [done, setDone] = useState(false);
+  const ctlRef = useRef<(what: "skip" | "replay") => void>(() => {});
 
   useEffect(() => {
     const track = trackRef.current;
@@ -666,11 +697,19 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
       });
     };
 
-    // the track: the stage's height plus the scroll the story runs over
+    // the track: the stage's height plus the scroll the story runs over.
+    // `finished`: the story has run, and the stage holds its last frame.
+    // `collapsed`: the run is out of the track, which is one screen tall.
     const navH = () => Math.round(document.querySelector("header.nav-bar")?.getBoundingClientRect().height ?? 0);
+    let finished = !clock && played();
+    let collapsed = finished;
+    let navPx = 0;
+    let runPx = 0;
     const size = () => {
-      track.style.setProperty("--nav-h", `${navH()}px`);
-      track.style.setProperty("--jl-run", clock ? "0px" : `${Math.round(window.innerHeight * RUN_S)}px`);
+      navPx = navH();
+      runPx = clock || collapsed ? 0 : Math.round(window.innerHeight * RUN_S);
+      track.style.setProperty("--nav-h", `${navPx}px`);
+      track.style.setProperty("--jl-run", `${runPx}px`);
     };
     size();
 
@@ -679,27 +718,109 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
     const raf = (time: number) => lenis?.raf(time * 1000);
     gsap.ticker.add(raf);
     if (lenis) gsap.ticker.lagSmoothing(0);
-    const st = clock
-      ? null
-      : ScrollTrigger.create({
-          trigger: track,
-          start: () => `top ${navH()}px`,
-          end: () => `+=${Math.round(window.innerHeight * RUN_S)}`,
-        });
+    const watch = () =>
+      ScrollTrigger.create({
+        trigger: track,
+        start: () => `top ${navH()}px`,
+        end: () => `+=${Math.round(window.innerHeight * RUN_S)}`,
+      });
+    let st = clock || collapsed ? null : watch();
+
+    // Change the track's height and the page's scroll in one step, so
+    // nothing on screen moves. `to` gives the new scroll from the old one
+    // and from the scroll at which the stage pins. The browser's own scroll
+    // anchoring is off for the step, so it cannot move the page a second
+    // time. Returns the scroll at which the stage pins.
+    const reflow = (change: () => void, to: (y: number, start: number) => number) => {
+      const root = document.documentElement;
+      const y = window.scrollY;
+      const start = y + track.getBoundingClientRect().top - navPx;
+      // what a wheel scroll in flight has left to travel
+      const rest = lenis!.isScrolling === "smooth" ? lenis!.targetScroll - lenis!.animatedScroll : 0;
+      root.style.overflowAnchor = "none";
+      change();
+      const next = to(y, start);
+      if (next !== y) lenis!.scrollTo(next, { immediate: true, force: true });
+      if (Math.abs(rest) > 1) lenis!.scrollTo(next + rest, { programmatic: false, lerp: lenis!.options.lerp });
+      requestAnimationFrame(() => root.style.removeProperty("overflow-anchor"));
+      return start;
+    };
+    const finish = () => {
+      finished = true;
+      remember(true);
+      render(TOTAL_S);
+      setDone(true);
+    };
+    const collapse = () => {
+      const run = runPx;
+      collapsed = true;
+      st?.kill();
+      st = null;
+      return reflow(size, (y, start) => scrollWithoutRun(y, start, run));
+    };
+    // skip: the last frame at once, then on to what follows the story
+    const skip = () => {
+      if (finished) return;
+      finish();
+      const start = collapse();
+      lenis!.scrollTo(start + track.offsetHeight, { force: true });
+    };
+    // play it again: the run goes back in, and a visitor at or below the
+    // stage is put where it pins, on the first frame
+    const replay = () => {
+      if (!finished) return;
+      finished = collapsed = false;
+      remember(false);
+      reflow(
+        () => {
+          size();
+          st ??= watch();
+        },
+        (y, start) => Math.min(y, start),
+      );
+      setDone(false);
+    };
+    // a finger on the screen: the browser owns the scroll until it lifts
+    let touching = false;
+    const onTouch = (e: TouchEvent) => {
+      touching = e.touches.length > 0;
+    };
+    const onLink = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest(REPLAY_LINK)) replay();
+    };
+    if (!clock) {
+      ctlRef.current = (what) => (what === "skip" ? skip() : replay());
+      window.addEventListener("touchstart", onTouch, { passive: true });
+      window.addEventListener("touchend", onTouch, { passive: true });
+      window.addEventListener("touchcancel", onTouch, { passive: true });
+      document.addEventListener("click", onLink);
+    }
+
     // draw only while the story is on screen or near it
     const frame = () => {
       if (clock) return render(Math.min(TOTAL_S, Math.max(0, clock.current)));
+      if (collapsed) return;
       const r = track.getBoundingClientRect();
+      // the story has run once the scroll passes its end
+      if (!finished && navPx - r.top >= runPx - 1) finish();
+      if (finished) {
+        // Lenis owns a wheel scroll, so the run comes out under it at once.
+        // A scroll the browser owns (touch, keys, the scrollbar) ends first.
+        if (lenis!.isScrolling !== "native" && !touching) collapse();
+        return;
+      }
       if (r.bottom < -window.innerHeight || r.top > window.innerHeight * 2) return;
       render(toClock(clamp01(st!.progress) * RUN_S));
     };
     gsap.ticker.add(frame);
-    render(clock ? clock.current : 0);
+    render(clock ? clock.current : finished ? TOTAL_S : 0);
+    if (finished) setDone(true);
 
     const onResize = () => {
       size();
       fit();
       if (!clock) ScrollTrigger.refresh();
+      if (collapsed) render(TOTAL_S);
     };
     window.addEventListener("resize", onResize);
     // The stage's place depends on the size of the words' column. That
@@ -721,13 +842,19 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
     if (process.env.NODE_ENV !== "production") {
       Object.assign(window, {
         __jvSeek: (s: number) =>
-          clock ? (clock.current = s) : lenis!.scrollTo(st!.start + (toScroll(s) / RUN_S) * (st!.end - st!.start), { immediate: true }),
+          clock ? (clock.current = s) : st && lenis!.scrollTo(st.start + (toScroll(s) / RUN_S) * (st.end - st.start), { immediate: true }),
         __jvTotal: { open: OPEN, total: TOTAL_S },
       });
     }
 
     return () => {
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("touchstart", onTouch);
+      window.removeEventListener("touchend", onTouch);
+      window.removeEventListener("touchcancel", onTouch);
+      document.removeEventListener("click", onLink);
+      document.documentElement.style.removeProperty("overflow-anchor");
+      ctlRef.current = () => {};
       refit.disconnect();
       gsap.ticker.remove(frame);
       gsap.ticker.remove(raf);
@@ -1002,10 +1129,25 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
                 </div>
               );
             })}
-            <div className="jv-steps" aria-hidden>
-              {CAPTIONS.map((c) => (
-                <i key={c.kicker} data-step />
-              ))}
+            {/* where the story is, and the way past it: skip to the end,
+                or, once it has run, play it again */}
+            <div className="jv-foot">
+              <div className="jv-steps" aria-hidden>
+                {CAPTIONS.map((c) => (
+                  <i key={c.kicker} data-step />
+                ))}
+              </div>
+              {!clock && (
+                <button
+                  type="button"
+                  className="jv-ctl"
+                  aria-label={done ? "Replay the walkthrough from the start" : "Skip the walkthrough"}
+                  onClick={() => ctlRef.current(done ? "replay" : "skip")}
+                >
+                  {done ? "Replay" : "Skip"}
+                  <span aria-hidden>{done ? "↺" : "↓"}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

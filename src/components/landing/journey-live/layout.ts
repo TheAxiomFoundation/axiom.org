@@ -36,6 +36,14 @@ export const WALK_CUT = 0.7;
 export const toClock = (x: number) => (x < WALK - WALK_CUT ? (x * WALK) / (WALK - WALK_CUT) : x + WALK_CUT);
 /** the story's clock → screens of scroll */
 export const toScroll = (s: number) => (s < WALK ? (s * (WALK - WALK_CUT)) / WALK : s - WALK_CUT);
+/**
+ * The page's scroll once the story's run is out of the track, such that
+ * nothing on screen moves. `start` is the scroll at which the stage pins
+ * and `run` the scroll the story ran over. Below the run the page moves up
+ * by it. Inside the run the stage is pinned (on its last frame, when this
+ * is used), and it is pinned at `start` too.
+ */
+export const scrollWithoutRun = (y: number, start: number, run: number) => (y <= start ? y : y >= start + run ? y - run : start);
 // where the opening's captions (CAPTIONS[0..2]) take over
 // (the second waits until the book is off the shelf and starts to open:
 // a deck rests on the closed book, with the first words still up)
