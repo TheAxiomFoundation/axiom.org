@@ -18,7 +18,7 @@
     "Unless the row says otherwise, each person meets the general work rules and has not used the months of the time limit.",
     "“Income” is not from work; “earnings” are from work.",
     "“Time limit used” means that the person already used the three months that a person without enough work can get.",
-    "In the examples with “time limit used”, 4 months are entered, because this month counts too (rule 15).",
+    "In the examples with “time limit used”, the number of months entered is 4: the three used months and this month (see rule 15).",
     "“Expanded limit” is Arizona’s higher income limit, which also removes the resource test and the net income test (the manual calls it expanded categorical eligibility).",
     "The rounding of cents is not settled. Because of this, the correct amounts in situations 3, 10, 11, 14, 20, 23 and 24, and the program amounts in situations 15, 21, 22 and 25 (second example) and in rule 15 (second example), can be $1 lower.",
     "We checked each entry on the program with two households."
@@ -295,16 +295,16 @@
     {
       "n": 15,
       "household": "A person who already used the three months of the time limit, has not met the work rule again since then, and asks for a fourth month, without enough work and without an exemption",
-      "program": "Stops one month late",
+      "program": "Pays a fourth month when three used months are entered",
       "law": [
-        { "text": "No SNAP. The statute stops the person after “not less than 3 months” in the 36 months before. The regulation says “more than three countable months”; the statute decides.", "cite": "7 USC 2015(o)(2); 7 CFR 273.24(b)" }
+        { "text": "No SNAP. The statute stops the person after “not less than 3 months” in a 36-month period. The regulation says “more than three countable months”; the statute decides.", "cite": "7 USC 2015(o)(2); 7 CFR 273.24(b)" }
       ],
       "examples": [
         { "household": "One person aged 30, no exemption, no income, no work, SNAP for the full months of October, November and December 2025", "program": "$298", "correct": "$0" },
         { "household": "The same person, income $500, rent $400", "program": "$287", "correct": "$0", "note": "the program amount can be $1 lower" }
       ],
       "hasEntry": true,
-      "entry": ["Count the full months already used, and add this month, also if its amount is prorated. After three full months, enter 4, not 3. Do not count an earlier month with a prorated amount.", "If this person started to work or started a work program and has not yet done 80 hours, see situations 33 and 34.", "If this member is refused and other people are in the household, rule 9 also applies."],
+      "entry": ["Count the full months already used in the 36-month period that the State applies, and add this month, also if its amount is prorated. After three full months, enter 4, not 3. Do not count an earlier month with a prorated amount.", "If this person started to work or started a work program and has not yet done 80 hours, see situations 33 and 34.", "If this member is refused and other people are in the household, rule 9 also applies."],
       "fix": { "work": "Say in the question that this month counts, or stop after three used months.", "date": "No fix date yet" }
     },
     {
