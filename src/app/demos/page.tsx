@@ -7,6 +7,11 @@ import {
 } from "@/components/demos/demo-gallery";
 import { Reveal } from "@/components/landing/reveal";
 
+// The build fails if the page starts to read the request again. Not
+// "force-static", which would build the gallery into the page before ?d= is
+// read.
+export const dynamic = "error";
+
 export const metadata: Metadata = {
   title: "Live demos — Axiom Foundation",
   description:
