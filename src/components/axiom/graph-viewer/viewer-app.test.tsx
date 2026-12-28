@@ -2662,7 +2662,7 @@ describe("a program that asks for one fact after another", () => {
     );
     await answer(/^Household Size/);
     expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
-    expect(screen.queryByText(/Too many runs/)).not.toBeInTheDocument();
+    expect(screen.getByText(/^In this run, unanswered facts/)).toHaveTextContent("Too many runs in the last minute, so some rules have no result here.");
     // The two of the first run, then the answer and the one that was limited.
     expect(requests).toHaveLength(4);
   });
@@ -2683,6 +2683,19 @@ describe("a program that asks for one fact after another", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
     expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
     expect(requests).toHaveLength(4);
+  });
+
+  it.each([["keeps", true], ["drops", false]])("%s a field on a reload by whether the version read anew needs its answer", async (_, needed) => {
+    let changed = false;
+    await runPackage(() => changed ? Response.json({ outputs: { credit: 7 }, trace: [], package_version: "2" }) : missingInput("household_size"), withFacts());
+    expect(await screen.findByRole("spinbutton", { name: /^Household Size/ })).toBeInTheDocument();
+    changed = true;
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" })));
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...withFacts(), packageVersion: "2", ...(needed ? { unconfirmed: { household_size: true as const } } : {}) });
+    vi.mocked(fetchProgramGraph).mockResolvedValueOnce(withSample(7.25));
+    await act(async () => fireEvent.click((await screen.findAllByRole("button", { name: "Reload the program" }))[0]!));
+    await settle();
+    expect(screen.queryAllByRole("spinbutton", { name: /^Household Size/ })).toHaveLength(needed ? 1 : 0);
   });
 
   it("leaves its fields behind when another program opens, also where the refusal is still being read", async () => {

@@ -370,6 +370,8 @@ export function GraphViewerApp({
   const [runResult, setRunResult] = useState<(RunPayload & {
     /** Inputs without a default that rules this run left out read. */
     missingInputs?: string[];
+    /** The rate limit stopped the trace, and the answer stands without it. */
+    traceLimited?: boolean;
     submittedFacts?: Record<string, unknown>;
     submittedInstances?: InstanceAnswers;
     submittedPersonIds?: Record<string, string>;
@@ -1862,6 +1864,7 @@ export function GraphViewerApp({
       setRunResult({
         ...data,
         missingInputs: [...missingInputs],
+        traceLimited: limited !== null,
         submittedFacts: { ...scenario },
         submittedInstances: runInstances,
         submittedPersonIds: Object.fromEntries([...["person_1", ...extraMembers].map((id, index) => [id, `person:1:${index + 1}`]), ...allocatedIds]),
@@ -2032,6 +2035,9 @@ export function GraphViewerApp({
       // What a visitor has entered goes with the list of inputs, so one that
       // couldn't be read again doesn't replace the list on screen.
       if (fresh && Object.keys(result.dtypes).length === 0) return;
+      // Another version may not have an input that a run stopped at, or may
+      // give it a default.
+      if (fresh) setStoppedAt((current) => current.filter((name) => result.unconfirmed?.[name]));
       meta = result;
       if (shownGraph.current === null || shownGraph.current === owner) setBaseInputMeta(result);
     });
@@ -3340,6 +3346,7 @@ export function GraphViewerApp({
             <p className="workspace-result-fallback" role="note">In this run, {UNANSWERED_FACTS}.
               {(runResult.defaulted_inputs?.length ?? 0) > 0 && <> Unanswered facts it may have used: {[...new Set(runResult.defaulted_inputs!.map(({ name, value }) => `${humanizeRuleName(name)} (${String(value)})`))].join(", ")}.</>}
               {(runResult.missingInputs?.length ?? 0) > 0 && <> Some rules were left out, because at least one of them needs an answer for {runResult.missingInputs!.map(humanizeRuleName).join(", ")}.</>}
+              {runResult.traceLimited && <> Too many runs in the last minute, so some rules have no result here. Wait a moment and run again to see them.</>}
             </p>
             {workspaceView === "run" && graph && <>
               {runExplanationRootId ? <ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={runExplanationRootId} graph={graph} run={runResult} rootId={runExplanationRootId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {

@@ -18,6 +18,7 @@ import {
   inputNameOf,
   runtimeProxyGet,
   isRuntimeApiConfigured,
+  type RuntimePackageDetail,
 } from "@/lib/axiom/runtime/api";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself, eachOnce, withheldBy } from "@/lib/axiom/runtime/withheld";
@@ -85,6 +86,25 @@ function blankScenario(request: unknown): Scenario {
   };
 }
 
+/**
+ * Adds the members that a stated size has beyond the sample's own. The API
+ * counts them from the size. One that the request leaves out takes the
+ * defaults, so it is added only where an answered input has none: the program
+ * would ask for that member's answer again after each run.
+ */
+function addMembers(
+  container: Record<string, Record<string, unknown>>,
+  entity: NonNullable<RuntimePackageDetail["entities"]>[number],
+  values: Record<string, unknown>
+): void {
+  const { count_from: countFrom, id_template: template } = entity;
+  if (!countFrom || !template?.includes("{index}")) return;
+  if (!entity.inputs?.some((input) => input.no_default && Object.hasOwn(values, input.name))) return;
+  const size = Object.hasOwn(values, countFrom) ? values[countFrom] : undefined;
+  if (typeof size !== "number" || size > MAX_COUNTED_MEMBERS) return;
+  for (let index = 1; index <= size; index += 1) container[template.replace("{index}", String(index))] ??= {};
+}
+
 const SLUG_RE = /^[a-z0-9-]{1,64}$/;
 const INPUT_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,511}$/;
 // Additional household members: person_2 … person_12 (person_1 IS
@@ -98,6 +118,8 @@ const VARIABLE_RE = /^[\w.:#/–-]{1,1024}$/;
 // refuse a colon in a root's path (TheAxiomFoundation/rulespec-us#1049).
 const ROOT_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]{1,200}$/;
 const MAX_VALUES = 64;
+// For a stated size, bounded for the same reason.
+const MAX_COUNTED_MEMBERS = 50;
 const MAX_VARIABLES = 96;
 
 /** In place of an answer whose own statements don't fit together. */
@@ -376,6 +398,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
   }
 
+  // For the page: a version other than its own means that the page is old.
+  const ofVersion = detail.package_version ? { package_version: detail.package_version } : {};
+
   // The package would work the result out from a placeholder. The answers it
   // needs come first, so the limit on values never drops one.
   const needed = placeholderInputsOf({ jurisdiction, programId }, detail).map(({ name }) => name);
@@ -386,11 +411,9 @@ export async function POST(request: Request) {
   });
   const unanswered = needed.filter((name) => typeof values[name] !== "number");
   if (unanswered.length > 0) {
-    return NextResponse.json({ error: "missing_input", inputs: unanswered }, { status: 422 });
+    return NextResponse.json({ error: "missing_input", inputs: unanswered, ...ofVersion }, { status: 422 });
   }
 
-  // For the page: a version other than its own means that the page is old.
-  const ofVersion = detail.package_version ? { package_version: detail.package_version } : {};
   const sample = blankScenario(detail.sample_request);
   const baseVariables = Array.isArray(sample.variables)
     ? (sample.variables as string[])
@@ -404,6 +427,7 @@ export async function POST(request: Request) {
   for (const entity of detail.entities ?? []) {
     const container = entities[entity.entity];
     if (!container) continue;
+    addMembers(container, entity, values);
     for (const input of entity.inputs ?? []) {
       // Own keys only: `in` also finds an unanswered `constructor`.
       if (!Object.hasOwn(values, input.name)) continue;

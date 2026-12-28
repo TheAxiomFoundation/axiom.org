@@ -256,7 +256,11 @@ export interface RuntimePackageDetail extends RuntimePackageSummary {
   outputs?: Array<{ name: string; legal_id: string; alias_for?: string }>;
   entities?: Array<{
     entity: string;
-    inputs?: Array<{ name: string; dtype?: string; default?: unknown }>;
+    /** How the API names an instance, such as `person:1:{index}`. */
+    id_template?: string;
+    /** The input whose value says how many instances there are. */
+    count_from?: string;
+    inputs?: Array<{ name: string; dtype?: string; default?: unknown; no_default?: boolean }>;
   }>;
   household_aliases?: Record<string, string>;
 }
