@@ -58,6 +58,22 @@ describe('DemosPage', () => {
     )
   })
 
+  it('answers an old form builder link with one sentence', () => {
+    show('d=builder')
+    expect(
+      screen.getByText(/taken the form builder off the gallery for now/i),
+    ).toBeInTheDocument()
+    expect(screen.getByTitle('Axiom demo gallery')).toHaveAttribute(
+      'src',
+      'https://axiom-demo-shell.vercel.app/demos/',
+    )
+  })
+
+  it.each(['', 'd=snap'])('does not mention the form builder for "%s"', (query) => {
+    show(query)
+    expect(screen.queryByText(/form builder/i)).not.toBeInTheDocument()
+  })
+
   it('strips unknown ?d= values instead of forwarding them', () => {
     show('d=not-a-demo"><script>')
     expect(screen.getByTitle('Axiom demo gallery')).toHaveAttribute(

@@ -5,19 +5,17 @@ import { useState } from "react";
 /**
  * The section header's action strip — the page's verbs, surfaced
  * once where every reader sees them instead of buried in the rail:
- * Graph · Build · Cite. The reading column below stays calm; the
+ * Graph · Cite. The reading column below stays calm; the
  * rail holds per-rule links for every encoding.
  */
 export function ActionStrip({
   encodedRuleCount,
   graphHref,
-  builderHref,
   citationLabel,
   href,
 }: {
   encodedRuleCount: number;
   graphHref: string | null;
-  builderHref: string | null;
   citationLabel: string;
   href: string;
 }) {
@@ -47,20 +45,10 @@ export function ActionStrip({
             graph ↗
           </a>
         )}
-        {builderHref && (
-          <a
-            href={builderHref}
-            target="_blank"
-            rel="noreferrer"
-            className={quiet}
-          >
-            build calculator ↗
-          </a>
-        )}
         {encodedRuleCount > 0 && !graphHref && (
           <span
             data-testid="strip-not-executable"
-            title="The rules are encoded but their files are not yet mirrored — graph and builder links unlock when they are."
+            title="The rules are encoded but their files are not yet mirrored — graph links unlock when they are."
             className="font-mono text-[10px] uppercase tracking-wider text-[var(--color-ink-muted)]"
           >
             encoded — links pending mirror sync

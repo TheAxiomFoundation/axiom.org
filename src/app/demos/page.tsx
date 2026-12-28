@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { DemoGallery, GalleryFrame } from "@/components/demos/demo-gallery";
+import {
+  BuilderNote,
+  DemoGallery,
+  GalleryFrame,
+} from "@/components/demos/demo-gallery";
 import { Reveal } from "@/components/landing/reveal";
 
 export const metadata: Metadata = {
@@ -34,6 +38,9 @@ export default function DemosPage() {
             statute text, the RuleSpec rules, and the citations connecting
             them. What one encoding powers, anyone can build.
           </p>
+          <Suspense>
+            <BuilderNote />
+          </Suspense>
         </Reveal>
 
         <Reveal as="section" amount={0.1}>

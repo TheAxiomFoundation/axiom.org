@@ -15,7 +15,6 @@ const DEMO_GALLERY_URL = "https://axiom.org/demos/index.html";
 /** Modal ids the shell accepts via ?d= — mirrors its data.js. */
 const SHELL_DEMO_IDS = new Set([
   "chatbot",
-  "builder",
   "workflow",
   "snap",
   "microsim",
@@ -26,16 +25,29 @@ const SHELL_DEMO_IDS = new Set([
 /** Renamed ids — old links keep landing on the right demo. */
 const LEGACY_DEMO_IDS: Record<string, string> = { finbot: "chatbot" };
 
-/** The demo an address names, or null for the gallery itself. */
-function demoFrom(values: string[]): string | null {
+/** The id an address asks for with ?d=, whether the shell knows it or not. */
+function useRequestedId(): string {
+  const values = useSearchParams().getAll("d");
   const raw = values.length === 1 ? values[0] : "";
-  const requested = LEGACY_DEMO_IDS[raw] ?? raw;
-  return SHELL_DEMO_IDS.has(requested) ? requested : null;
+  return LEGACY_DEMO_IDS[raw] ?? raw;
 }
 
 /** The gallery with the demo named by ?d= open. */
 export function DemoGallery() {
-  return <GalleryFrame demo={demoFrom(useSearchParams().getAll("d"))} />;
+  const requested = useRequestedId();
+  return (
+    <GalleryFrame demo={SHELL_DEMO_IDS.has(requested) ? requested : null} />
+  );
+}
+
+/** The builder's old addresses redirect to /demos?d=builder. */
+export function BuilderNote() {
+  if (useRequestedId() !== "builder") return null;
+  return (
+    <p className="m-0 mt-5 font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed">
+      We&apos;ve taken the form builder off the gallery for now.
+    </p>
+  );
 }
 
 /**
@@ -51,7 +63,7 @@ export function GalleryFrame({ demo }: { demo?: string | null }) {
           (and some demos error inside it) — below md we link out
           instead. lazy + display:none makes the hidden iframe
           unlikely to load below md, but that's best-effort, and
-          from md up this still embeds the gallery's six live
+          from md up this still embeds the gallery's five live
           demos — tap-to-load facades are axiom-demo-shell#7. */}
       <div className="hidden md:block border border-[var(--color-rule)] rounded-md overflow-hidden bg-[var(--color-paper-elevated)] shadow-[0_16px_48px_rgba(0,0,0,0.08)]">
         {demo === undefined ? (
