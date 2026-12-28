@@ -1,8 +1,9 @@
 import yaml from "js-yaml";
 import { MAX_CITED_BY_MODULES, MAX_CITED_RULES } from "@/lib/axiom/cited-by-limits";
 import {
-  getRuleEncoding,
+  getStoredEncoding,
   supabaseEncodings,
+  type Rule,
   type RuleEncodingData,
 } from "@/lib/supabase";
 import { DataUnavailableError } from "@/lib/data-unavailable";
@@ -28,8 +29,9 @@ import {
  * The repos are subsection-granular where it matters
  * (``statutes/7/2017/a.yaml``, ``statutes/26/32/c/2.yaml``), so a
  * section's encoding is the merge of every file at or under its
- * citation path. The legacy path (encoding_runs content → GitHub
- * raw walk-up) survives only for sections the mirror has no file for.
+ * citation path. Most provisions have none, so one question comes first:
+ * does the index hold anything for this provision? Stored encoding runs
+ * are asked only where it doesn't, and GitHub never.
  *
  * A read that failed throws a DataUnavailableError. The page then shows
  * the law and says that its rules didn't load, rather than some of them
@@ -661,6 +663,16 @@ function excludePathMatchedRows(
   return citedBy.filter((row) => !seen.has(row.filePath));
 }
 
+/** The paths above one, deepest first, down to three segments. */
+function ancestorPaths(citationPath: string): string[] {
+  const segments = citationPath.split("/");
+  const ancestors: string[] = [];
+  for (let depth = segments.length - 1; depth >= 3; depth--) {
+    ancestors.push(segments.slice(0, depth).join("/"));
+  }
+  return ancestors;
+}
+
 /**
  * Nearest ANCESTOR rulespec file for a request deeper than the
  * encoded granularity: one `in.()` probe over the ancestor chain
@@ -672,11 +684,7 @@ function excludePathMatchedRows(
 async function findAncestorFile(
   citationPath: string,
 ): Promise<SectionFile | null> {
-  const segments = citationPath.split("/");
-  const ancestors: string[] = [];
-  for (let depth = segments.length - 1; depth >= 3; depth--) {
-    ancestors.push(segments.slice(0, depth).join("/"));
-  }
+  const ancestors = ancestorPaths(citationPath);
   if (ancestors.length === 0) return null;
   const result = await answered(
     supabaseEncodings
@@ -703,14 +711,79 @@ async function findAncestorFile(
     : null;
 }
 
+/**
+ * Whether the index holds anything for a provision under any of its paths:
+ * a file at, below or above one of them, or a rule that cites one.
+ */
+async function indexHolds(citationPaths: string[]): Promise<boolean> {
+  const atOrAbove = new Set(
+    citationPaths.flatMap((path) => [path, ...ancestorPaths(path)]),
+  );
+  const [files, citations] = await Promise.all([
+    answered(
+      supabaseEncodings
+        .from("rulespec_files")
+        .select("citation_path")
+        .or(
+          [
+            `citation_path.in.(${[...atOrAbove].map(orValue).join(",")})`,
+            ...citationPaths.map(
+              (path) => `citation_path.like.${orValue(`${path}/*`)}`,
+            ),
+          ].join(","),
+        )
+        .limit(1),
+    ),
+    // Without this table the lookup path by path has its own fallback.
+    answered(
+      supabaseEncodings
+        .from("rule_citations")
+        .select("citation_path")
+        .in("citation_path", citationPaths.map(inListValue))
+        .limit(1),
+    ).catch(() => null),
+  ]);
+  return (
+    (files.data ?? []).length > 0 ||
+    citations === null ||
+    (citations.data ?? []).length > 0
+  );
+}
+
+/**
+ * A section's rules under any of its paths, the first path first: from the
+ * index, and where that has none, from the stored encoding run of the
+ * section root. A root that stands in for the rows below it has no run.
+ */
+export async function getEncodingAcrossPaths(
+  root: Pick<Rule, "id" | "citation_path" | "jurisdiction" | "rulespec_path">,
+  citationPaths: string[],
+): Promise<SectionEncoding> {
+  const readable = citationPaths.filter((path) => !isGatedCitationPath(path));
+  let first: SectionEncoding | null = null;
+  if (readable.length > 0 && (await indexHolds(readable))) {
+    for (const path of readable) {
+      const section = await getSectionEncoding(path);
+      if (section.encoding || Object.keys(section.ruleFiles).length > 0) {
+        return section;
+      }
+      first ??= section;
+    }
+  }
+  if (readable.length > 0 && !root.id.startsWith(SYNTHETIC_ROOT_PREFIX)) {
+    const stored = await getStoredEncoding(root);
+    if (stored) return emptyResult(stored, readable[0]);
+  }
+  return first ?? emptyResult(null);
+}
+
+/** What the index holds for one path. */
 export async function getSectionEncoding(
-  rootId: string,
   citationPath: string,
 ): Promise<SectionEncoding> {
   // A provision in a family the app registers ``app_visibility =
-  // "experimental"`` is refused outright — mirror rows, cited-by rows,
-  // ancestor probe, and the legacy ``encoding_runs``/GitHub fallback
-  // alike. The GitHub readers have refused it since
+  // "experimental"`` is refused outright — mirror rows, cited-by rows
+  // and ancestor probe alike. The GitHub readers have refused it since
   // ``ruleSpecReadLocation``; the mirror is the same encoding served
   // from a different store, so it answers the same way.
   if (isGatedCitationPath(citationPath)) {
@@ -787,14 +860,7 @@ export async function getSectionEncoding(
     );
   }
 
-  // Mirror miss. The mirror's answer is the authoritative "nothing encoded
-  // here" for the live-synced repos, and that is most corpus pages, so the
-  // repo listing is never asked. What is left is the legacy path by the
-  // provision's id, which a synthesized root doesn't have.
-  const primary = rootId.startsWith(SYNTHETIC_ROOT_PREFIX)
-    ? null
-    : await getRuleEncoding(rootId);
-  return emptyResult(primary, citationPath);
+  return emptyResult(null);
 }
 
 function withTimeout<T>(

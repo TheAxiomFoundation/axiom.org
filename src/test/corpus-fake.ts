@@ -73,22 +73,27 @@ function section(path: string, heading: string, body: string | null, hasChildren
   node(path, heading, hasChildren);
 }
 
+/** A rule file: each rule's name and the source it cites. */
+function yamlOf(names: Record<string, string>): string {
+  return [
+    "format: rulespec/v1",
+    "rules:",
+    ...Object.entries(names).flatMap(([name, source]) => [
+      `  - name: ${name}`,
+      "    kind: derived",
+      `    source: ${source}`,
+      "    versions:",
+      "      - effective_from: '2026-01-01'",
+      "        formula: '1'",
+    ]),
+  ].join("\n");
+}
+
 function rules(path: string, filePath: string, names: Record<string, string>) {
   tables.rulespec_files!.push({
     citation_path: path,
     file_path: filePath,
-    raw_yaml: [
-      "format: rulespec/v1",
-      "rules:",
-      ...Object.entries(names).flatMap(([name, source]) => [
-        `  - name: ${name}`,
-        "    kind: derived",
-        `    source: ${source}`,
-        "    versions:",
-        "      - effective_from: '2026-01-01'",
-        "        formula: '1'",
-      ]),
-    ].join("\n"),
+    raw_yaml: yamlOf(names),
   });
 }
 
@@ -99,6 +104,25 @@ section("us/statute/26", "Title 26", null, true);
 section("us/statute/26/31", "Section 31", "(a) First text of 31.\n(b) Second text of 31.");
 section("us/statute/26/32", "Section 32", "(a) First text of 32.\n(b) Second text of 32.");
 section("us/statute/26/33", "Section 33", "(a) First text of 33.\n(b) Second text of 33.");
+// Its rules are in a stored run only.
+section("us/statute/26/34", "Section 34", "(a) First text of 34.\n(b) Second text of 34.");
+tables.encoding_runs!.push({
+  id: "run-34",
+  file_path: "statutes/26/34.yaml",
+  rulespec_content: yamlOf({ zz_stored: "26 USC 34(a)" }),
+});
+// Stored runs that no page asks for: under another spelling of a page's
+// path, and of a section stored in parts only.
+for (const file of ["policies/irs/notice-1/page-1", "statutes/42/700"]) {
+  tables.encoding_runs!.push({
+    id: `run-${file}`,
+    file_path: `${file}.yaml`,
+    rulespec_content: yamlOf({ zz_unseen: "26 USC 1" }),
+  });
+}
+// Its rules are in a file below it only.
+section("us/statute/26/35", "Section 35", "(a) First text of 35.\n(b) Second text of 35.");
+rules("us/statute/26/35/b", "statutes/26/35/b.yaml", { zz_below: "26 USC 35(b)" });
 rules("us/statute/26/32", "statutes/26/32.yaml", {
   zz_credit: "26 USC 32(a)",
   zz_limit: "26 USC 32(b)",
@@ -137,7 +161,7 @@ export const LAW_TEXTS = tables.current_provisions!.flatMap((row) =>
     .map((line) => line.replace(/^\(\w\)\s*/, ""))
     .filter(Boolean)
 );
-export const RULE_NAMES = ["zz_credit", "zz_limit", "zz_income"];
+export const RULE_NAMES = ["zz_credit", "zz_limit", "zz_income", "zz_stored", "zz_below"];
 
 /** Splits at the commas outside parentheses and quotes. */
 function splitList(list: string): string[] {
@@ -263,12 +287,13 @@ export const FAILURES: Record<string, () => Promise<Response>> = {
   "status 404 without a body": async () => new Response("", { status: 404 }),
 };
 
-let reads = 0;
+/** The table or function each read asked. */
+let reads: string[] = [];
 let fail: ((read: number) => Promise<Response> | null) | null = null;
 
 /** Counts from zero again; `failure` answers the reads it returns for. */
 export function failWith(failure: typeof fail): void {
-  reads = 0;
+  reads = [];
   fail = failure;
 }
 
@@ -280,7 +305,14 @@ export function failGitHub(down: boolean): void {
 }
 
 /** Database reads since the last `failWith`. */
-export const readCount = () => reads;
+export const readCount = () => reads.length;
+
+/** How often each table or function was read since then. */
+export function readsByTable(): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const table of reads) counts[table] = (counts[table] ?? 0) + 1;
+  return counts;
+}
 
 /** Stands in for the global fetch. GitHub lists the rule files, and has no
  *  raw file. */
@@ -299,7 +331,7 @@ export async function corpusFetch(
   if (url.hostname === "raw.githubusercontent.com") {
     return new Response("not found", { status: 404 });
   }
-  const failure = fail?.(reads++);
-  if (!fail) reads += 1;
+  reads.push(url.pathname.split("/").at(-1)!);
+  const failure = fail?.(reads.length - 1);
   return failure ?? answer(url, init);
 }

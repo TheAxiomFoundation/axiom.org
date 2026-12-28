@@ -28,7 +28,7 @@ import {
   type ParityCaseSummary,
 } from "@/lib/axiom/runtime/api";
 import {
-  getSectionEncoding,
+  getEncodingAcrossPaths,
   SYNTHETIC_ROOT_PREFIX,
   type SectionEncoding,
 } from "@/lib/axiom/section-encoding";
@@ -1366,26 +1366,6 @@ export function encodingPathCandidates(
   return candidates;
 }
 
-function hasEncodingContent(
-  section: Awaited<ReturnType<typeof getSectionEncoding>>,
-): boolean {
-  return section.encoding != null || Object.keys(section.ruleFiles).length > 0;
-}
-
-async function getSectionEncodingAcrossPaths(
-  rootId: string,
-  resolution: Pick<SectionResolution, "citationPath" | "requestedPath">,
-): Promise<Awaited<ReturnType<typeof getSectionEncoding>>> {
-  const candidates = encodingPathCandidates(resolution);
-  let first: Awaited<ReturnType<typeof getSectionEncoding>> | null = null;
-  for (const candidate of candidates) {
-    const section = await getSectionEncoding(rootId, candidate);
-    if (hasEncodingContent(section)) return section;
-    first = first ?? section;
-  }
-  return first ?? NO_RULES;
-}
-
 const NO_RULES: SectionEncoding = {
   encoding: null,
   encodingRootPath: null,
@@ -1426,7 +1406,7 @@ export async function getSectionCorpusReads(
 export function getSectionEncodingReads(
   resolution: Pick<SectionResolution, "root" | "citationPath" | "requestedPath">,
 ): Promise<SectionEncoding> {
-  return getSectionEncodingAcrossPaths(resolution.root.id, resolution);
+  return getEncodingAcrossPaths(resolution.root, encodingPathCandidates(resolution));
 }
 
 /** Where the section page's database reads come from. The route passes
