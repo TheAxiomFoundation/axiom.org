@@ -102,3 +102,49 @@ it("keeps every household and person value and names the first person's answers"
     }
   }), { seed: 9999 });
 });
+
+const statute = "us:statutes/26/9999#input.income";
+const regulation = "us:regulations/26-cfr/9999#input.income";
+const income = { income: 42 };
+const personList = { data: { inputs: [{ name: "income", entity: "Person" }] } };
+
+function placeIncome(ids: string[], rules: { entity: string; inputDeps: string[] }[], list?: typeof personList) {
+  const inputs = ids.map(legalId => ({ legalId, name: "income" }));
+  const owners = factOwners({ data: { graph: { inputs, rules } } }, list);
+  return underOwnNames(income, undefined, owners!);
+}
+
+it("keeps both answers when a person and a household read income at different addresses", () => {
+  const rules = [
+    { entity: "Person", inputDeps: [statute] },
+    { entity: "Household", inputDeps: [regulation] },
+  ];
+  for (const list of [undefined, personList]) {
+    expect(placeIncome([statute, regulation], rules, list))
+      .toEqual({ facts: income, people: { person_1: income } });
+  }
+});
+
+it("keeps household income when the list names a person and household rules read two addresses", () => {
+  const rules = [
+    { entity: "Household", inputDeps: [statute] },
+    { entity: "Household", inputDeps: [regulation] },
+  ];
+  expect(placeIncome([statute, regulation], rules)).toEqual({ facts: income, people: { person_1: {} } });
+  expect(placeIncome([statute, regulation], rules, personList))
+    .toEqual({ facts: income, people: { person_1: income } });
+});
+
+it("moves income to the person when two household rules read one address", () => {
+  const rules = [
+    { entity: "Household", inputDeps: [statute] },
+    { entity: "Household", inputDeps: [statute] },
+  ];
+  expect(placeIncome([statute], rules, personList)).toEqual({ facts: {}, people: { person_1: income } });
+});
+
+it("moves income to the person when the second address is unread", () => {
+  const rules = [{ entity: "Household", inputDeps: [statute] }];
+  expect(placeIncome([statute, regulation], rules, personList))
+    .toEqual({ facts: {}, people: { person_1: income } });
+});

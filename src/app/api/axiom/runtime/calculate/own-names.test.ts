@@ -42,15 +42,18 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function run(overrides: object, failure?: "500" | "throw" | "empty" | "list") {
-  const paths: string[] = [];
+async function run(overrides: object, failure?: "500" | "throw" | "empty" | "list" | "missingDeps") {
+  const calls: { path: string; init: RequestInit }[] = [];
   const bodies: string[] = [];
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const path = new URL(url).pathname;
-    paths.push(path);
+    calls.push({ path, init });
     if (path === "/v1/graph/compose") {
       if (failure === "throw") throw new Error("offline");
       const graph = { inputs, rules: failure === "empty" ? [] : rules };
+      if (failure === "missingDeps") {
+        return Response.json({ data: { graph: { inputs, rules: [{ entity: "Person" }] } } });
+      }
       return Response.json({ data: { graph } }, { status: failure === "500" ? 500 : 200 });
     }
     if (path === "/v1/runtime/root-inputs") {
@@ -67,7 +70,8 @@ async function run(overrides: object, failure?: "500" | "throw" | "empty" | "lis
     method: "POST", body: JSON.stringify({ root, facts, variables: ["credit"], ...overrides }),
   }));
   expect(bodies).toHaveLength(1);
-  return { body: bodies[0], paths, status: response.status, result: await response.json() };
+  const paths = calls.map(call => call.path);
+  return { body: bodies[0], calls, paths, status: response.status, result: await response.json() };
 }
 
 it("sends one person without asking for the graph", async () => {
@@ -128,4 +132,49 @@ it("checks the first person's original entry before showing self-employment tax"
   expect(sent.body).toBe('{"root":"us:statutes/26/1401","facts":{},"variables":["self_employment_tax"],"household":{"people":{"person_1":{"self_employment_income":184501},"person_2":{"age":66}}}}');
   expect(sent.status).toBe(422);
   expect(sent.result.error).toBe("withheld_output");
+});
+
+it("keeps flat answers when a graph rule lacks inputDeps", async () => {
+  const sent = await run({ people }, "missingDeps");
+  expect(sent.status).toBe(200);
+  expect(sent.paths).toEqual(["/v1/graph/compose", "/v1/calculate"]);
+  expect(JSON.parse(sent.body)).toEqual({
+    root, facts, variables: ["credit"], household: { people: { person_1: {}, ...people } },
+  });
+});
+
+async function listRequest(entry: object) {
+  const limits = new Map<AbortSignal, number>();
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(ms => {
+    const signal = new AbortController().signal;
+    limits.set(signal, ms);
+    return signal;
+  });
+  try {
+    const { calls } = await run(entry);
+    const requests = calls.filter(call => call.path === "/v1/runtime/root-inputs");
+    expect(requests).toHaveLength(1);
+    const { init } = requests[0];
+    return { init, limit: limits.get(init.signal!) };
+  } finally {
+    timeout.mockRestore();
+  }
+}
+
+it("allows five seconds for the cached list when a relation and a second person need it", async () => {
+  vi.mocked(compositionScope).mockResolvedValue({ readiness: "ready", relations: [member] });
+  const { init, limit } = await listRequest({ facts: { age: 70, wages: 20 }, people });
+  expect(limit).toBe(5_000);
+  expect(init.cache).not.toBe("no-store");
+  expect(init.next?.revalidate).toBeTypeOf("number");
+  expect(init.next?.revalidate).toBeGreaterThan(0);
+});
+
+it("allows twenty seconds for a fresh list when roles are required", async () => {
+  vi.mocked(compositionScope).mockResolvedValue({ readiness: "roles_required", relations: [member] });
+  const { init, limit } = await listRequest({
+    facts: { age: 70, wages: 20 }, relations: { [root + "#member"]: ["person_1"] },
+  });
+  expect(limit).toBe(20_000);
+  expect(init.cache).toBe("no-store");
 });

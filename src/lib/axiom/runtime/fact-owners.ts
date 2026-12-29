@@ -11,22 +11,31 @@ export function factOwners(compose: unknown, list?: unknown): Owners | null {
 
   const names = new Map(graph.inputs.map(({ legalId, name }) => [legalId, name]));
   const person = new Set<string>();
-  const others = new Set<string>();
+  const otherIds = new Map<string, Set<string>>();
   for (const rule of graph.rules) {
-    const readers = rule.entity === "Person" ? person : others;
     for (const id of rule.inputDeps) {
       const name = names.get(id);
-      if (name) readers.add(name);
+      if (!name) continue;
+      if (rule.entity === "Person") {
+        person.add(name);
+      } else {
+        const ids = otherIds.get(name) ?? new Set<string>();
+        ids.add(id);
+        otherIds.set(name, ids);
+      }
     }
   }
 
-  // The list names just one entity. It can resolve a read through a
-  // relation, but cannot rule out a second reader in the graph.
+  const others = new Set(otherIds.keys());
   const inputs = (list as { data?: { inputs?: { name: string; entity: string }[] } })?.data?.inputs;
   if (Array.isArray(inputs)) {
+    // The list can identify a person's answer read through a relation.
+    // It names no address, so another ID read under the same name may
+    // still belong to the household.
     for (const input of inputs) {
-      if (input?.entity === "Person" && !person.has(input.name) && others.delete(input.name)) {
+      if (input?.entity === "Person" && !person.has(input.name) && others.has(input.name)) {
         person.add(input.name);
+        if (otherIds.get(input.name)?.size === 1) others.delete(input.name);
       }
     }
   }
