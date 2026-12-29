@@ -46,7 +46,7 @@ const BUILD = [
     // encoding from its full text (cli.py run_model_eval(citations=[...]);
     // harness/evals.py resolve_corpus_source_unit). A signed apply manifest is
     // what it records; see src/components/landing/encoder-section.tsx.
-    desc: "An AI-assisted pipeline that reads a cited provision of source law, drafts its encoding, and leaves a signed manifest naming the source citation and the model for each encoding it applies.",
+    desc: "An AI-assisted pipeline that reads a cited provision of source law, drafts its encoding, and leaves a signed manifest naming the source citation for each encoding it applies.",
     // Held back for now — the /encoder page link returns later.
     href: null,
   },
