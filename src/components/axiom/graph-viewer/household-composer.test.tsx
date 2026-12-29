@@ -149,6 +149,15 @@ describe("a selected rule's inputs", () => {
     expect(shown()).toEqual(["written_dispute", "model_form"]);
   });
 
+  it("puts what feeds the rule first, under its own heading, also where no input is hidden", () => {
+    // No question here: a run waits for the allowance.
+    const fields = [{ name: "allowance", label: "allowance", entity: "Household", hint: "The amount for the household's size" }, { name: "wages", label: "wages", entity: "Household" }];
+    render(<HouseholdComposer {...props} fields={fields} focus={{ id: "r#benefit", label: "Benefit", names: new Set(["wages"]) }} />);
+    expect(shown()).toEqual(["wages", "allowance"]);
+    expect(screen.getAllByRole("group").map(group => group.querySelector("legend")?.textContent)).toEqual(["Feeds Benefit", "Other inputs"]);
+    expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
+  });
+
   it("preserves declared categories when Show all puts feeding inputs first", () => {
     const categoryLists = fc.shuffledSubarray(["Disputes", "Requests", "Disclosure"], { minLength: 1 });
     fc.assert(fc.property(categoryLists, (categories) => {

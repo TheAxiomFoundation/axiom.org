@@ -116,11 +116,11 @@ export function HouseholdComposer({ fields, members, canAddPeople, running, onAd
   // When both sets share an entity's list, feeding inputs lead and each set
   // keeps its declared categories.
   const topics = (inputs: Field[]) => {
-    const feeding = narrowing ? inputs.filter(feeds) : [];
-    const rest = narrowing ? inputs.filter(field => !feeds(field)) : inputs;
-    if (!narrowing || !feeding.length || !rest.length) return groupHouseholdInputs(inputs);
+    const feeding = inputs.filter(feeds);
+    const rest = inputs.filter(field => !feeds(field));
+    if (!focus || !feeding.length || !rest.length) return groupHouseholdInputs(inputs);
     return [
-      ...groupHouseholdInputs(feeding).map(group => ({ ...group, title: group.title || `Feeds ${narrowing.label}` })),
+      ...groupHouseholdInputs(feeding).map(group => ({ ...group, title: group.title || `Feeds ${focus.label}` })),
       ...groupHouseholdInputs(rest).map(group => ({ ...group, title: group.title || "Other inputs" })),
     ];
   };

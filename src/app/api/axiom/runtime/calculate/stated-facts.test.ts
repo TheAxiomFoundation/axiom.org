@@ -139,7 +139,7 @@ describe("a question of the package", () => {
   });
 
   it.each([
-    ["the package doesn't have the entity", "Boat", {}],
+    ["only the sample has the entity", "Boat", { entities: { Household: { unit_a: {} }, Boat: { boat_a: {} } } }],
     ["the sample has no instance of the entity", "Household", { entities: { Household: {}, Person: { member_a: {} } } }],
   ])("isn't listed as applied where %s", async (_, entity, household) => {
     const sent = serve({ ...detailOf(pkg, household), questions: [{ ...questions[0]!, entity }] });

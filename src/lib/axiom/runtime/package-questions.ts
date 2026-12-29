@@ -5,8 +5,8 @@ export const INPUT_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,511}$/;
 
 /** The questions of a package that a visitor can answer: with a text to show,
  *  and about an entity that the sample request holds an instance of, so that
- *  an answer reaches somebody. The first counts where a name comes twice. The
- *  Run form and the route both read them here. */
+ *  an answer reaches somebody. The first valid one counts where a name comes
+ *  twice. The Run form and the route both read them here. */
 export function questionsOf(
   pkg: Pick<RuntimePackageDetail, "entities" | "sample_request" | "questions"> | null | undefined,
 ): PackageQuestion[] {

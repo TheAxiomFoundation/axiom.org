@@ -59,7 +59,7 @@ describe("a package's questions", () => {
         { entity: "Person", inputs: [{ name: "age", dtype: "integer", default: 21 }] },
         { entity: "Asset" },
       ],
-      sample_request: { household: { entities: { Household: { unit_a: {} }, Person: { member_a: {}, member_b: {} }, Asset: {} } } },
+      sample_request: { household: { entities: { Household: { unit_a: {} }, Person: { member_a: {}, member_b: {} }, Asset: {}, Boat: { boat_a: {} } } } },
       ...(questions.length > 0 && { questions }),
     } } })));
     return fetchInputMeta({ jurisdiction: "us-ny", programId: "snap" });
@@ -85,12 +85,12 @@ describe("a package's questions", () => {
     expect([asked.dtypes.age, asked.defaults.age, asked.defaultEntities!.get("age")]).toEqual(["integer", 21, "Person"]);
   });
 
-  it("count once under one name, the first", async () => {
-    expect(await read(boat, { name: boat.name, entity: "Person", ask: "Do you live on a boat?" })).toEqual(await read(boat));
+  it("count once under one name, the first valid one", async () => {
+    expect(await read({ ...boat, ask: "" }, boat, { name: boat.name, entity: "Person", ask: "Do you live on a boat?" })).toEqual(await read(boat));
   });
 
   it.each([
-    ["an entity that the package doesn't have", { ...boat, entity: "Boat" }],
+    ["an entity that only the sample has", { ...boat, entity: "Boat" }],
     ["an entity without an instance in the sample", { ...boat, entity: "Asset" }],
     ["no text", { name: boat.name, entity: boat.entity }],
     ["a blank text", { ...boat, ask: " " }],
