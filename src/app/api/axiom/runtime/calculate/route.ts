@@ -1,5 +1,5 @@
 import { compositionScope } from "@/lib/axiom/runtime/composition-readiness";
-import { entryStop } from "@/lib/axiom/runtime/entries";
+import { entryRefusal } from "@/lib/axiom/runtime/entries";
 import {
   instanceKindsOf,
   instancesConfirmed,
@@ -203,11 +203,6 @@ export async function POST(request: Request) {
     const { sanitized: facts, rejected: droppedFacts } = sanitizeValues(
       body.facts
     );
-    // The visitor can change the entry, so the page keeps the form open.
-    const stop = entryStop(root, facts, period);
-    if (stop) {
-      return NextResponse.json({ error: "withheld_output", message: stop }, { status: 422, headers: { "cache-control": "no-store" } });
-    }
     // Extra household members: `people.person_N` records sanitized
     // exactly like facts; malformed member ids — and non-object
     // records — are dropped whole. An EMPTY object is kept: by the
@@ -310,7 +305,7 @@ export async function POST(request: Request) {
         );
       }
     }
-    const outcome = await runCalculateRoot({
+    const request = {
       root,
       facts,
       people,
@@ -318,7 +313,8 @@ export async function POST(request: Request) {
       ...(relations ? { relations } : {}),
       ...(instances ? { instances } : {}),
       ...(period ? { period } : {}),
-    });
+    };
+    const outcome = await runCalculateRoot(request);
     if (outcome.kind === "unsupported") {
       return NextResponse.json(
         { error: "root_calculate_unsupported" },
@@ -360,6 +356,11 @@ export async function POST(request: Request) {
       );
     }
     if (contradictsItself(null, outcome.result)) return contradictory();
+    const refusal = await entryRefusal(request, outcome.result, runCalculateRoot);
+    if (refusal) {
+      // The visitor can change the entry, so the page keeps the form open.
+      return NextResponse.json({ error: "withheld_output", message: refusal }, { status: 422, headers: { "cache-control": "no-store" } });
+    }
     return NextResponse.json(
       {
         outputs: outcome.result.outputs,

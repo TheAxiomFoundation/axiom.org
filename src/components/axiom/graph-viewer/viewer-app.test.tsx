@@ -649,7 +649,7 @@ it("opens a view=run link on Run when the run check answers after the graph", as
 });
 
 it("shows how to count an entry under its question, in the file it's written for", async () => {
-  const file = "us:statutes/26/1401", name = "self_employment_income", help = "Net earnings as the law counts them, usually 92.35% of the profit.";
+  const file = "us:statutes/26/1401", name = "self_employment_income", help = "Usually 92.35% of your profit, or 0 if that comes to less than $400.";
   const open = async (root: string) => {
     composedGraph = JSON.parse(JSON.stringify(graph).replaceAll(fixture.root, root).replaceAll("payment_amount", name)) as ProgramGraph;
     vi.mocked(fetchRootInputs).mockResolvedValueOnce([{ name, dtype: "decimal", default: 0, entity: "TaxUnit" }]);

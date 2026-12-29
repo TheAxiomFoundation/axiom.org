@@ -12,26 +12,31 @@ vi.mock("@/lib/axiom/runtime/composition-readiness", () => ({ compositionScope: 
 import { _resetRunRouteState } from "../run/limiter";
 import { POST } from "./route";
 
+const NAME = "net_earnings_from_self_employment";
+type Request = { facts: Record<string, number>; period?: string };
 beforeEach(() => {
   _resetRunRouteState();
-  calculate.mockReset().mockResolvedValue({ kind: "ok", result: { outputs: { self_employment_tax: 1 }, trace: [] } });
+  calculate.mockReset().mockImplementation(async ({ facts }: Request) => ({ kind: "ok", result: { outputs: { self_employment_tax_deduction: 0.0765 * (facts[NAME] ?? 0) }, trace: [] } }));
 });
 
-const run = (body: Record<string, unknown>) => POST(new Request("http://localhost/api/axiom/runtime/calculate", {
-  method: "POST", body: JSON.stringify({ root: "us:statutes/26/1401", variables: [], ...body }),
-}));
+const run = async (more: Record<string, unknown>) => {
+  const response = await POST(new Request("http://localhost/api/axiom/runtime/calculate", {
+    method: "POST", body: JSON.stringify({ root: "us:statutes/26/164/f", variables: ["self_employment_tax_deduction"], facts: { [NAME]: 180_000 }, ...more }),
+  }));
+  return { status: response.status, body: await response.json() };
+};
 
-it("gives no amount for an entry that the file can't take in, and sends no run", async () => {
-  const response = await run({ facts: { self_employment_income: 180_000 }, period: "2025-01" });
-  expect(response.status).toBe(422);
-  expect(await response.json()).toEqual({
-    error: "withheld_output", message: "Axiom can't calculate this tax yet when net earnings are above $176,100 for 2025.",
+it("gives no amount above the base of the month asked for, and asks the same run a second time", async () => {
+  expect(await run({ period: "2025-01" })).toEqual({
+    status: 422, body: { error: "withheld_output", message: "Axiom can't calculate this deduction yet when net earnings are above $176,100." },
   });
-  expect(calculate).not.toHaveBeenCalled();
+  const [first, second] = calculate.mock.calls.map(([request]) => request as Request);
+  expect(second).toEqual({ ...first, facts: { [NAME]: 176_100 } });
+  expect(first).toMatchObject({ period: "2025-01", facts: { [NAME]: 180_000 } });
 });
 
-it("runs the same entry where it fits", async () => {
-  const response = await run({ facts: { self_employment_income: 180_000 } });
-  expect([response.status, (await response.json()).outputs]).toEqual([200, { self_employment_tax: 1 }]);
+it("answers with one run where the entry fits", async () => {
+  const { status, body } = await run({});
+  expect([status, body.outputs]).toEqual([200, { self_employment_tax_deduction: 0.0765 * 180_000 }]);
   expect(calculate).toHaveBeenCalledOnce();
 });
