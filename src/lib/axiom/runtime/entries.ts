@@ -1,4 +1,5 @@
-import type { CalculateResult, runCalculateRoot } from "./api";
+import type { runCalculateRoot } from "./api";
+import type { contradictsItself } from "./withheld";
 
 const EARNINGS_IN_CARE_MONTHS =
   "On a joint return: for each month in which this person was a full-time student (in at least five months of the year) or couldn't care for themselves (with a shared home for more than half the year), use at least $250, or $500 if two or more people needed care. Only one of you can use this for the same month.";
@@ -64,14 +65,15 @@ function stopsOf(file: string, status: number, year: string): Stop[] {
   return [];
 }
 
-const shown = ({ outputs, trace }: CalculateResult, reached: RegExp) => JSON.stringify([
+type Answer = Parameters<typeof contradictsItself>[1];
+const shown = ({ outputs, trace }: Answer, reached: RegExp) => JSON.stringify([
   Object.entries(outputs).filter(([name]) => reached.test(name)),
   (trace ?? []).filter(({ variable }) => reached.test(variable)).map(({ variable, value, instances }) => [variable, value, instances]),
 ]);
 
 /** Why this run's amounts can't be shown, or null. It calculates a second time
  *  only for an entry that the rules can't take in. */
-export async function entryRefusal(request: Parameters<typeof runCalculateRoot>[0], result: CalculateResult, calculate: typeof runCalculateRoot): Promise<string | null> {
+export async function entryRefusal(request: Parameters<typeof runCalculateRoot>[0], result: Answer, calculate: typeof runCalculateRoot): Promise<string | null> {
   const { root, facts, people = {}, period = "2026-01" } = request;
   const everybody = [facts, ...Object.values(people)];
   for (const { reached, limits, always } of stopsOf(root.split("#")[0]!, Number(facts.filing_status ?? 0), period.slice(0, 4))) {
