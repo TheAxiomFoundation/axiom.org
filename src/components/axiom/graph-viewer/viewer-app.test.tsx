@@ -2719,11 +2719,11 @@ describe("an input the package starts at a placeholder", () => {
 describe("a number that a file's run starts at 1", () => {
   const hint = "enter a number";
   const slot = (more: Partial<RootInputSlot> = {}): RootInputSlot => ({ name: "payment_amount", dtype: "integer", default: 1, entity: "TaxUnit", ...more });
-  const openForm = async (slots: RootInputSlot[], entity: string, relations: RootCatalog["relations"] = [], focus: string = fixture.root, answer: Parameters<typeof stubCalculate>[0] = computed, base: ProgramGraph = graph) => {
+  const openForm = async (slots: RootInputSlot[], entity: string, relations: RootCatalog["relations"] = [], focus: string = fixture.root, answer: Parameters<typeof stubCalculate>[0] = computed, base: ProgramGraph = graph, read: Promise<RootInputSlot[]> = Promise.resolve(slots)) => {
     composedGraph = { ...base, inputs: [{ ...base.inputs[0]!, entity }] };
     window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(focus)}&view=run`);
     vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ inputs: slots, relationMembership: relations.length ? "explicit" : "convention", relations });
-    vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
+    vi.mocked(fetchRootInputs).mockReturnValueOnce(read);
     const requests = stubCalculate(answer);
     render(<GraphViewerApp />);
     await screen.findByRole("button", { name: "Run scenario" });
@@ -2841,9 +2841,10 @@ describe("a number that a file's run starts at 1", () => {
 
   it("keeps the line when the same fields are read once more", async () => {
     let answer: (slots: RootInputSlot[]) => void = () => {};
-    vi.mocked(fetchRootInputs).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
-    const requests = await openForm([slot()], "TaxUnit");
+    const read = new Promise<RootInputSlot[]>((resolve) => { answer = resolve; });
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, computed, graph, read);
     await waits("Payment Amount", requests);
+    expect(vi.mocked(fetchRootInputs).mock.results.at(-1)?.value).toBe(read);
     await act(async () => answer([slot()]));
     await settle();
     expect(screen.getAllByText(/^Answer this before you run/).length).toBeGreaterThan(0);
