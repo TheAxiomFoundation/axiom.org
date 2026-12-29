@@ -1,37 +1,37 @@
-import { describe, expect, it, vi } from "vitest";
-import type { CalculateResult } from "./api";
-import { ENTRY_HELP, entryRefusal } from "./entries";
+import { describe, expect, it } from "vitest";
+import { ENTRY_HELP, entryRefusal, resultRefusal, UNCHECKED } from "./entries";
 
 type Facts = Record<string, number | boolean>;
-type Outputs = CalculateResult["outputs"];
-type Request = Parameters<typeof entryRefusal>[0];
+type Request = Parameters<typeof resultRefusal>[0];
+type Rules = (facts: Facts) => Record<string, number>;
 
-/** Runs `rules` on the request, asks whether its amounts can be shown, and
- *  counts the runs that the question took. */
-async function ask(rules: (facts: Facts) => Outputs, request: Request) {
-  const calculate = vi.fn(async ({ facts }: Request) => ({ kind: "ok" as const, result: { outputs: rules(facts), trace: [] }, relationMembership: "convention" as const, allocatedInstances: null }));
-  const why = await entryRefusal(request, { outputs: rules(request.facts), trace: [] }, calculate);
-  return { why, again: calculate.mock.calls.length };
+/** Asks for these results, all of the rules' if none is named. As the runtime
+ *  does, the answer lists exactly what was asked for, as outputs and as steps. */
+function ask(rules: Rules, request: Request, names?: string[]) {
+  const all = rules(request.facts);
+  const outputs = Object.fromEntries((names ?? Object.keys(all)).map((name) => [name, all[name]!]));
+  const trace = Object.entries(outputs).map(([variable, value]) => ({ rule_id: variable, variable, value, sources: [] }));
+  return resultRefusal(request, { outputs, trace });
 }
 const number = (facts: Facts, name: string) => Number(facts[name] ?? 0);
-const yet = (what: string, when: string) => `Axiom can't calculate this${what} yet when ${when}.`;
 
 it("says how to count an entry, and nothing about our own files", () => {
   const sentences = Object.values(ENTRY_HELP).flatMap((fields) => Object.values(fields));
-  expect(sentences).toHaveLength(6);
+  expect(sentences).toHaveLength(9);
   for (const sentence of sentences) {
     expect(sentence).toMatch(/^[A-Z].*\.$/);
     expect(sentence).not.toMatch(/error|wrong|too (?:little|low|high|much)|Axiom/i);
   }
 });
 
-describe("net earnings above the year's base", () => {
-  const INPUT = { "us:statutes/26/1401": "self_employment_income", "us:statutes/26/164/f": "net_earnings_from_self_employment" } as const;
-  // Both files count the whole of the net earnings.
-  const tax = (facts: Facts) => ({ self_employment_tax: 0.153 * number(facts, "self_employment_income") });
-  const deduction = (facts: Facts) => {
-    const counted = facts.individual_is_nonresident_alien ? 0 : number(facts, "net_earnings_from_self_employment");
-    return { self_employment_income: counted, self_employment_tax_deduction: 0.0765 * counted, self_employment_tax_deduction_attributable_to_nonemployee_trade_or_business: 0.0765 * counted };
+describe("26 USC 1401", () => {
+  const root = "us:statutes/26/1401", ABROAD = "self_employment_income_amount_subject_exclusively_to_foreign_social_security_laws_under_agreement";
+  const above = (base: string) => `Axiom can't calculate this tax yet when net earnings are above ${base}.`;
+  // The file taxes the whole of the net earnings.
+  const rules: Rules = (facts) => {
+    const taxed = number(facts, "self_employment_income") - number(facts, ABROAD);
+    const oasdi = 0.124 * taxed, hospital = 0.029 * taxed, more = 0.009 * Math.max(0, taxed - 200_000);
+    return { self_employment_oasdi_tax: oasdi, self_employment_hospital_insurance_tax: hospital, additional_medicare_self_employment_tax: more, self_employment_tax: oasdi + hospital + more };
   };
   it.each([
     ["2024-12", 168_600, "$168,600"],
@@ -42,107 +42,114 @@ describe("net earnings above the year's base", () => {
     // Before 2024 the base was lower. A later one isn't in the files yet.
     ["2019-01", 168_600, "$168,600"],
     ["2027-01", 184_500, "$184,500"],
-  ])("%s: %d", async (period, base, named) => {
-    for (const [root, rules, what] of [["us:statutes/26/1401", tax, " tax"], ["us:statutes/26/164/f", deduction, " deduction"]] as const) {
-      const at = (earnings: number) => ask(rules, { root, period, facts: { [INPUT[root]]: earnings } });
-      expect(await at(base)).toEqual({ why: null, again: 0 });
-      expect(await at(base + 1)).toEqual({ why: yet(what, `net earnings${what === " tax" ? "" : " and wages together"} are above ${named}`), again: 1 });
-    }
+  ])("%s: up to %d", (period, base, named) => {
+    const at = (income: number) => ask(rules, { root, period, facts: { self_employment_income: income } });
+    expect([at(base), at(base + 1)]).toEqual([null, above(named)]);
   });
 
-  it("counts wages first where the file asks for them", async () => {
-    const with150 = (earnings: number) => ask(deduction, { root: "us:statutes/26/164/f", facts: { net_earnings_from_self_employment: earnings, wages_paid_to_individual_during_taxable_year_for_section_1401_a: 150_000 } });
-    expect(await with150(34_500)).toEqual({ why: null, again: 0 });
-    expect(await with150(100_000)).toEqual({ why: yet(" deduction", "net earnings and wages together are above $184,500"), again: 1 });
-    // With wages above the base, none of the net earnings are left under it.
-    const facts = { net_earnings_from_self_employment: 1, wages_paid_to_individual_during_taxable_year_for_section_1401_a: 200_000 };
-    expect((await ask(deduction, { root: "us:statutes/26/164/f", facts })).why).not.toBeNull();
+  it("shows $27,540 for $200,000, of which $20,000 fall under another country's system", () => {
+    const facts = { self_employment_income: 200_000, [ABROAD]: 20_000 };
+    expect(rules(facts).self_employment_tax).toBeCloseTo(27_540);
+    expect(ask(rules, { root, facts })).toBeNull();
   });
 
-  it("shows the right $0 of somebody whom the tax doesn't cover, though an earlier step changes", async () => {
-    const facts = { net_earnings_from_self_employment: 200_000, individual_is_nonresident_alien: true };
-    expect(await ask(deduction, { root: "us:statutes/26/164/f", facts })).toEqual({ why: null, again: 1 });
+  it("shows the Medicare step by itself, $5,800 for $200,000, and not the step above the limit", () => {
+    const facts = { self_employment_income: 200_000 };
+    expect(rules(facts).self_employment_hospital_insurance_tax).toBeCloseTo(5_800);
+    expect(ask(rules, { root, facts }, ["self_employment_hospital_insurance_tax"])).toBeNull();
+    for (const step of ["self_employment_oasdi_tax", "self_employment_hospital_insurance_tax"]) expect(ask(rules, { root, facts }, ["self_employment_oasdi_tax", step])).toBe(above("$184,500"));
+  });
+
+  it("shows no tax whose step is missing, and blames no entry for it", () => {
+    for (const income of [100_000, 200_000]) expect(ask(rules, { root, facts: { self_employment_income: income } }, ["self_employment_tax"])).toBe(UNCHECKED);
+    const facts = { self_employment_income: 100_000 };
+    expect(resultRefusal({ root, facts }, { outputs: { self_employment_tax: 15_300 } })).toBe(UNCHECKED);
+    expect(resultRefusal({ root, facts }, { outputs: { self_employment_tax: 15_300, self_employment_oasdi_tax: null } })).toBe(UNCHECKED);
+    expect(UNCHECKED).toMatch(/Try again/);
   });
 });
 
 describe("26 USC 1411", () => {
-  const LOSS = "taxable_net_gain_from_dispositions_after_active_partnership_s_corporation_exception";
-  // As the file has it: payouts and self-employment income come off, and the whole loss.
-  const tax = (facts: Facts) => {
-    const status = number(facts, "filing_status");
-    const income = Math.max(0, number(facts, "taxable_interest_income") + number(facts, "dividend_income") + number(facts, LOSS) - number(facts, "qualified_plan_distributions") - number(facts, "self_employment_income_subject_to_1401_b"));
-    const excess = Math.max(0, number(facts, "adjusted_gross_income") - (status === 1 || status === 4 ? 250_000 : status === 2 ? 125_000 : 200_000));
-    return { net_investment_income: income, net_investment_income_tax: Math.round(0.038 * Math.min(income, excess)) };
-  };
-  const run = (facts: Facts) => ask(tax, { root: "us:statutes/26/1411", facts });
-  const plan = yet(" tax", "there are payouts from a retirement plan"), work = yet(" tax", "there is self-employment income");
-  const loss = (most: string) => yet(" tax", `a net loss from selling investments is above ${most}`);
-  it.each([
-    ["payouts that take the tax from $1,140 to $0", { adjusted_gross_income: 230_000, dividend_income: 30_000, qualified_plan_distributions: 40_000 }, plan, 1],
-    ["the same payouts at the threshold, where $0 is right", { adjusted_gross_income: 200_000, dividend_income: 30_000, qualified_plan_distributions: 40_000 }, null, 1],
-    ["self-employment income", { adjusted_gross_income: 240_000, dividend_income: 30_000, self_employment_income_subject_to_1401_b: 200_000 }, work, 1],
-    ["a loss of a business, which the file would add", { adjusted_gross_income: 240_000, dividend_income: 30_000, self_employment_income_subject_to_1401_b: -5_000 }, work, 1],
-    ["a loss that takes the tax from $76 to $0", { adjusted_gross_income: 302_000, taxable_interest_income: 5_000, [LOSS]: -30_000 }, loss("$3,000"), 1],
-    ["the same loss on a separate return", { filing_status: 2, adjusted_gross_income: 302_000, taxable_interest_income: 5_000, [LOSS]: -30_000 }, loss("$1,500"), 1],
-    ["a loss that leaves $0 either way", { adjusted_gross_income: 299_000, taxable_interest_income: 2_000, [LOSS]: -30_000 }, null, 1],
-    ["a loss that the law lets count", { adjusted_gross_income: 302_000, taxable_interest_income: 5_000, [LOSS]: -3_000 }, null, 0],
-    ["two entries, each of which hides the other", { adjusted_gross_income: 302_000, dividend_income: 30_000, qualified_plan_distributions: 40_000, [LOSS]: -30_000 }, plan, 1],
-    ["neither entry", { adjusted_gross_income: 302_000, dividend_income: 30_000, qualified_plan_distributions: 0 }, null, 0],
-  ])("%s", async (_, facts, why, again) => {
-    expect(await run(facts)).toEqual({ why, again });
-  });
-
-  it("gives no amount for a single step that changes, or when the second run doesn't answer", async () => {
-    const facts = { adjusted_gross_income: 200_000, dividend_income: 30_000, qualified_plan_distributions: 40_000 }, root = "us:statutes/26/1411";
-    expect((await ask((entered) => ({ net_investment_income: tax(entered).net_investment_income }), { root, facts })).why).toBe(plan);
-    expect(await entryRefusal({ root, facts }, { outputs: tax(facts) }, async () => ({ kind: "failed" }))).toBe(plan);
+  const NET_GAIN = "taxable_net_gain_from_dispositions_after_active_partnership_s_corporation_exception", root = "us:statutes/26/1411";
+  const { qualified_plan_distributions: payouts, self_employment_income_subject_to_1401_b: work, [NET_GAIN]: losses } = ENTRY_HELP[root]!;
+  it.each<[string, Facts, string | null]>([
+    ["payouts that are no annuity income", { adjusted_gross_income: 230_000, dividend_income: 30_000, qualified_plan_distributions: 40_000 }, payouts!],
+    // Tax of $190 on the dividends of $5,000.
+    ["an annuity of $30,000 in both entries", { adjusted_gross_income: 240_000, dividend_income: 5_000, annuity_income: 30_000, qualified_plan_distributions: 30_000 }, null],
+    ["a dollar more than the annuity", { annuity_income: 30_000, qualified_plan_distributions: 30_001 }, payouts!],
+    ["self-employment income that is no business income", { dividend_income: 30_000, self_employment_income_subject_to_1401_b: 200_000 }, work!],
+    ["self-employment income out of all three kinds", {
+      passive_activity_business_income: 10_000, financial_trading_business_income: 20_000, investment_of_working_capital_income: 5_000, self_employment_income_subject_to_1401_b: 35_000
+    }, null],
+    ["a loss that is no business income", { dividend_income: 30_000, self_employment_income_subject_to_1401_b: -5_000 }, work!],
+    ["a loss from one business beside another's gain", { passive_activity_business_income: 20_000, financial_trading_business_income: -10_000, self_employment_income_subject_to_1401_b: -10_000 }, null],
+    ["a loss of $3,000", { [NET_GAIN]: -3_000 }, null],
+    ["a loss of $3,001", { [NET_GAIN]: -3_001 }, losses!],
+    ["a loss of $1,500 on a separate return", { filing_status: 2, [NET_GAIN]: -1_500 }, null],
+    ["a loss of $1,501 on a separate return", { filing_status: 2, [NET_GAIN]: -1_501 }, losses!],
+    // A stock loss counts with $3,000 beside a gain of $20,000 from a rental.
+    ["a gain after losses", { [NET_GAIN]: 17_000 }, null],
+    ["two entries at once", { qualified_plan_distributions: 40_000, [NET_GAIN]: -30_000 }, `${payouts} ${losses}`],
+    ["none of them", { adjusted_gross_income: 302_000, dividend_income: 30_000 }, null],
+  ])("%s", (_, facts, why) => {
+    expect(entryRefusal({ root, facts })).toBe(why);
+    expect(entryRefusal({ root: "us:statutes/26/21", facts })).toBeNull();
   });
 });
 
 describe("Belgian income tax", () => {
-  const P = "belgium_pit_article_134_", COUNT = `${P}child_credit_equivalent_count_without_article_132bis`, INTEREST = "belgium_regulated_savings_deposit_gross_interest";
-  const children = "Axiom can't calculate this for someone with children yet.", savings = yet("", "savings interest is above 1,020 euros");
-  const free = "be:statutes/income_tax/individual/tax_free_amount_tax", final = "be:statutes/income_tax/individual/final_tax";
-  // Every rule that contains the credit, in the three files that hold it.
+  const P = "belgium_pit_article_134_", INTEREST = "belgium_regulated_savings_deposit_gross_interest";
+  const children = "Axiom can't calculate this for someone with children yet. If there are none, enter 0 for each number of children.", savings = "Axiom can't calculate this yet when savings interest is above 1,020 euros.";
+  const free = "be:statutes/income_tax/individual/tax_free_amount_tax", final = "be:statutes/income_tax/individual/final_tax", rates = "be:statutes/income_tax/movable_withholding/rates";
+  const only = (name: string, value = 0): Rules => () => ({ [name]: value });
+  const DUE = "belgium_pit_net_tax_due_after_withholding_and_prepayments";
+
+  // Every rule that contains the cap per child, with the counts it reads.
+  const counts = (joint = "") => ["with", "without"].map((shared) => `${P}${joint}child_credit_equivalent_count_${shared}_article_132bis`);
   it.each([
-    ...["child_tax_credit_cap", "joint_child_tax_credit_cap", "refundable_child_tax_credit", "net_federal_tax_after_refundable_child_credit",
-      "joint_spouse_a_refundable_child_credit_after_joint_cap", "joint_spouse_b_refundable_child_credit_after_joint_cap"].map((name) => P + name),
-    ...["", "article_6_"].flatMap((file) => ["federal_and_local_tax_before_withholding", "net_tax_due_after_withholding_and_prepayments"].map((name) => `belgium_pit_${file}${name}`)),
-    ...["refundable_child_tax_credit", "net_federal_tax_after_refundable_child_credit", "local_additional_tax_base", "local_additional_tax"].map((name) => `belgium_pit_article_6_${name}`),
-  ])("shows no %s for a parent, not even a zero", async (name) => {
-    const rules = () => ({ [name]: 0 });
-    expect(await ask(rules, { root: free, facts: { [COUNT]: 1 } })).toEqual({ why: children, again: 0 });
-    expect(await ask(rules, { root: free, facts: { [COUNT]: 0 } })).toEqual({ why: null, again: 0 });
+    ...["child_tax_credit_cap", "refundable_child_tax_credit", "net_federal_tax_after_refundable_child_credit"].map((name) => [P + name, ""]),
+    ["belgium_pit_federal_and_local_tax_before_withholding", ""], [DUE, ""],
+    ...["child_tax_credit_cap", "spouse_a_refundable_child_credit_after_joint_cap", "spouse_b_refundable_child_credit_after_joint_cap"].map((name) => [`${P}joint_${name}`, "joint_"]),
+  ])("shows %s only where each number of children is 0", (name, joint) => {
+    const [half, whole] = counts(joint) as [string, string], none = { [half]: 0, [whole]: 0 };
+    for (const root of [free, final]) {
+      expect(ask(only(name!), { root, facts: none })).toBeNull();
+      // The file counts a blank as one child.
+      for (const facts of [{}, { [half]: 0 }, { [whole]: 0 }, { ...none, [half]: 0.5 }, { ...none, [whole]: 1 }]) expect(ask(only(name!), { root, facts })).toBe(children);
+      // A step says as much as an output.
+      expect(resultRefusal({ root, facts: {} }, { outputs: {}, trace: [{ variable: name!, value: 0 }] })).toBe(children);
+    }
+    // Another person has a number of their own, but none of the couple's.
+    expect(ask(only(name!), { root: final, facts: none, people: { person_2: {} } })).toBe(joint ? null : children);
+    expect(ask(only(name!), { root: final, facts: none, people: { person_2: none } })).toBeNull();
   });
 
-  it("counts every entry that names a child, for each person", async () => {
-    const rules = () => ({ [`${P}refundable_child_tax_credit`]: 0 });
-    for (const name of ["child_credit_equivalent_count_with_article_132bis", "joint_child_credit_equivalent_count_with_article_132bis", "joint_child_credit_equivalent_count_without_article_132bis", "spouse_a_uncapped_refundable_child_credit", "spouse_b_uncapped_refundable_child_credit"])
-      expect((await ask(rules, { root: final, facts: { [P + name]: 0.5 } })).why).toBe(children);
-    expect((await ask(rules, { root: final, facts: {}, people: { person_2: { [COUNT]: 1 } } })).why).toBe(children);
+  it.each([`${P}tax_on_tax_free_amount`, `${P}joint_total_uncapped_refundable_child_credit`, "belgium_pit_total_withholding_and_prepayments"])("leaves a parent %s, which doesn't contain the cap", (name) => {
+    expect(ask(only(name, 100), { root: final, facts: { [counts()[1]!]: 2 } })).toBeNull();
   });
 
-  it.each([`${P}tax_on_tax_free_amount`, "belgium_pit_article_6_tax_after_tax_free_amount_reduction", "belgium_pit_total_withholding_and_prepayments"])("leaves a parent %s, which doesn't hold the credit", async (name) => {
-    expect(await ask(() => ({ [name]: 100 }), { root: final, facts: { [COUNT]: 2 } })).toEqual({ why: null, again: 0 });
+  it.each([
+    "belgium_regulated_savings_deposit_taxable_interest", "belgium_regulated_savings_deposit_movable_withholding",
+    "belgium_pit_total_withholding_and_prepayments", DUE,
+  ])("shows %s up to an interest of 1,020 euros", (name) => {
+    const none = Object.fromEntries(counts().map((count) => [count, 0]));
+    for (const root of [rates, final]) for (const [interest, why] of [[1_020, null], [1_021, savings], [2_000, savings]] as const) {
+      expect(ask(only(name), { root, facts: { ...none, [INTEREST]: interest } })).toBe(why);
+      expect(ask(only(name), { root, facts: none, people: { person_2: { ...none, [INTEREST]: interest } } })).toBe(why);
+    }
   });
 
-  it.each([[1_020, null, 0], [1_021, savings, 1], [2_000, savings, 1]])("savings interest of %d euros", async (interest, why, again) => {
-    const rules = (facts: Facts) => ({ belgium_regulated_savings_deposit_movable_withholding: 0.15 * Math.max(0, number(facts, INTEREST) - 1_050) });
-    for (const root of ["be:statutes/income_tax/movable_withholding/rates", final]) expect(await ask(rules, { root, facts: { [INTEREST]: interest } })).toEqual({ why, again });
-    // The tax on other movable income doesn't rest on it.
-    expect((await ask(() => ({ belgium_general_movable_income_withholding: 30 }), { root: final, facts: { [INTEREST]: interest } })).why).toBeNull();
+  it("leaves the tax on other movable income", () => {
+    expect(ask(only("belgium_general_movable_income_withholding", 30), { root: final, facts: { [INTEREST]: 2_000 } })).toBeNull();
   });
 
-  it("compares the value of each person", async () => {
-    const root = "be:statutes/income_tax/movable_withholding/rates", people = { person_2: { [INTEREST]: 2_000 } };
-    const trace = (interest: number) => [{ variable: "belgium_regulated_savings_deposit_taxable_interest", value: 0, instances: [{ value: 0 }, { value: interest - 1_050 }] }] as unknown as CalculateResult["trace"];
-    const calculate = vi.fn(async (request: Request) => ({ kind: "ok" as const, result: { outputs: {}, trace: trace(Number(request.people!.person_2![INTEREST])) }, relationMembership: "convention" as const, allocatedInstances: null }));
-    expect(await entryRefusal({ root, facts: {}, people }, { outputs: {}, trace: trace(2_000) }, calculate)).toBe(savings);
-    expect(calculate).toHaveBeenCalledWith({ root, facts: {}, people: { person_2: { [INTEREST]: 2_030 } } });
+  it.each([[`${P}child_tax_credit_cap_per_child`, 570, free], ["belgium_regulated_savings_deposit_interest_exemption_amount", 1_050, rates]])("never shows %s by itself", (name, value, root) => {
+    expect(ask(only(name, value), { root, facts: {} })).toBe("Axiom can't show this amount yet.");
+    expect(ask(() => ({ [name]: value, belgium_general_movable_income_withholding: 30 }), { root, facts: {} })).toBeNull();
   });
 });
 
-it("asks nothing about another file", async () => {
-  const facts = { self_employment_income: 1e9, net_earnings_from_self_employment: 1e9, qualified_plan_distributions: 1 };
-  expect(await ask((entered) => ({ credit: number(entered, "qualified_plan_distributions") }), { root: "us:statutes/26/21", facts })).toEqual({ why: null, again: 0 });
+it("asks nothing about another file", () => {
+  const facts = { self_employment_income: 1e9, qualified_plan_distributions: 1 };
+  expect(ask(() => ({ self_employment_oasdi_tax: 1e9 }), { root: "us:statutes/26/21", facts })).toBeNull();
 });

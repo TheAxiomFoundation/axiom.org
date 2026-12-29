@@ -204,6 +204,11 @@ export const PAUSED_FILES: readonly PausedFile[] = [
     root: "us-tx:policies/hhs/texas-works-handbook/a-1340-income-limits/block-16",
     reason: cashAssistance("Texas"),
   },
+  // It asks each person for a fact of the whole return, so no run answers.
+  {
+    root: "us:statutes/26/164/f",
+    reason: "Axiom can't calculate the deduction for self-employment tax yet.",
+  },
 ];
 
 /** The refusal's code, from every route that refuses a paused file. */

@@ -1,5 +1,5 @@
 import { compositionScope } from "@/lib/axiom/runtime/composition-readiness";
-import { entryRefusal } from "@/lib/axiom/runtime/entries";
+import { entryRefusal, resultRefusal, UNCHECKED } from "@/lib/axiom/runtime/entries";
 import {
   instanceKindsOf,
   instancesConfirmed,
@@ -314,6 +314,11 @@ export async function POST(request: Request) {
       ...(instances ? { instances } : {}),
       ...(period ? { period } : {}),
     };
+    // The visitor can change an entry, so the page keeps the form open.
+    const withheld = (message: string) =>
+      NextResponse.json({ error: "withheld_output", message }, { status: 422, headers: { "cache-control": "no-store" } });
+    const entry = entryRefusal(request);
+    if (entry) return withheld(entry);
     const outcome = await runCalculateRoot(request);
     if (outcome.kind === "unsupported") {
       return NextResponse.json(
@@ -356,11 +361,11 @@ export async function POST(request: Request) {
       );
     }
     if (contradictsItself(null, outcome.result)) return contradictory();
-    const refusal = await entryRefusal(request, outcome.result, runCalculateRoot);
-    if (refusal) {
-      // The visitor can change the entry, so the page keeps the form open.
-      return NextResponse.json({ error: "withheld_output", message: refusal }, { status: 422, headers: { "cache-control": "no-store" } });
+    const refusal = resultRefusal(request, outcome.result);
+    if (refusal === UNCHECKED) {
+      return NextResponse.json({ error: "calculate_unchecked", message: UNCHECKED }, { status: 503, headers: { "cache-control": "no-store" } });
     }
+    if (refusal) return withheld(refusal);
     return NextResponse.json(
       {
         outputs: outcome.result.outputs,

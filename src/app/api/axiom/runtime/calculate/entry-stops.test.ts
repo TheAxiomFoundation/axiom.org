@@ -12,31 +12,43 @@ vi.mock("@/lib/axiom/runtime/composition-readiness", () => ({ compositionScope: 
 import { _resetRunRouteState } from "../run/limiter";
 import { POST } from "./route";
 
-const NAME = "net_earnings_from_self_employment";
-type Request = { facts: Record<string, number>; period?: string };
+const TAX = "self_employment_tax", STEP = "self_employment_oasdi_tax";
 beforeEach(() => {
   _resetRunRouteState();
-  calculate.mockReset().mockImplementation(async ({ facts }: Request) => ({ kind: "ok", result: { outputs: { self_employment_tax_deduction: 0.0765 * (facts[NAME] ?? 0) }, trace: [] } }));
+  // The runtime answers with exactly what the request names.
+  calculate.mockReset().mockImplementation(async ({ facts, variables }: { facts: Record<string, number>; variables: string[] }) => {
+    const all: Record<string, number> = { [TAX]: 0.153 * (facts.self_employment_income ?? 0), [STEP]: 0.124 * (facts.self_employment_income ?? 0) };
+    return { kind: "ok", result: { outputs: Object.fromEntries(variables.map((name) => [name, all[name] ?? 0])), trace: [] } };
+  });
 });
 
 const run = async (more: Record<string, unknown>) => {
   const response = await POST(new Request("http://localhost/api/axiom/runtime/calculate", {
-    method: "POST", body: JSON.stringify({ root: "us:statutes/26/164/f", variables: ["self_employment_tax_deduction"], facts: { [NAME]: 180_000 }, ...more }),
+    method: "POST", body: JSON.stringify({ root: "us:statutes/26/1401", variables: [TAX, STEP], facts: { self_employment_income: 180_000 }, ...more }),
   }));
-  return { status: response.status, body: await response.json() };
+  return { status: response.status, body: await response.json(), runs: calculate.mock.calls.length };
 };
 
-it("gives no amount above the base of the month asked for, and asks the same run a second time", async () => {
+it("gives no amount above the base of the month asked for", async () => {
   expect(await run({ period: "2025-01" })).toEqual({
-    status: 422, body: { error: "withheld_output", message: "Axiom can't calculate this deduction yet when net earnings and wages together are above $176,100." },
+    status: 422, runs: 1, body: { error: "withheld_output", message: "Axiom can't calculate this tax yet when net earnings are above $176,100." },
   });
-  const [first, second] = calculate.mock.calls.map(([request]) => request as Request);
-  expect(second).toEqual({ ...first, facts: { [NAME]: 176_100 } });
-  expect(first).toMatchObject({ period: "2025-01", facts: { [NAME]: 180_000 } });
 });
 
-it("answers with one run where the entry fits", async () => {
-  const { status, body } = await run({});
-  expect([status, body.outputs]).toEqual([200, { self_employment_tax_deduction: 0.0765 * 180_000 }]);
-  expect(calculate).toHaveBeenCalledOnce();
+it("answers where the result fits, with one run", async () => {
+  const { status, body, runs } = await run({});
+  expect([status, body.outputs[TAX], runs]).toEqual([200, 0.153 * 180_000, 1]);
+});
+
+it("asks to try again where the step is missing", async () => {
+  expect(await run({ variables: [TAX] })).toEqual({
+    status: 503, runs: 1, body: { error: "calculate_unchecked", message: "The amounts couldn't be checked, so none is shown. Try again shortly." },
+  });
+});
+
+it("says what to enter instead before it runs anything", async () => {
+  const facts = { adjusted_gross_income: 230_000, dividend_income: 30_000, qualified_plan_distributions: 40_000 };
+  expect(await run({ root: "us:statutes/26/1411", variables: ["net_investment_income_tax"], facts })).toEqual({
+    status: 422, runs: 0, body: { error: "withheld_output", message: "Enter payouts from a retirement plan only if you also counted them as annuity income. Otherwise enter 0." },
+  });
 });
