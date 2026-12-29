@@ -1550,10 +1550,11 @@ export function GraphViewerApp({
           composeFocus ? runPeriod : null,
         );
       // The last traced request's refusal for a rule with no version at
-      // the run's month (recovery sheds the rule it names), and whether
-      // any request so far refused that way, or without naming a rule; and
-      // which numbers to change, once a 0 has stopped a request.
-      const refusal: { coverage: string | null; seen: boolean; unnamed: boolean; atZero: string | null } = { coverage: null, seen: false, unnamed: false, atZero: null };
+      // the run's month (recovery sheds the rule it names), and whether the
+      // last request was refused for the month at all; whether any request so
+      // far was, or was without naming a rule; and which numbers to change,
+      // once a 0 has stopped a request.
+      const refusal: { coverage: string | null; late: boolean; seen: boolean; unnamed: boolean; atZero: string | null } = { coverage: null, late: false, seen: false, unnamed: false, atZero: null };
       const tooManyRuns = "Too many runs in the last minute — wait a moment and run again.";
       // The root's own outputs. The request's root drops a focus's "#rule"
       // fragment, so for a focus on one rule `variables: []` asks for every
@@ -1563,7 +1564,8 @@ export function GraphViewerApp({
       const focusRule = composeFocus?.includes("#") ? byId.get(composeFocus) : undefined;
       const rootVariables = focusRule?.kind === "derived" ? [focusRule.legalId.split("#").pop() ?? focusRule.legalId] : [];
       // A request for exactly these names computes exactly the root,
-      // whichever step sends it: it is the root check.
+      // whichever step sends it: its answer is the root check's. So is its
+      // refusal, unless the step asks for a part of the names (see attempt).
       const asksForRoot = (variables: string[]) =>
         variables.length === rootVariables.length && variables.every((name, index) => name === rootVariables[index]);
       // The root check's answer once it computed. After a month refusal
@@ -1575,10 +1577,12 @@ export function GraphViewerApp({
       const askedFor = new WeakMap<Response, string[]>();
       // Inputs without a default that a program's requests stopped at.
       const missingInputs = new Set<string>();
-      // A `part` of the names never stands for the root check, whatever it asks.
+      // The refusal of a `part` of the names never ends the run as the root
+      // check's does, also where the part is exactly the root.
       const attempt = async (variables: string[], part = false) => {
         stopIfLeft();
         refusal.coverage = null;
+        refusal.late = false;
         const root = asksForRoot(variables);
         if (root && rootAnswer && refusal.seen) {
           const reused = rootAnswer.clone();
@@ -1626,8 +1630,9 @@ export function GraphViewerApp({
           }
           throw new Error(payload.message ?? "The runtime is unavailable right now. Try again shortly.");
         }
-        // Rate limited: more requests only dig deeper — stop the whole
-        // run (including chunk probing) with an honest message.
+        // Rate limited: more requests only dig deeper — stop the whole run
+        // (including chunk probing) with an honest message. Two late steps
+        // of recovery end with the root's own answer instead, if it's there.
         if (response.status === 429) {
           throw new Error(tooManyRuns);
         }
@@ -1661,6 +1666,7 @@ export function GraphViewerApp({
             // user fixes with the Month field (Run and the field stay), not
             // a blocked scope.
             const missing = missingAtRunPeriod(payload.error, payload.message);
+            refusal.late = missing !== null;
             if (missing) refusal.unnamed ||= payload.error === "withheld_output";
             if (missing && (part || !root)) {
               // An amount that isn't there yet stops a request as any other
@@ -1789,10 +1795,10 @@ export function GraphViewerApp({
       const runRootOutputs = async () => untraced(await attempt(rootVariables));
       // The outputs-only request: the root file's default outputs, no trace.
       // For a rule focus a month refusal there can be a helper's: the root
-      // check decides.
+      // check decides, and says to set another month if it's the root's too.
       const runOutputsOnly = async () => {
         const bare = await attempt([]);
-        if (!bare.ok && refusal.coverage) return runRootOutputs();
+        if (!bare.ok && refusal.late) return runRootOutputs();
         return untraced(bare);
       };
       // One bad name fails the WHOLE trace. Try everything; on
@@ -1856,33 +1862,35 @@ export function GraphViewerApp({
         if (!refusal.unnamed) for (let i = 0; i < others.length; i += size) {
           await probe(others.slice(i, i + size), 0);
         }
-        // Without a rule's name: halve each refused part, the larger ones first,
-        // down to the one name that the refusal is about. At most 16 requests
-        // or 12 seconds, so that a second run in the same minute has its own.
-        const refused = refusal.unnamed ? [others] : [], until = Date.now() + 12_000;
+        // Without a rule's name: halve each refused part, one after the other,
+        // down to the one name that the refusal is about. At most 16 parts, so
+        // that a second run in the same minute has its requests, and none
+        // starts after 30 seconds. `late`: refused for the month.
+        const refused = refusal.unnamed ? [{ part: others, late: true }] : [], until = Date.now() + 30_000;
         const passes = async (part: string[]) => {
           if (probes >= 16 || Date.now() > until) return false;
           probes += 1;
           const { ok } = await attempt(part, true);
           if (ok) good.push(...part);
+          else refused.push({ part, late: refusal.late });
           return ok;
         };
         try {
-          for (const part of refused) {
+          for (const { part, late } of refused) {
             const mid = Math.ceil(part.length / 2), first = part.slice(0, mid), rest = part.slice(mid);
             if (rest.length === 0) continue;
-            // If the first half goes through, the rest is what was refused.
-            if (await passes(first)) refused.push(rest);
-            else refused.push(first, ...((await passes(rest)) ? [] : [rest]));
+            // The month refuses the rest if it refused the whole and not the
+            // first half. After any other failure the rest is asked for, too.
+            if ((await passes(first)) && late) refused.push({ part: rest, late });
+            else await passes(rest);
           }
+          // Only chunks that traced cleanly earn a traced request. With none,
+          // the untraced answer below stands, asked once.
+          if (good.length > 0) response = await tryVariables([...own, ...good]);
         } catch (err) {
           // No requests left in this minute: the root's own answer stands.
           if (!outputsOnly || !(err instanceof Error) || err.message !== tooManyRuns) throw err;
-          good.length = 0;
         }
-        // Only chunks that traced cleanly earn a traced request. With none,
-        // the untraced answer below stands, asked once.
-        if (good.length > 0) response = await tryVariables([...own, ...good]);
       }
       // A probe refused for the month too: no trace stands for the run
       // until the root itself computes at it.

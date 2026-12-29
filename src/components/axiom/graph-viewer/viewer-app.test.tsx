@@ -404,16 +404,16 @@ describe("asking in parts where a refusal names only the month", () => {
     expect(late.filter((name) => requests.at(-1)!.variables.includes(name))).toEqual([]);
   });
 
-  it("starts no part after 12 seconds", async () => {
+  it("starts no part after 30 seconds", async () => {
     const now = Date.now;
     let waited = 0;
     vi.spyOn(Date, "now").mockImplementation(() => now() + waited);
-    // Every answer takes five seconds. The third part starts after ten.
-    const few = names.slice(0, 20);
-    const requests = await runFile(root, few, ["rule_1"], ["rule_20"], refusal, root, () => { waited += 5_000; return undefined; });
+    // Every answer takes eight seconds. The fourth part starts after 24, and
+    // nothing has gone through by then: no last request either.
+    const requests = await runFile(root, names, ["rule_1"], late, refusal, root, () => { waited += 8_000; return undefined; });
     await screen.findByRole("button", { name: "Dismiss results" });
     vi.mocked(Date.now).mockRestore();
-    expect(parts(requests)).toHaveLength(3);
+    expect(requests).toHaveLength(6);
     expect(shownValue(`${root}#rule_1`)).toBe(0);
   });
 
@@ -423,6 +423,24 @@ describe("asking in parts where a refusal names only the month", () => {
     expect(shownValue(`${root}#rule_1`)).toBe(0);
     expect(requests).toHaveLength(6);
     expect(screen.queryByText(/Too many runs/)).not.toBeInTheDocument();
+  });
+
+  it("keeps it when the last request is the one too many", async () => {
+    const requests = await runFile(root, names.slice(0, 4), ["rule_1"], ["rule_4"], refusal, root, (count) => count > 3 ? Response.json({ error: "rate_limited" }, { status: 429 }) : undefined);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${root}#rule_1`)).toBe(0);
+    expect(requests.map(({ variables }) => variables)).toEqual([names.slice(0, 4), [], ["rule_2", "rule_3"], ["rule_1", "rule_2", "rule_3"]]);
+    expect(screen.queryByText(/Too many runs/)).not.toBeInTheDocument();
+  });
+
+  it("asks for both halves of a part that failed for another reason", async () => {
+    // The engine doesn't answer once, for a part without any late rule.
+    const requests = await runFile(root, names.slice(0, 5), ["rule_1"], ["rule_5"], refusal, root, (count) => count === 3 ? Response.json({ error: "calculate_failed" }, { status: 502 }) : undefined);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    const asked = requests.map(({ variables }) => variables);
+    expect(asked[2]).toEqual(["rule_2", "rule_3"]);
+    expect(asked).toContainEqual(["rule_3"]);
+    expect([...asked.at(-1)!].sort()).toEqual(names.slice(0, 4));
   });
 });
 
@@ -449,6 +467,12 @@ it("goes on without an amount that begins after the month, as without any rule t
   // Where nothing can be given without it, the advice is the month's.
   await runFile("us-co:statutes/39/39-22-119", names, names, names, refusal);
   expect((await screen.findAllByText(/^We don't have all the amounts that this request needs for January 2026\. Set the Month field/)).length).toBeGreaterThan(0);
+  cleanup();
+  // The same where the page is opened on one rule, and the form stays.
+  const opened = await runFile("us-co:statutes/39/39-22-119", names, names, names, refusal, "us-co:statutes/39/39-22-119#credit_allowed");
+  expect((await screen.findAllByText(/^We don't have all the amounts that this request needs for January 2026\. Set the Month field/)).length).toBeGreaterThan(0);
+  expect(opened.slice(-2).map(({ variables }) => variables)).toEqual([[], ["credit_allowed"]]);
+  expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
 });
 
 it.each([
