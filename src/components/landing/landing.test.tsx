@@ -17,6 +17,8 @@ import { EncodedLawSection } from '@/components/landing/encoded-law-section'
 import { EncoderSection } from '@/components/landing/encoder-section'
 import { ApplicationsSection } from '@/components/landing/applications-section'
 import { FoundationSection } from '@/components/landing/foundation-section'
+import { RuleSpecSection } from '@/components/landing/rulespec-section'
+import { rulespecExamples } from '@/lib/rulespec-examples'
 
 describe('Landing sections', () => {
   beforeEach(() => {
@@ -239,13 +241,39 @@ describe('Landing sections', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows the RuleSpec file as lines that wrap, with nothing to scroll sideways', () => {
+    const { container } = render(<RuleSpecSection />)
+    const figure = screen.getByRole('figure', { name: /rulespec encoding of 26 usc 1411\(a\)/i })
+    const pre = figure.querySelector('pre')!
+    // No scroll region: a block that never scrolls needs no tab stop.
+    expect(pre).not.toHaveAttribute('tabindex')
+    expect(pre).not.toHaveAttribute('role')
+    const file = rulespecExamples.niit.split('\n')
+    const lines = [...container.querySelectorAll('.rs-code-line')]
+    expect(lines).toHaveLength(file.length)
+    // Each line keeps its own text, leading spaces included, so a copy of
+    // the block is still the file.
+    expect(lines.map((line) => line.textContent)).toEqual(file)
+    const deepest = lines.find((line) => line.textContent!.includes('net_investment_income,'))!
+    expect(deepest.querySelector('.rs-code-indent')!.textContent).toBe(' '.repeat(14))
+    expect((deepest as HTMLElement).style.getPropertyValue('--rs-indent')).toBe('14')
+  })
+
+  it('names the PolicyBench columns "In general" and "Specific program"', () => {
+    render(<TheGapSection />)
+    const heads = screen.getAllByRole('columnheader').map((th) => th.textContent)
+    expect(heads.some((text) => /^\s*In general/.test(text!))).toBe(true)
+    expect(heads.some((text) => /^\s*Specific program/.test(text!))).toBe(true)
+    expect(heads.join(' ')).not.toMatch(/on one specific/i)
+  })
+
   it('renders the coda as one call to action for each audience', () => {
     render(<FoundationSection />)
     expect(screen.getByRole('heading', { level: 2, name: /put the rules to work/i })).toBeInTheDocument()
     // Each audience's button opens its section of /work-with-us, and the
     // link beside it opens the contact form.
     for (const [button, contact, id] of [
-      [/how we work with governments/i, /talk about your program/i, 'governments'],
+      [/how we work with governments/i, /^share a project idea$/i, 'governments'],
       [/what builders can use/i, /tell us what you are building/i, 'builders'],
       [/a source of truth for ai/i, /start a conversation/i, 'ai-developers'],
       [/how to join us/i, /^get in touch$/i, 'support'],

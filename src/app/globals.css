@@ -1237,15 +1237,41 @@ a:hover > .cta-link .cta-link-arrow {
 .rs-code pre {
   margin: 0;
   padding: 1.25rem;
-  overflow-x: auto;
   font-family: var(--f-mono);
   font-size: 0.86rem;
   line-height: 1.65;
   color: var(--color-code-text);
+  /* The file as typed: the font would otherwise draw "|-" as one glyph. */
+  font-variant-ligatures: none;
 }
-.rs-code pre:focus-visible {
-  outline: 2px solid #fdba74;
-  outline-offset: -2px;
+/* A line of the file. It wraps where the figure ends, so the block never
+   scrolls sideways, and the rest of a wrapped line hangs two characters in
+   from where the line starts. --rs-indent is the line's count of leading
+   spaces; --rs-step is the width the block draws each of them at. */
+.rs-code-line {
+  --rs-hang: calc(var(--rs-indent, 0) * var(--rs-step, 1ch) + 2ch);
+  display: block;
+  padding-left: var(--rs-hang);
+  text-indent: calc(-1 * var(--rs-hang));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* keeps one word from sitting alone on a wrapped line */
+  text-wrap: pretty;
+}
+.rs-code-indent {
+  display: inline-block;
+  width: calc(var(--rs-indent, 0) * var(--rs-step, 1ch));
+  overflow: hidden;
+  vertical-align: top;
+  text-indent: 0;
+  white-space: pre;
+}
+@media (max-width: 480px) {
+  .rs-code pre {
+    --rs-step: 0.5ch;
+    padding: 1rem;
+    font-size: 0.8rem;
+  }
 }
 .rs-way {
   padding: 1.4rem 0;
@@ -1519,6 +1545,8 @@ a:hover > .cta-link .cta-link-arrow {
   grid-column: 1 / -1;
 }
 .coda-wide {
+  --coda-pilot-pad: 1.5rem;
+  --coda-cta-height: 3.25rem;
   display: grid;
   gap: 1.75rem 3rem;
 }
@@ -1542,7 +1570,7 @@ a:hover > .cta-link .cta-link-arrow {
   flex-direction: column;
   justify-content: center;
   align-items: flex-start;
-  padding: 1.5rem 1.75rem;
+  padding: var(--coda-pilot-pad) 1.75rem;
   border: 1px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
   border-radius: 12px;
   background: var(--deck-accent-soft, #f5ece0);
@@ -1569,6 +1597,36 @@ a:hover > .cta-link .cta-link-arrow {
   .coda-wide {
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     align-items: stretch;
+  }
+  /* Side by side, the pilot's link sits level with the card's own contact
+     link. Both columns end the same distance from the card's edge, and each
+     link is the last thing in its column. At this width the contact link
+     sits under its button. */
+  .coda-wide-main {
+    padding-bottom: var(--coda-pilot-pad);
+  }
+  .coda-wide-actions {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .coda-pilot {
+    justify-content: flex-start;
+  }
+  .coda-pilot > .cta-link {
+    margin-top: auto;
+  }
+}
+/* Wide enough for the contact link to sit beside its button: the button and
+   the pilot's link take one height, so the two links share a center line. */
+@media (min-width: 1180px) {
+  .coda-wide-actions {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  #foundation .coda-wide .coda-cta,
+  .coda-pilot > .cta-link {
+    min-height: var(--coda-cta-height);
   }
 }
 .coda-for {

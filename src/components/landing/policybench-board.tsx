@@ -104,7 +104,7 @@ export function PolicyBenchBoard() {
             </th>
             <th scope="col">
               <span className="pb-key pb-key-specific" aria-hidden />
-              On one specific
+              Specific program
               <span className="pb-sub">
                 SNAP benefit within 10% of the right amount, {POLICYBENCH.qualifying} households that qualify
               </span>

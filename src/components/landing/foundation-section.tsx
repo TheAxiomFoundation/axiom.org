@@ -19,7 +19,7 @@ import { Reveal, RevealGroup, RevealItem } from "./reveal";
  */
 const GOV = {
   track: GOVERNMENT,
-  cta: "Talk about your program",
+  cta: "Share a project idea",
   title: "Start with one program",
   body: "An agency can begin with a scoping study or a short prototype. Legislative staff, advocates and legal aid offices can tell us which rules they need encoded.",
   more: "How we work with governments",

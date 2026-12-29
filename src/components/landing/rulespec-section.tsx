@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import Link from "@/components/link";
 import { LICENSE_LINKS } from "@/lib/licenses";
 import { rulespecExamples } from "@/lib/rulespec-examples";
@@ -82,13 +83,37 @@ export function RuleSpecSection() {
           {/* min-w-0: a grid item is otherwise as wide as its longest line
               of code, which pushes the column past a phone's screen. */}
           <Reveal className="min-w-0">
-            <figure className="rs-code m-0">
+            <figure
+              className="rs-code m-0"
+              aria-label="RuleSpec encoding of 26 USC 1411(a), the net investment income tax"
+            >
               <figcaption className="rs-code-bar">
                 <span>RuleSpec</span>
                 <span>26 USC 1411(a)</span>
               </figcaption>
-              <pre role="region" tabIndex={0} aria-label="RuleSpec encoding of 26 USC 1411(a), the net investment income tax">
-                <code>{rulespecExamples.niit}</code>
+              {/* One block for each line of the file, so a long line wraps
+                  inside the figure and its rest hangs two characters in from
+                  where the line starts. A line's leading spaces sit in a box
+                  the stylesheet sizes, which lets a phone draw the indent at
+                  half width; a copy of the block is still the file. */}
+              <pre>
+                <code>
+                  {rulespecExamples.niit.split("\n").map((line, i) => {
+                    const indent = line.length - line.trimStart().length;
+                    return (
+                      <span
+                        key={i}
+                        className="rs-code-line"
+                        style={{ "--rs-indent": indent } as CSSProperties}
+                      >
+                        {indent > 0 && (
+                          <span className="rs-code-indent">{line.slice(0, indent)}</span>
+                        )}
+                        {line.slice(indent)}
+                      </span>
+                    );
+                  })}
+                </code>
               </pre>
             </figure>
             <p className="mt-4 mb-0 font-body text-[0.95rem] text-[var(--color-ink-muted)] leading-relaxed">
