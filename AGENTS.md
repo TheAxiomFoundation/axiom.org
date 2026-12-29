@@ -27,6 +27,13 @@ The proxy (`src/proxy.ts`) owns which surface serves a URL:
 
 Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
 
+## Links
+
+Import `Link` from `@/components/link`, never from `next/link`. Ours never
+preloads: Next's default fetches the page behind every link near the viewport,
+so each page view would also ask for the whole menu and every row of a list.
+`src/components/link.test.tsx` fails on a direct import.
+
 ## Data sources
 
 - **Corpus text** (`corpus.current_provisions`, `current_navigation_nodes`):

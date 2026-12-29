@@ -79,10 +79,15 @@ describe("RunSample", () => {
     });
   });
 
-  it("shows a failure note when a permalink run errors", async () => {
+  it.each([
+    [{ ok: false, status: 502 }, "run failed — engine unavailable"],
+    [Response.json({ error: "missing_input", inputs: ["rent"] }, { status: 422 }), "No result: the sample household lacks an answer that this program needs"],
+    [Response.json({ error: "uncertified_program" }, { status: 422 }), "Not yet certified for serving"],
+    [Response.json({ error: "withheld_output" }, { status: 422 }), "run failed — engine unavailable"],
+  ])("says why a permalink run gives no result (%#)", async (response, note) => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({ ok: false, status: 502 })
+      vi.fn().mockResolvedValue(response)
     );
     window.history.replaceState(
       {},
@@ -96,7 +101,7 @@ describe("RunSample", () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByText("run failed — engine unavailable")
+        screen.getByText(note)
       ).toBeInTheDocument()
     );
   });

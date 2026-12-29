@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { GeistSans } from "geist/font/sans";
-import Link from "next/link";
+import Link from "@/components/link";
 import "./globals.css";
 import "./fonts.css";
 import { NavWrapper } from "@/components/nav-wrapper";

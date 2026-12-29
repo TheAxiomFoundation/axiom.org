@@ -436,6 +436,8 @@ export async function POST(request: Request) {
   if (!result) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
   }
+  const missed = placeholderInputsOf({ jurisdiction, programId }, detail, result).map(({ name }) => name).filter((name) => typeof values[name] !== "number");
+  if (missed.length > 0) return NextResponse.json({ error: "missing_input", inputs: missed }, { status: 422 });
   if (contradictsItself(detail, result)) return contradictory();
   const withheld = eachOnce(withheldBy(detail), result.withheld);
   return NextResponse.json(
