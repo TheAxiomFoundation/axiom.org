@@ -306,7 +306,8 @@ export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { f
     const placeholders = Object.fromEntries(
       placeholderInputsOf(program, json.data?.package).map(({ name, hint }) => [name, hint]),
     );
-    for (const name of Object.keys(placeholders)) unconfirmed[name] = true;
+    // Never shown as a default, also while no result of the package rests on it.
+    for (const { name } of placeholderInputsOf(program, { ...json.data?.package, withheld: [] })) unconfirmed[name] = true;
     return { dtypes, defaults, defaultEntities, unconfirmed, placeholders, options, optionLabels, benefitRule: benefitRuleOf(json.data?.package), withheld: withheldBy(json.data?.package), packageVersion: json.data?.package?.package_version };
   } catch {
     return { dtypes: {}, defaults: {} };

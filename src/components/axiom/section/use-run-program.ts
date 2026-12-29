@@ -36,7 +36,8 @@ export function useRunProgram() {
   const [running, setRunning] = useState(false);
   // "uncertified" is the certified-serving refusal (422) — a state
   // about the program, not an outage — so consumers can say so.
-  const [error, setError] = useState<false | "generic" | "uncertified">(
+  // "unanswered" is one about the sample, which lacks a needed answer.
+  const [error, setError] = useState<false | "generic" | "uncertified" | "unanswered">(
     false
   );
   const { run, setRun } = useTraceRun();
@@ -66,9 +67,9 @@ export function useRunProgram() {
           }),
         });
         if (response.status === 422) {
-          // Other refusals, such as a missing fact, say nothing about that.
+          // Any other refusal says nothing about that.
           const refusal = (await response.json().catch(() => null)) as { error?: string } | null;
-          setError(refusal?.error === "uncertified_program" ? "uncertified" : "generic");
+          setError(refusal?.error === "uncertified_program" ? "uncertified" : refusal?.error === "missing_input" ? "unanswered" : "generic");
           track("refused");
           return;
         }

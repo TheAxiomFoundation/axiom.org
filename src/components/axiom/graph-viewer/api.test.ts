@@ -37,6 +37,18 @@ it.each([["us-az", { [foodPlan]: "The maximum monthly SNAP allotment for the hou
     expect(meta.unconfirmed).toEqual(Object.fromEntries(Object.keys(placeholders).map((name) => [name, true])));
   });
 
+it("doesn't ask for the food plan amount while the package withholds every result that uses it", async () => {
+  const withheld = [{ outputs: ["eligible_benefit_amount_before_recoupment_or_proration", "benefit_amount_after_allotment_test", "na_regular_month_allotment"], reason: "The benefit waits." }];
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: {
+    status: "partial", withheld, entities: [{ entity: "Household", inputs: [{ name: foodPlan, dtype: "decimal", default: 292 }] }],
+  } } })));
+  const meta = await fetchInputMeta({ jurisdiction: "us-az", programId: "snap" });
+  expect(meta.placeholders).toEqual({});
+  // Its default is still no answer to show.
+  expect(meta.unconfirmed).toEqual({ [foodPlan]: true });
+  expect(meta.withheld).toEqual(withheld);
+});
+
 describe("the rule behind the final benefit", () => {
   const benefit = "us-az:policies/des/benefit#na_regular_month_allotment";
   const graphOf = (...ids: string[]) => ({ rules: ids.map((legalId) => ({ legalId })) }) as Awaited<ReturnType<typeof fetchProgramGraph>>;

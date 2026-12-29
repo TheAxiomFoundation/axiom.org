@@ -15,14 +15,14 @@ describe("known differences data", () => {
 
   it("numbers every row in order and says what to enter, or that nothing can be entered", () => {
     expect(list.rules.map((row) => row.n)).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
-    expect(list.situations.map((row) => row.n)).toEqual(Array.from({ length: 34 }, (_, i) => i + 1));
+    expect(list.situations.map((row) => row.n)).toEqual(Array.from({ length: 46 }, (_, i) => i + 1));
     for (const row of [...list.rules, ...list.situations]) {
       expect(row.entry.length > 0).toBe(row.hasEntry);
       expect(row.examples.length).toBeGreaterThan(0);
       for (const example of row.examples) expect(example.program).not.toBe(example.correct);
     }
     expect(list.rules.filter((row) => !row.hasEntry).map((row) => row.n)).toEqual([3, 7]);
-    expect(list.situations.filter((row) => !row.hasEntry).map((row) => row.n)).toEqual([9, 11]);
+    expect(list.situations.filter((row) => !row.hasEntry).map((row) => row.n)).toEqual([9, 11, 46]);
   });
 });
 
@@ -34,7 +34,7 @@ describe("KnownDifferencesPage", () => {
     expect(warning).toHaveTextContent("Do not use the program for October 2026 or later.");
     expect(warning).toHaveTextContent("Program $298");
     expect(warning).toHaveTextContent("Correct $306");
-    expect(warning).toHaveTextContent("The program gives $145 for every month. From October 2026 it is $160 when the proved costs are $35.01 to $195 a month");
+    expect(warning).toHaveTextContent("The program has only the amount of $145. From October 2026 it is $160 when the proved costs are $35.01 to $195 a month");
     expect(warning).toHaveTextContent("do not rely on its result, unless the row says which entry to use.");
     expect(warning.compareDocumentPosition(screen.getAllByRole("table")[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
@@ -63,8 +63,8 @@ describe("KnownDifferencesPage", () => {
     const rules = screen.getByRole("region", { name: "Rules that give a wrong result" });
     expect(rules).toHaveTextContent("16 rules. For 14 of them, an entry gives the correct result under the conditions stated.");
     const situations = screen.getByRole("region", { name: "Situations with no rule or no question yet" });
-    expect(situations).toHaveTextContent("34 situations. For 32 of them");
-    expect(within(situations).getAllByRole("row")).toHaveLength(35);
+    expect(situations).toHaveTextContent("46 situations. For 43 of them");
+    expect(within(situations).getAllByRole("row")).toHaveLength(47);
   });
 });
 
