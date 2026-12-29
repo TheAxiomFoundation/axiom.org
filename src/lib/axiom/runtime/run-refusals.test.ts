@@ -50,7 +50,7 @@ describe("why a file can't be calculated, in plain words", () => {
     ],
     [
       "The runtime did not confirm the scenario's payments and other instances, so its result is withheld.",
-      "Axiom can't show this result: the calculation didn't confirm that it used the payments and other items in your answers.",
+      "Axiom can't show this result: the calculation didn't confirm that it used your answers about payments or other items.",
     ],
   ])("%s", (reason, text) => {
     expect(plainRefusal(reason)).toEqual({ text, details: reason });
@@ -64,7 +64,6 @@ describe("why a file can't be calculated, in plain words", () => {
       // A known text counts only as a whole.
       `Something else: ${COMPILE}.`,
       `${COMPILE} this week.`,
-      `${COMPILE}: `,
       "Another file declares removed plural `corpus_citation_paths`",
       "This source needs each person's relationship roles, but none were supplied.",
       "This source needs each person's relationship roles, and the connected runtime cannot take them yet. Try again later.",
@@ -72,6 +71,15 @@ describe("why a file can't be calculated, in plain words", () => {
       "This root's import closure exceeds its share of modules; compose a registered program instead.",
       "This root's import closure exceeds 120 modules.",
     ]) expect(plainRefusal(reason)).toEqual({ text: CANT_CALCULATE, details: reason });
+  });
+
+  it("knows a reason whose message is empty or starts on a new line", () => {
+    const load = `${COMPILE}: failed to load RuleSpec module \`us:statutes/26/32\`:`;
+    // The page takes the spaces off the end of what it receives.
+    for (const message of ["", " ", " \n  at line 12"]) {
+      expect(plainRefusal(`${COMPILE}:${message}`).text).toBe("Axiom can't calculate this yet: a calculation can't be built from its rule files so far.");
+      expect(plainRefusal(load + message).text).toBe("Axiom can't calculate this yet: its calculation can't read one of the rule files it needs.");
+    }
   });
 
   it("speaks of the older format only where the whole text says so", () => {

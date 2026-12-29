@@ -52,22 +52,22 @@ const FIXED = new Map<string, string>([
   ],
   [
     "The runtime did not confirm the scenario's payments and other instances, so its result is withheld.",
-    "Axiom can't show this result: the calculation didn't confirm that it used the payments and other items in your answers.",
+    "Axiom can't show this result: the calculation didn't confirm that it used your answers about payments or other items.",
   ],
 ]);
 
-/** The reasons that hold a name, a number or the compiler's own message. The
- *  first match counts, so the narrower one stands first. */
+/** The reasons that hold a name, a number or the compiler's own message, which
+ *  can be empty. The first match counts, so the narrower one stands first. */
 const WITH_A_PART: ReadonlyArray<readonly [RegExp, string]> = [
   [
     /^This subtree does not compile to an executable program: failed to load RuleSpec module `[^`]+`: RuleSpec module `[^`]+` declares removed plural `corpus_citation_paths`; every source\/proof node must declare exactly one singular `corpus_citation_path`$/,
     "Axiom can't calculate this yet: one of the rule files it needs is still in an older format.",
   ],
   [
-    /^This subtree does not compile to an executable program: failed to load RuleSpec module `[^`]+`: ./,
+    /^This subtree does not compile to an executable program: failed to load RuleSpec module `[^`]+`:(?: |$)/,
     "Axiom can't calculate this yet: its calculation can't read one of the rule files it needs.",
   ],
-  [/^This subtree does not compile to an executable program: ./, NOT_BUILT],
+  [/^This subtree does not compile to an executable program:(?: |$)/, NOT_BUILT],
   [
     /^This root's import closure exceeds \d+ modules; compose a registered program instead\.$/,
     "Axiom can't calculate this here: it needs more rule files than one calculation can take in.",
