@@ -190,6 +190,8 @@ export async function POST(request: Request) {
   if (!result) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
   }
+  const missed = placeholderInputsOf({ jurisdiction, programId }, detail, result).filter((entry) => !sampleAnswers(sample, entry));
+  if (missed.length > 0) return NextResponse.json({ error: "missing_input", inputs: missed.map(({ name }) => name) }, { status: 422 });
   if (contradictsItself(detail, result)) {
     return NextResponse.json({ error: "contradictory_answer" }, { status: 422 });
   }

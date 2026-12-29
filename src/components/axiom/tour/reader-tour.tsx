@@ -23,7 +23,7 @@ const READER_TOUR_STEPS: TourStep[] = [
     element: '[data-testid="action-strip"]',
     title: "Do things with this law",
     description:
-      "Open the section as an executable graph, build a calculator on it, or copy an exact citation.",
+      "Open the section as an executable graph or copy an exact citation.",
   },
   {
     element: '[data-testid="rail-header"]',

@@ -37,6 +37,69 @@ it.each([["us-az", { [foodPlan]: "The maximum monthly SNAP allotment for the hou
     expect(meta.unconfirmed).toEqual(Object.fromEntries(Object.keys(placeholders).map((name) => [name, true])));
   });
 
+it("doesn't ask for the food plan amount while the package withholds every result that uses it", async () => {
+  const withheld = [{ outputs: ["eligible_benefit_amount_before_recoupment_or_proration", "benefit_amount_after_allotment_test", "na_regular_month_allotment"], reason: "The benefit waits." }];
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: {
+    status: "partial", withheld, entities: [{ entity: "Household", inputs: [{ name: foodPlan, dtype: "decimal", default: 292 }] }],
+  } } })));
+  const meta = await fetchInputMeta({ jurisdiction: "us-az", programId: "snap" });
+  expect(meta.placeholders).toEqual({});
+  // Its default is still no answer to show.
+  expect(meta.unconfirmed).toEqual({ [foodPlan]: true });
+  expect(meta.withheld).toEqual(withheld);
+});
+
+describe("a package's questions", () => {
+  const ask = "Does the household live on a boat?";
+  const boat = { name: "lives_on_a_boat", entity: "Household", ask };
+  const read = async (...questions: object[]) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: {
+      entities: [
+        { entity: "Household", inputs: [{ name: "rent", dtype: "decimal", default: 0 }] },
+        { entity: "Person", inputs: [{ name: "age", dtype: "integer", default: 21 }] },
+        { entity: "Asset" },
+      ],
+      sample_request: { household: { entities: { Household: { unit_a: {} }, Person: { member_a: {}, member_b: {} }, Asset: {}, Boat: { boat_a: {} } } } },
+      ...(questions.length > 0 && { questions }),
+    } } })));
+    return fetchInputMeta({ jurisdiction: "us-ny", programId: "snap" });
+  };
+
+  it("become yes/no facts without a default, and nothing where the package asks none", async () => {
+    const without = await read();
+    expect(without.dtypes).toEqual({ rent: "decimal", age: "integer" });
+    expect(without.questions).toEqual({});
+    expect(without.unconfirmed).toEqual({});
+    expect(await read(boat)).toEqual({
+      ...without,
+      dtypes: { ...without.dtypes, lives_on_a_boat: "bool" },
+      defaultEntities: new Map([...without.defaultEntities!, ["lives_on_a_boat", "Household"]]),
+      unconfirmed: { lives_on_a_boat: true },
+      questions: { lives_on_a_boat: ask },
+    });
+  });
+
+  it("leave an input of the same name its type, default and entity", async () => {
+    const asked = await read({ name: "age", entity: "Household", ask: "How old are you?" });
+    expect(asked).toEqual({ ...await read(), questions: { age: "How old are you?" } });
+    expect([asked.dtypes.age, asked.defaults.age, asked.defaultEntities!.get("age")]).toEqual(["integer", 21, "Person"]);
+  });
+
+  it("count once under one name, the first valid one", async () => {
+    expect(await read({ ...boat, ask: "" }, boat, { name: boat.name, entity: "Person", ask: "Do you live on a boat?" })).toEqual(await read(boat));
+  });
+
+  it.each([
+    ["an entity that only the sample has", { ...boat, entity: "Boat" }],
+    ["an entity without an instance in the sample", { ...boat, entity: "Asset" }],
+    ["no text", { name: boat.name, entity: boat.entity }],
+    ["a blank text", { ...boat, ask: " " }],
+    ["a name that a run doesn't take", { ...boat, name: "lives-on-a-boat" }],
+  ])("are left out with %s", async (_, question) => {
+    expect(await read(question)).toEqual(await read());
+  });
+});
+
 describe("the rule behind the final benefit", () => {
   const benefit = "us-az:policies/des/benefit#na_regular_month_allotment";
   const graphOf = (...ids: string[]) => ({ rules: ids.map((legalId) => ({ legalId })) }) as Awaited<ReturnType<typeof fetchProgramGraph>>;

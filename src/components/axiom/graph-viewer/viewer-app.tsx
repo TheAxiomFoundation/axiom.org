@@ -69,7 +69,8 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
 import { WithheldNotes } from "@/components/axiom/withheld-notes";
 import { trackAxiomEvent } from "@/lib/analytics";
@@ -84,7 +85,7 @@ import type { CorpusModule } from "@/lib/axiom/corpus-field";
 const RUN_PERIOD_INCOMPLETE = "Type a whole month as YYYY-MM in the Month field to run.";
 
 /** The errors that void a whole answer. The visitor can reload the program. */
-const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, ANSWER_CONTRADICTS]);
+const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, ANSWER_CONTRADICTS]);
 
 export function GraphViewerApp({
   onBackToOverview,
@@ -1348,13 +1349,17 @@ export function GraphViewerApp({
   }, [inputOutline, selectedLevers, runBrowseSearch, composeFocus]);
   // What a program's run waits for, by name, with what belongs there.
   const placeholders = composeFocus ? undefined : inputMeta.placeholders;
+  // What a program asks beside its inputs, by name. A run doesn't wait for it.
+  const questions = composeFocus ? undefined : inputMeta.questions;
+  const unansweredFacts = Object.keys(questions ?? {}).length > 0 ? `${UNANSWERED_FACTS} or needs your answer` : UNANSWERED_FACTS;
   const scenarioFields = useMemo(() => {
     const catalogued = new Set(inputCatalog.map((input) => input.name));
+    const hints = { ...questions, ...placeholders };
     return [
       ...inputCatalog,
-      // The run waits for these answers even where no rule of the graph reads
-      // the input, so the form asks for them from the package's own list.
-      ...Object.keys(placeholders ?? {})
+      // The program asks for these answers even where no rule of the graph
+      // reads the input, so the form takes them from the package's own lists.
+      ...Object.keys(hints)
         .filter((name) => !catalogued.has(name))
         .map((name) => ({ name, sample: 0, entity: inputMeta.defaultEntities?.get(name) ?? null })),
     ].map((input) => ({
@@ -1362,11 +1367,11 @@ export function GraphViewerApp({
       label: inputMeta.presentation?.[input.name]?.label ?? input.name,
       category: inputMeta.presentation?.[input.name]?.category,
       order: inputMeta.presentation?.[input.name]?.order,
-      hint: ownValue(placeholders, input.name) as string | undefined,
+      hint: ownValue(hints, input.name) as string | undefined,
       sample: input.sample,
       entity: input.entity,
     }));
-  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, placeholders]);
+  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, placeholders, questions]);
 
   const allScenarioFields = scenarioFields;
   useEffect(() => { setExplanationTrail([]); }, [composeFocus, selectedPackageKey]);
@@ -1599,10 +1604,11 @@ export function GraphViewerApp({
           );
         }
         if (response.status === 422) {
-          // No request follows either of these: whether to ask again is the
+          // No request follows any of these: whether to ask again is the
           // visitor's choice.
           const refused = ((await response.clone().json().catch(() => null)) as { error?: string } | null)?.error;
           if (refused === "contradictory_answer") throw new Error(ANSWER_CONTRADICTS);
+          if (refused === "too_many_answers") throw new Error(TOO_MANY_ANSWERS);
           if (refused === "withheld_output" && !composeFocus) throw new Error(PROGRAM_CHANGED);
           if (composeFocus) {
             // The engine declined this composed root (compile_failed /
@@ -1663,6 +1669,10 @@ export function GraphViewerApp({
           // A traced rule can read an input the answer itself doesn't
           // need: recovery sheds that rule, or stops at the bare run.
           if (payload?.error === "missing_input") {
+            // This program's form has no field for it: the program has to be read anew.
+            if (PLACEHOLDER_INPUTS.some(({ jurisdiction, programId, name }) =>
+              jurisdiction === effectiveProgram.jurisdiction && programId === effectiveProgram.programId &&
+              payload.inputs?.includes(name) && !scenarioFields.some((field) => field.name === name))) throw new Error(PROGRAM_NEEDS_MORE);
             for (const name of payload.inputs ?? []) missingInputs.add(name);
             return response;
           }
@@ -2851,7 +2861,7 @@ export function GraphViewerApp({
         />
         {inputCatalog.length === 0 && (graph?.inputs.length ?? 0) > 0 && <button type="button" className="status-retry" onClick={() => setReloadNonce(n => n + 1)}>Retry loading inputs</button>}
         <div className="run-actions">
-          <p className="run-assumptions">{answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · {UNANSWERED_FACTS}</p>
+          <p className="run-assumptions">{answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · {unansweredFacts}</p>
           {composeFocus && (
             <div className="run-period">
               <label htmlFor="run-period-input" className="run-period-label">Month</label>
@@ -3310,7 +3320,7 @@ export function GraphViewerApp({
                 );
               })()}
             </div>}
-            <p className="workspace-result-fallback" role="note">In this run, {UNANSWERED_FACTS}.
+            <p className="workspace-result-fallback" role="note">In this run, {unansweredFacts}.
               {(runResult.defaulted_inputs?.length ?? 0) > 0 && <> Unanswered facts it may have used: {[...new Set(runResult.defaulted_inputs!.map(({ name, value }) => `${humanizeRuleName(name)} (${String(value)})`))].join(", ")}.</>}
               {(runResult.missingInputs?.length ?? 0) > 0 && <> Some rules were left out, because at least one of them needs an answer for {runResult.missingInputs!.map(humanizeRuleName).join(", ")}.</>}
             </p>

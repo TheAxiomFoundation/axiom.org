@@ -115,6 +115,45 @@ it("doesn't take an unanswered input named like an object member for an answer",
   expect(await (await run("us-co/co-snap", {})).json()).toMatchObject({ applied: [] });
 });
 
+describe("a question of the package", () => {
+  const name = "lives_on_a_boat";
+  const pkg = packages.find(({ key }) => key === "us-ny/snap")!;
+  const questions = [{ name, entity: "Household", ask: "Does the household live on a boat?" }];
+
+  it.each([true, false])("passes the answer %s on under its entity", async (answer) => {
+    const sent = serve({ ...detailOf(pkg), questions });
+    expect(await (await run(pkg.key, { [name]: answer, member_age: 70 })).json()).toMatchObject({ applied: ["member_age", name], dropped: [] });
+    expect(sent[0]!.household).toEqual({ period: pkg.period, entities: { Household: { unit_a: { [name]: answer } }, Person: { member_a: { member_age: 70 } } } });
+  });
+
+  it("sends nothing for one that nobody answered", async () => {
+    const sent = serve({ ...detailOf(pkg), questions });
+    expect(await (await run(pkg.key, {})).json()).toMatchObject({ applied: [], dropped: [] });
+    expect(sent[0]!.household).toEqual({ period: pkg.period, entities: { Household: { unit_a: {} }, Person: { member_a: {} } } });
+  });
+
+  it("has one place where the package lists it among its inputs, too", async () => {
+    const sent = serve({ ...detailOf(pkg), questions: [{ ...questions[0]!, name: "is_student" }] });
+    expect(await (await run(pkg.key, { is_student: true })).json()).toMatchObject({ applied: ["is_student"], dropped: [] });
+    expect(sent[0]!.household).toEqual({ period: pkg.period, entities: { Household: { unit_a: {} }, Person: { member_a: { is_student: true } } } });
+  });
+
+  it.each([
+    ["only the sample has the entity", "Boat", { entities: { Household: { unit_a: {} }, Boat: { boat_a: {} } } }],
+    ["the sample has no instance of the entity", "Household", { entities: { Household: {}, Person: { member_a: {} } } }],
+  ])("isn't listed as applied where %s", async (_, entity, household) => {
+    const sent = serve({ ...detailOf(pkg, household), questions: [{ ...questions[0]!, entity }] });
+    expect(await (await run(pkg.key, { [name]: false })).json()).toMatchObject({ applied: [], dropped: [name] });
+    expect(JSON.stringify(sent)).not.toContain(name);
+  });
+
+  it("isn't known where the package doesn't ask it", async () => {
+    const sent = serve(detailOf(pkg));
+    expect(await (await run(pkg.key, { [name]: true })).json()).toMatchObject({ applied: [], dropped: [name] });
+    expect(sent[0]!.household).toEqual({ period: pkg.period, entities: { Household: { unit_a: {} }, Person: { member_a: {} } } });
+  });
+});
+
 const refusal = (message: string) => () => Response.json({ status: "error", error: { code: "missing_input", message } }, { status: 422 });
 
 it.each([
@@ -152,12 +191,31 @@ it("refuses an Arizona run that leaves the food plan amount to the package's pla
   expect(sent).toHaveLength(1);
 });
 
-it("finds Arizona's answer behind more answers than a run takes", async () => {
+it("finds Arizona's answer behind many others", async () => {
   const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
   const others = Object.fromEntries(Array.from({ length: 64 }, (_, index) => [`other_${index}`, 1]));
   const sent = serve(detailOf({ ...snap("us-az/snap"), entities: { Household: { id: "unit_a", inputs: { ...others, [name]: 292 } } } }));
   expect((await run("us-az/snap", { ...others, [name]: 298 })).status).toBe(200);
   expect(sent[0]).toMatchObject({ household: { entities: { Household: { unit_a: { [name]: 298 } } } } });
+});
+
+it("uses every answer of a long form, the last one too", async () => {
+  const answers = Object.fromEntries(Array.from({ length: 300 }, (_, index) => [`answer_${index}`, index]));
+  const sent = serve(detailOf({ ...snap("us-ny/snap"), entities: { Household: { id: "unit_a", inputs: answers } } }));
+  const response = await run("us-ny/snap", answers);
+  expect(await response.json()).toMatchObject({ applied: Object.keys(answers), dropped: [] });
+  expect(sent[0]).toMatchObject({ household: { entities: { Household: { unit_a: answers } } } });
+});
+
+it("refuses a run with more than 5,000 answers instead of leaving some out", async () => {
+  const answers = Object.fromEntries(Array.from({ length: 5000 }, (_, index) => [`answer_${index}`, index]));
+  const sent = serve(detailOf({ ...snap("us-ny/snap"), entities: { Household: { id: "unit_a", inputs: answers } } }));
+  expect((await run("us-ny/snap", answers)).status).toBe(200);
+  expect(sent).toHaveLength(1);
+  const response = await run("us-ny/snap", { ...answers, one_more: 1 });
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual({ error: "too_many_answers", message: "A run takes at most 5000 answers." });
+  expect(sent).toHaveLength(1);
 });
 
 it("runs another program that has an input of that name", async () => {
@@ -198,6 +256,30 @@ describe("a program that gives no answer for some results", () => {
     }
     serve(detailOf(packages[0]!));
     expect(await (await run("us-co/co-snap", {})).json()).not.toHaveProperty("withheld");
+  });
+
+  it("runs Arizona without the food plan amount while the package withholds every result that uses it", async () => {
+    const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
+    const benefit = { outputs: ["eligible_benefit_amount_before_recoupment_or_proration", "benefit_amount_after_allotment_test", "na_regular_month_allotment"], reason: "The benefit waits." };
+    const entities = [{ entity: "Household", inputs: [{ name, default: 292 }] }];
+    const sent = serve({ ...partial([benefit]), entities }, answered({ outputs: { gross_income: 900 } }));
+    const response = await run("us-az/snap", {});
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ outputs: { gross_income: 900 }, withheld: [benefit] });
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify(sent[0])).not.toContain(name);
+
+    // The API gives the benefit again, and the kept details don't say so yet.
+    for (const back of ["na_regular_month_allotment", "us-az:made/up#na_regular_month_allotment"]) {
+      for (const data of [{ outputs: { [back]: 292 } }, { outputs: {}, trace: [{ variable: back, value: 292 }] }]) {
+        serve({ ...partial([benefit]), entities }, answered(data));
+        const refused = await run("us-az/snap", {});
+        expect(refused.status).toBe(422);
+        expect(await refused.json()).toEqual({ error: "missing_input", inputs: [name] });
+      }
+    }
+    serve({ ...partial([benefit]), entities }, answered({ outputs: { "us-az:made/up#na_regular_month_allotment": 298 } }));
+    expect((await run("us-az/snap", { [name]: 298 })).status).toBe(200);
   });
 
   it("asks nothing more once the API refuses a request for such a result", async () => {

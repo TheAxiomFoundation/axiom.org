@@ -19,6 +19,7 @@ import {
   runtimeProxyGet,
   isRuntimeApiConfigured,
 } from "@/lib/axiom/runtime/api";
+import { INPUT_NAME_RE, questionsOf } from "@/lib/axiom/runtime/package-questions";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself, eachOnce, withheldBy } from "@/lib/axiom/runtime/withheld";
 import { CALCULATION_PAUSED } from "@/lib/axiom/runtime/paused-files";
@@ -49,10 +50,16 @@ function sanitizeValues(raw: unknown): {
         continue;
       }
       sanitized[key] = value;
-      if (Object.keys(sanitized).length >= MAX_VALUES) break;
     }
   }
   return { sanitized, rejected };
+}
+
+/** How many answers a request holds: its own, each person's and each instance's. */
+function answerCount(body: { values?: unknown; facts?: unknown; people?: unknown; instances?: unknown }): number {
+  const records = (raw: unknown) => (raw && typeof raw === "object" ? Object.values(raw) : []);
+  return [body.values, body.facts, ...records(body.people), ...records(body.instances).flatMap(records)]
+    .reduce((count: number, answers) => count + (answers && typeof answers === "object" ? Object.keys(answers).length : 0), 0);
 }
 
 type Scenario = Record<string, unknown> & {
@@ -86,7 +93,6 @@ function blankScenario(request: unknown): Scenario {
 }
 
 const SLUG_RE = /^[a-z0-9-]{1,64}$/;
-const INPUT_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,511}$/;
 // Additional household members: person_2 … person_12 (person_1 IS
 // the flat facts). Bounded so a hostile request can't fan out.
 const MEMBER_ID_RE = /^person_(?:[2-9]|1[0-2])$/;
@@ -97,7 +103,10 @@ const VARIABLE_RE = /^[\w.:#/–-]{1,1024}$/;
 // pattern (src/lib/axiom/rule-id.ts) on purpose: the API and the engine still
 // refuse a colon in a root's path (TheAxiomFoundation/rulespec-us#1049).
 const ROOT_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]{1,200}$/;
-const MAX_VALUES = 64;
+// More answers than a form can send: the longest asks 212 questions, and a
+// household has at most 12 people. A request above it is refused whole: an
+// answer left out would give the result of another household.
+const MAX_ANSWERS = 5000;
 const MAX_VARIABLES = 96;
 
 /** In place of an answer whose own statements don't fit together. */
@@ -140,6 +149,12 @@ export async function POST(request: Request) {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
+  }
+  if (answerCount(body) > MAX_ANSWERS) {
+    return NextResponse.json(
+      { error: "too_many_answers", message: `A run takes at most ${MAX_ANSWERS} answers.` },
+      { status: 422, headers: { "cache-control": "no-store" } }
+    );
   }
 
   const variables = Array.isArray(body.variables)
@@ -376,14 +391,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
   }
 
-  // The package would work the result out from a placeholder. The answers it
-  // needs come first, so the limit on values never drops one.
+  // The package would work the result out from a placeholder.
   const needed = placeholderInputsOf({ jurisdiction, programId }, detail).map(({ name }) => name);
-  const sent = (body.values && typeof body.values === "object" ? body.values : {}) as Record<string, unknown>;
-  const { sanitized: values, rejected } = sanitizeValues({
-    ...Object.fromEntries(needed.filter((name) => Object.hasOwn(sent, name)).map((name) => [name, sent[name]])),
-    ...sent,
-  });
+  const { sanitized: values, rejected } = sanitizeValues(body.values);
   const unanswered = needed.filter((name) => typeof values[name] !== "number");
   if (unanswered.length > 0) {
     return NextResponse.json({ error: "missing_input", inputs: unanswered }, { status: 422 });
@@ -396,20 +406,20 @@ export async function POST(request: Request) {
   sample.variables = [...new Set([...baseVariables, ...variables])];
 
   // Graft each value onto the entity that owns the input per the
-  // package registry — adding the key when the sample omits it.
+  // package registry — adding the key when the sample omits it. An answer
+  // to a question of the package goes the same way, unless it is an input too.
   const applied: string[] = [];
   const { entities } = sample.household;
-  for (const entity of detail.entities ?? []) {
-    const container = entities[entity.entity];
-    if (!container) continue;
-    for (const input of entity.inputs ?? []) {
-      // Own keys only: `in` also finds an unanswered `constructor`.
-      if (!Object.hasOwn(values, input.name)) continue;
-      for (const instance of Object.values(container)) {
-        instance[input.name] = values[input.name];
-      }
-      applied.push(input.name);
+  const inputs = (detail.entities ?? []).flatMap(({ entity, inputs }) => (inputs ?? []).map(({ name }) => ({ entity, name })));
+  const questions = questionsOf(detail).filter(({ name }) => !inputs.some((input) => input.name === name));
+  for (const { entity, name } of [...inputs, ...questions]) {
+    const container = entities[entity];
+    // Own keys only: `in` also finds an unanswered `constructor`.
+    if (!container || !Object.hasOwn(values, name)) continue;
+    for (const instance of Object.values(container)) {
+      instance[name] = values[name];
     }
+    applied.push(name);
   }
 
   const result = await runCalculate(sample);
@@ -436,6 +446,8 @@ export async function POST(request: Request) {
   if (!result) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
   }
+  const missed = placeholderInputsOf({ jurisdiction, programId }, detail, result).map(({ name }) => name).filter((name) => typeof values[name] !== "number");
+  if (missed.length > 0) return NextResponse.json({ error: "missing_input", inputs: missed }, { status: 422 });
   if (contradictsItself(detail, result)) return contradictory();
   const withheld = eachOnce(withheldBy(detail), result.withheld);
   return NextResponse.json(

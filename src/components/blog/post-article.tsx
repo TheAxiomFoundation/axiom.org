@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import type { BlogPost } from "@/lib/ghost";
 
 const dateFormat = new Intl.DateTimeFormat("en-US", {
