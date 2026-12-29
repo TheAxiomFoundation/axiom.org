@@ -388,6 +388,10 @@ body:has(.has-workspace) .nav-bar { display: none; }
   .graph-viewer-root.has-workspace[data-workspace-view="run"]:has(.workspace-known-errors) .workspace-run,
   .graph-viewer-root.has-workspace[data-workspace-view="run"]:has(.workspace-known-errors) .exec-panel { grid-row: 5; }
 }
+@media (min-width: 761px) and (max-height: 599px) {
+  /* A bar that stays in view would cover the form in a low window. */
+  .graph-viewer-root.has-workspace[data-workspace-view="run"] .run-actions { position: static; }
+}
 @media (min-width: 761px) and (max-width: 1100px) {
   .graph-viewer-root.has-workspace .workspace-run .run-columns { grid-template-columns: 1fr; }
 }

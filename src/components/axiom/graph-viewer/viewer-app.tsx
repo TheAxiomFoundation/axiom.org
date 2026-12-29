@@ -1443,12 +1443,15 @@ export function GraphViewerApp({
   });
   const unansweredPlaceholder = unansweredPlaceholderMessage(awaitedAnswers);
   // The lines about the entries stand only beside the entries they were raised
-  // for, however late an answer or the list of fields comes.
+  // for, however late an answer or the list of fields comes. Once those have
+  // changed, only another run brings the line back.
   const entriesKey = scenarioKey({
     ...scenario,
     ...flattenMemberAnswers([...extraMembers, ...Object.values(scopeInstanceKeys).flat()], memberScenario),
   });
-  const runError = lastRunError !== null && ABOUT_ENTRIES.test(lastRunError) && raised.entries !== entriesKey ? null : lastRunError;
+  const pastRunError = lastRunError !== null && ABOUT_ENTRIES.test(lastRunError) && raised.entries !== entriesKey;
+  useEffect(() => { if (pastRunError) setRunError(null); }, [pastRunError]);
+  const runError = pastRunError ? null : lastRunError;
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;

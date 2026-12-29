@@ -2778,6 +2778,11 @@ describe("a number that a file's run starts at 1", () => {
     // A new element, so a screen reader says it once more.
     await waits("Payment Amount", requests);
     expect(within(bar).getByRole("alert")).not.toBe(line);
+    // An entry that is typed and taken out again brings back no alert: nobody clicked.
+    fireEvent.change(field(), { target: { value: "2" } });
+    fireEvent.change(field(), { target: { value: "" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await waits("Payment Amount", requests);
     fireEvent.change(field(), { target: { value: "2" } });
     await press("Run scenario");
     await waitFor(() => expect(requests).not.toHaveLength(0));
