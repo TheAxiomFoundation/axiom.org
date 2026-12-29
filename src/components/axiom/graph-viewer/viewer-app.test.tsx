@@ -308,12 +308,14 @@ const fileOf = (root: string, names: string[], entity: string): ProgramGraph => 
   return { ...graph, rules, inputs: [], ownOutputs: [rules[0]!.legalId], terminalOutputs: [rules[0]!.legalId] };
 };
 /** Runs a file whose rules in `late` begin after the month; a bare request gives `own`. */
-const runFile = async (root: string, names: string[], own: string[], late: string[], refusal: (rule: string) => unknown, focus = root) => {
+const runFile = async (root: string, names: string[], own: string[], late: string[], refusal: (rule: string) => unknown, focus = root, each?: (count: number) => Response | undefined) => {
   composedGraph = fileOf(root, names, "Person");
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ inputs: [], relationMembership: "convention", relations: [] });
   vi.mocked(fetchRootInputs).mockResolvedValueOnce([]);
   window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(focus)}&view=structure`);
   const requests = stubCalculate(({ variables }) => {
+    const early = each?.(requests.length);
+    if (early) return early;
     const asked = variables.length > 0 ? variables : own, stops = asked.find((name) => late.includes(name));
     if (stops) return Response.json(refusal(stops), { status: 422 });
     return Response.json({
@@ -367,14 +369,72 @@ describe.each(Object.entries(beginsLater))("a rule that begins after the month, 
   });
 
   it("keeps the file's own result where many rules beside it begin later", async () => {
-    // Five late ones among twelve: asked in parts, the file's own result
-    // would go with a late neighbour.
+    // Three late ones among twelve, each beside others that don't begin later.
     const names = Array.from({ length: 12 }, (_, index) => `rule_${index + 1}`);
-    const requests = await runFile("us:statutes/26/22", names, ["rule_1"], ["rule_2", "rule_5", "rule_6", "rule_9", "rule_12"], refusal);
+    const requests = await runFile("us:statutes/26/22", names, ["rule_1"], ["rule_2", "rule_6", "rule_9"], refusal);
     await screen.findByRole("button", { name: "Dismiss results" });
     expect(shownValue("us:statutes/26/22#rule_1")).toBe(0);
-    expect(requests.at(-1)!.variables).toEqual(expect.arrayContaining(["rule_1", "rule_4", "rule_7", "rule_10"]));
+    expect([...requests.at(-1)!.variables].sort()).toEqual(names.filter((name) => !["rule_2", "rule_6", "rule_9"].includes(name)).sort());
   });
+
+  it("gives Wallonia's inheritance tax of today beside the rates that begin in 2028", async () => {
+    const current = ["article_48_tax", "article_48_current_tax", "direct_spouse_or_legal_cohabitant_tax", "sibling_tax", "uncle_aunt_nephew_niece_tax", "other_tax"];
+    const late = ["article_48_2028_tax", "2028_direct_spouse_or_legal_cohabitant_tax", "2028_sibling_tax", "2028_uncle_aunt_nephew_niece_tax", "2028_other_tax"];
+    const root = "be-wal:statutes/inheritance_tax/rate_scale", names = [current[0]!, ...late, ...current.slice(1)];
+    const requests = await runFile(root, names, [current[2]!], late, refusal);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${root}#${current[0]}`)).toBe(0);
+    expect([...requests.at(-1)!.variables].sort()).toEqual([...current].sort());
+  });
+});
+
+describe("asking in parts where a refusal names only the month", () => {
+  const root = "us:statutes/26/22", refusal = beginsLater["names the month"];
+  const names = Array.from({ length: 60 }, (_, index) => `rule_${index + 1}`), late = names.filter((_, index) => index % 8 === 1);
+  /** The requests between the file's own and the last one. */
+  const parts = (requests: CalculateRequest[]) => requests.slice(2, -1);
+
+  it("stops after 16 parts, with the file's own result", async () => {
+    const requests = await runFile(root, names, ["rule_1"], late, refusal);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${root}#rule_1`)).toBe(0);
+    expect(parts(requests)).toHaveLength(16);
+    expect(requests.at(-1)!.variables).toContain("rule_1");
+    expect(requests.at(-1)!.variables.length).toBeGreaterThan(1);
+    expect(late.filter((name) => requests.at(-1)!.variables.includes(name))).toEqual([]);
+  });
+
+  it("starts no part after 12 seconds", async () => {
+    const now = Date.now;
+    let waited = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => now() + waited);
+    // Every answer takes five seconds. The third part starts after ten.
+    const few = names.slice(0, 20);
+    const requests = await runFile(root, few, ["rule_1"], ["rule_20"], refusal, root, () => { waited += 5_000; return undefined; });
+    await screen.findByRole("button", { name: "Dismiss results" });
+    vi.mocked(Date.now).mockRestore();
+    expect(parts(requests)).toHaveLength(3);
+    expect(shownValue(`${root}#rule_1`)).toBe(0);
+  });
+
+  it("keeps the file's own result when no request is left in this minute", async () => {
+    const requests = await runFile(root, names, ["rule_1"], late, refusal, root, (count) => count > 5 ? Response.json({ error: "rate_limited" }, { status: 429 }) : undefined);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${root}#rule_1`)).toBe(0);
+    expect(requests).toHaveLength(6);
+    expect(screen.queryByText(/Too many runs/)).not.toBeInTheDocument();
+  });
+});
+
+it("never takes a part for the root check, also when it is the very rule that the page was opened on", async () => {
+  // The UK's Personal Independence Payment: the opened amount needs a rate that begins later, two of its helpers don't.
+  const root = "uk:policies/govuk/personal-independence-payment";
+  const names = ["personal_independence_payment_annual_amount", "personal_independence_payment_weekly_total", "pip_daily_living_weekly_amount", "pip_mobility_weekly_amount", "receives_enhanced_daily_living_component"];
+  const requests = await runFile(root, names, names, [names[0]!, names[1]!, names[3]!], () => ({ error: "withheld_output", message: "We don't have all the amounts that this request needs for January 2026." }), `${root}#${names[0]}`);
+  await screen.findByRole("button", { name: "Dismiss results" });
+  expect(requests.map(({ variables }) => variables)).toContainEqual([names[0]]);
+  expect([...requests.at(-1)!.variables].sort()).toEqual([names[2], names[4]].sort());
+  expect(screen.queryByText(/We don't have all the amounts/)).not.toBeInTheDocument();
 });
 
 it("goes on without an amount that begins after the month, as without any rule that stops a run", async () => {

@@ -1551,9 +1551,10 @@ export function GraphViewerApp({
         );
       // The last traced request's refusal for a rule with no version at
       // the run's month (recovery sheds the rule it names), and whether
-      // any request so far refused that way; and which numbers to change,
-      // once a 0 has stopped a request.
-      const refusal: { coverage: string | null; seen: boolean; atZero: string | null } = { coverage: null, seen: false, atZero: null };
+      // any request so far refused that way, or without naming a rule; and
+      // which numbers to change, once a 0 has stopped a request.
+      const refusal: { coverage: string | null; seen: boolean; unnamed: boolean; atZero: string | null } = { coverage: null, seen: false, unnamed: false, atZero: null };
+      const tooManyRuns = "Too many runs in the last minute — wait a moment and run again.";
       // The root's own outputs. The request's root drops a focus's "#rule"
       // fragment, so for a focus on one rule `variables: []` asks for every
       // derived rule the file owns, helpers included: the rule's bare name
@@ -1574,7 +1575,8 @@ export function GraphViewerApp({
       const askedFor = new WeakMap<Response, string[]>();
       // Inputs without a default that a program's requests stopped at.
       const missingInputs = new Set<string>();
-      const attempt = async (variables: string[]) => {
+      // A `part` of the names never stands for the root check, whatever it asks.
+      const attempt = async (variables: string[], part = false) => {
         stopIfLeft();
         refusal.coverage = null;
         const root = asksForRoot(variables);
@@ -1627,9 +1629,7 @@ export function GraphViewerApp({
         // Rate limited: more requests only dig deeper — stop the whole
         // run (including chunk probing) with an honest message.
         if (response.status === 429) {
-          throw new Error(
-            "Too many runs in the last minute — wait a moment and run again.",
-          );
+          throw new Error(tooManyRuns);
         }
         if (response.status === 422) {
           // No request follows any of these: whether to ask again is the
@@ -1661,7 +1661,8 @@ export function GraphViewerApp({
             // user fixes with the Month field (Run and the field stay), not
             // a blocked scope.
             const missing = missingAtRunPeriod(payload.error, payload.message);
-            if (missing && !root) {
+            if (missing) refusal.unnamed ||= payload.error === "withheld_output";
+            if (missing && (part || !root)) {
               // An amount that isn't there yet stops a request as any other
               // failure does: recovery goes on without what reads it.
               if (missing === "rules") {
@@ -1840,7 +1841,7 @@ export function GraphViewerApp({
         const probe = async (chunk: string[], depth: number) => {
           if (chunk.length === 0 || probes >= 9) return;
           probes += 1;
-          const result = await attempt(chunk);
+          const result = await attempt(chunk, true);
           if (result.ok) {
             good.push(...chunk);
             return;
@@ -1852,8 +1853,32 @@ export function GraphViewerApp({
           await probe(chunk.slice(mid), depth + 1);
         };
         const size = Math.ceil(others.length / 4);
-        for (let i = 0; i < others.length; i += size) {
+        if (!refusal.unnamed) for (let i = 0; i < others.length; i += size) {
           await probe(others.slice(i, i + size), 0);
+        }
+        // Without a rule's name: halve each refused part, the larger ones first,
+        // down to the one name that the refusal is about. At most 16 requests
+        // or 12 seconds, so that a second run in the same minute has its own.
+        const refused = refusal.unnamed ? [others] : [], until = Date.now() + 12_000;
+        const passes = async (part: string[]) => {
+          if (probes >= 16 || Date.now() > until) return false;
+          probes += 1;
+          const { ok } = await attempt(part, true);
+          if (ok) good.push(...part);
+          return ok;
+        };
+        try {
+          for (const part of refused) {
+            const mid = Math.ceil(part.length / 2), first = part.slice(0, mid), rest = part.slice(mid);
+            if (rest.length === 0) continue;
+            // If the first half goes through, the rest is what was refused.
+            if (await passes(first)) refused.push(rest);
+            else refused.push(first, ...((await passes(rest)) ? [] : [rest]));
+          }
+        } catch (err) {
+          // No requests left in this minute: the root's own answer stands.
+          if (!outputsOnly || !(err instanceof Error) || err.message !== tooManyRuns) throw err;
+          good.length = 0;
         }
         // Only chunks that traced cleanly earn a traced request. With none,
         // the untraced answer below stands, asked once.
