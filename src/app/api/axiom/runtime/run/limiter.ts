@@ -8,7 +8,9 @@
  */
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQUESTS = 20;
+// One run can take more than ten requests: when a rule can't be traced, the
+// page asks again in parts.
+const RATE_LIMIT_MAX_REQUESTS = 40;
 const rateBuckets = new Map<string, number[]>();
 
 /** Test hook: module-level state must reset between tests. */

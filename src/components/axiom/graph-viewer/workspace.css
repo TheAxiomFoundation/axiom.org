@@ -780,6 +780,10 @@ body:has(.has-workspace) .nav-bar { display: none; }
 
 .graph-viewer-root .irg-conflict-mark { display: inline-flex; vertical-align: -1px; margin-left: 6px; color: var(--color-warning); }
 .workspace-run-unavailable a { color: var(--color-accent); }
+.workspace-run-unavailable > div { min-width: 0; }
+.workspace-run-unavailable details { margin-top: 4px; }
+.workspace-run-unavailable summary { width: fit-content; cursor: pointer; }
+.workspace-run-unavailable details p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .workspace-known-errors p { margin: 0; }
 .workspace-known-errors p + p { margin-top: 6px; }
 

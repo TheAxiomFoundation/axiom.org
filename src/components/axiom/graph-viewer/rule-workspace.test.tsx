@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { neighborhood, RuleWorkspace, type WorkspaceView } from "./rule-workspace";
+import { PAUSED_FILES } from "@/lib/axiom/runtime/paused-files";
 import type { ProgramGraph, RuleNode } from "./types";
 
 beforeEach(() => {
@@ -38,6 +39,25 @@ describe("rule workspace", () => {
     rerender(<RuleWorkspace graph={graph} selectedId="result" onSelect={vi.fn()} view="map" onViewChange={vi.fn()} scopeLabel="Test" truncated={false} runReady runUnavailableReason={reason} scenario={null} hasRun={false} stale={false} valueOf={() => undefined} />);
     expect(screen.queryByText(reason)).toBeNull();
     expect(screen.getByRole("button", { name: "Run" })).toBeTruthy();
+  });
+  it("says in plain words why a file cannot be calculated, and keeps the technical text closed", () => {
+    // The first card of the library, on December 29, 2026.
+    const reason = "This subtree does not compile to an executable program: failed to load RuleSpec module `us:statutes/26/32`: RuleSpec module `us:policies/irs/rev-proc-2025-32/earned-income-credit` declares removed plural `corpus_citation_paths`; every source/proof node must declare exactly one singular `corpus_citation_path`";
+    const props = { graph, selectedId: "result", onSelect: vi.fn(), view: "map" as WorkspaceView, onViewChange: vi.fn(), scopeLabel: "Test", truncated: false, runReady: false, scenario: null, hasRun: false, stale: false, valueOf: () => undefined };
+    const { rerender } = render(<RuleWorkspace {...props} runUnavailableReason={reason} />);
+    const note = screen.getByText("Run unavailable.").closest<HTMLElement>("[role=status]")!;
+    expect(screen.getByText("Run unavailable.").parentElement).toHaveTextContent(
+      /^Run unavailable\. Axiom can't calculate this yet: one of the rule files it needs is still in an older format\. You can read the rules here and see how they connect\.$/,
+    );
+    expect(note.querySelector("details")!.open).toBe(false);
+    expect(within(note).getByText("Technical details").tagName).toBe("SUMMARY");
+    expect(note.querySelector("details p")).toHaveTextContent(reason);
+    expect(note.querySelector("details p")).not.toBeVisible();
+    // The sentence on a paused file is written for the visitor: it stands alone.
+    const [{ reason: paused }] = PAUSED_FILES;
+    rerender(<RuleWorkspace {...props} runUnavailableReason={paused} />);
+    expect(screen.getByText("Run unavailable.").parentElement).toHaveTextContent(`Run unavailable. ${paused}`, { normalizeWhitespace: false });
+    expect(note.querySelector("details")).toBeNull();
   });
   it("links the public issue after the reason, where the refusal names one", () => {
     const issue = "https://github.com/TheAxiomFoundation/rulespec-be/issues/174";

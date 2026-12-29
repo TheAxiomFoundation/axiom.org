@@ -74,12 +74,14 @@ export function HouseholdComposer({ fields, members, canAddPeople, running, onAd
   const [showAllFor, setShowAllFor] = useState<string | null>(null);
   const feeds = (field: Field) => Boolean(focus?.names.has(field.name));
   const feedingCount = focus ? fields.filter(feeds).length : 0;
-  // Narrow only when the selected rule reads some of these inputs and not
-  // all of them: no input it reads means nothing to lead with.
-  const narrowing = focus && feedingCount > 0 && feedingCount < fields.length ? focus : null;
+  // A field with a hint is one the program itself asks for: never hidden.
+  const kept = fields.filter(field => feeds(field) || field.hint);
+  // Narrow only when the selected rule reads some of these inputs and others
+  // go: no input it reads means nothing to lead with.
+  const narrowing = focus && feedingCount > 0 && kept.length < fields.length ? focus : null;
   const showAll = narrowing !== null && showAllFor === narrowing.id;
-  // A field with a hint is one the run waits for: never hidden.
-  const shownFields = narrowing && !showAll ? fields.filter(field => feeds(field) || field.hint) : fields;
+  const shownFields = narrowing && !showAll ? kept : fields;
+  const keepsMore = kept.length > feedingCount;
   const byKind = new Map(collections.map(collection => [collection.entity, collection]));
   const hasPeople = fields.some(field => field.entity === "Person");
   type Entry = { id: string; label: string; entity: string; member: string | null; inputs: Field[]; onRemove?: () => void };
@@ -114,11 +116,11 @@ export function HouseholdComposer({ fields, members, canAddPeople, running, onAd
   // When both sets share an entity's list, feeding inputs lead and each set
   // keeps its declared categories.
   const topics = (inputs: Field[]) => {
-    const feeding = narrowing ? inputs.filter(feeds) : [];
-    const rest = narrowing ? inputs.filter(field => !feeds(field)) : inputs;
-    if (!narrowing || !feeding.length || !rest.length) return groupHouseholdInputs(inputs);
+    const feeding = inputs.filter(feeds);
+    const rest = inputs.filter(field => !feeds(field));
+    if (!focus || !feeding.length || !rest.length) return groupHouseholdInputs(inputs);
     return [
-      ...groupHouseholdInputs(feeding).map(group => ({ ...group, title: group.title || `Feeds ${narrowing.label}` })),
+      ...groupHouseholdInputs(feeding).map(group => ({ ...group, title: group.title || `Feeds ${focus.label}` })),
       ...groupHouseholdInputs(rest).map(group => ({ ...group, title: group.title || "Other inputs" })),
     ];
   };
@@ -176,12 +178,12 @@ export function HouseholdComposer({ fields, members, canAddPeople, running, onAd
       {narrowing && !searching && !showingRelationships && <p className="household-focus-note">
         {showAll
           ? <>Inputs that feed <strong>{narrowing.label}</strong> appear first within each entity.</>
-          : <>Showing the {feedingCount === 1 ? "one input that feeds" : `${feedingCount} inputs that feed`} <strong>{narrowing.label}</strong>.</>}{" "}
+          : <>Showing the {feedingCount === 1 ? "one input that feeds" : `${feedingCount} inputs that feed`} <strong>{narrowing.label}</strong>{keepsMore && ", and what the program itself asks for"}.</>}{" "}
         <button type="button" className="household-focus-toggle" onClick={() => {
           // The panel stays on the entity it shows; only its list changes.
           if (current) setSelected(current.id);
           setShowAllFor(showAll ? null : narrowing.id);
-        }}>{showAll ? (feedingCount === 1 ? "Show only that one" : `Show only those ${feedingCount}`) : `Show all ${fields.length} inputs`}</button>
+        }}>{showAll ? (keepsMore ? "Show fewer inputs" : feedingCount === 1 ? "Show only that one" : `Show only those ${feedingCount}`) : `Show all ${fields.length} inputs`}</button>
       </p>}
       {visibleEntities.map(item => <section className="household-input-section" key={item.id} aria-label={`${item.label} fields`}>
         {searching && <h4>{item.label}</h4>}

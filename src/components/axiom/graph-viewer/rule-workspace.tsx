@@ -1,6 +1,7 @@
 "use client";
 
 import type { KnownError } from "@/lib/axiom/runtime/known-errors";
+import { CANT_CALCULATE, plainRefusal } from "@/lib/axiom/runtime/run-refusals";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft, ArrowRight, BookOpen, CircleAlert, GitBranch, LoaderCircle, Network, Play, Search, X } from "lucide-react";
@@ -277,6 +278,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   };
   const results = [...entries.values()].filter((entry) => `${label(entry.legalId)} ${entry.legalId}`.toLowerCase().includes(query.toLowerCase()));
   const roots = [...new Set([...graph.terminalOutputs, ...graph.ownOutputs])].filter((id) => entries.has(id));
+  const refusal = runUnavailableReason ? plainRefusal(runUnavailableReason) : null;
   const canOpenRun = runReady || ((view === "run" || hasRun || resultCleared) && (runChecking || runCheckFailed));
   const runCatalogStatus = runChecking
     ? <p className="workspace-run-checking" role="status"><LoaderCircle size={18} aria-hidden="true" />Checking whether this scope can run…</p>
@@ -311,7 +313,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
       <div className="workspace-subject-text"><h1 tabIndex={-1}>{label(selectedId)}</h1>
         <div className="workspace-citation"><span>{rule?.source ? humanizeSource(rule.source) : "Source not specified"}</span>
           {truncated && <small className="workspace-partial" title="This graph is partial; more relationships may exist.">Partial graph</small>}
-          {!runReady && runUnavailableReason && <details className="workspace-run-unavailable" role="status"><summary><CircleAlert size={13} aria-hidden="true" />Run unavailable</summary><div className="workspace-run-unavailable-reason"><strong>Run unavailable.</strong> {runUnavailableReason}{runUnavailableIssue && <> <a href={runUnavailableIssue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></>}</div></details>}
+          {!runReady && refusal && <details className="workspace-run-unavailable" role="status"><summary><CircleAlert size={13} aria-hidden="true" />Run unavailable</summary><div className="workspace-run-unavailable-reason"><span><strong>Run unavailable.</strong> {refusal.text}{refusal.details && " You can read the rules here and see how they connect."}{runUnavailableIssue && <> <a href={runUnavailableIssue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></>}</span>{refusal.details && <details><summary>Technical details</summary><p>{refusal.details}</p></details>}</div></details>}
           {subjectExtras}
         </div>
         {view === "run" && showRunResult && runCatalogStatus}
@@ -346,7 +348,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
     </section>}
     {view === "run" && <section className="workspace-run" aria-label="Scenario workspace">
       <div className="workspace-section-heading"><h2>Scenario</h2></div>
-      {runReady ? scenario : !showRunResult && (runCatalogStatus ?? <p role="status">{runUnavailableReason ?? "Execution is not available for this scope."} You can still read and explore its rules.</p>)}
+      {runReady ? scenario : !showRunResult && (runCatalogStatus ?? <p role="status">{refusal?.text ?? CANT_CALCULATE} You can still read and explore its rules.</p>)}
     </section>}
   </div>;
 }
