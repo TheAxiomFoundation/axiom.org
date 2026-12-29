@@ -7,7 +7,7 @@ import { inputsFeeding } from "./feeding-inputs";
 import { ConventionNote, RelationRoles } from "./relation-roles";
 import { RelationTuples } from "./relation-tuples";
 import { flattenRoles, instanceKindsOf, kindStem, MAX_KIND_INSTANCES, reconcileRoles, rolesForRun, type InstanceAnswers, type RelationDecl, type RoleMembership } from "@/lib/axiom/runtime/relation-roles";
-import { isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule } from "@/lib/axiom/runtime/run-period";
+import { missingAtRunPeriod, parseRunPeriod, runPeriodCoverageRule } from "@/lib/axiom/runtime/run-period";
 import { ResultExplanation, hasReportableValue, cardValue, EvidenceConflict, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
@@ -1660,12 +1660,17 @@ export function GraphViewerApp({
             // root check speaks for the root: its refusal is a run error the
             // user fixes with the Month field (Run and the field stay), not
             // a blocked scope.
-            if (payload.error === "runtime_error" && isRunPeriodCoverageRefusal(payload.message)) {
-              if (!root) {
+            const missing = missingAtRunPeriod(payload.error, payload.message);
+            if (missing && !root) {
+              // An amount that isn't there yet stops a request as any other
+              // failure does: recovery goes on without what reads it.
+              if (missing === "rules") {
                 refusal.coverage = payload.message ?? null;
                 refusal.seen = true;
-                return response;
               }
+              return response;
+            }
+            if (missing) {
               throw new Error(
                 `${(payload.message ?? "").replace(/\.$/, "")}. Set the Month field to a month the rule covers and run again.`,
               );
@@ -1804,6 +1809,9 @@ export function GraphViewerApp({
         outputsOnly = await runOutputsOnly();
         probes = 5;
       }
+      // The names that the root check computed, where a refusal names no rule:
+      // probing leaves them out, and so can't lose them to a neighbour's refusal.
+      let own: string[] = [];
       if (!response && refusal.coverage) {
         // A traced rule has no version at the run's month. Only the root
         // check says whether the root computes at it (it throws the run
@@ -1811,6 +1819,11 @@ export function GraphViewerApp({
         // within the probe budget, before probing chunks.
         let named = runPeriodCoverageRule(refusal.coverage);
         outputsOnly = await runRootOutputs();
+        if (!named) {
+          const { outputs } = (await outputsOnly.clone().json()) as RunPayload;
+          const computed = Object.keys(outputs).map((key) => key.split("#").pop());
+          own = names.filter((name) => computed.includes(name));
+        }
         while (!response && named && probes < 9) {
           const rule = named.split("#").pop() ?? named;
           if (!names.includes(rule)) break;
@@ -1821,7 +1834,8 @@ export function GraphViewerApp({
           named = response ? null : runPeriodCoverageRule(refusal.coverage);
         }
       }
-      if (!response && names.length > 0) {
+      const others = names.filter((name) => !own.includes(name));
+      if (!response && others.length > 0) {
         const good: string[] = [];
         const probe = async (chunk: string[], depth: number) => {
           if (chunk.length === 0 || probes >= 9) return;
@@ -1837,13 +1851,13 @@ export function GraphViewerApp({
           await probe(chunk.slice(0, mid), depth + 1);
           await probe(chunk.slice(mid), depth + 1);
         };
-        const size = Math.ceil(names.length / 4);
-        for (let i = 0; i < names.length; i += size) {
-          await probe(names.slice(i, i + size), 0);
+        const size = Math.ceil(others.length / 4);
+        for (let i = 0; i < others.length; i += size) {
+          await probe(others.slice(i, i + size), 0);
         }
         // Only chunks that traced cleanly earn a traced request. With none,
         // the untraced answer below stands, asked once.
-        if (good.length > 0) response = await tryVariables(good);
+        if (good.length > 0) response = await tryVariables([...own, ...good]);
       }
       // A probe refused for the month too: no trace stands for the run
       // until the root itself computes at it.
