@@ -432,9 +432,9 @@ export type RootCalculateOutcome =
 export async function runCalculateRoot(request: {
   root: string;
   facts: Record<string, number | boolean>;
-  /** Additional household members (person_2, …) with their own
-   *  Person-level answers; the flat facts remain person_1. Omitted
-   *  for single-filer runs so older upstreams see the old shape. */
+  /** The route puts each person's answers here, including person_1,
+   *  and keeps the household's answers in facts. Omitted for a lone
+   *  person without roles or instances. */
   people?: Record<string, Record<string, number | boolean>>;
   variables?: string[];
   /** Explicit relation membership (`household.relations`, axiom-api#267):
