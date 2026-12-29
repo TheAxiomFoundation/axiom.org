@@ -15,6 +15,7 @@ vi.mock("@/lib/supabase", () => ({ supabaseEncodings: { from: () => ({ select: (
 }) }) }) }) } }));
 
 import { _resetRunRouteState } from "../run/limiter";
+import { knownErrorsAmong } from "@/lib/axiom/runtime/known-errors";
 import { POST } from "./route";
 
 const modules: Array<{ target: string; jurisdiction: string; imports: string[] }> = corpusSubtrees.modules;
@@ -52,38 +53,17 @@ const savings = {
   issue,
   rules: ["belgium_regulated_savings_deposit_interest_exemption_amount"],
 };
-const wageLimit = {
-  file: "us:statutes/26/3101/a",
-  text: "Axiom doesn't apply the wage limit on Social Security tax yet. Usually, count wages from each employer only up to the annual limit for the year you ask about. In 2026 that limit is $184,500. If the business got a new owner during the year, what the old owner paid you may count toward the same limit.",
-  issue: "https://github.com/TheAxiomFoundation/rulespec-us/issues/951",
-  about: "the wage limit",
-  rules: ["oasdi_wage_tax"],
-};
-const agreement = {
-  file: "us:statutes/26/3101/a",
-  text: "Axiom doesn't check whether an agreement with another country covers your job. If your pay is under that country's social security system instead of the US one, this tax may not be due.",
-  issue: "https://github.com/TheAxiomFoundation/rulespec-us/issues/4015",
-  about: "agreements with other countries",
-  rules: ["oasdi_wage_tax"],
-};
-
-it.each([
-  { root: child.file, notes: [child] },
-  { root: savings.file, notes: [savings] },
-  { root: "be:statutes/income_tax/individual/final_tax", notes: [child, savings] },
-  { root: "us:statutes/26/3101/a", notes: [wageLimit, agreement] },
-])("keeps results and identifies known errors for $root", async ({ root, notes }) => {
+it.each([child.file, savings.file, "be:statutes/income_tax/individual/final_tax", "us:statutes/26/3101/a"])("adds no note to the results of %s", async (root) => {
   const response = await run(root);
   expect(response.status).toBe(200);
   const body = await response.json();
   expect(body.outputs).toEqual({ total: 1 });
-  expect(body.known_errors).toEqual(notes);
+  expect(body).not.toHaveProperty("known_errors");
 });
 
-it("uses the complete composition through a one-rule file, once per error in list order", async () => {
-  importsOf.set("be:outer", [savings.file, "be:one_rule"]);
-  importsOf.set("be:one_rule", [child.file + "#other", savings.file + "#other"]);
-  expect(await (await run("be:outer")).json()).toHaveProperty("known_errors", [child, savings]);
+it("finds a file's notes by any of its rules, once each in list order", () => {
+  expect(knownErrorsAmong([savings.file + "#other", "be:plain", child.file, savings.file], [child, savings])).toEqual([child, savings]);
+  expect(knownErrorsAmong(["be:plain"], [child, savings])).toEqual([]);
 });
 
 it("leaves an unrelated answer byte for byte unchanged", async () => {

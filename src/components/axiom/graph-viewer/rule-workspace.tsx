@@ -1,6 +1,7 @@
 "use client";
 
 import type { KnownError } from "@/lib/axiom/runtime/known-errors";
+import { CANT_CALCULATE, plainRefusal } from "@/lib/axiom/runtime/run-refusals";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, GitBranch, LoaderCircle, Network, Play, Search, X } from "lucide-react";
 import { axiomAppUrlForCitation, humanizeCitation, humanizeRuleName, humanizeSource, readableLawTarget } from "./citations";
@@ -268,6 +269,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   };
   const results = [...entries.values()].filter((entry) => `${label(entry.legalId)} ${entry.legalId}`.toLowerCase().includes(query.toLowerCase()));
   const roots = [...new Set([...graph.terminalOutputs, ...graph.ownOutputs])].filter((id) => entries.has(id));
+  const refusal = runUnavailableReason ? plainRefusal(runUnavailableReason) : null;
   const canOpenRun = runReady || ((view === "run" || hasRun || resultCleared) && (runChecking || runCheckFailed));
   const runCatalogStatus = runChecking
     ? <p className="workspace-run-checking" role="status"><LoaderCircle size={18} aria-hidden="true" />Checking whether this scope can run…</p>
@@ -290,7 +292,10 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
         </> : <button ref={searchButtonRef} className="workspace-nav-search" onClick={() => setNavigatorOpen(true)} aria-expanded={false}><Search size={16} /> Find a rule</button>}
       </div>
     </nav>
-    {!runReady && runUnavailableReason && <p className="workspace-run-unavailable" role="status"><Play size={14} aria-hidden /><span><strong>Run unavailable.</strong> {runUnavailableReason}{runUnavailableIssue && <> <a href={runUnavailableIssue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></>}</span></p>}
+    {!runReady && refusal && <div className="workspace-run-unavailable" role="status"><Play size={14} aria-hidden /><div>
+      <span><strong>Run unavailable.</strong> {refusal.text}{refusal.details && " You can read the rules here and see how they connect."}{runUnavailableIssue && <> <a href={runUnavailableIssue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></>}</span>
+      {refusal.details && <details><summary>Technical details</summary><p>{refusal.details}</p></details>}
+    </div></div>}
     {/* A result that stays on the page keeps its note, also after a refused run. */}
     {(runReady || hasRun) && !!knownErrors?.length && <div className="workspace-known-errors">{[...new Set(knownErrors.map(({ file }) => file))].map((file) => (
       <div key={file} className="workspace-run-unavailable" role="status">
@@ -336,7 +341,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
     </section>}
     {view === "run" && <section className="workspace-run" aria-label="Scenario workspace">
       <div className="workspace-section-heading"><h2>Scenario</h2></div>
-      {runReady ? scenario : !showRunResult && (runCatalogStatus ?? <p role="status">{runUnavailableReason ?? "Execution is not available for this scope."} You can still read and explore its rules.</p>)}
+      {runReady ? scenario : !showRunResult && (runCatalogStatus ?? <p role="status">{refusal?.text ?? CANT_CALCULATE} You can still read and explore its rules.</p>)}
     </section>}
   </div>;
 }

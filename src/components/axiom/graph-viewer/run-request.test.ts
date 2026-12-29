@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildRunRequestBody, mergeRunBatches, scenarioKey, traceRootIds, classifyRunRefusal } from "./run-request";
+import { buildRunRequestBody, mergeRunBatches, scenarioKey, traceRootIds, classifyRunRefusal, stoppedAtZeroMessage, unansweredPlaceholderMessage } from "./run-request";
 import type { ProgramGraph, RuleNode } from "./types";
 
 describe("buildRunRequestBody", () => {
@@ -242,4 +242,21 @@ it("keeps each reason once when both batches bring it", () => {
   const batch = (...reasons: string[]) => ({ outputs: {}, trace: [], withheld: reasons.map(group) });
   expect(mergeRunBatches(batch("a", "b"), batch("b", "c")).withheld).toEqual([group("a"), group("b"), group("c")]);
   expect(mergeRunBatches({ outputs: {}, trace: [] }, { outputs: {}, trace: [] })).not.toHaveProperty("withheld");
+});
+
+it("asks for each missing answer once, with what belongs there", () => {
+  const count = { name: "child_count", hint: "Enter a number", answer: undefined };
+  expect(unansweredPlaceholderMessage([])).toBeNull();
+  expect(unansweredPlaceholderMessage([{ ...count, answer: 0 }])).toBeNull();
+  expect(unansweredPlaceholderMessage([count, { ...count, name: "months", of: "Person 2", answer: Number.NaN }, { name: "maximum", hint: "The amount", answer: undefined }]))
+    .toBe("Answer this before you run: Child Count, Months of Person 2 (enter a number), Maximum (the amount).");
+});
+
+it("names the zeros where a 0 stops the run, and nothing else", () => {
+  const count = { name: "household_size", hint: "", answer: 0 }, months = { name: "months", hint: "", of: "Person 2", answer: 0 };
+  const table = "parameter `need` has no value for key `0` at 2026-01-01";
+  expect(stoppedAtZeroMessage([count, { ...months, answer: 12 }], table)).toBe("This can't be calculated with 0 for Household Size. Enter another number and run again.");
+  expect(stoppedAtZeroMessage([count, months], "division by zero")).toBe("This can't be calculated with 0 for one of these: Household Size, Months of Person 2. Enter another number and run again.");
+  for (const message of ["unknown derived output: need", "parameter `need` has no value for key `12` at 2026-01-01", null, undefined]) expect(stoppedAtZeroMessage([count], message)).toBeNull();
+  expect(stoppedAtZeroMessage([{ ...count, answer: 1 }, { ...months, answer: undefined }], "division by zero")).toBeNull();
 });
