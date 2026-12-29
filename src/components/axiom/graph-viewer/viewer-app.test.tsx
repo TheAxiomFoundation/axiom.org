@@ -338,7 +338,12 @@ describe.each(Object.entries(beginsLater))("a rule that begins after the month, 
   it("gives the State Pension's own results without the two rates of April 2026", async () => {
     const requests = await runFile(pension.root, [...pension.own, ...pension.late], pension.own, pension.late, refusal);
     await screen.findByRole("button", { name: "Dismiss results" });
-    for (const name of pension.own) expect(shownValue(`${pension.root}#${name}`)).toBe(0);
+    const traces = JSON.parse(screen.getByTestId("canvas-evidence").textContent!) as Record<string, import("./types").TraceNode>;
+    const first = traces[`${pension.root}#${pension.own[0]}`];
+    expect(first.value).toBe(0);
+    for (const name of pension.own.slice(1)) {
+      expect(first.children).toContainEqual(expect.objectContaining({ legalId: `${pension.root}#${name}`, value: 0 }));
+    }
     expect(screen.queryByText(/has no formula version|We don't have all/)).not.toBeInTheDocument();
     expect(requests.slice(0, 2).map(({ variables }) => variables)).toEqual([[...pension.own, ...pension.late], []]);
     expect(requests.slice(2).map(({ variables }) => variables)).toEqual(
