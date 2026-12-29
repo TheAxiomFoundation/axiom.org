@@ -339,7 +339,7 @@ export const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/
  * `withheldRefusal`.
  *
  * Any other 422 (an output the package doesn't define, say, or a rule that
- * begins only after the request's month, in whatever words) and a run the
+ * begins only after the request's month, in words `missingAtRunPeriod` knows) and a run the
  * engine rejects (502 `runtime_error`) stay null, and `onRefused` is called,
  * so a caller that can ask for less can do so. An engine timeout is a
  * `runtime_error` too, and can't be told from a rejected run here.

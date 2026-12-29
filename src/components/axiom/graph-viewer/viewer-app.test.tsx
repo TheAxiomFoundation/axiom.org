@@ -338,11 +338,14 @@ describe.each(Object.entries(beginsLater))("a rule that begins after the month, 
   it("gives the State Pension's own results without the two rates of April 2026", async () => {
     const requests = await runFile(pension.root, [...pension.own, ...pension.late], pension.own, pension.late, refusal);
     await screen.findByRole("button", { name: "Dismiss results" });
-    expect(shownValue(`${pension.root}#${pension.own[0]}`)).toBe(0);
+    for (const name of pension.own) expect(shownValue(`${pension.root}#${name}`)).toBe(0);
     expect(screen.queryByText(/has no formula version|We don't have all/)).not.toBeInTheDocument();
     expect(requests.slice(0, 2).map(({ variables }) => variables)).toEqual([[...pension.own, ...pension.late], []]);
-    // Two more at most: each asks for a late rate alone, or for the rest without it.
-    expect(requests).toHaveLength(4);
+    expect(requests.slice(2).map(({ variables }) => variables)).toEqual(
+      refusal === beginsLater["names the rule"]
+        ? [[...pension.own, pension.late[1]], pension.own]
+        : [[pension.late[0]], [pension.late[1]]]
+    );
   });
 
   it("gives them on a link to one step, too", async () => {
