@@ -49,6 +49,22 @@ describe('DemosPage', () => {
     )
   })
 
+  it('answers an old form builder link with one sentence', async () => {
+    render(await DemosPage(props({ d: 'builder' })))
+    expect(
+      screen.getByText(/taken the form builder off the gallery for now/i),
+    ).toBeInTheDocument()
+    expect(screen.getByTitle('Axiom demo gallery')).toHaveAttribute(
+      'src',
+      'https://axiom-demo-shell.vercel.app/demos/',
+    )
+  })
+
+  it.each([{}, { d: 'snap' }])('does not mention the form builder for %o', async (params) => {
+    render(await DemosPage(props(params as Record<string, string>)))
+    expect(screen.queryByText(/form builder/i)).not.toBeInTheDocument()
+  })
+
   it('strips unknown ?d= values instead of forwarding them', async () => {
     render(await DemosPage(props({ d: 'not-a-demo"><script>' })))
     expect(screen.getByTitle('Axiom demo gallery')).toHaveAttribute(

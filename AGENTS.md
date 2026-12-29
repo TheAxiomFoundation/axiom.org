@@ -27,6 +27,13 @@ The proxy (`src/proxy.ts`) owns which surface serves a URL:
 
 Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
 
+## Links
+
+Import `Link` from `@/components/link`, never from `next/link`. Ours never
+preloads: Next's default fetches the page behind every link near the viewport,
+so each page view would also ask for the whole menu and every row of a list.
+`src/components/link.test.tsx` fails on a direct import.
+
 ## Data sources
 
 - **Corpus text** (`corpus.current_provisions`, `current_navigation_nodes`):
@@ -219,8 +226,8 @@ Dev needs `.env.local` (gitignored) with:
   repo's pin history through GitHub's GraphQL API with it (cached 15
   minutes). Without it, Corpus ingest has no times and Release pin shows as
   not measured (`GH_TOKEN=$(gh auth token) bun run dev` works locally).
-- `NEXT_PUBLIC_GRAPH_VIEWER_URL` / `NEXT_PUBLIC_BUILDER_URL` — optional
-  overrides for the graph-viewer / dashboard-builder deep-link targets.
+- `NEXT_PUBLIC_GRAPH_VIEWER_URL` — optional override for the graph-viewer
+  deep-link target.
 
 Local axiom-api (for runtime endpoint development), from an axiom-api checkout:
 

@@ -111,7 +111,10 @@ export interface RunPayload {
 /** Why no number is shown. Beside each the page offers to reload the program. */
 export const PROGRAM_CHANGED =
   "This program gives no answer for some of the results that this page asked for. It may have changed since you opened the page. Reload it, then run again.";
+export const PROGRAM_NEEDS_MORE = "This program needs an answer that this page doesn't ask for. It may have changed since you opened the page. Reload it, then run again.";
 export const ANSWER_CONTRADICTS = "This answer can't be shown: what it says about its own results doesn't fit together.";
+/** The visitor can repair this one, so the page offers no reload beside it. */
+export const TOO_MANY_ANSWERS = "This run has more answers than the calculator takes at once. Clear some of them, then run again.";
 
 /** What an unanswered fact counts as, for the Run form and its result. */
 export const UNANSWERED_FACTS = "unanswered facts count as zero or false, unless the program sets another default";
@@ -176,6 +179,7 @@ const USER_FIXABLE_REFUSALS = new Set([
   "unknown_relation",
   "unknown_instance_kind",
   "unknown_instance",
+  "too_many_answers",
   // A file's result that waits for a fact: the API's message names it.
   "withheld_output",
 ]);

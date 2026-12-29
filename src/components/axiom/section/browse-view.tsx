@@ -1,6 +1,6 @@
 import { RulesUnavailable } from "@/components/unavailable/rules-unavailable";
 import { topLevelLabel } from "@/lib/axiom/top-level-label";
-import Link from "next/link";
+import Link from "@/components/link";
 import { RefreshingUnavailable } from "@/components/unavailable/refreshing-unavailable";
 import type { BrowsePageData, EncodedEntry } from "@/lib/axiom/browse-page";
 import { TrackView } from "@/components/axiom/track-view";

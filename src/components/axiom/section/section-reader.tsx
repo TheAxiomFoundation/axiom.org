@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import {
   railChunksFromProvisions,
   refsForChunk,
@@ -21,7 +21,6 @@ import { primaryProgram } from "./primary-program";
 import { TrackView } from "@/components/axiom/track-view";
 import { ReaderTour } from "@/components/axiom/tour/reader-tour";
 import {
-  builderUrlForRule,
   composeGraphViewerUrl,
   fileGraphFocus,
   graphFocusForCitationPath,
@@ -312,9 +311,9 @@ function ProvisionGroup({
   const groupRules = data.encodedRules.filter((entry) =>
     entry.anchors.includes(anchor),
   );
-  const { graphHref, builderHref } = focused
-    ? subsectionActionHrefs(data, anchor, groupRules)
-    : { graphHref: null, builderHref: null };
+  const graphHref = focused
+    ? subsectionGraphHref(data, anchor, groupRules)
+    : null;
   const heading = head.rule.heading?.trim();
   const textLength =
     (head.rule.body?.length ?? 0) +
@@ -374,7 +373,6 @@ function ProvisionGroup({
           citationLabel={formatLegalCitation(data.citationPath, anchor)}
           href={`/${data.citationPath}/${anchor}`}
           graphHref={graphHref}
-          builderHref={builderHref}
         />
       )}
       {clamp ? <CollapsibleText>{content}</CollapsibleText> : content}
@@ -434,9 +432,9 @@ function ProvisionBlock({
   const provisionRules = isTopLevel
     ? data.encodedRules.filter((entry) => entry.anchors.includes(anchor))
     : [];
-  const { graphHref, builderHref } = focused
-    ? subsectionActionHrefs(data, anchor, provisionRules)
-    : { graphHref: null, builderHref: null };
+  const graphHref = focused
+    ? subsectionGraphHref(data, anchor, provisionRules)
+    : null;
   return (
     <section
       id={anchor}
@@ -470,7 +468,6 @@ function ProvisionBlock({
           citationLabel={formatLegalCitation(data.citationPath, anchor)}
           href={`/${data.citationPath}/${anchor}`}
           graphHref={graphHref}
-          builderHref={builderHref}
         />
       )}
       {rule.body && (
@@ -488,16 +485,15 @@ function ProvisionBlock({
 }
 
 /**
- * Action-row targets for one top-level subsection: the covering
- * program's graph focused on it, and its first encoded rule as a
- * builder output. Shared by both column shapes (body chunks and
+ * Graph target for one top-level subsection: the covering program's
+ * graph focused on it. Shared by both column shapes (body chunks and
  * corpus provisions) so deep links behave identically.
  */
-function subsectionActionHrefs(
+function subsectionGraphHref(
   data: SectionPageData,
   anchor: string,
   subsectionRules: SectionPageData["encodedRules"],
-): { graphHref: string | null; builderHref: string | null } {
+): string | null {
   const sectionFocus = graphFocusForCitationPath(data.citationPath);
   const slug = data.citationPath.split("/")[0];
   const graphProgram =
@@ -516,34 +512,13 @@ function subsectionActionHrefs(
   // No package covers this section: compose the graph on demand from
   // the subsection's encoded file instead of dropping the link.
   const composeRule = sorted.find((rule) => data.ruleFiles[rule.name]);
-  const graphHref =
-    graphProgram && sectionFocus
-      ? graphViewerUrl(graphProgram, `${sectionFocus}/${anchor}`)
-      : composeRule && slug
-        ? composeGraphViewerUrl(
-            fileGraphFocus(slug, data.ruleFiles[composeRule.name]),
-          )
-        : null;
-  // Builder gets the section-level legal id: its deep-link handler
-  // scopes the output picker to this provision and the user selects
-  // which rules become outputs there — no per-rule link picking here.
-  const builderHref =
-    sectionFocus && subsectionRules.length > 0
-      ? builderUrlForRule(sectionFocus)
+  return graphProgram && sectionFocus
+    ? graphViewerUrl(graphProgram, `${sectionFocus}/${anchor}`)
+    : composeRule && slug
+      ? composeGraphViewerUrl(
+          fileGraphFocus(slug, data.ruleFiles[composeRule.name]),
+        )
       : null;
-  return { graphHref, builderHref };
-}
-
-/**
- * Builder target for the header strip: the section-level legal id.
- * The builder resolves a program containing the section's rules and
- * lands on its output picker scoped to this provision, where the
- * user selects which rulespec rules become calculator outputs.
- */
-function stripBuilderHref(data: SectionPageData): string | null {
-  const sectionFocus = graphFocusForCitationPath(data.citationPath);
-  if (!sectionFocus || data.encodedRules.length === 0) return null;
-  return builderUrlForRule(sectionFocus);
 }
 
 /**
@@ -572,9 +547,9 @@ function ChunkBlock({
   const chunkRules = data.encodedRules.filter((rule) =>
     rule.anchors.includes(chunk.anchor),
   );
-  const { graphHref, builderHref } = focused
-    ? subsectionActionHrefs(data, chunk.anchor, chunkRules)
-    : { graphHref: null, builderHref: null };
+  const graphHref = focused
+    ? subsectionGraphHref(data, chunk.anchor, chunkRules)
+    : null;
   // The encoded layer leads the page; long source text sits behind a
   // clamped preview unless the reader deep-linked to this subsection
   // or the section carries no encodings at all (then text is the
@@ -629,7 +604,6 @@ function ChunkBlock({
           citationLabel={formatLegalCitation(data.citationPath, chunk.anchor)}
           href={`/${data.citationPath}/${chunk.anchor}`}
           graphHref={graphHref}
-          builderHref={builderHref}
         />
       )}
       <div className="mt-1">
@@ -753,7 +727,6 @@ export function SectionReader({
                 ? graphViewerUrl(program, sectionFocus)
                 : stripComposeHref(data);
             })()}
-            builderHref={stripBuilderHref(data)}
             citationLabel={formatLegalCitation(data.citationPath)}
             href={`/${data.citationPath}`}
           />

@@ -203,7 +203,7 @@ describe("SectionReader", () => {
       "href",
       "https://uscode.house.gov/32",
     );
-    // The header action strip carries the verbs (graph/build/cite).
+    // The header action strip carries the verbs (graph/cite).
     const strip = screen.getByTestId("action-strip");
     // Encoded but no known rule file to link from: the strip says so
     // instead of showing dead verbs.
@@ -296,20 +296,19 @@ describe("SectionReader", () => {
     const graphHref = new URL(graph.getAttribute("href")!, "http://app.test");
     expect(graphHref.searchParams.get("program")).toBe("us/us-eitc");
     expect(graphHref.searchParams.get("focus")).toBe("us:statutes/26/32/a");
-    // Builder gets the subsection's encoded rule as the output.
-    const builder = within(row).getByText("use in builder ↗");
-    const builderHref = new URL(
-      builder.getAttribute("href")!,
-      "http://app.test",
-    );
-    // Section-level id: the builder scopes its output picker to the
-    // provision and the user selects rules there.
-    expect(builderHref.searchParams.get("output")).toBe("us:statutes/26/32");
+    // Cite and graph are the only verbs, here and in the header strip.
+    expect(within(row).getAllByRole("link")).toEqual([graph]);
+    const strip = screen.getByTestId("action-strip");
+    expect(
+      within(strip)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["graph ↗"]);
     // The row belongs to (a); (b) has none.
     expect(row.closest("section")?.id).toBe("a");
   });
 
-  it("omits graph and builder actions without coverage, keeping cite", () => {
+  it("omits the graph action without coverage, keeping cite", () => {
     render(
       <SectionReader data={makeData({ focusAnchor: "b", encodedRules: [] })} />,
     );
@@ -318,7 +317,6 @@ describe("SectionReader", () => {
       within(row).getByText("cite · 26 U.S.C. § 32(b)"),
     ).toBeInTheDocument();
     expect(within(row).queryByText("graph ↗")).not.toBeInTheDocument();
-    expect(within(row).queryByText("use in builder ↗")).not.toBeInTheDocument();
   });
 
   it("gives corpus-row sections the same focus behavior as chunked ones", () => {
@@ -381,13 +379,6 @@ describe("SectionReader", () => {
       within(row).getByText("cite · 26 U.S.C. § 32(d)"),
     ).toBeInTheDocument();
     expect(within(row).getByText("graph ↗")).toBeInTheDocument();
-    const builder = within(row).getByText("use in builder ↗");
-    expect(
-      new URL(
-        builder.getAttribute("href")!,
-        "http://app.test",
-      ).searchParams.get("output"),
-    ).toBe("us:statutes/26/32");
     // A real subsection URL on the designator; rule-name chips no
     // longer sit in the reading flow.
     expect(screen.getByTitle("Open us/statute/26/32/d")).toHaveAttribute(

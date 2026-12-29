@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useTreeNodes } from "@/hooks/use-tree-nodes";
 import type { InitialTreeNodesState } from "@/lib/axiom/tree-cache";
 import { usePersistentToggle } from "@/hooks/use-persistent-toggle";
