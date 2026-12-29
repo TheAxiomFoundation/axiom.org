@@ -32,13 +32,13 @@ describe("why a file can't be calculated, in plain words", () => {
       [text, "Axiom can't calculate this file by itself: one of the files it needs puts a whole program together."]),
     [
       "This source relates people to units in a way a scenario cannot represent yet.",
-      "Axiom can't calculate this yet: its rules link people and groups in a way that this page can't ask about so far.",
+      "Axiom can't calculate this yet: its rules use a relationship that this page can't ask about so far.",
     ],
     ...["The runtime's compiled relationships do not match this source's declarations, so roles cannot be offered.", "The runtime's relationships for this scope do not match its declarations, so roles cannot be applied."].map((text) =>
-      [text, "Axiom can't calculate this right now: its calculation and its rule files don't list the same relationships."]),
+      [text, "Axiom can't calculate this right now: the calculation can't apply the relationships that these rules need."]),
     [
       "This source links instances such as payments to a unit, and the connected runtime cannot allocate them yet.",
-      "Axiom can't calculate this yet: its rules count single items such as payments, and the calculation can't take those in so far.",
+      "Axiom can't calculate this yet: its rules link items such as payments to a group such as a household, and the calculation can't take that in so far.",
     ],
     [
       "This source needs each person's relationship roles, and the connected runtime cannot take them yet.",
@@ -46,11 +46,11 @@ describe("why a file can't be calculated, in plain words", () => {
     ],
     [
       "The runtime did not confirm the relationship roles, so its result is withheld.",
-      "Axiom can't show this result: the calculation didn't confirm that it used your answers on who belongs to which group.",
+      "Axiom can't show this result: the calculation didn't confirm that it used the relationships in your answers.",
     ],
     [
       "The runtime did not confirm the scenario's payments and other instances, so its result is withheld.",
-      "Axiom can't show this result: the calculation didn't confirm that it used the payments and other items you entered.",
+      "Axiom can't show this result: the calculation didn't confirm that it used the payments and other items in your answers.",
     ],
   ])("%s", (reason, text) => {
     expect(plainRefusal(reason)).toEqual({ text, details: reason });
@@ -61,10 +61,26 @@ describe("why a file can't be calculated, in plain words", () => {
       "division by zero",
       "the engine declined this computation without a message.",
       "The runtime could not check this source (422). Try again later.",
-      // A known text counts only where the reason starts with it.
-      `Something else: ${COMPILE}`,
+      // A known text counts only as a whole.
+      `Something else: ${COMPILE}.`,
+      `${COMPILE} this week.`,
+      `${COMPILE}: `,
       "Another file declares removed plural `corpus_citation_paths`",
+      "This source needs each person's relationship roles, but none were supplied.",
+      "This source needs each person's relationship roles, and the connected runtime cannot take them yet. Try again later.",
+      "The runtime's relationships for this scope do not match.",
+      "This root's import closure exceeds its share of modules; compose a registered program instead.",
+      "This root's import closure exceeds 120 modules.",
     ]) expect(plainRefusal(reason)).toEqual({ text: CANT_CALCULATE, details: reason });
+  });
+
+  it("speaks of the older format only where the whole text says so", () => {
+    const load = `${COMPILE}: failed to load RuleSpec module \`us:statutes/26/32\`: `;
+    const unread = "Axiom can't calculate this yet: its calculation can't read one of the rule files it needs.";
+    for (const rest of [
+      "RuleSpec module `us:statutes/26/32` declares removed plural `corpus_citation_paths`",
+      "yaml parse error: the text `declares removed plural corpus_citation_paths` stands in a summary",
+    ]) expect(plainRefusal(load + rest).text).toBe(unread);
   });
 
   it("leaves the sentence on a paused file as it is", () => {
