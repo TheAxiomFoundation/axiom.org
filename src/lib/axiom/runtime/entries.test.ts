@@ -27,30 +27,61 @@ it("says how to count an entry, and nothing about our own files", () => {
 describe("26 USC 1401", () => {
   const root = "us:statutes/26/1401", ABROAD = "self_employment_income_amount_subject_exclusively_to_foreign_social_security_laws_under_agreement";
   const above = (base: string) => `Axiom can't calculate this tax yet when net earnings are above ${base}.`;
-  // The file taxes the whole of the net earnings.
+  const YES = { international_social_security_agreement_under_section_233_in_effect: true, self_employment_income_is_subject_exclusively_to_foreign_social_security_laws_under_agreement: true };
+  // The file taxes the whole of the net earnings, less those abroad.
   const rules: Rules = (facts) => {
-    const taxed = number(facts, "self_employment_income") - number(facts, ABROAD);
+    const earned = number(facts, "self_employment_income");
+    const taxed = Object.keys(YES).every((name) => facts[name]) ? earned - Math.min(earned, number(facts, ABROAD)) : earned;
     const oasdi = 0.124 * taxed, hospital = 0.029 * taxed, more = 0.009 * Math.max(0, taxed - 200_000);
     return { self_employment_oasdi_tax: oasdi, self_employment_hospital_insurance_tax: hospital, additional_medicare_self_employment_tax: more, self_employment_tax: oasdi + hospital + more };
   };
   it.each([
-    ["2024-12", 168_600, "$168,600"],
-    ["2025-01", 176_100, "$176,100"],
-    ["2026-07", 184_500, "$184,500"],
+    ["2013-10", 113_700, "$113,700"],
+    ["2014-03", 117_000, "$117,000"],
+    ["2015-08", 118_500, "$118,500"],
+    ["2016-01", 118_500, "$118,500"],
+    ["2017-06", 127_200, "$127,200"],
+    ["2018-11", 128_400, "$128,400"],
+    ["2019-04", 132_900, "$132,900"],
+    ["2020-09", 137_700, "$137,700"],
+    ["2021-02", 142_800, "$142,800"],
+    ["2022-07", 147_000, "$147,000"],
+    ["2023-12", 160_200, "$160,200"],
+    ["2024-05", 168_600, "$168,600"],
+    ["2025-10", 176_100, "$176,100"],
+    ["2026-03", 184_500, "$184,500"],
+    ["2027-08", 192_300, "$192,300"],
     // A run without a month is one of January 2026.
     [undefined, 184_500, "$184,500"],
-    // Before 2024 the base was lower. A later one isn't in the files yet.
-    ["2019-01", 168_600, "$168,600"],
-    ["2027-01", 184_500, "$184,500"],
+    // The first and the last year here stand for those before and after.
+    ["2012-01", 113_700, "$113,700"],
+    ["2028-01", 192_300, "$192,300"],
   ])("%s: up to %d", (period, base, named) => {
-    const at = (income: number) => ask(rules, { root, period, facts: { self_employment_income: income } });
-    expect([at(base), at(base + 1)]).toEqual([null, above(named)]);
+    for (const names of [undefined, ["self_employment_tax"]]) {
+      const at = (income: number) => ask(rules, { root, period, facts: { self_employment_income: income } }, names);
+      expect([at(base), at(base + 1)]).toEqual([null, above(named)]);
+    }
   });
 
-  it("shows $27,540 for $200,000, of which $20,000 fall under another country's system", () => {
-    const facts = { self_employment_income: 200_000, [ABROAD]: 20_000 };
-    expect(rules(facts).self_employment_tax).toBeCloseTo(27_540);
-    expect(ask(rules, { root, facts })).toBeNull();
+  it("shows the tax on what doesn't fall under another country's system, the total alone too", () => {
+    for (const [abroad, tax] of [[20_000, 27_540], [200_000, 0], [250_000, 0]] as const) {
+      const facts = { ...YES, self_employment_income: 200_000, [ABROAD]: abroad };
+      expect(rules(facts).self_employment_tax).toBeCloseTo(tax);
+      for (const names of [undefined, ["self_employment_tax"]]) {
+        expect(ask(rules, { root, facts }, names)).toBeNull();
+        // One yes isn't enough: the file taxes all of it.
+        for (const name of Object.keys(YES)) expect(ask(rules, { root, facts: { ...facts, [name]: false } }, names)).toBe(above("$184,500"));
+      }
+    }
+    expect(ask(rules, { root, facts: { ...YES, self_employment_income: 200_000, [ABROAD]: 15_499 } }, ["self_employment_tax"])).toBe(above("$184,500"));
+  });
+
+  it("goes by the base of the year: $150,000 in 2019, $190,000 in 2027", () => {
+    const total = (income: number, period: string) => ask(rules, { root, period, facts: { self_employment_income: income } }, ["self_employment_tax"]);
+    // By law $20,829.60 in 2019, where the file gives $22,950.
+    expect(total(150_000, "2019-01")).toBe(above("$132,900"));
+    expect(rules({ self_employment_income: 190_000 }).self_employment_tax).toBeCloseTo(29_070);
+    expect([total(190_000, "2027-01"), total(190_000, "2026-12")]).toEqual([null, above("$184,500")]);
   });
 
   it("shows the Medicare step by itself, $5,800 for $200,000, and not the step above the limit", () => {
