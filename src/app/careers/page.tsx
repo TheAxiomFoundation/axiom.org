@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import Link from "@/components/link";
 import { ArrowRightIcon } from "@/components/icons";
 import { CtaArrow } from "@/components/landing/cta-link";
+import { POLICYBENCH } from "@/components/landing/policybench-board";
 import { Reveal } from "@/components/landing/reveal";
 import { surfaceIcons } from "@/components/surface-icons";
 import { ASHBY_BOARD_URL, getRoles, roleFacts } from "@/lib/ashby";
@@ -34,7 +35,6 @@ const WHY_NOW: Item[] = [
   },
   {
     title: "Consumer AI became a new front door to benefits",
-    // SNAP, positive-amount cases: 38.4% (policybench.org, 2026-12-20 snapshot).
     text: (
       <>
         People now ask AI assistants whether they qualify for help, and the
@@ -42,9 +42,10 @@ const WHY_NOW: Item[] = [
         <a href="https://policybench.org/" className={LINK}>
           PolicyBench
         </a>
-        , our public evaluation: across 60 models in December 2026, AI systems
-        calculated SNAP benefits correctly in under 40% of cases among
-        qualifying households. Executable rules give us a way to close that gap.
+        , PolicyEngine&apos;s public evaluation: across {POLICYBENCH.models} models in{" "}
+        {POLICYBENCH.month}, AI systems came within 10% of the right SNAP
+        benefit in {POLICYBENCH.within10Pct}% of cases among households that
+        qualify. Executable rules give us a way to close that gap.
       </>
     ),
   },
@@ -110,7 +111,7 @@ const HOW_WE_WORK: Item[] = [
   },
   {
     title: "We work with AI in everything we do",
-    text: "We're a small team, and we use AI across all of our work, from encoding the law to research, writing and operations. People review what it produces and make the final decisions. You will be expected to use AI in your role and to check its work.",
+    text: "We're a small team, and we use AI across all of our work, from encoding the law to research, writing and operations. We decide what it works on and which checks it has to pass, and we answer for the result. You will be expected to use AI in your role and to check its work.",
   },
   {
     title: "Much of this hasn't been done before",

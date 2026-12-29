@@ -10,22 +10,11 @@ import { CtaArrow } from "./cta-link";
  * never shows a stale or invented number.
  */
 
-// LOCAL PREVIEW ONLY: `next dev` without corpus credentials has no totals,
-// so the section would preview without its figures. These are the totals
-// axiom.org/coverage served on December 28, 2026. Only `next dev` reads
-// them; a build or a test never does. Delete before this ships if the team
-// would sooner preview without figures.
-const PREVIEW_TOTALS =
-  process.env.NODE_ENV === "development"
-    ? { jurisdictions: 225, documents: 37983, provisions: 446936, encodingFiles: 5533 }
-    : null;
-
 /** The totals, or null when the corpus is unreachable. Also read by the
  *  encoder story's last frame. */
 export const loadTotals = cache(async () => {
   const data = await getCoverageData();
-  if (data) return { ...data.totals, preview: false };
-  return PREVIEW_TOTALS ? { ...PREVIEW_TOTALS, preview: true } : null;
+  return data ? data.totals : null;
 });
 
 const count = (n: number) => n.toLocaleString("en-US");
@@ -100,9 +89,7 @@ export async function JourneyCountsNote() {
   if (!totals) return null;
   return (
     <small className="jv-stamp" data-testid="journey-counts-note">
-      {totals.preview
-        ? "Local preview: totals from axiom.org/coverage on December 28, 2026."
-        : `Counted from the live corpus across ${count(totals.jurisdictions)} jurisdictions.`}
+      {`Counted from the live corpus across ${count(totals.jurisdictions)} jurisdictions.`}
     </small>
   );
 }
@@ -116,9 +103,7 @@ export async function CountsNote() {
       className="mt-10 mb-0 font-body text-[1rem] text-[var(--color-ink-muted)] text-pretty"
       data-testid="stack-counts-note"
     >
-      {totals.preview
-        ? `Local preview: totals from axiom.org/coverage on December 28, 2026, across ${count(totals.jurisdictions)} jurisdictions.`
-        : `Counted from the live corpus across ${count(totals.jurisdictions)} jurisdictions.`}{" "}
+      {`Counted from the live corpus across ${count(totals.jurisdictions)} jurisdictions.`}{" "}
       <Link
         href="/coverage"
         className="cta-link"

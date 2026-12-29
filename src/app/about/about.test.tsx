@@ -70,6 +70,20 @@ describe('AboutPage', () => {
     expect(cards[1]).toHaveTextContent('for Colorado (10 CCR 2506-1) or New York (OTDA SNAP Source Book §4)')
   })
 
+  // /verify counts the US amounts with no citation of their own, the
+  // encoder's manifest names the source citation only, and the simulator
+  // left the Enhanced CPS in July 2026.
+  it('keeps what we build to what we do today', () => {
+    const { container } = render(<AboutPage />)
+    const text = container.textContent ?? ''
+    expect(text).toContain('Values cite the provision they come from; every clause carries an effective date.')
+    expect(text).not.toMatch(/every value cites/i)
+    expect(text).toContain('leaves a signed manifest naming the source citation for each encoding it applies.')
+    expect(text).not.toMatch(/and the model for each encoding/)
+    expect(text).toContain('Run federal and state reforms on data that represents the US population, and see what they change.')
+    expect(text).not.toMatch(/Enhanced CPS/)
+  })
+
   it('links what we build to the roadmap', () => {
     render(<AboutPage />)
     const build = document.querySelector('section#what-we-build')!

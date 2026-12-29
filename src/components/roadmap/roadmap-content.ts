@@ -1,18 +1,11 @@
 /**
  * Copy for /roadmap.
  *
- * DRAFT FOR TEAM REVIEW. The source is our recent decks, with plan dates
- * as of December 5, 2026. Nothing here is settled until the team has read
- * it.
- *
+ * The source is our recent decks, with plan dates as of December 5, 2026.
  * Each year's `goal` is the decks' line for that year ("What this roadmap
  * delivers"), word for word.
  *
  * This page states years only, and no prices.
- *
- * Cut on December 29, 2026 at Ariel's direction: the opening paragraph, each
- * year's milestones, "What moves these dates", the three levels of
- * validation, and the sentence tying screener-level parity to PolicyEngine.
  */
 
 export interface RoadmapYear {
@@ -85,8 +78,8 @@ export const RELEASE_LEVELS = [
 /** The 2027 milestone for each way to use the rules, keyed by the
  *  surface's id in /verify's list. */
 export const SURFACE_MILESTONES: Record<"api" | "mcp" | "engine", string> = {
-  api: "The API opens to builders.",
-  mcp: "The MCP server opens to builders after the API.",
+  api: "The API leaves developer preview.",
+  mcp: "The MCP server leaves developer preview after the API.",
   engine:
     "The engine runs full household tax and benefit calculations, including how programs interact.",
 };

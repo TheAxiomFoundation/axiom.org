@@ -106,8 +106,7 @@ export function TheGapSection() {
                     {Math.round(POLICYBENCH.topExact)}%
                   </p>
                   <p className={`${BODY} mt-3 mb-0`}>
-                    of tax and benefit questions answered correctly by the
-                    top model.
+                    is the top model's score on tax and benefit questions.
                   </p>
                 </div>
                 <div>
@@ -115,8 +114,8 @@ export function TheGapSection() {
                     {POLICYBENCH.within10Pct}%
                   </p>
                   <p className={`${BODY} mt-3 mb-0`}>
-                    of SNAP benefits calculated correctly for qualifying
-                    households.
+                    of SNAP benefits within 10% of the right amount, for
+                    households that qualify.
                   </p>
                 </div>
               </div>

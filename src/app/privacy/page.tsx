@@ -52,8 +52,9 @@ export default function PrivacyPage() {
             {HAS_CONTACT_FORM && (
               <p className="mt-4 font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed">
                 Our contact form is a Google Form. Google stores the name,
-                email address and message you enter there, and we use them
-                only to reply to you.
+                organization, email address and message you enter there, and we
+                use them only to reply to you. Job applications go to Ashby, our
+                hiring system, which stores what you enter and upload there.
               </p>
             )}
           </section>
@@ -66,7 +67,7 @@ export default function PrivacyPage() {
               Vercel (hosting), GitHub (code hosting), Supabase (database for experiment tracking),
               PostHog and Google Analytics (usage analytics), Zoom (event registration),
               MailChimp (newsletters)
-              {HAS_CONTACT_FORM && ", Google Forms (contact form)"}
+              {HAS_CONTACT_FORM && ", Google Forms (contact form)"}, Ashby (job applications)
             </p>
           </section>
 

@@ -97,6 +97,8 @@ describe('/roadmap, what you can use today', () => {
       const surface = surfaces.find((s) => s.id === option.surface)!
       expect(card.getByText(tierLabel[surface.tier])).toBeInTheDocument()
       expect(cards[i]).toHaveTextContent('In 2027')
+      // A surface in developer preview is open today, so 2027 can't "open" it.
+      expect(cards[i]).not.toHaveTextContent(/opens to builders/i)
     })
     // The page has one section on the ways to use the rules, and this is it.
     expect(container.querySelector('#surfaces')).toBeNull()

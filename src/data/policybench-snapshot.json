@@ -2,63 +2,74 @@
   "source": {
     "name": "PolicyBench, by PolicyEngine",
     "href": "https://policybench.org",
-    "release": "dashboard-data-20261220",
-    "asset": "https://github.com/PolicyEngine/policybench/releases/download/dashboard-data-20261220/dashboard-data.json",
-    "sha256": "f96945660c868328e476cbf75b499ab2989ddc4847b08bd4708b6950cb56618a"
+    "release": "dashboard-data-20261229",
+    "asset": "https://github.com/PolicyEngine/policybench/releases/download/dashboard-data-20261229/dashboard-data.json",
+    "sha256": "687e1a9448dd33a2a59d78ab33331c502f52de73344e44a5eb9e879836457e4b"
   },
-  "snapshotDate": "2026-12-20",
+  "snapshotDate": "2026-12-29",
   "counts": {
-    "models": 60,
+    "models": 62,
     "households": 100,
     "outputs": 18
   },
   "snap": {
-    "qualifyingHouseholds": 15,
-    "answers": 900,
-    "within10": 343,
-    "saidZero": 394
+    "qualifyingHouseholds": 21,
+    "answers": 1302,
+    "within10": 439,
+    "saidZero": 491
   },
   "models": [
     {
-      "id": "gemini-helium",
-      "label": "Gemini Helium",
-      "maker": "Google",
-      "exact": 98.3,
+      "id": "claude-opus-5.6",
+      "label": "Claude Opus 5.6",
+      "maker": "Anthropic",
+      "exact": 95.7,
       "snap": {
-        "answers": 15,
-        "within10": 12,
-        "saidZero": 2
-      }
-    },
-    {
-      "id": "gpt-6-sol",
-      "label": "GPT-6 Sol",
-      "maker": "OpenAI",
-      "exact": 98.2,
-      "snap": {
-        "answers": 15,
-        "within10": 6,
-        "saidZero": 6
-      }
-    },
-    {
-      "id": "gemini-4-hydrogen",
-      "label": "Gemini Hydrogen",
-      "maker": "Google",
-      "exact": 98.2,
-      "snap": {
-        "answers": 15,
-        "within10": 10,
-        "saidZero": 3
+        "answers": 21,
+        "within10": 13,
+        "saidZero": 4
       }
     },
     {
       "id": "gpt-6.2-astra",
       "label": "GPT-6.2 Astra",
       "maker": "OpenAI",
-      "exact": 98,
+      "exact": 95,
       "snap": {
-        "answers": 15,
+        "answers": 21,
+        "within10": 13,
+        "saidZero": 2
+      }
+    },
+    {
+      "id": "gemini-helium",
+      "label": "Gemini Helium",
+      "maker": "Google",
+      "exact": 95,
+      "snap": {
+        "answers": 21,
+        "within10": 14,
+        "saidZero": 2
+      }
+    },
+    {
+      "id": "claude-sonnet-5.6",
+      "label": "Claude Sonnet 5.6",
+      "maker": "Anthropic",
+      "exact": 94.8,
+      "snap": {
+        "answers": 21,
+        "within10": 12,
+        "saidZero": 4
+      }
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "label": "Gemini Hydrogen",
+      "maker": "Google",
+      "exact": 94.7,
+      "snap": {
+        "answers": 21,
         "within10": 11,
         "saidZero": 3
       }
@@ -67,10 +78,21 @@
       "id": "gpt-6.3-astra",
       "label": "GPT-6.3 Astra",
       "maker": "OpenAI",
-      "exact": 97.9,
+      "exact": 94.7,
       "snap": {
-        "answers": 15,
-        "within10": 11,
+        "answers": 21,
+        "within10": 13,
+        "saidZero": 2
+      }
+    },
+    {
+      "id": "gpt-6-astra",
+      "label": "GPT-6 Astra",
+      "maker": "OpenAI",
+      "exact": 94.2,
+      "snap": {
+        "answers": 21,
+        "within10": 13,
         "saidZero": 3
       }
     },
@@ -78,31 +100,64 @@
       "id": "gpt-6.2-sol",
       "label": "GPT-6.2 Sol",
       "maker": "OpenAI",
-      "exact": 97.6,
+      "exact": 93.1,
       "snap": {
-        "answers": 15,
-        "within10": 11,
+        "answers": 21,
+        "within10": 14,
         "saidZero": 3
+      }
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "label": "GPT-6.1 Sol",
+      "maker": "OpenAI",
+      "exact": 93.1,
+      "snap": {
+        "answers": 21,
+        "within10": 10,
+        "saidZero": 4
+      }
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "label": "GPT-5.6 Sol",
+      "maker": "OpenAI",
+      "exact": 92.8,
+      "snap": {
+        "answers": 21,
+        "within10": 7,
+        "saidZero": 7
+      }
+    },
+    {
+      "id": "gpt-6-sol",
+      "label": "GPT-6 Sol",
+      "maker": "OpenAI",
+      "exact": 92.7,
+      "snap": {
+        "answers": 21,
+        "within10": 8,
+        "saidZero": 7
       }
     },
     {
       "id": "claude-opus-5.5",
       "label": "Claude Opus 5.5",
       "maker": "Anthropic",
-      "exact": 97.3,
+      "exact": 92.5,
       "snap": {
-        "answers": 15,
-        "within10": 7,
+        "answers": 21,
+        "within10": 8,
         "saidZero": 5
       }
     },
     {
-      "id": "claude-fable-5.2",
-      "label": "Claude Fable 5.2",
-      "maker": "Anthropic",
-      "exact": 96.9,
+      "id": "gemini-4-neon",
+      "label": "Gemini Neon",
+      "maker": "Google",
+      "exact": 91.8,
       "snap": {
-        "answers": 15,
+        "answers": 21,
         "within10": 11,
         "saidZero": 2
       }
@@ -111,76 +166,32 @@
       "id": "gpt-6.1-terra",
       "label": "GPT-6.1 Terra",
       "maker": "OpenAI",
-      "exact": 96.6,
+      "exact": 91.7,
       "snap": {
-        "answers": 15,
-        "within10": 6,
+        "answers": 21,
+        "within10": 7,
         "saidZero": 7
       }
     },
     {
-      "id": "claude-sonnet-5.5",
-      "label": "Claude Sonnet 5.5",
+      "id": "claude-fable-5.2",
+      "label": "Claude Fable 5.2",
       "maker": "Anthropic",
-      "exact": 96.5,
+      "exact": 91.5,
       "snap": {
-        "answers": 15,
-        "within10": 7,
-        "saidZero": 5
-      }
-    },
-    {
-      "id": "gpt-6-astra",
-      "label": "GPT-6 Astra",
-      "maker": "OpenAI",
-      "exact": 96.5,
-      "snap": {
-        "answers": 15,
-        "within10": 11,
-        "saidZero": 3
-      }
-    },
-    {
-      "id": "gpt-6-luna",
-      "label": "GPT-6 Luna",
-      "maker": "OpenAI",
-      "exact": 96.1,
-      "snap": {
-        "answers": 15,
-        "within10": 7,
-        "saidZero": 7
-      }
-    },
-    {
-      "id": "gpt-5.6-sol",
-      "label": "GPT-5.6 Sol",
-      "maker": "OpenAI",
-      "exact": 96.1,
-      "snap": {
-        "answers": 15,
-        "within10": 6,
-        "saidZero": 7
-      }
-    },
-    {
-      "id": "muse-wonder",
-      "label": "Muse Wonder",
-      "maker": "Meta",
-      "exact": 95.9,
-      "snap": {
-        "answers": 15,
-        "within10": 7,
-        "saidZero": 7
+        "answers": 21,
+        "within10": 13,
+        "saidZero": 4
       }
     },
     {
       "id": "gemini-4-carbon",
       "label": "Gemini Carbon",
       "maker": "Google",
-      "exact": 95.6,
+      "exact": 91.5,
       "snap": {
-        "answers": 15,
-        "within10": 10,
+        "answers": 21,
+        "within10": 12,
         "saidZero": 4
       }
     },
@@ -188,76 +199,54 @@
       "id": "claude-fable-5.1",
       "label": "Claude Fable 5.1",
       "maker": "Anthropic",
-      "exact": 95.6,
+      "exact": 90.4,
       "snap": {
-        "answers": 15,
-        "within10": 7,
-        "saidZero": 7
-      }
-    },
-    {
-      "id": "gpt-6.1-sol",
-      "label": "GPT-6.1 Sol",
-      "maker": "OpenAI",
-      "exact": 95.2,
-      "snap": {
-        "answers": 15,
-        "within10": 9,
-        "saidZero": 4
-      }
-    },
-    {
-      "id": "gemini-4-neon",
-      "label": "Gemini Neon",
-      "maker": "Google",
-      "exact": 94.9,
-      "snap": {
-        "answers": 15,
-        "within10": 12,
-        "saidZero": 2
-      }
-    },
-    {
-      "id": "inkling",
-      "label": "inkling",
-      "maker": "Thinking Machines",
-      "exact": 94.8,
-      "snap": {
-        "answers": 15,
-        "within10": 7,
-        "saidZero": 7
-      }
-    },
-    {
-      "id": "grok-4.7",
-      "label": "Grok 4.7",
-      "maker": "xAI",
-      "exact": 94.6,
-      "snap": {
-        "answers": 15,
+        "answers": 21,
         "within10": 8,
-        "saidZero": 6
-      }
-    },
-    {
-      "id": "muse-spark-1.3",
-      "label": "Muse Spark 1.3",
-      "maker": "Meta",
-      "exact": 94.2,
-      "snap": {
-        "answers": 15,
-        "within10": 7,
         "saidZero": 7
       }
     },
     {
-      "id": "ox-alpha",
-      "label": "GLM-5.3-Flash (preview)",
-      "maker": "Z.ai",
-      "exact": 94.1,
+      "id": "claude-sonnet-5.5",
+      "label": "Claude Sonnet 5.5",
+      "maker": "Anthropic",
+      "exact": 90.1,
       "snap": {
-        "answers": 15,
-        "within10": 6,
+        "answers": 21,
+        "within10": 9,
+        "saidZero": 5
+      }
+    },
+    {
+      "id": "gpt-6-luna",
+      "label": "GPT-6 Luna",
+      "maker": "OpenAI",
+      "exact": 89.8,
+      "snap": {
+        "answers": 21,
+        "within10": 9,
+        "saidZero": 8
+      }
+    },
+    {
+      "id": "muse-wonder",
+      "label": "Muse Wonder",
+      "maker": "Meta",
+      "exact": 89.1,
+      "snap": {
+        "answers": 21,
+        "within10": 7,
+        "saidZero": 9
+      }
+    },
+    {
+      "id": "kimi-k3",
+      "label": "Kimi K3",
+      "maker": "Moonshot AI",
+      "exact": 89,
+      "snap": {
+        "answers": 21,
+        "within10": 8,
         "saidZero": 7
       }
     },
@@ -265,75 +254,9 @@
       "id": "gemini-4-argon",
       "label": "Gemini 4 Argon",
       "maker": "Google",
-      "exact": 94.1,
+      "exact": 87.3,
       "snap": {
-        "answers": 15,
-        "within10": 6,
-        "saidZero": 6
-      }
-    },
-    {
-      "id": "gpt-5.6-luna",
-      "label": "GPT-5.6 Luna",
-      "maker": "OpenAI",
-      "exact": 94,
-      "snap": {
-        "answers": 15,
-        "within10": 6,
-        "saidZero": 7
-      }
-    },
-    {
-      "id": "ergo-1.0",
-      "label": "Ergo 1.0",
-      "maker": "Amazon",
-      "exact": 93.8,
-      "snap": {
-        "answers": 15,
-        "within10": 6,
-        "saidZero": 8
-      }
-    },
-    {
-      "id": "gemini-3.8-flash",
-      "label": "Gemini 3.8 Flash",
-      "maker": "Google",
-      "exact": 93.7,
-      "snap": {
-        "answers": 15,
-        "within10": 7,
-        "saidZero": 7
-      }
-    },
-    {
-      "id": "gpt-5.6-terra",
-      "label": "GPT-5.6 Terra",
-      "maker": "OpenAI",
-      "exact": 93.7,
-      "snap": {
-        "answers": 15,
-        "within10": 6,
-        "saidZero": 8
-      }
-    },
-    {
-      "id": "kimi-k3",
-      "label": "Kimi K3",
-      "maker": "Moonshot AI",
-      "exact": 93.4,
-      "snap": {
-        "answers": 15,
-        "within10": 7,
-        "saidZero": 7
-      }
-    },
-    {
-      "id": "grok-4.6",
-      "label": "Grok 4.6",
-      "maker": "xAI",
-      "exact": 93.4,
-      "snap": {
-        "answers": 15,
+        "answers": 21,
         "within10": 7,
         "saidZero": 6
       }
@@ -342,43 +265,142 @@
       "id": "gpt-5.5",
       "label": "GPT-5.5",
       "maker": "OpenAI",
-      "exact": 92.9,
+      "exact": 87.1,
       "snap": {
-        "answers": 15,
-        "within10": 6,
+        "answers": 21,
+        "within10": 7,
         "saidZero": 5
       }
     },
     {
-      "id": "gemini-3.6-flash",
-      "label": "Gemini 3.6 Flash",
-      "maker": "Google",
-      "exact": 92.9,
+      "id": "ox-alpha",
+      "label": "GLM-5.3-Flash (preview)",
+      "maker": "Z.ai",
+      "exact": 87.1,
       "snap": {
-        "answers": 15,
-        "within10": 5,
-        "saidZero": 5
+        "answers": 21,
+        "within10": 7,
+        "saidZero": 8
+      }
+    },
+    {
+      "id": "inkling",
+      "label": "inkling",
+      "maker": "Thinking Machines",
+      "exact": 87.1,
+      "snap": {
+        "answers": 21,
+        "within10": 9,
+        "saidZero": 8
+      }
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "label": "GPT-5.6 Luna",
+      "maker": "OpenAI",
+      "exact": 86.5,
+      "snap": {
+        "answers": 21,
+        "within10": 8,
+        "saidZero": 8
+      }
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "label": "GPT-5.6 Terra",
+      "maker": "OpenAI",
+      "exact": 86.2,
+      "snap": {
+        "answers": 21,
+        "within10": 7,
+        "saidZero": 10
+      }
+    },
+    {
+      "id": "ergo-1.0",
+      "label": "Ergo 1.0",
+      "maker": "Amazon",
+      "exact": 86,
+      "snap": {
+        "answers": 21,
+        "within10": 7,
+        "saidZero": 10
+      }
+    },
+    {
+      "id": "muse-spark-1.3",
+      "label": "Muse Spark 1.3",
+      "maker": "Meta",
+      "exact": 85.2,
+      "snap": {
+        "answers": 21,
+        "within10": 8,
+        "saidZero": 7
+      }
+    },
+    {
+      "id": "grok-4.7",
+      "label": "Grok 4.7",
+      "maker": "xAI",
+      "exact": 85.2,
+      "snap": {
+        "answers": 21,
+        "within10": 9,
+        "saidZero": 6
       }
     },
     {
       "id": "deepseek-v4.1-flash",
       "label": "DeepSeek V4.1 Flash",
       "maker": "DeepSeek",
-      "exact": 92.9,
+      "exact": 84.4,
       "snap": {
-        "answers": 15,
-        "within10": 6,
-        "saidZero": 6
+        "answers": 21,
+        "within10": 7,
+        "saidZero": 9
+      }
+    },
+    {
+      "id": "grok-4.6",
+      "label": "Grok 4.6",
+      "maker": "xAI",
+      "exact": 84.2,
+      "snap": {
+        "answers": 21,
+        "within10": 9,
+        "saidZero": 7
+      }
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "label": "Gemini 3.8 Flash",
+      "maker": "Google",
+      "exact": 83.9,
+      "snap": {
+        "answers": 21,
+        "within10": 8,
+        "saidZero": 8
+      }
+    },
+    {
+      "id": "gemini-3.6-flash",
+      "label": "Gemini 3.6 Flash",
+      "maker": "Google",
+      "exact": 83.8,
+      "snap": {
+        "answers": 21,
+        "within10": 7,
+        "saidZero": 5
       }
     },
     {
       "id": "gemini-3.7-flash",
       "label": "Gemini 3.7 Flash",
       "maker": "Google",
-      "exact": 92.4,
+      "exact": 83.2,
       "snap": {
-        "answers": 15,
-        "within10": 5,
+        "answers": 21,
+        "within10": 7,
         "saidZero": 5
       }
     },
@@ -386,197 +408,208 @@
       "id": "grok-4.5",
       "label": "Grok 4.5",
       "maker": "xAI",
-      "exact": 92,
+      "exact": 83.1,
       "snap": {
-        "answers": 15,
-        "within10": 7,
-        "saidZero": 7
+        "answers": 21,
+        "within10": 8,
+        "saidZero": 8
       }
     },
     {
       "id": "gemini-3.1-pro-preview",
       "label": "Gemini 3.1 Pro Preview",
       "maker": "Google",
-      "exact": 91.7,
+      "exact": 82.9,
       "snap": {
-        "answers": 15,
-        "within10": 6,
-        "saidZero": 6
-      }
-    },
-    {
-      "id": "claude-opus-5",
-      "label": "Claude Opus 5",
-      "maker": "Anthropic",
-      "exact": 91.4,
-      "snap": {
-        "answers": 15,
-        "within10": 4,
-        "saidZero": 4
-      }
-    },
-    {
-      "id": "deepseek-v4-flash-0731",
-      "label": "DeepSeek V4 Flash 0731",
-      "maker": "DeepSeek",
-      "exact": 91.3,
-      "snap": {
-        "answers": 15,
+        "answers": 21,
         "within10": 7,
         "saidZero": 6
-      }
-    },
-    {
-      "id": "deepseek-v4-pro-0813",
-      "label": "DeepSeek V4 Pro 0813",
-      "maker": "DeepSeek",
-      "exact": 91,
-      "snap": {
-        "answers": 15,
-        "within10": 7,
-        "saidZero": 7
-      }
-    },
-    {
-      "id": "gemini-3.5-flash",
-      "label": "Gemini 3.5 Flash",
-      "maker": "Google",
-      "exact": 90.9,
-      "snap": {
-        "answers": 15,
-        "within10": 8,
-        "saidZero": 4
       }
     },
     {
       "id": "gemini-3-flash-preview",
       "label": "Gemini 3 Flash Preview",
       "maker": "Google",
-      "exact": 90.7,
+      "exact": 82.4,
       "snap": {
-        "answers": 15,
-        "within10": 6,
+        "answers": 21,
+        "within10": 8,
         "saidZero": 6
+      }
+    },
+    {
+      "id": "gemini-3.5-flash",
+      "label": "Gemini 3.5 Flash",
+      "maker": "Google",
+      "exact": 82,
+      "snap": {
+        "answers": 21,
+        "within10": 11,
+        "saidZero": 4
       }
     },
     {
       "id": "claude-fable-5",
       "label": "Claude Fable 5",
       "maker": "Anthropic",
-      "exact": 90.1,
+      "exact": 81.9,
       "snap": {
-        "answers": 15,
-        "within10": 4,
+        "answers": 21,
+        "within10": 6,
         "saidZero": 7
       }
     },
     {
-      "id": "gemini-3.5-flash-lite",
-      "label": "Gemini 3.5 Flash-Lite",
-      "maker": "Google",
-      "exact": 89.8,
+      "id": "deepseek-v4-flash-0731",
+      "label": "DeepSeek V4 Flash 0731",
+      "maker": "DeepSeek",
+      "exact": 81.5,
       "snap": {
-        "answers": 15,
-        "within10": 2,
-        "saidZero": 12
+        "answers": 21,
+        "within10": 9,
+        "saidZero": 7
       }
     },
     {
-      "id": "grok-build-0.1",
-      "label": "Grok Build 0.1",
-      "maker": "xAI",
-      "exact": 89,
+      "id": "deepseek-v4-pro-0813",
+      "label": "DeepSeek V4 Pro 0813",
+      "maker": "DeepSeek",
+      "exact": 81.5,
       "snap": {
-        "answers": 15,
+        "answers": 21,
+        "within10": 8,
+        "saidZero": 7
+      }
+    },
+    {
+      "id": "claude-opus-5",
+      "label": "Claude Opus 5",
+      "maker": "Anthropic",
+      "exact": 81.4,
+      "snap": {
+        "answers": 21,
         "within10": 4,
-        "saidZero": 8
+        "saidZero": 6
       }
     },
     {
       "id": "deepseek-v4-pro",
       "label": "DeepSeek V4 Pro",
       "maker": "DeepSeek",
-      "exact": 88.8,
+      "exact": 79.9,
       "snap": {
-        "answers": 15,
-        "within10": 5,
-        "saidZero": 8
+        "answers": 21,
+        "within10": 8,
+        "saidZero": 9
       }
     },
     {
-      "id": "claude-haiku-5.5",
-      "label": "Claude Haiku 5.5",
-      "maker": "Anthropic",
-      "exact": 88.8,
+      "id": "grok-build-0.1",
+      "label": "Grok Build 0.1",
+      "maker": "xAI",
+      "exact": 79.7,
       "snap": {
-        "answers": 15,
-        "within10": 0,
-        "saidZero": 14
+        "answers": 21,
+        "within10": 5,
+        "saidZero": 10
+      }
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "label": "Gemini 3.5 Flash-Lite",
+      "maker": "Google",
+      "exact": 79.6,
+      "snap": {
+        "answers": 21,
+        "within10": 2,
+        "saidZero": 18
       }
     },
     {
       "id": "grok-4.3",
       "label": "Grok 4.3",
       "maker": "xAI",
-      "exact": 88.6,
+      "exact": 79.5,
       "snap": {
-        "answers": 15,
+        "answers": 21,
         "within10": 0,
-        "saidZero": 13
-      }
-    },
-    {
-      "id": "glm-5.3",
-      "label": "GLM-5.3",
-      "maker": "Z.ai",
-      "exact": 87.9,
-      "snap": {
-        "answers": 15,
-        "within10": 6,
-        "saidZero": 7
+        "saidZero": 19
       }
     },
     {
       "id": "claude-opus-4.7",
       "label": "Claude Opus 4.7",
       "maker": "Anthropic",
-      "exact": 87.5,
+      "exact": 79.1,
       "snap": {
-        "answers": 15,
-        "within10": 2,
-        "saidZero": 5
-      }
-    },
-    {
-      "id": "gemini-3.1-flash-lite-preview",
-      "label": "Gemini 3.1 Flash-Lite Preview",
-      "maker": "Google",
-      "exact": 87.5,
-      "snap": {
-        "answers": 15,
-        "within10": 2,
-        "saidZero": 9
+        "answers": 21,
+        "within10": 5,
+        "saidZero": 6
       }
     },
     {
       "id": "claude-sonnet-4.6",
       "label": "Claude Sonnet 4.6",
       "maker": "Anthropic",
-      "exact": 87.1,
+      "exact": 78.9,
       "snap": {
-        "answers": 15,
-        "within10": 4,
-        "saidZero": 8
+        "answers": 21,
+        "within10": 6,
+        "saidZero": 9
+      }
+    },
+    {
+      "id": "glm-5.3",
+      "label": "GLM-5.3",
+      "maker": "Z.ai",
+      "exact": 78.9,
+      "snap": {
+        "answers": 21,
+        "within10": 7,
+        "saidZero": 7
+      }
+    },
+    {
+      "id": "claude-haiku-5.5",
+      "label": "Claude Haiku 5.5",
+      "maker": "Anthropic",
+      "exact": 77.9,
+      "snap": {
+        "answers": 21,
+        "within10": 0,
+        "saidZero": 20
+      }
+    },
+    {
+      "id": "gemini-3.1-flash-lite-preview",
+      "label": "Gemini 3.1 Flash-Lite Preview",
+      "maker": "Google",
+      "exact": 77.2,
+      "snap": {
+        "answers": 21,
+        "within10": 2,
+        "saidZero": 14
       }
     },
     {
       "id": "qwen-3.7-max",
       "label": "Qwen3.7-Max",
       "maker": "Alibaba",
-      "exact": 86.5,
+      "exact": 75.3,
       "snap": {
-        "answers": 15,
-        "within10": 2,
+        "answers": 21,
+        "within10": 3,
+        "saidZero": 8
+      }
+    },
+    {
+      "id": "claude-opus-4.8",
+      "label": "Claude Opus 4.8",
+      "maker": "Anthropic",
+      "exact": 75,
+      "snap": {
+        "answers": 21,
+        "within10": 1,
         "saidZero": 6
       }
     },
@@ -584,99 +617,88 @@
       "id": "glm-5.2",
       "label": "GLM-5.2",
       "maker": "Z.ai",
-      "exact": 84.5,
+      "exact": 74.5,
       "snap": {
-        "answers": 15,
-        "within10": 6,
-        "saidZero": 5
+        "answers": 21,
+        "within10": 7,
+        "saidZero": 7
       }
     },
     {
       "id": "minimax-m3",
       "label": "MiniMax M3",
       "maker": "MiniMax",
-      "exact": 84,
+      "exact": 74.5,
       "snap": {
-        "answers": 15,
+        "answers": 21,
         "within10": 1,
-        "saidZero": 13
-      }
-    },
-    {
-      "id": "claude-opus-4.8",
-      "label": "Claude Opus 4.8",
-      "maker": "Anthropic",
-      "exact": 83.6,
-      "snap": {
-        "answers": 15,
-        "within10": 1,
-        "saidZero": 4
+        "saidZero": 18
       }
     },
     {
       "id": "claude-haiku-4.5",
       "label": "Claude Haiku 4.5",
       "maker": "Anthropic",
-      "exact": 83.5,
+      "exact": 74.1,
       "snap": {
-        "answers": 15,
+        "answers": 21,
         "within10": 0,
-        "saidZero": 11
+        "saidZero": 16
       }
     },
     {
       "id": "qwen3.8-max",
       "label": "Qwen3.8-Max",
       "maker": "Alibaba",
-      "exact": 82.8,
+      "exact": 73.5,
       "snap": {
-        "answers": 15,
+        "answers": 21,
         "within10": 0,
-        "saidZero": 10
+        "saidZero": 17
       }
     },
     {
       "id": "gpt-5.4-mini",
       "label": "GPT-5.4 mini",
       "maker": "OpenAI",
-      "exact": 82.4,
+      "exact": 72.6,
       "snap": {
-        "answers": 15,
+        "answers": 21,
         "within10": 0,
-        "saidZero": 8
+        "saidZero": 14
       }
     },
     {
       "id": "claude-sonnet-5",
       "label": "Claude Sonnet 5",
       "maker": "Anthropic",
-      "exact": 80.4,
+      "exact": 72,
       "snap": {
-        "answers": 15,
+        "answers": 21,
         "within10": 1,
-        "saidZero": 6
-      }
-    },
-    {
-      "id": "gpt-5.4-nano",
-      "label": "GPT-5.4 nano",
-      "maker": "OpenAI",
-      "exact": 75.2,
-      "snap": {
-        "answers": 15,
-        "within10": 0,
-        "saidZero": 15
+        "saidZero": 10
       }
     },
     {
       "id": "kimi-k2.6",
       "label": "Kimi K2.6",
       "maker": "Moonshot AI",
-      "exact": 75.1,
+      "exact": 65.1,
       "snap": {
-        "answers": 15,
-        "within10": 2,
-        "saidZero": 8
+        "answers": 21,
+        "within10": 3,
+        "saidZero": 10
+      }
+    },
+    {
+      "id": "gpt-5.4-nano",
+      "label": "GPT-5.4 nano",
+      "maker": "OpenAI",
+      "exact": 64.4,
+      "snap": {
+        "answers": 21,
+        "within10": 0,
+        "saidZero": 21
       }
     }
   ]

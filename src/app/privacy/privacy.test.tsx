@@ -19,6 +19,14 @@ describe('PrivacyPage', () => {
     expect(screen.getByText(/PostHog and Google Analytics for usage analytics/)).toBeInTheDocument()
   })
 
+  it('names what the contact form and the hiring system store', () => {
+    const { container } = render(<PrivacyPage />)
+    const text = container.textContent ?? ''
+    expect(text).toMatch(/Google stores the name,\s+organization, email address and message you enter there/)
+    expect(text).toMatch(/Job applications go to Ashby, our\s+hiring system, which stores what you enter and upload there\./)
+    expect(text).toMatch(/Google Forms \(contact form\), Ashby \(job applications\)/)
+  })
+
   it('renders how we use information section', () => {
     render(<PrivacyPage />)
     expect(screen.getByRole('heading', { name: /how we use information/i })).toBeInTheDocument()

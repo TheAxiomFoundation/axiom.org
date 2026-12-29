@@ -13,7 +13,8 @@
 // - each model's exact-match score over every scored output, the figure
 //   PolicyBench's own leaderboard ranks by (modelStats[].exact);
 // - for the households whose PolicyEngine reference SNAP amount is above
-//   $0, how many of each model's SNAP answers PolicyBench marks within 10%
+//   $0 (leaving out any household where PolicyBench also accepts $0), how
+//   many of each model's SNAP answers PolicyBench marks within 10%
 //   (scenarioPredictions[household].snap[model].within10pct), and how many
 //   answers were $0 or less.
 //
@@ -87,11 +88,19 @@ const labels = Object.fromEntries(
 const us = JSON.parse(bytes.toString("utf8")).countries.us;
 const predictions = us.scenarioPredictions;
 
-// Households that qualify for SNAP: a scored reference amount above $0.
-const qualifying = Object.keys(predictions).filter((household) =>
-  Object.values(predictions[household].snap ?? {}).some(
-    (answer) => answer.scored && (answer.groundTruth ?? 0) > 0,
-  ),
+// Households that qualify for SNAP: a scored reference amount above $0. Where
+// PolicyBench also accepts $0, a household may not qualify, so it is left out.
+const zeroAccepted = new Set(
+  (us.referenceReadings ?? [])
+    .filter((reading) => (reading.acceptedValues?.snap ?? []).some((amount) => amount <= 0))
+    .map((reading) => reading.scenarioId),
+);
+const qualifying = Object.keys(predictions).filter(
+  (household) =>
+    !zeroAccepted.has(household) &&
+    Object.values(predictions[household].snap ?? {}).some(
+      (answer) => answer.scored && (answer.groundTruth ?? 0) > 0,
+    ),
 );
 
 const models = us.modelStats

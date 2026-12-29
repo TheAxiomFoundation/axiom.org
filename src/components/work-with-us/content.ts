@@ -1,7 +1,7 @@
 /**
  * Copy for /work-with-us.
  *
- * DRAFT FOR TEAM REVIEW. The headline and the opening lines of the
+ * The headline and the opening lines of the
  * government, builder, AI developer and research sections come from the
  * retired overview page's "What we enable", which the overview PDF still
  * carries (pdf/overview/axiom-overview.html).

@@ -51,25 +51,20 @@ export const POLICYBENCH = {
     month: "long",
     timeZone: "UTC",
   }),
-  /** The next ten above the share of SNAP amounts within 10%: 38.1% reads "under 40%". */
-  snapUnderPct:
-    10 * (Math.floor((10 * snapshot.snap.within10) / snapshot.snap.answers) + 1),
 };
 
 /**
- * The one-line reading of the snapshot, shared by the homepage and
- * /work-with-us. The pages say "correctly" and leave the tolerance out,
- * at Ariel's direction (December 29, 2026): the snapshot counts a SNAP
- * amount within 10% of PolicyBench's reference amount. That is the looser
- * of the two ways to score an amount, and an exact-match count can only
- * be lower, so "under" holds for both.
+ * The one-line reading of the snapshot, shared by the homepage, /careers
+ * and /work-with-us. The sentence names the tolerance: the snapshot counts
+ * a SNAP amount within 10% of PolicyBench's reference amount, and
+ * PolicyBench itself counts an amount as correct only within $1.
  */
 export function SnapAccuracyLine() {
   return (
     <>
       Across {POLICYBENCH.models} models in {POLICYBENCH.month}, AI systems
-      calculated SNAP benefits correctly in under {POLICYBENCH.snapUnderPct}%
-      of cases among qualifying households. Executable rules give us a way to
+      came within 10% of the right SNAP benefit in {POLICYBENCH.within10Pct}% of
+      cases among households that qualify. Executable rules give us a way to
       close that gap.
     </>
   );
@@ -91,7 +86,7 @@ export function PolicyBenchBoard() {
         <caption className="sr-only">
           The {TOP} highest-scoring of {POLICYBENCH.models} AI models on PolicyBench,
           snapshot of {POLICYBENCH.date}: each model&apos;s exact-match score over
-          every output, and how many SNAP benefits it calculated correctly for the{" "}
+          every output, and how many SNAP benefits it got within 10% for the{" "}
           {POLICYBENCH.qualifying} households that qualify.
         </caption>
         <thead>
@@ -111,7 +106,7 @@ export function PolicyBenchBoard() {
               <span className="pb-key pb-key-specific" aria-hidden />
               On one specific
               <span className="pb-sub">
-                SNAP benefit calculated correctly, {POLICYBENCH.qualifying} households that qualify
+                SNAP benefit within 10% of the right amount, {POLICYBENCH.qualifying} households that qualify
               </span>
             </th>
           </tr>

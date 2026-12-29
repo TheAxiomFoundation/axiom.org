@@ -12,6 +12,7 @@ vi.mock('next/link', () => ({
 
 import { Hero } from '@/components/landing/hero'
 import { TheGapSection } from '@/components/landing/the-gap-section'
+import { POLICYBENCH } from '@/components/landing/policybench-board'
 import { EncodedLawSection } from '@/components/landing/encoded-law-section'
 import { EncoderSection } from '@/components/landing/encoder-section'
 import { ApplicationsSection } from '@/components/landing/applications-section'
@@ -73,7 +74,14 @@ describe('Landing sections', () => {
     // to the full board.
     const board = screen.getByRole('table')
     expect(within(board).getAllByRole('row')).toHaveLength(6)
-    expect(within(board).getAllByText(/of 15$/)).toHaveLength(5)
+    expect(within(board).getAllByText(new RegExp(`of ${POLICYBENCH.qualifying}$`))).toHaveLength(5)
+    // The figures name their tolerance: PolicyBench counts an amount as
+    // correct only within $1, and these count amounts within 10%.
+    const gap = screen.getByRole('heading', { name: /a closer look at AI models/i }).closest('section, article, div')!.parentElement!
+    expect(screen.getByText(/came within 10% of the right SNAP benefit in \d+% of cases among households that qualify/)).toBeInTheDocument()
+    expect(screen.getByText(/is the top model.s score on tax and benefit questions/)).toBeInTheDocument()
+    expect(screen.getByText(/of SNAP benefits within 10% of the right amount, for households that qualify/)).toBeInTheDocument()
+    expect(gap.textContent).not.toMatch(/calculated .*correctly|answered correctly/i)
     expect(board.querySelectorAll('img[src^="/provider-marks/"]')).toHaveLength(5)
     expect(
       screen.getByRole('link', { name: /see all \d+ on policybench\.org/i }),

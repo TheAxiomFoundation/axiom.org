@@ -319,7 +319,6 @@ const SCOPED: [file: string, claim: string][] = [
 // deletes this list: the test fails on an entry the copy no longer holds. Until
 // then it lets these exact claims through, in these files, and no others.
 const PENDING_454: [file: string, claim: string][] = [
-  ['src/app/about/page.tsx', 'Every value cites its statute'],
   ['src/components/landing/applications-section.tsx', 'Every value cites its source'],
   ['pdf/overview/axiom-overview.html', 'Every value cites its authority'],
 ]

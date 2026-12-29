@@ -24,7 +24,7 @@ const BUILD: {
   {
     id: "app",
     title: "The Axiom App",
-    desc: "Explore the law: fetch and cite source documents, inspect the RuleSpec encodings that make them executable, and trace the logic through the computation graph. Every value cites its statute; every clause carries an effective date.",
+    desc: "Explore the law: fetch and cite source documents, inspect the RuleSpec encodings that make them executable, and trace the logic through the computation graph. Values cite the provision they come from; every clause carries an effective date.",
     href: "/axiom",
     link: "Open the Axiom app",
   },
@@ -42,7 +42,7 @@ const BUILD: {
     // encoding from its full text (cli.py run_model_eval(citations=[...]);
     // harness/evals.py resolve_corpus_source_unit). A signed apply manifest is
     // what it records; see src/components/landing/encoder-section.tsx.
-    desc: "An AI-assisted pipeline that reads a cited provision of source law, drafts its encoding, and leaves a signed manifest naming the source citation and the model for each encoding it applies.",
+    desc: "An AI-assisted pipeline that reads a cited provision of source law, drafts its encoding, and leaves a signed manifest naming the source citation for each encoding it applies.",
     // Held back for now — the /encoder page link returns later.
     href: null,
   },
@@ -85,7 +85,7 @@ const DEMOS = [
     id: "microsim",
     kicker: "Microsim",
     title: "Simulate household impacts",
-    desc: "Federal and state reforms against the Enhanced CPS — population impacts.",
+    desc: "Run federal and state reforms on data that represents the US population, and see what they change.",
   },
 ];
 
