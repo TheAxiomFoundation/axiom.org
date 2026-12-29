@@ -1538,8 +1538,9 @@ export function GraphViewerApp({
         );
       // The last traced request's refusal for a rule with no version at
       // the run's month (recovery sheds the rule it names), and whether
-      // any request so far refused that way.
-      const refusal: { coverage: string | null; seen: boolean } = { coverage: null, seen: false };
+      // any request so far refused that way; and which numbers to change,
+      // once a 0 has stopped a request.
+      const refusal: { coverage: string | null; seen: boolean; atZero: string | null } = { coverage: null, seen: false, atZero: null };
       // The root's own outputs. The request's root drops a focus's "#rule"
       // fragment, so for a focus on one rule `variables: []` asks for every
       // derived rule the file owns, helpers included: the rule's bare name
@@ -1634,6 +1635,7 @@ export function GraphViewerApp({
             } catch {
               // Anonymous refusal — the styled state still shows.
             }
+            if (payload.error === "runtime_error") refusal.atZero ??= stoppedAtZeroMessage(awaitedAnswers, payload.message);
             // EXCEPT runtime_error: usually one poisoned trace name
             // ("unknown derived output: …"), which chunk recovery can
             // shed — return non-ok instead of blocking the whole run.
@@ -1747,8 +1749,7 @@ export function GraphViewerApp({
               throw new Error(missingInputMessage(payload.inputs ?? []));
             }
             // Another number helps, so the form stays open.
-            const stoppedAtZero = composeFocus && payload.error === "runtime_error" ? stoppedAtZeroMessage(awaitedAnswers, payload.message) : null;
-            if (stoppedAtZero) throw new Error(stoppedAtZero);
+            if (refusal.atZero) throw new Error(refusal.atZero);
             const blocked = new Error(
               payload.message ??
                 "the engine declined this computation without a message.",
@@ -1849,6 +1850,9 @@ export function GraphViewerApp({
         }
       }
       if (contradictsItself(null, data)) throw new Error(ANSWER_CONTRADICTS);
+      // Recovery can keep other rules where a 0 stops the one that Run answers.
+      const answers = [...Object.keys(data.outputs), ...data.trace.map(({ variable }) => variable)].map((name) => name.split("#").pop());
+      if (refusal.atZero && !answers.includes(answerRuleId?.split("#").pop())) throw new Error(refusal.atZero);
       stopIfLeft();
       // Scenario key → engine instance id: people by household order, and
       // per-request instances (payments) as the runtime echoed them.

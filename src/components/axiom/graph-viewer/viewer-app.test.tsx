@@ -2719,8 +2719,8 @@ describe("an input the package starts at a placeholder", () => {
 describe("a number that a file's run starts at 1", () => {
   const hint = "enter the number, or 0 if there are none";
   const slot = (more: Partial<RootInputSlot> = {}): RootInputSlot => ({ name: "payment_amount", dtype: "integer", default: 1, entity: "TaxUnit", ...more });
-  const openForm = async (slots: RootInputSlot[], entity: string, relations: RootCatalog["relations"] = [], focus: string = fixture.root, answer: () => Response = computed) => {
-    composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity }] };
+  const openForm = async (slots: RootInputSlot[], entity: string, relations: RootCatalog["relations"] = [], focus: string = fixture.root, answer: Parameters<typeof stubCalculate>[0] = computed, base: ProgramGraph = graph) => {
+    composedGraph = { ...base, inputs: [{ ...base.inputs[0]!, entity }] };
     window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(focus)}&view=run`);
     vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ inputs: slots, relationMembership: relations.length ? "explicit" : "convention", relations });
     vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
@@ -2793,6 +2793,17 @@ describe("a number that a file's run starts at 1", () => {
     await waitFor(() => expect(requests).not.toHaveLength(0));
     expect(requests[0]!.facts).toEqual({ payment_amount: 3 });
     expect(screen.queryByText(/^This can't be calculated with 0/)).not.toBeInTheDocument();
+  });
+
+  it.each([["credit", true], ["phase_in", false]])("where a 0 stops only %s, names the number only if that is the result asked for", async (stops, names) => {
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, ({ variables }) =>
+      variables.length === 0 || variables.includes(stops) ? Response.json({ error: "runtime_error", message: "division by zero" }, { status: 422 })
+        : Response.json({ outputs: Object.fromEntries(variables.map((name) => [name, 7])), trace: [] }), withTraceOnlyRule);
+    fireEvent.change(field(), { target: { value: "0" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests.length).toBeGreaterThan(1));
+    await screen.findByRole("button", { name: names ? "Run scenario" : "Edit inputs" });
+    expect(screen.queryAllByText(/^This can't be calculated with 0 for Payment Amount/).length > 0).toBe(names);
   });
 
   it("doesn't blame a number that isn't 0", async () => {
