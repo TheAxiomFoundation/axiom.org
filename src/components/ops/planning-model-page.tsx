@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { AsOf } from "@/components/as-of";
 import { evidenceDate, MANIFESTS_AS_OF, snapQcAsOf, SOUTHMOD_FACTS } from "@/lib/verification-evidence";
 

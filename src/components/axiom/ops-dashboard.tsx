@@ -29,7 +29,7 @@ import {
   JURISDICTIONS_SEED,
 } from "@/lib/axiom/jurisdictions-seed";
 import { ageLabel } from "@/lib/axiom/encoding-pipeline";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useSearchParams } from "next/navigation";
 import { opsHref, sharedOpsParams } from "@/lib/axiom/ops-href";
 import {
