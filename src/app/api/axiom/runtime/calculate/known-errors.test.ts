@@ -15,6 +15,7 @@ vi.mock("@/lib/supabase", () => ({ supabaseEncodings: { from: () => ({ select: (
 }) }) }) }) } }));
 
 import { _resetRunRouteState } from "../run/limiter";
+import { KNOWN_ERRORS } from "@/lib/axiom/runtime/known-errors";
 import { POST } from "./route";
 
 const modules: Array<{ target: string; jurisdiction: string; imports: string[] }> = corpusSubtrees.modules;
@@ -78,6 +79,28 @@ it.each([
   const body = await response.json();
   expect(body.outputs).toEqual({ total: 1 });
   expect(body.known_errors).toEqual(notes);
+});
+
+// Who can get a wrong amount, and the issue that says why.
+it.each([
+  { section: "21", issue: 3996, says: [/^Some parents get too little here, often \$0\./, /studied full time/, /turned 13 during the year/, /your own child under 19/] },
+  { section: "86", issue: 4005, says: [/payment for January reached you in December/, /paid back benefits from an earlier year/] },
+  { section: "224", issue: 4009, says: [/for 2025 yet and shows an error/, /For 2026 it can\.$/] },
+  { section: "225", issue: 4009, says: [/for 2025 yet and shows an error/, /For 2026 it can\.$/] },
+  { section: "1401", issue: 48, says: [/not your profit: usually 92\.35% of the profit/, /\$184,500 together with your wages/] },
+  { section: "1411", issue: 1052, says: [/too low, even \$0/, /Answer \$0 for both of them/, /only up to \$3,000, or \$1,500/] },
+])("names what can go wrong in 26 USC $section", async ({ section, issue: number, says }) => {
+  const file = `us:statutes/26/${section}`;
+  const [note, ...more] = (await (await run(file)).json()).known_errors;
+  expect(more).toEqual([]);
+  expect(note).toMatchObject({ file, issue: `https://github.com/TheAxiomFoundation/rulespec-us/issues/${number}` });
+  for (const part of says) expect(note.text).toMatch(part);
+});
+
+it("carries the note on 26 USC 1401 to the deduction that reads its tax", async () => {
+  expect((await (await run("us:statutes/26/164/f")).json()).known_errors).toEqual(
+    KNOWN_ERRORS.filter(({ file }) => file === "us:statutes/26/1401"),
+  );
 });
 
 it("uses the complete composition through a one-rule file, once per error in list order", async () => {
