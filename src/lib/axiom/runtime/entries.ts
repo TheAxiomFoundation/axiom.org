@@ -22,6 +22,10 @@ export const ENTRY_HELP: Readonly<Record<string, Readonly<Record<string, string>
     taxable_net_gain_from_dispositions_after_active_partnership_s_corporation_exception:
       "If your capital losses are larger than your capital gains, count at most $3,000 of the difference, or $1,500 on a separate return.",
   },
+  "us:policies/irs/rev-proc-2025-32/standard-deduction": {
+    additional_standard_deduction_entitlement_count_under_subsection_f:
+      "Count 1 if you're 65 or older and 1 if you're blind, both at the end of the year. Count the same for your spouse on a joint return, or on a separate one if your spouse has no gross income and isn't anybody's dependent; for a spouse who died during the year, go by the day of death. Otherwise enter 0.",
+  },
   "us:statutes/26/3101/a": {
     wages:
       "Count wages from each employer only up to the year's limit, $184,500 in 2026. If the business got a new owner, what the old one paid may count toward the same limit. Leave out pay that's only under another country's social security system because of an agreement with the US.",

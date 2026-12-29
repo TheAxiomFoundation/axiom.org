@@ -69,7 +69,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ABOUT_ENTRIES, ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
 import { ENTRY_HELP } from "@/lib/axiom/runtime/entries";
 import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
@@ -166,7 +166,8 @@ export function GraphViewerApp({
     [scopeInstanceKinds, instanceItems],
   );
   const [running, setRunning] = useState(false);
-  const [runError, setRunError] = useState<string | null>(null);
+  const [lastRunError, setRunError] = useState<string | null>(null);
+  const [raisedFor, setRaisedFor] = useState<string | null>(null);
   // Post-run edits mark the sheet stale until the NEXT explicit run
   // (edits never fire the engine by themselves).
   const [resultsStale, setResultsStale] = useState(false);
@@ -1348,8 +1349,12 @@ export function GraphViewerApp({
         : []),
     ];
   }, [inputOutline, selectedLevers, runBrowseSearch, composeFocus]);
-  // What a program's run waits for, by name, with what belongs there.
-  const placeholders = composeFocus ? undefined : inputMeta.placeholders;
+  // What a run waits for, by name, with what belongs there. A file's run waits
+  // only for what its form asks.
+  const placeholders = useMemo(() => {
+    const asked = new Set(inputCatalog.map(({ name }) => name));
+    return Object.fromEntries(Object.entries(inputMeta.placeholders ?? {}).filter(([name]) => !composeFocus || asked.has(name)));
+  }, [composeFocus, inputCatalog, inputMeta.placeholders]);
   // What a program asks beside its inputs, by name. A run doesn't wait for it.
   const questions = composeFocus ? undefined : inputMeta.questions;
   const unansweredFacts = Object.keys(questions ?? {}).length > 0 ? `${UNANSWERED_FACTS} or needs your answer` : UNANSWERED_FACTS;
@@ -1426,8 +1431,23 @@ export function GraphViewerApp({
     );
   }, [allScenarioFields]);
 
-  // A program can start an input at a placeholder: no run goes out on it.
-  const unansweredPlaceholder = unansweredPlaceholderMessage(placeholders, scenario);
+  // An input can start at a placeholder: no run goes out on it. On a file, each
+  // added person and each item of a kind, such as a payment, answers for itself.
+  const awaitedAnswers = Object.entries(placeholders).flatMap(([name, hint]) => {
+    const entity = composeFocus ? inputCatalog.find((input) => input.name === name)?.entity : null;
+    const own = { name, hint, answer: scenario[name] };
+    const each = (keys: string[]) => keys.map((key) => ({ name, hint, of: humanize(key), answer: memberScenario[key]?.[name] }));
+    if (entity && scopeInstanceKinds.includes(entity)) return each(scopeInstanceKeys[entity] ?? []);
+    return entity === "Person" && extraMembers.length > 0 ? [{ ...own, of: "Person 1" }, ...each(extraMembers)] : [own];
+  });
+  const unansweredPlaceholder = unansweredPlaceholderMessage(awaitedAnswers);
+  // The lines about the entries stand only beside the entries they were raised
+  // for, however late an answer or the list of fields comes.
+  const entriesKey = scenarioKey({
+    ...scenario,
+    ...flattenMemberAnswers([...extraMembers, ...Object.values(scopeInstanceKeys).flat()], memberScenario),
+  });
+  const runError = lastRunError !== null && ABOUT_ENTRIES.test(lastRunError) && raisedFor !== entriesKey ? null : lastRunError;
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
@@ -1439,6 +1459,7 @@ export function GraphViewerApp({
     if (runResult) setResultCleared(true);
     setRunResult(null);
     setRunError(null);
+    setRaisedFor(entriesKey);
     setResultsStale(false);
     ranScenarioKey.current = null;
     // A Month field mid-entry names no month yet: a run now would compute
@@ -1526,8 +1547,9 @@ export function GraphViewerApp({
         );
       // The last traced request's refusal for a rule with no version at
       // the run's month (recovery sheds the rule it names), and whether
-      // any request so far refused that way.
-      const refusal: { coverage: string | null; seen: boolean } = { coverage: null, seen: false };
+      // any request so far refused that way; and which numbers to change,
+      // once a 0 has stopped a request.
+      const refusal: { coverage: string | null; seen: boolean; atZero: string | null } = { coverage: null, seen: false, atZero: null };
       // The root's own outputs. The request's root drops a focus's "#rule"
       // fragment, so for a focus on one rule `variables: []` asks for every
       // derived rule the file owns, helpers included: the rule's bare name
@@ -1622,6 +1644,7 @@ export function GraphViewerApp({
             } catch {
               // Anonymous refusal — the styled state still shows.
             }
+            if (payload.error === "runtime_error") refusal.atZero ??= stoppedAtZeroMessage(awaitedAnswers, payload.message);
             // EXCEPT runtime_error: usually one poisoned trace name
             // ("unknown derived output: …"), which chunk recovery can
             // shed — return non-ok instead of blocking the whole run.
@@ -1734,6 +1757,8 @@ export function GraphViewerApp({
             if (!composeFocus && payload.error === "missing_input") {
               throw new Error(missingInputMessage(payload.inputs ?? []));
             }
+            // Another number helps, so the form stays open.
+            if (refusal.atZero) throw new Error(refusal.atZero);
             const blocked = new Error(
               payload.message ??
                 "the engine declined this computation without a message.",
@@ -1834,6 +1859,9 @@ export function GraphViewerApp({
         }
       }
       if (contradictsItself(null, data)) throw new Error(ANSWER_CONTRADICTS);
+      // Recovery can keep other rules where a 0 stops the one that Run answers.
+      const answers = [...Object.keys(data.outputs), ...data.trace.map(({ variable }) => variable)].map((name) => name.split("#").pop());
+      if (refusal.atZero && !answers.includes(answerRuleId?.split("#").pop())) throw new Error(refusal.atZero);
       stopIfLeft();
       // Scenario key → engine instance id: people by household order, and
       // per-request instances (payments) as the runtime echoed them.
@@ -4254,8 +4282,8 @@ function ownValue(record: Record<string, unknown> | undefined, key: string): unk
 /** Whether a name's registry value may not be called its default: there is
  *  none, it is a sample, two reads disagree on it, or several entities share
  *  the name. */
-function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed" | "defaultEntities">, name: string): boolean {
-  return ownValue(meta.unconfirmed, name) === true || meta.defaultEntities?.get(name) === null;
+function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed" | "defaultEntities" | "placeholders">, name: string): boolean {
+  return ownValue(meta.unconfirmed, name) === true || meta.defaultEntities?.get(name) === null || ownValue(meta.placeholders, name) !== undefined;
 }
 
 /** A composed view's registry before the runtime catalog loads. */
@@ -4298,6 +4326,7 @@ export function withRuntimeInputs(
     options: { ...current.options },
     optionLabels: { ...current.optionLabels },
     presentation: { ...current.presentation },
+    placeholders: {} as Record<string, string>,
   };
   for (const slot of slots) {
     merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
@@ -4324,6 +4353,10 @@ export function withRuntimeInputs(
       if (slot.choices?.length) {
         merged.options[slot.name] = slot.choices.map(choice => choice.value);
         merged.optionLabels[slot.name] = Object.fromEntries(slot.choices.map(choice => [choice.value, choice.label]));
+      } else if (settledRootDefault(slot) === 1) {
+        // The runtime starts counts, divisors and some rates at 1. Nobody has
+        // said so, and nobody would notice: the run waits for the number.
+        merged.placeholders[slot.name] = "Enter a number";
       }
     }
   }
