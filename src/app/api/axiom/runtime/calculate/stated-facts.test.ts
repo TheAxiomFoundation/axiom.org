@@ -152,12 +152,31 @@ it("refuses an Arizona run that leaves the food plan amount to the package's pla
   expect(sent).toHaveLength(1);
 });
 
-it("finds Arizona's answer behind more answers than a run takes", async () => {
+it("finds Arizona's answer behind many others", async () => {
   const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
   const others = Object.fromEntries(Array.from({ length: 64 }, (_, index) => [`other_${index}`, 1]));
   const sent = serve(detailOf({ ...snap("us-az/snap"), entities: { Household: { id: "unit_a", inputs: { ...others, [name]: 292 } } } }));
   expect((await run("us-az/snap", { ...others, [name]: 298 })).status).toBe(200);
   expect(sent[0]).toMatchObject({ household: { entities: { Household: { unit_a: { [name]: 298 } } } } });
+});
+
+it("uses every answer of a long form, the last one too", async () => {
+  const answers = Object.fromEntries(Array.from({ length: 300 }, (_, index) => [`answer_${index}`, index]));
+  const sent = serve(detailOf({ ...snap("us-ny/snap"), entities: { Household: { id: "unit_a", inputs: answers } } }));
+  const response = await run("us-ny/snap", answers);
+  expect(await response.json()).toMatchObject({ applied: Object.keys(answers), dropped: [] });
+  expect(sent[0]).toMatchObject({ household: { entities: { Household: { unit_a: answers } } } });
+});
+
+it("refuses a run with more than 5,000 answers instead of leaving some out", async () => {
+  const answers = Object.fromEntries(Array.from({ length: 5000 }, (_, index) => [`answer_${index}`, index]));
+  const sent = serve(detailOf({ ...snap("us-ny/snap"), entities: { Household: { id: "unit_a", inputs: answers } } }));
+  expect((await run("us-ny/snap", answers)).status).toBe(200);
+  expect(sent).toHaveLength(1);
+  const response = await run("us-ny/snap", { ...answers, one_more: 1 });
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual({ error: "too_many_answers", message: "A run takes at most 5000 answers." });
+  expect(sent).toHaveLength(1);
 });
 
 it("runs another program that has an input of that name", async () => {

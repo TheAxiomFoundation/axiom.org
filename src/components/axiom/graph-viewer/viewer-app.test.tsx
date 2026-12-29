@@ -7,7 +7,7 @@ import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
 import { GraphViewerApp } from "./viewer-app";
 import { fetchAllPrograms, fetchInputMeta, fetchProgramGraph, fetchRootCatalog, fetchRootInputs, type RootCatalog, type RootInputSlot } from "./api";
-import { ANSWER_CONTRADICTS, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE } from "./run-request";
+import { ANSWER_CONTRADICTS, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, TOO_MANY_ANSWERS } from "./run-request";
 import { DISPUTE_CEASE_INPUTS, regF1006_26, regF1006_38 } from "@/test/reg-f-graph";
 import { humanizeRuleName } from "./citations";
 import { readRecentRules, type RecentRule } from "./library-state";
@@ -3120,6 +3120,7 @@ describe("a program that gives no answer for some results", () => {
     ["a value beside its own refusal", () => Response.json({ outputs: { credit: 8765 }, trace: [], withheld: [{ outputs: ["credit"], reason: "Open." }] }), ANSWER_CONTRADICTS],
     ["a value for one person beside its own refusal", () => Response.json({ outputs: {}, trace: [{ variable: "credit", value: null, instances: [{ entity_id: "p1", value: 8765 }] }], withheld: [{ outputs: ["credit"], reason: "Open." }] }), ANSWER_CONTRADICTS],
     ["a missing fact", () => missingInput("household_size"), "This program has no default for Household Size. Answer it and run again."],
+    ["more answers than a run takes", () => Response.json({ error: "too_many_answers" }, { status: 422 }), TOO_MANY_ANSWERS],
     ["a rate limit", () => new Response(null, { status: 429 }), "Too many runs in the last minute — wait a moment and run again."],
     ["an outage", () => new Response(null, { status: 500 }), "run failed (500)"],
   ])("leaves no number after %s", async (_, second, message) => {

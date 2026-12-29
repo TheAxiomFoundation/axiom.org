@@ -69,7 +69,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
 import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
 import { WithheldNotes } from "@/components/axiom/withheld-notes";
@@ -1600,10 +1600,11 @@ export function GraphViewerApp({
           );
         }
         if (response.status === 422) {
-          // No request follows either of these: whether to ask again is the
+          // No request follows any of these: whether to ask again is the
           // visitor's choice.
           const refused = ((await response.clone().json().catch(() => null)) as { error?: string } | null)?.error;
           if (refused === "contradictory_answer") throw new Error(ANSWER_CONTRADICTS);
+          if (refused === "too_many_answers") throw new Error(TOO_MANY_ANSWERS);
           if (refused === "withheld_output" && !composeFocus) throw new Error(PROGRAM_CHANGED);
           if (composeFocus) {
             // The engine declined this composed root (compile_failed /
