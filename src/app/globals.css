@@ -628,6 +628,979 @@ canvas[aria-hidden] {
   pointer-events: none;
 }
 
+/* § II · What we publish. Two tilted planes: the source text on top, the
+   encodings built from it beneath, in the /coverage stack's manner. The
+   skins are fixed colors because the section is dark. */
+.home-layers-visual {
+  --plane: 250px;
+  --drop: 112px;
+  position: relative;
+  height: calc(var(--plane) * 0.76 + var(--drop) + 44px);
+  max-width: 420px;
+  margin: 0 auto;
+}
+.home-layers-plane {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--plane) * -0.12);
+  width: var(--plane);
+  height: var(--plane);
+  margin-left: calc(var(--plane) / -2);
+  border-radius: 22px;
+  transform: rotateX(58deg) rotateZ(45deg);
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.home-layers-plane span {
+  position: absolute;
+  left: 16px;
+  bottom: 12px;
+  font-family: var(--f-mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+}
+.home-layers-plane-source {
+  z-index: 2;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background-color: #faf9f6;
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(28, 25, 23, 0.13) 0,
+    rgba(28, 25, 23, 0.13) 1px,
+    transparent 1px,
+    transparent 12px
+  );
+  box-shadow: 0 26px 44px rgba(0, 0, 0, 0.5);
+  color: #78716c;
+}
+.home-layers-plane-encodings {
+  z-index: 1;
+  transform: translateY(var(--drop)) rotateX(58deg) rotateZ(45deg);
+  background-color: #b45309;
+  background-image: repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.14) 0,
+      rgba(255, 255, 255, 0.14) 9px,
+      transparent 9px,
+      transparent 20px
+    ),
+    linear-gradient(135deg, #d97706, #92400e);
+  box-shadow: 0 34px 60px rgba(180, 83, 9, 0.35);
+  color: rgba(255, 255, 255, 0.85);
+}
+.home-layers-visual:hover .home-layers-plane-source {
+  transform: translateY(-12px) rotateX(58deg) rotateZ(45deg);
+}
+@media (max-width: 640px) {
+  .home-layers-visual {
+    --plane: 190px;
+    --drop: 84px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-layers-plane {
+    transition: none;
+  }
+}
+
+/* One style for every text link that ends in an arrow (CtaArrow,
+   landing/cta-link.tsx): body font, medium weight, accent, and an arrow
+   that steps right on hover. A span inside a larger link takes the same
+   look and follows that link's hover. */
+.cta-link {
+  display: inline-flex;
+  align-items: center;
+  /* a pointer target at least 24px tall (WCAG 2.2, 2.5.8) */
+  min-height: 24px;
+  gap: 0.45rem;
+  font-family: var(--f-body);
+  font-size: 1.05rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.3;
+  text-transform: none;
+  color: var(--color-accent);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+.cta-link:hover,
+.cta-link:focus-visible,
+a:hover > .cta-link {
+  color: var(--color-accent-hover);
+}
+.cta-link-arrow {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  transition: transform 0.15s ease;
+}
+.cta-link:hover .cta-link-arrow,
+a:hover > .cta-link .cta-link-arrow {
+  transform: translateX(3px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cta-link-arrow {
+    transition: none;
+  }
+}
+
+/* Hiring, at the top of the homepage: a notice over the headline, a dot
+   and a serif line on a soft tint. The whole notice is the link. */
+.hero-hiring {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 1.5rem;
+  padding: 0.45rem 1rem 0.45rem 0.8rem;
+  border-radius: 8px;
+  background: #f3ebe4;
+  text-decoration: none;
+}
+.hero-hiring-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-family: var(--f-serif);
+  font-size: 1.15rem;
+  line-height: 1.3;
+  color: var(--color-ink);
+}
+.hero-hiring-name::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+.hero-hiring-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--f-body);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--color-accent);
+}
+.hero-hiring:hover .hero-hiring-go,
+.hero-hiring:focus-visible .hero-hiring-go {
+  color: var(--color-accent-hover);
+}
+.hero-hiring:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.hero-hiring-arrow {
+  width: 1em;
+  height: 1em;
+  transition: transform 200ms var(--ease-out);
+}
+.hero-hiring:hover .hero-hiring-arrow {
+  transform: translateX(3px);
+}
+/* On a phone the notice stays on one line: smaller type, tighter gaps. */
+@media (max-width: 480px) {
+  .hero-hiring {
+    gap: 0.2rem 0.55rem;
+    padding: 0.4rem 0.75rem 0.4rem 0.65rem;
+  }
+  .hero-hiring-name {
+    gap: 0.5rem;
+    font-size: 1.02rem;
+  }
+  .hero-hiring-go {
+    font-size: 0.92rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-hiring-arrow {
+    transition: none;
+  }
+  .hero-hiring:hover .hero-hiring-arrow {
+    transform: none;
+  }
+}
+
+/* Homepage section labels. The shared .kicker is 0.7rem; on the landing
+   page every eyebrow reads a step larger. */
+:is(#gap, #encoded, #encoder, #rulespec, #graph, #applications, #news, #foundation, .wwu-hero) .kicker {
+  font-size: 0.9rem;
+  letter-spacing: 0.2em;
+}
+
+/* § I · The gap. The card labels are headings, and the base heading rule
+   sets its own weight, tracking and color, so the label look is restated. */
+#gap .gap-label {
+  font-weight: 500;
+  letter-spacing: 0.18em;
+}
+/* "The problem in benefits today": a heading in sentence case, a step
+   below the section title. */
+#gap .gap-today-title {
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+#gap .gap-label {
+  color: var(--color-accent);
+}
+
+/* § I · The gap. PolicyBench's top rows, redrawn at reading size: one
+   bar for the general score, one for the specific question. */
+.pb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--f-body);
+}
+.pb-table thead th {
+  padding: 0 0 0.6rem;
+  text-align: left;
+  vertical-align: bottom;
+  font-family: var(--f-mono);
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-ink);
+  border-bottom: 1px solid var(--color-rule-strong);
+}
+.pb-sub {
+  display: block;
+  margin-top: 0.35rem;
+  font-family: var(--f-body);
+  font-size: 0.95rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-ink-secondary);
+}
+.pb-key {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.5rem;
+  border-radius: 2px;
+}
+.pb-key-general,
+.pb-fill-general {
+  background: var(--color-ink-secondary);
+}
+.pb-key-specific,
+.pb-fill-specific {
+  background: var(--color-accent);
+}
+.pb-table tbody tr {
+  border-bottom: 1px solid var(--color-rule);
+}
+.pb-table tbody td,
+.pb-table tbody th {
+  padding: 0.55rem 1.25rem 0.55rem 0;
+  text-align: left;
+  vertical-align: middle;
+}
+.pb-table .pb-rank {
+  width: 2.5rem;
+  font-family: var(--f-mono);
+  font-size: 0.85rem;
+  color: var(--color-ink-muted);
+}
+.pb-model {
+  width: 26%;
+  font-size: 1.05rem;
+  font-weight: 500;
+  color: var(--color-ink);
+}
+.pb-model-line {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.pb-mark {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+.pb-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.5rem;
+}
+.pb-label {
+  white-space: nowrap;
+}
+.pb-maker {
+  font-size: 0.95rem;
+  font-weight: 400;
+  color: var(--color-ink-muted);
+}
+.pb-measure {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+.pb-track {
+  flex: 1;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--color-rule);
+  overflow: hidden;
+}
+.pb-fill {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+}
+.pb-value {
+  min-width: 4.4rem;
+  font-family: var(--f-mono);
+  font-size: 0.95rem;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+.pb-foot {
+  margin: 0.9rem 0 0;
+  font-family: var(--f-body);
+  font-size: 1rem;
+  color: var(--color-ink-muted);
+}
+.gap-figure-miss {
+  color: var(--color-accent);
+}
+/* Phones: each model becomes a block, name first, then its two bars
+   with their own captions. */
+@media (max-width: 767px) {
+  .pb-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .pb-table tbody tr {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr);
+    padding: 0.7rem 0;
+  }
+  .pb-table tbody td,
+  .pb-table tbody th {
+    padding: 0;
+    width: auto;
+  }
+  .pb-table tbody td:not(.pb-rank) {
+    grid-column: 2;
+    margin-top: 0.45rem;
+  }
+  .pb-table tbody td:nth-child(3)::before {
+    content: "In general";
+  }
+  .pb-table tbody td:nth-child(4)::before {
+    content: "SNAP amount within 10%";
+  }
+  .pb-table tbody td:not(.pb-rank)::before {
+    display: block;
+    margin-bottom: 0.3rem;
+    font-family: var(--f-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--color-ink-muted);
+  }
+}
+
+/* § I · The gap. Today's picture, in the encoder story's hand: the law,
+   four kinds of tool each holding its own copy of the code, and answers
+   that can differ. Stacked on a narrow screen; one row from 1100px. */
+.rt {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding: clamp(1.25rem, 3vw, 2.5rem);
+  border: 1px solid color-mix(in srgb, var(--color-ink) 7%, transparent);
+  border-radius: 16px;
+  background:
+    radial-gradient(900px 520px at 72% 28%, color-mix(in srgb, var(--color-accent) 5%, transparent), transparent 70%),
+    var(--color-paper);
+}
+.rt-card {
+  border: 1px solid color-mix(in srgb, var(--color-ink) 8%, transparent);
+  border-radius: 12px;
+  background: var(--color-paper-elevated);
+  box-shadow:
+    0 1px 1px rgba(28, 25, 23, 0.03),
+    0 8px 20px -8px rgba(28, 25, 23, 0.08),
+    0 28px 56px -28px rgba(28, 25, 23, 0.14);
+}
+.rt-law {
+  display: flex;
+  flex-direction: column;
+  padding: 1.4rem 1.5rem;
+  border-radius: 14px;
+}
+.rt-kicker {
+  font-family: var(--f-mono);
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.rt-law-title {
+  margin-top: 0.6rem;
+  font-family: var(--f-serif);
+  font-size: 1.25rem;
+  letter-spacing: -0.015em;
+  line-height: 1.18;
+  color: var(--color-ink);
+}
+.rt-prose {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 1.3rem;
+}
+.rt-prose i {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-ink) 14%, transparent);
+}
+.rt-prose i:nth-child(2) { width: 92%; }
+.rt-prose i:nth-child(3) { width: 58%; }
+.rt-tools {
+  position: relative;
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rt-tool {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 64px;
+  padding: 0.6rem 0.9rem 0.6rem 1.15rem;
+}
+.rt-tool-name {
+  font-family: var(--f-serif);
+  font-size: 1.2rem;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+  color: var(--color-ink);
+}
+/* a tool's own copy of the code: four patterns, no two alike */
+.rt-code {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 5px;
+  width: 62px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-ink) 5%, transparent);
+}
+.rt-code i {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-ink) 38%, transparent);
+}
+.rt-code-0 i:nth-child(1) { width: 70%; }
+.rt-code-0 i:nth-child(2) { width: 100%; }
+.rt-code-0 i:nth-child(3) { width: 45%; margin-left: 18%; }
+.rt-code-0 i:nth-child(4) { width: 62%; margin-left: 18%; }
+.rt-code-1 i:nth-child(1) { width: 40%; }
+.rt-code-1 i:nth-child(2) { width: 58%; margin-left: 14%; }
+.rt-code-1 i:nth-child(3) { width: 86%; margin-left: 14%; }
+.rt-code-1 i:nth-child(4) { width: 30%; }
+.rt-code-2 i:nth-child(1) { width: 92%; }
+.rt-code-2 i:nth-child(2) { width: 34%; margin-left: 26%; }
+.rt-code-2 i:nth-child(3) { width: 74%; }
+.rt-code-2 i:nth-child(4) { width: 52%; margin-left: 26%; }
+.rt-code-3 i:nth-child(1) { width: 55%; margin-left: 10%; }
+.rt-code-3 i:nth-child(2) { width: 80%; }
+.rt-code-3 i:nth-child(3) { width: 80%; }
+.rt-code-3 i:nth-child(4) { width: 38%; margin-left: 30%; }
+.rt-result {
+  position: relative;
+  margin: 0;
+  padding: 1rem 1.1rem;
+  border: 1px dashed color-mix(in srgb, var(--color-ink) 30%, transparent);
+  border-radius: 12px;
+  font-family: var(--f-serif);
+  font-size: 1.2rem;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--color-ink-secondary);
+}
+.rt-lines {
+  display: none;
+}
+.rt-lines path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--color-ink) 30%, transparent);
+  stroke-width: 1.1;
+  stroke-dasharray: 4 5;
+  stroke-linecap: round;
+}
+/* stacked: a short dashed stem between one block and the next */
+.rt-tools::before,
+.rt-result::before {
+  content: "";
+  position: absolute;
+  top: -1.5rem;
+  left: 50%;
+  height: 1.5rem;
+  border-left: 1.25px dashed color-mix(in srgb, var(--color-ink) 34%, transparent);
+}
+@media (min-width: 560px) and (max-width: 1099px) {
+  .rt-tools {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (min-width: 1100px) {
+  .rt {
+    display: grid;
+    grid-template-columns: 250px minmax(60px, 1fr) minmax(0, 340px) 72px 170px;
+    align-items: stretch;
+    gap: 0;
+  }
+  .rt-law,
+  .rt-result {
+    align-self: center;
+  }
+  .rt-result {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 92px;
+  }
+  /* the lines take the row's height and never set it */
+  .rt-lines {
+    display: block;
+    width: 100%;
+    height: 0;
+    min-height: 100%;
+    overflow: visible;
+  }
+  .rt-tools::before,
+  .rt-result::before {
+    display: none;
+  }
+  /* where a line lands: a dot on the card's edge */
+  .rt-tool::before {
+    content: "";
+    position: absolute;
+    left: -4px;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    margin-top: -3.5px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--color-ink) 40%, transparent);
+  }
+}
+
+/* § III · RuleSpec. A file of the format on the left, in the site's code
+   colors; the ways to use the rules on the right, one row each. */
+.rs-code {
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--color-code-bg);
+  box-shadow:
+    0 12px 24px -10px rgba(28, 25, 23, 0.25),
+    0 40px 80px -30px rgba(28, 25, 23, 0.35);
+}
+.rs-code-bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 1.25rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-family: var(--f-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #a8a29e;
+}
+.rs-code-bar span:first-child {
+  color: #fdba74;
+}
+.rs-code pre {
+  margin: 0;
+  padding: 1.25rem;
+  overflow-x: auto;
+  font-family: var(--f-mono);
+  font-size: 0.86rem;
+  line-height: 1.65;
+  color: var(--color-code-text);
+}
+.rs-code pre:focus-visible {
+  outline: 2px solid #fdba74;
+  outline-offset: -2px;
+}
+.rs-way {
+  padding: 1.4rem 0;
+  border-top: 1px solid var(--color-rule);
+}
+.rs-way:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+#rulespec .rs-way-name {
+  font-family: var(--f-serif);
+  font-size: 1.45rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  text-transform: none;
+  color: var(--color-ink);
+}
+.rs-status {
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--color-rule-strong);
+  border-radius: 999px;
+  font-family: var(--f-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--color-ink-secondary);
+}
+.rs-command {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 0.8rem;
+  padding: 0.45rem 0.75rem;
+  overflow-x: auto;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  font-family: var(--f-mono);
+  font-size: 0.86rem;
+  white-space: nowrap;
+  color: var(--color-ink);
+}
+.rs-license {
+  display: grid;
+  gap: 0.75rem 3rem;
+  padding: 1.75rem 2rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 25%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-accent) 4%, var(--color-paper));
+}
+#rulespec .rs-license-label {
+  font-family: var(--f-mono);
+  font-size: 0.82rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  line-height: 1.6;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.rs-license a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (min-width: 900px) {
+  .rs-license {
+    grid-template-columns: 200px minmax(0, 1fr);
+    align-items: baseline;
+  }
+}
+
+/* § IV · The graph. The app's rule graph in a window frame: live on a
+   desktop, a poster elsewhere (DemoThumb). The frame is one link. */
+.graph-frame {
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: #faf9f6;
+  box-shadow:
+    0 24px 48px -16px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(0, 0, 0, 0.3);
+  transition:
+    transform 240ms var(--ease-out),
+    border-color 240ms var(--ease-out);
+}
+.graph-frame:hover,
+.graph-frame:focus-visible {
+  transform: translateY(-3px);
+  border-color: #fdba74;
+}
+.graph-frame:focus-visible {
+  outline: 2px solid #fdba74;
+  outline-offset: 4px;
+}
+.graph-frame-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0.65rem 0.9rem;
+  border-bottom: 1px solid #e7e5e4;
+  background: #f5f5f4;
+  font-family: var(--f-mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+  color: #57534e;
+}
+.graph-frame-bar i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #d6d3d1;
+}
+.graph-frame-bar span {
+  margin-left: 0.6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-frame .landing-demo-thumb {
+  border: 0;
+  border-radius: 0;
+}
+.graph-frame .landing-demo-thumb iframe {
+  --preview-scale: 0.5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .graph-frame {
+    transition: none;
+  }
+  .graph-frame:hover,
+  .graph-frame:focus-visible {
+    transform: none;
+  }
+}
+
+/* § V · News and writing. Two pieces side by side, the newsletter and the
+   blog, each with a nameplate, a latest list and its own actions. The
+   heading looks are restated because the base heading rule sets its own
+   weight and tracking. */
+.news-pieces {
+  display: grid;
+  gap: 1.5rem;
+}
+.news-piece {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(1.75rem, 3.4vw, 2.75rem);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 22%, transparent);
+  border-radius: 16px;
+  background: var(--color-paper-elevated);
+}
+.news-piece-name,
+.news-piece-label {
+  font-family: var(--f-mono);
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.news-piece-label {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--color-ink-muted);
+}
+#news .news-piece-title {
+  margin-top: 0.7rem;
+  font-family: var(--f-serif);
+  font-size: clamp(1.6rem, 2.3vw, 2rem);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.news-piece-body {
+  margin: 0.9rem 0 0;
+  max-width: 44ch;
+  font-family: var(--f-body);
+  font-size: 1.125rem;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+.news-latest {
+  margin-top: 1.75rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--color-rule);
+}
+.news-latest-meta {
+  margin-top: 0.8rem;
+  font-family: var(--f-mono);
+  font-size: 0.84rem;
+  letter-spacing: 0.06em;
+  color: var(--color-ink-secondary);
+}
+.news-headline {
+  display: inline-block;
+  margin-top: 0.3rem;
+  font-family: var(--f-serif);
+  font-size: 1.3rem;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-wrap: balance;
+}
+.news-headline:hover {
+  color: var(--color-accent);
+  text-decoration-color: currentColor;
+}
+.news-headlines li + li {
+  margin-top: 0.4rem;
+}
+.news-piece-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.75rem;
+  margin-top: auto;
+  padding-top: 2rem;
+}
+.news-latest-meta {
+  display: block;
+}
+/* Side by side, the two pieces share their rows: name, title, text, list
+   and actions each start level in both. */
+/* Side by side, the two pieces share their rows: name, title, text, the
+   list's label, each of its three entries, and the actions start level in
+   both. An entry is a date over a title, so a title that runs to a second
+   line pushes down the next entry in both lists together. */
+@media (min-width: 900px) {
+  .news-pieces {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(7, auto) 1fr;
+  }
+  .news-piece {
+    display: grid;
+    grid-row: span 8;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+    align-content: start;
+  }
+  .news-latest {
+    display: grid;
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+  }
+  .news-headlines {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+  }
+  .news-headlines li {
+    align-self: start;
+  }
+  .news-piece-actions {
+    align-self: end;
+  }
+}
+
+/* Coda · Work with us. One card per audience: who it is for, the one
+   action, and the way to take it. */
+/* The government card runs the width of the row, with the first pilot as
+   a highlighted panel inside it. */
+.coda-card--wide {
+  grid-column: 1 / -1;
+}
+.coda-wide {
+  display: grid;
+  gap: 1.75rem 3rem;
+}
+.coda-wide-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+#foundation .coda-card--wide .coda-title {
+  font-size: clamp(1.9rem, 2.8vw, 2.4rem);
+}
+.coda-wide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.75rem;
+}
+.coda-pilot {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 1.5rem 1.75rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
+  border-radius: 12px;
+  background: var(--deck-accent-soft, #f5ece0);
+}
+.coda-pilot-label {
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: 0.82rem;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.coda-pilot-text {
+  margin: 0.7rem 0 1rem;
+  font-family: var(--f-serif);
+  font-size: 1.35rem;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--color-ink);
+  text-wrap: pretty;
+}
+@media (min-width: 900px) {
+  .coda-wide {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+}
+.coda-for {
+  font-family: var(--f-mono);
+  font-size: 0.82rem;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+#foundation .coda-title {
+  margin-top: 0.8rem;
+  font-family: var(--f-serif);
+  font-size: 1.6rem;
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+/* One flat accent for the four buttons: the shared button's gradient runs
+   across the page, so four in a row would each take a different shade. */
+#foundation .coda-cta {
+  justify-content: center;
+  padding: 0.85rem 0.9rem;
+  background: var(--color-accent);
+  text-align: center;
+}
+#foundation .coda-cta:hover {
+  background: var(--color-accent-hover);
+}
+
 /* The counting status: a small pulsing tag riding inline beside the
    first layer's digits while any reel still rolls. Gated to
    scripting+motion: without either the figures render settled and
@@ -1112,4 +2085,1824 @@ html:has([data-aspen-page]) {
   font-size: 0.95rem;
   letter-spacing: normal;
   text-transform: none;
+}
+
+/* ──────────────────────────────────────────────────────────
+   The homepage's look. Every rule is scoped to .home-deck, the wrapper
+   src/app/page.tsx puts around the page, so no other page changes.
+   Source values: our recent decks' card and line colors, and the
+   encoder story's serif captions and pill links.
+   ────────────────────────────────────────────────────────── */
+
+.home-deck {
+  --deck-line: #e7e2d9;
+  --deck-line-strong: #d6cfc2;
+  --deck-card: #fffefb;
+  --deck-accent-soft: #f5ece0;
+  --deck-shadow: 0 1px 2px rgba(40, 30, 20, 0.05);
+}
+
+/* ── The citation network stays behind the hero only. Later sections are
+      opaque paper, like the encoder story. ── */
+
+.home-deck > section:not(.section-dark) {
+  background: var(--color-paper);
+}
+.home-deck > #foundation {
+  background: var(--deck-accent-soft);
+}
+
+/* ── Type: serif, sentence case, ink. ── */
+
+.home-deck h1,
+.home-deck .heading-section {
+  font-family: var(--f-serif);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: -0.015em;
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+.home-deck h1 {
+  font-size: clamp(2.7rem, 5.6vw, 4.4rem);
+  line-height: 1;
+}
+.home-deck h1 .text-gradient {
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  color: var(--color-accent);
+}
+.home-deck .heading-section {
+  font-size: clamp(1.9rem, 3.2vw, 2.6rem);
+  line-height: 1.1;
+}
+
+/* Label above a heading: a short accent rule, then the label in accent. */
+.home-deck .kicker {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+  margin-bottom: 14px;
+  color: var(--color-accent);
+  letter-spacing: 0.16em;
+}
+.home-deck .kicker::before {
+  width: 28px;
+  height: 2px;
+  background: var(--color-accent);
+}
+.home-deck .kicker::after,
+.home-deck .kicker .kicker-mark {
+  display: none;
+}
+
+/* ── Sections read from the left. ── */
+
+.home-deck > section .text-center {
+  text-align: left;
+}
+.home-deck > section .text-center > p {
+  margin-left: 0;
+}
+.home-deck > section .justify-center {
+  justify-content: flex-start;
+}
+
+/* ── Cards and buttons. ── */
+
+.home-deck .card-edition {
+  border-radius: 12px;
+  border-color: var(--deck-line);
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+}
+.home-deck .card-edition::before {
+  display: none;
+}
+.home-deck .section-dark .card-edition {
+  background: var(--color-paper-elevated);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+}
+.home-deck .btn-primary,
+.home-deck .btn-outline {
+  border-radius: 999px;
+  padding: 0.8rem 1.5rem;
+}
+.home-deck .btn-primary {
+  background: var(--color-accent);
+}
+.home-deck .btn-outline {
+  border-color: var(--deck-line-strong);
+  background: var(--deck-card);
+}
+
+/* ── § I · The gap ── */
+
+/* One paragraph, then "A look at benefits today": three cards that the
+   generic card rule above already rounds. Figures take the serif in accent. */
+.home-deck #gap .gap-lede {
+  max-width: 760px;
+  margin-left: 0;
+  font-size: 1.25rem;
+  line-height: 1.55;
+  color: var(--color-ink-secondary);
+}
+.home-deck #gap .gap-today {
+  max-width: none;
+}
+.home-deck #gap .gap-figure {
+  font-family: var(--f-serif);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  color: var(--color-accent);
+}
+.home-deck #gap .gap-today-title {
+  font-family: var(--f-serif);
+  font-weight: 400;
+  font-size: clamp(1.9rem, 2.8vw, 2.3rem);
+  letter-spacing: -0.015em;
+}
+.home-deck #gap .gap-today-head {
+  margin-left: 0;
+}
+.home-deck #gap .gap-today {
+  max-width: none;
+}
+.home-deck #gap .gap-headline {
+  font-family: var(--f-serif);
+  font-weight: 400;
+  font-size: 1.7rem;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.home-deck #gap .pb-track {
+  background: var(--deck-line);
+}
+
+/* In the dark section the accent is a lighter amber, and white on it is
+   3:1. Ink on it is 5.6:1. */
+.home-deck .section-dark .btn-primary {
+  color: #1c1917;
+}
+
+/* ──────────────────────────────────────────────────────────
+   /work-with-us, in the homepage's look: an icon and a large headline
+   for each audience, one band each, and one picture beside the words.
+   ────────────────────────────────────────────────────────── */
+
+.wwu-wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+.wwu-hero {
+  padding: 9.5rem 2rem 5rem;
+}
+.wwu-lede {
+  max-width: 44rem;
+  margin: 1.5rem 0 0;
+  font-family: var(--f-body);
+  font-size: 1.3rem;
+  line-height: 1.55;
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+
+/* An icon in a soft tile. */
+.wwu-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: var(--deck-accent-soft);
+  color: var(--color-accent);
+}
+.wwu-icon svg {
+  width: 30px;
+  height: 30px;
+}
+.wwu-icon--lg {
+  width: 84px;
+  height: 84px;
+  border-radius: 20px;
+}
+.wwu-icon--lg svg {
+  width: 46px;
+  height: 46px;
+}
+.wwu-band--tint .wwu-icon {
+  background: var(--deck-card);
+}
+
+/* The audience label, as on the homepage's closing cards. */
+.wwu-for {
+  font-family: var(--f-mono);
+  font-size: 0.9rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+
+/* The hero's five audiences: each a link to its band. */
+.wwu-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 3.5rem;
+}
+.wwu-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 22px 26px;
+  border: 1px solid var(--deck-line);
+  border-radius: 16px;
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+.wwu-tile:hover,
+.wwu-tile:focus-visible {
+  border-color: var(--color-accent);
+  transform: translateY(-2px);
+}
+.wwu-tile:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.wwu-tile .wwu-for {
+  margin-top: 6px;
+  font-size: 0.8rem;
+}
+.wwu-tile-title {
+  font-family: var(--f-serif);
+  font-size: 1.3rem;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+
+/* One band for each audience. */
+.wwu-band {
+  padding: 6.5rem 2rem;
+  scroll-margin-top: 4rem;
+}
+.home-deck > section.wwu-band--tint {
+  background: var(--deck-accent-soft);
+}
+.wwu-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 3rem 5rem;
+  align-items: start;
+}
+.wwu-head .wwu-for {
+  margin-top: 1.75rem;
+}
+.home-deck .wwu-title {
+  margin: 0.75rem 0 0;
+  font-size: clamp(2.2rem, 3.8vw, 3.1rem);
+  line-height: 1.06;
+}
+.wwu-body {
+  max-width: 34rem;
+  margin: 1.5rem 0 0;
+  font-family: var(--f-body);
+  font-size: 1.15rem;
+  line-height: 1.65;
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+.wwu-goal {
+  margin-top: 1rem;
+  font-weight: 500;
+  color: var(--color-ink);
+}
+.wwu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem;
+  margin-top: 2.25rem;
+}
+
+/* The label over a band's picture. The base heading rule sets its own
+   weight, tracking and color on h3 and h4, so each look is restated. */
+.wwu-band h3.wwu-sub {
+  margin: 0 0 1.5rem;
+  font-family: var(--f-body);
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.4;
+  text-transform: none;
+  color: var(--color-ink);
+}
+.wwu-band h4.wwu-step-title {
+  margin: 0;
+  font-family: var(--f-serif);
+  font-size: 1.5rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-transform: none;
+  color: var(--color-ink);
+}
+.wwu-step-body {
+  margin: 0.45rem 0 0;
+  font-family: var(--f-body);
+  font-size: 1.05rem;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+
+/* Governments: three stages down a line. */
+.wwu-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wwu-steps li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 22px;
+  padding-bottom: 2rem;
+}
+.wwu-steps li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 27px;
+  top: 60px;
+  bottom: 4px;
+  width: 2px;
+  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+}
+.wwu-step-n {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  font-family: var(--f-serif);
+  font-size: 1.6rem;
+  line-height: 1;
+  color: #fff;
+}
+.wwu-steps li > div {
+  padding-top: 0.75rem;
+}
+.wwu-note {
+  margin: 0.5rem 0 0;
+  padding: 1.1rem 1.35rem;
+  border: 1px solid var(--deck-line-strong);
+  border-radius: 12px;
+  background: var(--deck-card);
+  font-family: var(--f-body);
+  font-size: 1.02rem;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+}
+.wwu-aside {
+  margin: 1rem 0 0;
+  font-family: var(--f-body);
+  font-size: 1.02rem;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+}
+.wwu-inline-link {
+  font-weight: 500;
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
+  text-underline-offset: 3px;
+}
+.wwu-inline-link:hover {
+  color: var(--color-accent-hover);
+}
+
+/* Builders: three ways to build, one card each. */
+.wwu-options {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wwu-option {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 20px;
+  padding: 22px 24px 24px;
+  border: 1px solid var(--deck-line);
+  border-radius: 16px;
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+}
+/* The status sits under the name in every card: beside it, the longest
+   name pushed its status to a second row and the three no longer matched. */
+.wwu-option-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+/* AI developers: two figures from the benchmark. */
+.wwu-panel {
+  padding: 2rem 2.25rem 2.25rem;
+  border: 1px solid var(--deck-line);
+  border-radius: 16px;
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+}
+.wwu-figures {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2rem;
+}
+.wwu-figure {
+  margin: 0;
+  font-family: var(--f-serif);
+  font-size: clamp(3.4rem, 6vw, 4.8rem);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--color-ink);
+}
+.wwu-figure--miss {
+  color: var(--color-accent);
+}
+.wwu-source {
+  margin: 1.75rem 0 0;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--deck-line);
+  font-family: var(--f-body);
+  font-size: 0.95rem;
+  line-height: 1.55;
+  color: var(--color-ink-muted);
+}
+
+/* Researchers: a demo to open. */
+.wwu-demo {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--deck-line);
+  border-radius: 16px;
+  background: var(--deck-card);
+  box-shadow: 0 18px 40px -26px rgba(40, 30, 20, 0.35);
+  text-decoration: none;
+  transition: border-color 180ms ease;
+}
+.wwu-demo:hover,
+.wwu-demo:focus-visible {
+  border-color: var(--color-accent);
+}
+.wwu-demo img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.wwu-demo-cap {
+  display: block;
+  padding: 1rem 1.35rem 1.15rem;
+  border-top: 1px solid var(--deck-line);
+}
+
+/* Funders: the page's one filled band, in the accent. */
+.home-deck > section.wwu-join {
+  background: var(--color-accent);
+  color: #fff;
+}
+/* The headline on one side and the words on the other, each starting on
+   the same line. */
+.wwu-join-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 3rem 5rem;
+  align-items: end;
+}
+.wwu-join-inner .wwu-for {
+  margin-top: 1.75rem;
+}
+.wwu-join-words .wwu-join-lead {
+  margin-top: 0;
+}
+.wwu-join .wwu-icon {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.wwu-join .wwu-for {
+  color: rgba(255, 255, 255, 0.82);
+}
+.home-deck .wwu-join .wwu-title {
+  font-size: clamp(2.6rem, 5vw, 4rem);
+  color: #fff;
+}
+.wwu-join-lead {
+  max-width: 40rem;
+  margin: 1.5rem 0 0;
+  font-family: var(--f-serif);
+  font-size: clamp(1.4rem, 2.2vw, 1.75rem);
+  line-height: 1.3;
+  color: #fff;
+  text-wrap: balance;
+}
+.wwu-join .wwu-body {
+  max-width: 40rem;
+  margin-top: 1rem;
+  color: rgba(255, 255, 255, 0.9);
+}
+.home-deck .wwu-join .btn-primary {
+  background: #fff;
+  color: var(--color-accent);
+}
+.home-deck .wwu-join .btn-primary:hover {
+  background: var(--deck-accent-soft);
+  color: var(--color-accent-hover);
+}
+
+@media (max-width: 1100px) {
+  .wwu-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 960px) {
+  .wwu-grid,
+  .wwu-join-inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wwu-join-inner {
+    gap: 2rem;
+  }
+  .wwu-band {
+    padding: 4.5rem 1.5rem;
+  }
+  .wwu-hero {
+    padding: 8rem 1.5rem 3.5rem;
+  }
+}
+@media (max-width: 560px) {
+  .wwu-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wwu-tile {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .wwu-tile .wwu-for {
+    margin-top: 0;
+  }
+  .wwu-tile-title {
+    flex-basis: 100%;
+  }
+  .wwu-figures {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+  .wwu-option {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wwu-icon--lg {
+    width: 68px;
+    height: 68px;
+    border-radius: 16px;
+  }
+  .wwu-icon--lg svg {
+    width: 36px;
+    height: 36px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wwu-tile,
+  .wwu-demo {
+    transition: none;
+  }
+  .wwu-tile:hover {
+    transform: none;
+  }
+}
+
+/* The one-line reading of PolicyBench: on the homepage's AI models box and
+   in the AI developers panel on /work-with-us. */
+.gap-ai-line,
+.wwu-panel-line {
+  font-family: var(--f-serif);
+  font-size: clamp(1.4rem, 2vw, 1.7rem);
+  line-height: 1.32;
+  letter-spacing: -0.01em;
+  color: var(--color-ink);
+  text-wrap: pretty;
+}
+.wwu-panel-line {
+  margin: 1rem 0 0;
+}
+
+/* ──────────────────────────────────────────────────────────
+   /careers, in the look of /work-with-us: the same icon tiles, bands
+   and steps (.wwu-*), plus the pieces only this page has.
+   ────────────────────────────────────────────────────────── */
+/* The opening: the story large on the left, the rest beside it. */
+.careers-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2.5rem 5rem;
+  align-items: start;
+}
+.careers-open-lede {
+  max-width: none;
+  color: var(--color-ink);
+}
+.careers-open-more .wwu-body {
+  max-width: none;
+}
+/* Six sections to jump to. */
+.careers-tiles {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 4rem;
+}
+.careers-tile {
+  padding: 20px 20px 22px;
+}
+.careers-tile-title {
+  font-family: var(--f-serif);
+  font-size: 1.2rem;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+/* A band whose content runs the full width under its heading. */
+.careers-stack {
+  display: grid;
+  gap: 3rem;
+}
+.careers-stack .wwu-body {
+  max-width: 44rem;
+}
+.home-deck .careers-title {
+  margin-top: 1.75rem;
+}
+.careers-cards {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.careers-cards--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.careers-cards--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.careers-cards--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.careers-card {
+  padding: 1.6rem 1.6rem 1.75rem;
+  border: 1px solid var(--deck-line);
+  border-radius: 16px;
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+}
+/* The base heading rule sets its own weight, tracking and color on h3. */
+.careers-page h3.careers-card-title,
+.careers-page h3.careers-step-title,
+.careers-page h3.careers-role-title {
+  margin: 0;
+  font-family: var(--f-serif);
+  font-size: 1.45rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-transform: none;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+.careers-card-body {
+  margin: 0.8rem 0 0;
+  font-family: var(--f-body);
+  font-size: 1.05rem;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+/* The line that closes "Why this work, now". */
+.careers-pull {
+  max-width: 52rem;
+  margin: 3rem 0 0;
+  padding-left: 1.5rem;
+  border-left: 3px solid var(--color-accent);
+  font-family: var(--f-serif);
+  font-size: clamp(1.5rem, 2.4vw, 1.95rem);
+  line-height: 1.28;
+  letter-spacing: -0.01em;
+  color: var(--color-ink);
+  text-wrap: pretty;
+}
+/* Running text beside a heading. */
+.careers-prose {
+  margin: 1.25rem 0 0;
+  font-family: var(--f-body);
+  font-size: 1.15rem;
+  line-height: 1.65;
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+.wwu-grid > div > .careers-prose:first-child,
+.wwu-grid > div > .wwu-steps {
+  margin-top: 0.75rem;
+}
+/* Open roles: one large card each. */
+.careers-roles {
+  display: grid;
+  gap: 14px;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.careers-role-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: 1.6rem 1.75rem;
+  border: 1px solid var(--deck-line-strong);
+  border-radius: 16px;
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+  color: var(--color-accent);
+  text-decoration: none;
+  transition:
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+.careers-role-card:hover,
+.careers-role-card:focus-visible {
+  border-color: var(--color-accent);
+  transform: translateY(-2px);
+}
+.careers-role-card:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.careers-page h3.careers-role-title {
+  font-size: 1.6rem;
+}
+.careers-role-facts {
+  display: block;
+  margin-top: 0.5rem;
+  font-family: var(--f-body);
+  font-size: 1.02rem;
+  line-height: 1.5;
+  color: var(--color-ink-secondary);
+}
+@media (max-width: 1100px) {
+  .careers-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .careers-cards--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 960px) {
+  .careers-open,
+  .careers-cards--3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .careers-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .careers-cards--2,
+  .careers-cards--4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .careers-role-card {
+    padding: 1.3rem 1.25rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .careers-role-card {
+    transition: none;
+  }
+  .careers-role-card:hover,
+  .careers-role-card:focus-visible {
+    transform: none;
+  }
+}
+
+/* ── The deck look on every other page ───────────────────────────────────
+   A page opts in with "home-deck deck-page" on its outer element. The
+   pages keep their own markup, most of it Tailwind utilities, so these
+   rules restate the look by element and by the utility a page already
+   uses: serif headings in sentence case, larger small text, rounder
+   cards, and links that read as calls to action. The app and the demos
+   do not opt in. */
+
+.deck-page {
+  /* a short page still covers the window's textured backdrop */
+  min-height: 100vh;
+  background: var(--color-paper);
+}
+
+/* One left edge and one width, the same as /work-with-us. A page of
+   running text ("deck-page--article") keeps a reading column on that edge. */
+.deck-page > [class*="max-w-"],
+.deck-page > section > [class*="max-w-"] {
+  max-width: 1180px;
+}
+.deck-page--article > [class*="max-w-"] > * {
+  max-width: 50rem;
+}
+.deck-page :is(p, li, dd):not(table *, pre *, .blog-prose *) {
+  max-width: 46rem;
+}
+
+/* Small text. A page's 0.6 to 0.7rem labels read at 0.8rem, and its 0.8 to
+   0.9rem body text reads at 1rem and up. Code keeps its own size. */
+.deck-page :is([class*="text-[0.6"], [class*="text-[0.7"], .text-xs):not(pre, pre *, code, code *, svg *) {
+  font-size: 0.8rem;
+}
+.deck-page :is([class*="text-[0.8"], .text-sm):not(pre, pre *, code, code *, svg *) {
+  font-size: 1rem;
+}
+.deck-page .font-mono:is([class*="text-[0.8"], .text-sm):not(pre, pre *, code, code *, svg *) {
+  font-size: 0.85rem;
+}
+.deck-page [class*="text-[0.9"]:not(pre, pre *, code, code *, svg *) {
+  font-size: 1.05rem;
+}
+
+/* Headings: serif, sentence case, ink. These follow the small-text rules
+   and outrank them, so a heading a page sized as a label reads as a
+   heading. A heading set in mono stays a label. */
+.home-deck.deck-page h1 {
+  font-size: clamp(2.4rem, 4.8vw, 3.7rem);
+  line-height: 1.04;
+}
+.deck-page .kicker {
+  font-size: 0.9rem;
+  letter-spacing: 0.2em;
+}
+.home-deck.deck-page :is(h2, h3, h4):not(.font-mono, .blog-prose *) {
+  font-family: var(--f-serif);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: -0.01em;
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+.home-deck.deck-page h2:not(.font-mono, .blog-prose *) {
+  font-size: clamp(1.75rem, 2.7vw, 2.3rem);
+  line-height: 1.12;
+}
+.home-deck.deck-page h3:not(.font-mono, .blog-prose *) {
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+.home-deck.deck-page h4:not(.font-mono, .blog-prose *) {
+  font-size: 1.15rem;
+  line-height: 1.25;
+}
+.home-deck.deck-page :is(h2, h3, h4).font-mono {
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  color: var(--color-accent);
+}
+
+/* Boxes take the deck's corner. */
+.deck-page :is(.rounded-md, .rounded-lg) {
+  border-radius: 12px;
+}
+.deck-page :is(.rounded, .rounded-sm) {
+  border-radius: 8px;
+}
+
+/* A mono uppercase link is a call to action: the body face, sentence
+   case, in accent, like .cta-link. */
+.deck-page a.font-mono.uppercase,
+.deck-page a .font-mono.uppercase {
+  font-family: var(--f-body);
+  font-size: 1.05rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ── /contact: the Google Form's frame ──
+   Google's form does not report its height, so each height here is the
+   form's own, measured December 29, 2026 (916px in a frame 844px wide,
+   986px at 420px, 1070px at 256px), plus room for a notice under each of
+   its four required fields. Measure again when the form's fields change;
+   past these heights the form scrolls inside the frame. */
+.contact-embed-frame {
+  display: block;
+  width: 100%;
+  height: 1040px;
+  border: 1px solid var(--deck-line);
+  border-radius: 16px;
+  background: var(--deck-card);
+}
+.contact-embed-note {
+  margin: 1rem 0 0;
+  font-family: var(--f-body);
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+}
+.contact-embed-note a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 1100px) {
+  .contact-embed-frame {
+    height: 1110px;
+  }
+}
+@media (max-width: 640px) {
+  .contact-embed-frame {
+    height: 1190px;
+    border-radius: 12px;
+  }
+}
+
+/* ── /about ─────────────────────────────────────────────────────────────
+   /work-with-us's hero, bands and icons, with pictures of its own: today
+   beside open rules, the four parts, four demos, the founding team and
+   the hiring notice. */
+
+.about-mission {
+  max-width: 48rem;
+}
+.wwu-tiles.about-tiles {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.about-grid--center {
+  align-items: center;
+}
+/* A band's headline with one button at the far end of its line. */
+.about-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem 2rem;
+  margin-bottom: 2.75rem;
+}
+/* A band's headline straight under its icon, where the band has no label. */
+.about-page .wwu-icon + .wwu-title {
+  margin-top: 1.75rem;
+}
+
+/* The base heading rule sets its own weight, tracking and color on h3, so
+   each look is restated. */
+.about-page h3.about-part-title {
+  margin: 0;
+  font-family: var(--f-serif);
+  font-size: 1.5rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-transform: none;
+  color: var(--color-ink);
+}
+
+/* Why: today over open rules. */
+.about-compare {
+  display: grid;
+  gap: 16px;
+}
+.about-compare-panel {
+  padding: 1.5rem 1.6rem 1.6rem;
+  border: 1px solid var(--deck-line);
+  border-radius: 16px;
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+}
+.about-compare-panel--open {
+  border-color: var(--color-accent);
+}
+.about-page h3.about-compare-label {
+  margin: 0 0 1.1rem;
+  font-family: var(--f-mono);
+  font-size: 0.82rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.about-systems {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.about-system {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--deck-line);
+  border-radius: 12px;
+  background: var(--color-paper);
+}
+.about-system-name {
+  font-family: var(--f-body);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--color-ink);
+}
+/* A small page of code: four lines. Under "Today" each system's lines are
+   a different length, so no two copies match. */
+.about-sheet {
+  display: grid;
+  flex: none;
+  gap: 4px;
+  width: 34px;
+}
+.about-sheet i {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--color-accent);
+}
+.about-sheet i:nth-child(1) { width: 100%; }
+.about-sheet i:nth-child(2) { width: 62%; margin-left: 18%; }
+.about-sheet i:nth-child(3) { width: 78%; margin-left: 18%; }
+.about-sheet i:nth-child(4) { width: 46%; }
+.about-system--own .about-sheet i {
+  background: var(--color-ink-muted);
+}
+.about-system--0 .about-sheet i:nth-child(1) { width: 70%; }
+.about-system--0 .about-sheet i:nth-child(3) { width: 40%; }
+.about-system--1 .about-sheet i:nth-child(2) { width: 82%; margin-left: 0; }
+.about-system--1 .about-sheet i:nth-child(4) { width: 90%; }
+.about-system--2 .about-sheet i:nth-child(1) { width: 48%; }
+.about-system--2 .about-sheet i:nth-child(2) { width: 30%; }
+.about-system--2 .about-sheet i:nth-child(3) { width: 96%; margin-left: 0; }
+.about-system--3 .about-sheet i:nth-child(2) { width: 44%; margin-left: 40%; }
+.about-system--3 .about-sheet i:nth-child(4) { width: 72%; }
+.about-shared {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 0.95rem 1.1rem;
+  border: 1.5px solid var(--color-accent);
+  border-radius: 12px;
+  background: var(--deck-accent-soft);
+  font-family: var(--f-serif);
+  font-size: 1.3rem;
+  line-height: 1.2;
+  color: var(--color-ink);
+}
+.about-compare-stem {
+  display: block;
+  width: 1.5px;
+  height: 18px;
+  margin: 0 auto;
+  background: var(--color-accent);
+}
+.about-compare-result {
+  margin: 1.1rem 0 0;
+  font-family: var(--f-body);
+  font-size: 1.05rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--color-ink);
+}
+
+/* What we build: four parts, two by two. */
+.about-build {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.about-part {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 20px;
+  padding: 1.6rem 1.75rem 1.75rem;
+  border: 1px solid var(--deck-line);
+  border-radius: 16px;
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+}
+/* See it running: four demos in a row, a poster over each one's words. */
+.about-running {
+  margin-top: 4.5rem;
+}
+.about-page h3.about-running-title {
+  margin: 0;
+  font-family: var(--f-serif);
+  font-size: clamp(1.75rem, 2.7vw, 2.3rem);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.12;
+  text-transform: none;
+  color: var(--color-ink);
+}
+.about-running .wwu-body {
+  max-width: 44rem;
+  margin-top: 1rem;
+}
+.about-demos {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin: 2.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.about-demos > li {
+  display: flex;
+}
+.about-demo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--deck-line);
+  border-radius: 16px;
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+.about-demo:hover,
+.about-demo:focus-visible {
+  border-color: var(--color-accent);
+  transform: translateY(-2px);
+}
+.about-demo:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.about-demo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-bottom: 1px solid var(--deck-line);
+}
+.about-demo-words {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.1rem 1.25rem 1.35rem;
+}
+.about-demo-kicker {
+  font-family: var(--f-mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.16em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.about-demo-title {
+  font-family: var(--f-serif);
+  font-size: 1.3rem;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+.about-demo-desc {
+  font-family: var(--f-body);
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+
+/* Who we are: three people, then the hiring notice. */
+.about-people {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.about-person {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 1.1rem 1.4rem;
+  border: 1px solid var(--deck-line);
+  border-radius: 16px;
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+}
+.about-person-photo {
+  flex: none;
+  width: 84px;
+  height: 84px;
+  border-radius: 999px;
+  object-fit: cover;
+}
+.about-person-title {
+  margin: 0.4rem 0 0;
+  font-family: var(--f-mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  color: var(--color-ink-secondary);
+}
+.about-hiring {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem 2rem;
+  margin-top: 16px;
+  padding: 1.5rem 1.6rem;
+  border: 1.5px solid var(--color-accent);
+  border-radius: 16px;
+  background: var(--deck-card);
+}
+.about-hiring-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: 0.82rem;
+  letter-spacing: 0.18em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.about-hiring-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--color-accent);
+}
+.about-hiring-line {
+  max-width: 24rem;
+  margin: 0.6rem 0 0;
+  font-family: var(--f-serif);
+  font-size: 1.3rem;
+  line-height: 1.25;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+
+.about-organized-more {
+  margin-top: 1rem;
+}
+
+/* How we're organized: three facts down a line. */
+.about-facts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.about-fact {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 0.5rem 1.5rem;
+  align-items: baseline;
+  padding: 1.35rem 1.6rem;
+  border: 1px solid var(--deck-line);
+  border-radius: 16px;
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+}
+.about-fact dt {
+  font-family: var(--f-mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.16em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.about-fact dd {
+  margin: 0;
+  font-family: var(--f-serif);
+  font-size: 1.6rem;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  color: var(--color-ink);
+}
+
+/* The closing band's second button, on the accent. */
+.home-deck .wwu-join .about-join-outline {
+  border-color: rgba(255, 255, 255, 0.7);
+  background: transparent;
+  color: #fff;
+}
+.home-deck .wwu-join .about-join-outline:hover {
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+@media (max-width: 1100px) {
+  .wwu-tiles.about-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1100px) {
+  .about-demos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 960px) {
+  .about-build {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .wwu-tiles.about-tiles,
+  .about-systems,
+  .about-demos,
+  .about-fact {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .about-part {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .about-person-photo {
+    width: 64px;
+    height: 64px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .about-demo {
+    transition: none;
+  }
+  .about-demo:hover {
+    transform: none;
+  }
+}
+
+/* ── /roadmap ──────────────────────────────────────────────────────────
+   One row per year: the year and the one goal it is for. The bands below
+   reuse /work-with-us's band and icon. */
+
+.rm-years {
+  display: grid;
+  gap: 16px;
+  margin: 3.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.rm-year {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 1.5rem 3.25rem;
+  align-items: start;
+  padding: 2.25rem 2.5rem 2.5rem;
+  border: 1px solid var(--deck-line);
+  border-radius: 20px;
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+}
+/* The base heading rule sets its own weight, tracking and color. */
+.rm-page h2.rm-year-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  margin: 0;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.rm-year-num {
+  font-family: var(--f-serif);
+  font-size: clamp(3.4rem, 5.4vw, 4.6rem);
+  letter-spacing: -0.03em;
+  line-height: 0.9;
+  color: var(--color-accent);
+}
+.rm-year-theme {
+  font-family: var(--f-mono);
+  font-size: 0.82rem;
+  letter-spacing: 0.16em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--color-ink);
+}
+.rm-goal {
+  max-width: 34ch;
+  margin: 0;
+  font-family: var(--f-serif);
+  font-size: clamp(1.55rem, 2.5vw, 2.15rem);
+  letter-spacing: -0.012em;
+  line-height: 1.2;
+  color: var(--color-ink);
+  text-wrap: pretty;
+}
+.rm-goal-note {
+  margin: 0.9rem 0 0;
+  font-family: var(--f-body);
+  font-size: 1.08rem;
+  line-height: 1.55;
+  color: var(--color-ink-secondary);
+}
+/* The base heading rule sets its own weight, tracking and color. */
+.rm-page .rm-card-title {
+  margin: 0.9rem 0 0;
+  font-family: var(--f-serif);
+  font-size: 1.4rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-transform: none;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+/* The 13 names in three columns, read down each in turn. */
+.rm-programs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(5, auto);
+  grid-auto-flow: column;
+  gap: 0 2.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rm-programs li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.9rem;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--deck-line-strong);
+  font-family: var(--f-serif);
+  font-size: 1.3rem;
+  line-height: 1.3;
+  color: var(--color-ink);
+}
+.rm-program-n {
+  flex: none;
+  min-width: 1.4rem;
+  font-family: var(--f-mono);
+  font-size: 0.85rem;
+  color: var(--color-accent);
+}
+.rm-card-body {
+  margin: 0.9rem 0 0;
+  font-family: var(--f-body);
+  font-size: 1.04rem;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+.rm-page h3.rm-sub {
+  margin: 3rem 0 1.25rem;
+  font-family: var(--f-mono);
+  font-size: 0.82rem;
+  font-weight: 400;
+  letter-spacing: 0.16em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--color-ink);
+}
+
+/* Cards: the two releases and the three ways in. */
+.rm-cards {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rm-cards--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.rm-cards--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.rm-card {
+  padding: 1.75rem 1.75rem 1.9rem;
+  border: 1px solid var(--deck-line);
+  border-radius: 16px;
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+}
+.rm-card-kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.16em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.rm-surface {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.rm-surface .rm-card-title {
+  margin-top: 1.4rem;
+}
+/* Where a way in stands today, and what the roadmap adds. */
+.rm-when {
+  display: grid;
+  gap: 0.9rem;
+  width: 100%;
+  margin: 1.4rem 0 1.5rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--deck-line);
+}
+.rm-when > div {
+  display: grid;
+  grid-template-columns: 5.25rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: baseline;
+}
+.rm-when dt {
+  font-family: var(--f-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+.rm-when dd {
+  margin: 0;
+  font-family: var(--f-body);
+  font-size: 1.02rem;
+  line-height: 1.5;
+  color: var(--color-ink);
+}
+.rm-surface > .cta-link {
+  margin-top: auto;
+}
+/* The deck's picture of a release: twelve documents, drawn full where a
+   document is encoded and dashed where it is not yet. */
+.rm-release {
+  display: flex;
+  flex-direction: column;
+}
+.rm-docset {
+  display: block;
+  width: 100%;
+  max-width: 21rem;
+  height: auto;
+  margin: auto 0 0;
+  padding-top: 1.75rem;
+  overflow: visible;
+}
+.rm-doc-page {
+  fill: none;
+  stroke: var(--deck-line-strong);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  stroke-dasharray: 3 2.5;
+}
+.rm-doc-fold {
+  fill: none;
+  stroke: var(--deck-line-strong);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+.rm-doc line {
+  stroke: var(--deck-line);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.rm-doc--done .rm-doc-page {
+  fill: var(--deck-accent-soft);
+  stroke: var(--color-accent);
+  stroke-dasharray: none;
+}
+.rm-doc--done .rm-doc-fold,
+.rm-doc--done line {
+  stroke: var(--color-accent);
+}
+.rm-docset-key {
+  display: flex;
+  gap: 1.5rem;
+  margin: 1.1rem 0 0;
+  font-family: var(--f-body);
+  font-size: 0.95rem;
+  color: var(--color-ink-secondary);
+}
+.rm-docset-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.rm-docset-swatch {
+  display: inline-block;
+  width: 0.8rem;
+  height: 1rem;
+  border: 1.5px dashed var(--deck-line-strong);
+  border-radius: 2px;
+}
+.rm-docset-swatch--done {
+  border: 1.5px solid var(--color-accent);
+  background: var(--deck-accent-soft);
+}
+
+@media (max-width: 1000px) {
+  .rm-year {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1.75rem 1.5rem 2rem;
+  }
+  .rm-page h2.rm-year-head {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 1rem;
+  }
+  .rm-cards--2,
+  .rm-cards--3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rm-programs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(7, auto);
+  }
+}
+@media (max-width: 520px) {
+  .rm-programs {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-flow: row;
+  }
+  .rm-programs li {
+    font-size: 1.15rem;
+  }
+}
+
+/* /careers, "The year ahead": one row per piece of the year, its sentences
+   set as numbered steps, a list of programs and two panels. */
+.careers-ahead {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.careers-ahead-row {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: 2rem 3.5rem;
+  align-items: start;
+  padding: 2.25rem 2.5rem 2.5rem;
+  border: 1px solid var(--deck-line);
+  border-radius: 20px;
+  background: var(--deck-card);
+  box-shadow: var(--deck-shadow);
+}
+.wwu-band--tint .careers-ahead-row .wwu-icon,
+.wwu-band--tint .careers-ways .wwu-icon {
+  background: var(--deck-accent-soft);
+}
+.careers-page h3.careers-ahead-title {
+  margin-top: 1.4rem;
+  font-size: clamp(1.6rem, 2.3vw, 1.95rem);
+  line-height: 1.15;
+}
+.careers-ahead-lead {
+  margin: 0;
+  font-family: var(--f-body);
+  font-size: 1.15rem;
+  line-height: 1.55;
+  color: var(--color-ink);
+  text-wrap: pretty;
+}
+.careers-beats {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.careers-beats li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 1.1rem;
+  padding-bottom: 1.35rem;
+}
+.careers-beats li:last-child {
+  padding-bottom: 0;
+}
+.careers-beats li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  top: 38px;
+  bottom: 4px;
+  width: 2px;
+  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+}
+.careers-beat-n {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1.5px solid var(--color-accent);
+  border-radius: 50%;
+  background: var(--deck-accent-soft);
+  font-family: var(--f-serif);
+  font-size: 1.1rem;
+  line-height: 1;
+  color: var(--color-accent);
+}
+.careers-beats p,
+.careers-ways p {
+  margin: 0;
+  padding-top: 0.2rem;
+  font-family: var(--f-body);
+  font-size: 1.05rem;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+.careers-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 1.1rem 0 1.75rem;
+  padding: 0;
+  list-style: none;
+}
+.careers-chips li {
+  padding: 0.4rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 55%, transparent);
+  border-radius: 999px;
+  background: var(--deck-accent-soft);
+  font-family: var(--f-body);
+  font-size: 1rem;
+  line-height: 1.3;
+  color: var(--color-ink);
+}
+.careers-chips li::first-letter {
+  text-transform: uppercase;
+}
+.careers-ways {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.careers-ways li {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  padding: 1.35rem 1.4rem 1.5rem;
+  border: 1px solid var(--deck-line);
+  border-radius: 14px;
+}
+.careers-ahead-close {
+  margin: 1.5rem 0 0;
+  padding-left: 1.1rem;
+  border-left: 3px solid var(--color-accent);
+  font-family: var(--f-serif);
+  font-size: 1.3rem;
+  line-height: 1.3;
+  color: var(--color-ink);
+  text-wrap: pretty;
+}
+@media (max-width: 1000px) {
+  .careers-ahead-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1.75rem 1.5rem 2rem;
+  }
+}
+@media (max-width: 640px) {
+  .careers-ways {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

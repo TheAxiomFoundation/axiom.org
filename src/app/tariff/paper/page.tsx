@@ -66,7 +66,7 @@ const linkClass =
 
 export default function TariffPaperPage() {
   return (
-    <main className="relative z-1 px-5 pb-24 pt-32 sm:px-8">
+    <main className="home-deck deck-page relative z-1 px-5 pb-24 pt-32 sm:px-8">
       <div className="mx-auto max-w-[1080px]">
         <header className="mb-8 max-w-[800px]">
           <p className="kicker mb-5 inline-flex">Working paper</p>

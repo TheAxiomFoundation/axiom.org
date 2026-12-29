@@ -50,7 +50,7 @@ describe('PrivacyPage', () => {
     )
     expect(text).toMatch(/keep its copyright and permission notices/)
     expect(text).toMatch(/to the public domain under CC0 1\.0/)
-    expect(text).toMatch(/CC0 grants an unconditional licence instead/)
+    expect(text).toMatch(/CC0 grants an unconditional license instead/)
     expect(text).toMatch(/We ask for a citation but don.t require one/)
     expect(text).toMatch(
       /\(CI harnesses, runners, and conversion utilities\) stays under the Apache License 2\.0/,

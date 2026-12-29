@@ -7,7 +7,7 @@ import { findTariffLine } from "@/lib/tariff-schedule";
 export async function generateMetadata({ params }: { params: Promise<{ hts10: string }> }): Promise<Metadata> { const { hts10 } = await params; const line = findTariffLine(hts10); return { title: line ? `${line.displayCode} — Tariff schedule` : "Tariff line not found" }; }
 export default async function TariffLinePage({ params }: { params: Promise<{ hts10: string }> }) {
   const { hts10 } = await params; const line = findTariffLine(hts10); if (!line) notFound();
-  return <main className="relative z-1 px-5 pb-24 pt-32 sm:px-8"><article className="mx-auto max-w-[900px]">
+  return <main className="home-deck deck-page deck-page--article relative z-1 px-5 pb-24 pt-32 sm:px-8"><article className="mx-auto max-w-[900px]">
     <Link href="/tariff/schedule" className="font-mono text-xs text-[var(--color-accent)] underline">Back to schedule</Link>
     <header className="my-8"><p className="font-mono text-sm text-[var(--color-ink-muted)]">HTS {line.displayCode}</p><h1 className="heading-page mt-3">{line.description}</h1></header><TariffStatusBlock />
     {line.canada338Warning && <aside className="my-8 border-l-2 border-[var(--color-accent)] pl-4 text-sm leading-relaxed text-[var(--color-ink-secondary)]"><strong className="text-[var(--color-ink)]">Canada Section 338 warning.</strong> This witness beer line is in an Annex II positive list associated with headings 9903.03.12–9903.03.14. U.S. note 51 is not encoded, so this warning does not establish the treatment of an entry.</aside>}

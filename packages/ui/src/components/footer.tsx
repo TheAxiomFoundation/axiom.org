@@ -139,6 +139,8 @@ export function Footer({
           {renderColumn("Product", [
             { href: appUrl, label: "Axiom platform" },
             { href: "/demos", label: "Demos" },
+            { href: "/available", label: "What's available" },
+            { href: "/roadmap", label: "Roadmap" },
             { href: "/coverage", label: "Coverage" },
             { href: "/validation", label: "Validation" },
             { href: "/citations", label: "Citations" },
@@ -147,7 +149,9 @@ export function Footer({
 
           {renderColumn("Foundation", [
             { href: "/about", label: "About" },
+            { href: "/work-with-us", label: "Work with us" },
             { href: "/team", label: "Team" },
+            { href: "/careers", label: "Careers" },
             { href: "/blog", label: "Blog" },
             { href: "/privacy", label: "Privacy" },
           ])}

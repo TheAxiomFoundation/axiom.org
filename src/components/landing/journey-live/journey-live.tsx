@@ -15,8 +15,9 @@
 // registry numbers carry their snapshot month; nothing says certified,
 // signed or sealed.
 //
-// Phones and reduced motion get StaticStory: the same components, one
-// beat after another, at rest.
+// Reduced motion, and a screen too short for the stage, get StaticStory:
+// the same components, one beat after another, at rest. Phones get
+// PhoneSummary: the eight steps as a list, then the last picture.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import gsap from "gsap";
@@ -27,8 +28,8 @@ import { CODE, EXPLORE, GRAPH_EDGES, GRAPH_NODES, MARKS, STATUTE, CASE, type Gra
 import { CAPTIONS } from "../journey-lamplight/captions";
 import {
   AMBER, CAPTION_AT, CAPTION_OPEN, CODE_BAR, CODE_CARD, CODE_PAD, DH, DRAFT, DW, GATE_H, GATE_W, GATE_X, GATE_Y,
-  GATES, GRID, HERO, LOOP_D, NODE_AT, NODE_FIRE, NODE_H, NODE_W, O, OPEN, PAGE, PROGRAMS, RAIL_Y, REGIONS, REGION_LEAD, ROW_H, SHELF, SHELVES, WALK, WALK_CUT, toClock, toScroll,
-  SOURCE_CARD, SPINE7, SPINES, STATUTE_CARD, TARGET_CELL, U, USER_CARD, USERS, cellAt, clamp01, draftX,
+  GATES, GRID, HERO, LAW_CARD, LOOP_D, NODE_AT, NODE_FIRE, NODE_H, NODE_W, O, OPEN, PAGE, PROGRAMS, RAIL_Y, REGIONS, REGION_LEAD, ROW_H, SHELF, SHELVES, WALK, WALK_CUT, toClock, toScroll,
+  RESULT_CARD, SOURCE_CARD, SPINE7, SPINES, STATUTE_CARD, TARGET_CELL, U, USER_CARD, USERS, cellAt, clamp01, draftX,
   easeInOut, easeOut, lerp, panFor, rowTop, scrollWithoutRun, seg, shelfBase,
 } from "./layout";
 import type { Aisle } from "../style-frames/aisle";
@@ -199,7 +200,28 @@ const links = (base: string) => ({
  * story in reverse. A button skips to that state from any point, and then
  * plays the story again.
  */
-export function LiveStory({ base = "", clock, bare = false }: { base?: string; clock?: { current: number }; bare?: boolean }) {
+/**
+ * The last frame's live figures, rendered on the server and handed in: the
+ * provisions in the source corpus, the encoding files, and a line saying
+ * where the two were counted. Each is absent when the corpus is unreachable.
+ */
+export type JourneyCounts = { provisions?: ReactNode; encodings?: ReactNode; note?: ReactNode };
+
+/** The shared set of rules as a few lines of code, drawn the same wherever it appears. */
+function CodeMark() {
+  return (
+    <span className="jv-code" aria-hidden>
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
+const SOURCE_ABOUT = "Every rule names its source, with effective dates where the source gives one, in versioned releases.";
+
+export function LiveStory({ base = "", clock, bare = false, counts }: { base?: string; clock?: { current: number }; bare?: boolean; counts?: JourneyCounts }) {
   const { href, away } = links(base);
   const trackRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -219,6 +241,7 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
     const $$ = <T extends Element>(sel: string) => Array.from(live.querySelectorAll<T>(sel));
     const caps = Array.from(stage.querySelectorAll<HTMLElement>("[data-cap]"));
     const capShown: boolean[] = [];
+    const userShown: boolean[] = [];
     const steps = Array.from(stage.querySelectorAll<HTMLElement>("[data-step]"));
     let stepNow = -1;
     const side = stage.querySelector<HTMLElement>(":scope > [data-side]")!;
@@ -271,6 +294,10 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
     const amberLabel = amber.querySelector<HTMLElement>(".jv-amber__label")!;
     const clusters = $$<HTMLElement>("[data-cluster]");
     const clusterLabels = $$<HTMLElement>("[data-cluster-label]");
+    const law = $<HTMLElement>("[data-law]");
+    const lawLink = $<SVGPathElement>("[data-law-link]");
+    const result = $<HTMLElement>("[data-result]");
+    const joins = $$<SVGPathElement>("[data-join]");
     const source = $<HTMLElement>("[data-source]");
     const users = $$<HTMLElement>("[data-user]");
     const beams = $$<SVGPathElement>("[data-beam]");
@@ -290,12 +317,23 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
       edgeBase[i].setAttribute("d", d);
       edgeLit[i].setAttribute("d", d);
     });
+    {
+      const y = LAW_CARD.y + LAW_CARD.h / 2;
+      lawLink.setAttribute("d", `M ${LAW_CARD.x + LAW_CARD.w} ${y} L ${SOURCE_CARD.x} ${y}`);
+    }
     USERS.forEach((_, i) => {
       const x1 = SOURCE_CARD.x + SOURCE_CARD.w;
-      const y1 = SOURCE_CARD.y + SOURCE_CARD.h / 2 + (i - 2) * 30;
+      const y1 = SOURCE_CARD.y + SOURCE_CARD.h / 2 + (i - 1.5) * 26;
       const x2 = USER_CARD.x;
       const y2 = USER_CARD.y0 + i * USER_CARD.gap + USER_CARD.h / 2;
-      beams[i].setAttribute("d", `M ${x1} ${y1} C ${x1 + 150} ${y1}, ${x2 - 150} ${y2}, ${x2} ${y2}`);
+      const dx = (x2 - x1) * 0.55;
+      beams[i].setAttribute("d", `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+      // the tool's answer runs on to where the four meet
+      const x3 = USER_CARD.x + USER_CARD.w;
+      const x4 = RESULT_CARD.x;
+      const y4 = RESULT_CARD.y + RESULT_CARD.h / 2 + (i - 1.5) * 14;
+      const dj = (x4 - x3) * 0.55;
+      joins[i].setAttribute("d", `M ${x3} ${y2} C ${x3 + dj} ${y2}, ${x4 - dj} ${y4}, ${x4} ${y4}`);
       beamDots[i].setAttribute("cx", String(x2));
       beamDots[i].setAttribute("cy", String(y2));
     });
@@ -684,9 +722,17 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
         clusterLabels[i].style.opacity = String(seg(u, 13.5 + dist * 0.4, 13.8 + dist * 0.4) * labelsOut);
       });
 
-      // ── beat 8: the cluster becomes the one source; beams to every kind of user
+      // ── beat 8: the cluster becomes the one source, with the law it
+      // encodes beside it; beams to every kind of tool; the same answer
       const scIn = easeOut(seg(u, 14.6, 15.0));
       place(source, SOURCE_CARD.x, SOURCE_CARD.y, lerp(0.92, 1, scIn), scIn);
+      const lawIn = easeOut(seg(u, 14.75, 15.05));
+      place(law, LAW_CARD.x - 14 * (1 - lawIn), LAW_CARD.y, 1, lawIn);
+      const linkIn = easeInOut(seg(u, 14.9, 15.15));
+      lawLink.style.strokeDashoffset = String(1 - linkIn);
+      lawLink.style.opacity = String(linkIn > 0 ? 1 : 0);
+      const resIn = easeOut(seg(u, 16.15, 16.45));
+      place(result, RESULT_CARD.x + 14 * (1 - resIn), RESULT_CARD.y, 1, resIn);
       USERS.forEach((_, i) => {
         const b = easeInOut(seg(u, 15.0 + i * 0.22, 15.35 + i * 0.22));
         beams[i].style.strokeDashoffset = String(1 - b);
@@ -694,6 +740,15 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
         beamDots[i].style.opacity = String(seg(u, 15.3 + i * 0.22, 15.35 + i * 0.22));
         const a = easeOut(seg(u, 15.3 + i * 0.22, 15.55 + i * 0.22));
         place(users[i], USER_CARD.x + 18 * (1 - a), USER_CARD.y0 + i * USER_CARD.gap, 1, a);
+        // like a caption, a card takes clicks and focus only when shown
+        const shown = a > 0.5;
+        if (userShown[i] !== shown) {
+          userShown[i] = shown;
+          users[i].inert = !shown;
+        }
+        const j = easeInOut(seg(u, 15.75 + i * 0.1, 16.1 + i * 0.1));
+        joins[i].style.strokeDashoffset = String(1 - j);
+        joins[i].style.opacity = String(j > 0 ? 1 : 0);
       });
     };
 
@@ -872,7 +927,11 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
         <div ref={stageRef} className="jl-stage jl-stage--paper jv-stage" data-bare={bare ? "" : undefined}>
           {/* beat 1: the library aisle, a 3D scene that fades into the page on every side */}
           <canvas data-aisle className="jv-aisle" aria-hidden />
-          <div ref={liveRef} className="jv-live" role="img" aria-label="A law book comes off the shelf, opens on section 2017(a) and becomes one addressed cell of the corpus; the section is encoded and checked, each value cites its words, the rules run as a graph to $182 for test case 1, join the runtime registry, and become one source for every kind of tool.">
+          <div ref={liveRef} className="jv-live">
+            {/* The picture, described once for a screen reader. The four
+                tool cards after it are links, so they sit outside it: a
+                link inside an image role cannot be reached by name. */}
+            <div className="jv-art" role="img" aria-label="A law book comes off the shelf, opens on section 2017(a) and becomes one addressed cell of the corpus; the section is encoded and checked, each value cites its words, the rules run as a graph to $182 for test case 1, join the runtime registry, and become one source, encoded from the law, that four kinds of tool run to reach the same answer.">
             {/* beat 1: the block that takes Title 7's place and grows into the cover */}
             <div data-spine7 className="jv-spine7" style={{ width: SPINE7.w, height: SPINE7.h }} />
 
@@ -882,7 +941,7 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
                 <span>United States Code · Title 7 · Agriculture</span>
                 <span>Chapter 51</span>
               </header>
-              <h4 className="jv-page__title">§ 2017. Value of allotment</h4>
+              <p className="jv-page__title">§ 2017. Value of allotment</p>
               <p className="jv-page__text" data-quote>
                 <b>(a)</b> <StatuteText marked={false} />
               </p>
@@ -961,8 +1020,10 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
                 <g key={g.who}>
                   <path data-beam pathLength={1} className="jv-wire jv-wire--beam" />
                   <circle data-beam-dot r={3.5} className="jv-dot" />
+                  <path data-join pathLength={1} className="jv-wire jv-wire--beam" />
                 </g>
               ))}
+              <path data-law-link pathLength={1} className="jv-wire jv-wire--beam" />
             </svg>
 
             {/* beat 4–5: the statute */}
@@ -1089,25 +1150,41 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
               </span>
             </div>
 
-            {/* beat 8: one source, every kind of user */}
+            {/* beat 8: the law, one source, every kind of tool, the same
+                answer. Each tool carries the source's own lines of code. */}
+            <article data-law className="jv-card jv-law" style={{ width: LAW_CARD.w, height: LAW_CARD.h }}>
+              <span className="jv-kicker">The law</span>
+              <span className="jv-law__title">Statutes, regulations and guidance</span>
+              {counts?.provisions}
+              <span className="jv-law__prose" aria-hidden>
+                <i />
+                <i />
+                <i />
+              </span>
+            </article>
             <article data-source className="jv-card jv-source" style={{ width: SOURCE_CARD.w, height: SOURCE_CARD.h }}>
               <span className="jv-kicker">One source</span>
-              <h3 className="jv-source__title">Encoded, cited rules</h3>
-              <p className="jv-source__about">Every value tied to the provision it comes from, effective-dated, in versioned releases.</p>
-              <div className="jv-chips">
-                {["App", "API", "MCP", "Rust · Python · npm", "WASM"].map((c) => (
-                  <span key={c} className="jv-chip-ui">
-                    {c}
-                  </span>
-                ))}
+              <p className="jv-source__title">Encoded, cited rules</p>
+              <p className="jv-source__about">{SOURCE_ABOUT}</p>
+              <div className="jv-source__foot">
+                {counts?.encodings}
+                <CodeMark />
               </div>
             </article>
+            </div>
             {USERS.map((g) => (
               <a key={g.who} data-user href={href(g.href)} {...away} className="jv-card jv-user" style={{ width: USER_CARD.w, height: USER_CARD.h }}>
-                <span className="jv-user__who">{g.who}</span>
-                <span className="jv-user__items">{g.items.join(" · ")}</span>
+                <span className="jv-user__words">
+                  <span className="jv-user__who">{g.who}</span>
+                  <span className="jv-user__items">{g.items.join(" · ")}</span>
+                  <span className="jv-user__demo">Demo: {g.demo}{"\u00a0"}→</span>
+                </span>
+                <CodeMark />
               </a>
             ))}
+            <p data-result className="jv-result" style={{ width: RESULT_CARD.w, height: RESULT_CARD.h }}>
+              The same answer
+            </p>
           </div>
 
           {/* the words for each beat: on a wide screen a column on the left
@@ -1123,6 +1200,7 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
                   <span className="jl-title">{c.title}</span>
                   <span className="jv-cap__about">{e.about}</span>
                   {!clock && j === 5 && <AsOf>{CASE.asOf}</AsOf>}
+                  {!clock && j === 7 && counts?.note}
                   <a className="jv-cap__go" href={href(e.href)} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : away)}>
                     {e.go} →
                   </a>
@@ -1156,9 +1234,9 @@ export function LiveStory({ base = "", clock, bare = false }: { base?: string; c
   );
 }
 
-// Phones and reduced motion: every beat at rest, one after another, with
-// the same components and the same copy.
-export function StaticStory({ base = "" }: { base?: string }) {
+// Reduced motion: every beat at rest, one after another, with the same
+// components and the same copy.
+export function StaticStory({ base = "", counts }: { base?: string; counts?: JourneyCounts }) {
   const { href, away } = links(base);
   // the first spines of the U.S. Code shelf, Title 7 among them
   const strip = SPINES.filter((sp) => sp.row === 0).slice(0, 15);
@@ -1171,6 +1249,7 @@ export function StaticStory({ base = "" }: { base?: string }) {
         <span className="js-title">{CAPTIONS[i].title}</span>
         <span className="js-about">{EXPLORE[i].about}</span>
         {i === 5 && <AsOf>{CASE.asOf}</AsOf>}
+        {i === 7 && counts?.note}
         <a className="js-go" href={href(EXPLORE[i].href)} {...(EXPLORE[i].href.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : away)}>
           {EXPLORE[i].go} →
         </a>
@@ -1197,7 +1276,7 @@ export function StaticStory({ base = "" }: { base?: string }) {
           1,
           <article className="js-card js-page">
             <span className="js-meta">United States Code · Title 7 · Agriculture</span>
-            <h4>§ 2017. Value of allotment</h4>
+            <p className="js-h">§ 2017. Value of allotment</p>
             <p data-quote>
               <b>(a)</b> <StatuteText marked={false} />
             </p>
@@ -1274,17 +1353,31 @@ export function StaticStory({ base = "" }: { base?: string }) {
         {beat(
           7,
           <div className="js-source">
-            <article className="js-card">
+            <article className="js-card js-law">
+              <span className="jv-kicker">The law</span>
+              <h3>Statutes, regulations and guidance</h3>
+              {counts?.provisions}
+            </article>
+            <article className="js-card js-one">
               <span className="jv-kicker">One source</span>
-              <h4>Encoded, cited rules</h4>
-              <p>Every value tied to the provision it comes from, effective-dated, in versioned releases.</p>
+              <h3>Encoded, cited rules</h3>
+              <p>{SOURCE_ABOUT}</p>
+              <div className="jv-source__foot">
+                {counts?.encodings}
+                <CodeMark />
+              </div>
             </article>
             {USERS.map((g) => (
               <a key={g.who} href={href(g.href)} {...away} className="js-card js-user">
-                <b>{g.who}</b>
-                <span>{g.items.join(" · ")}</span>
+                <span className="jv-user__words">
+                  <b>{g.who}</b>
+                  <span className="js-user__items">{g.items.join(" · ")}</span>
+                  <span className="jv-user__demo">Demo: {g.demo}{"\u00a0"}→</span>
+                </span>
+                <CodeMark />
               </a>
             ))}
+            <p className="js-result">The same answer</p>
           </div>,
         )}
       </div>
@@ -1292,11 +1385,86 @@ export function StaticStory({ base = "" }: { base?: string }) {
   );
 }
 
-export function JourneyLive({ base = "" }: { base?: string }) {
-  const [mode, setMode] = useState<"static" | "live">("static");
+/**
+ * Phones: the eight steps as one numbered list, each with its link, then
+ * the story's last picture (one source, four kinds of tool, the same
+ * answer). A phone has no room for the eight pictures, and stacked at rest
+ * they ran to seven screens.
+ */
+export function PhoneSummary({ base = "" }: { base?: string }) {
+  const { href, away } = links(base);
+  const last = CAPTIONS.length - 1;
+  const link = (h: string) => (h.startsWith("http") ? { target: "_blank", rel: "noopener noreferrer" } : away);
+  return (
+    <div className="jp-summary">
+      <ol className="jp-list">
+        {CAPTIONS.map((c, i) => (
+          <li key={c.kicker}>
+            <span className="jp-list__n" aria-hidden>
+              {i + 1}
+            </span>
+            <div>
+              <h3 className="jp-list__title">{c.title}</h3>
+              {/* the last step's link is the button under the picture */}
+              {i < last && (
+                <a className="jp-list__go" href={href(EXPLORE[i].href)} {...link(EXPLORE[i].href)}>
+                  {EXPLORE[i].go} →
+                </a>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+      <div className="jp-source">
+        <div className="jp-one">
+          <span className="jp-one__kicker">One source</span>
+          <b>Encoded, cited rules</b>
+          <CodeMark />
+        </div>
+        <ul className="jp-tools">
+          {USERS.map((g) => (
+            <li key={g.who}>
+              <a href={href(g.href)} {...away} className="jp-tool">
+                <b>{g.who}</b>
+                <span>Demo: {g.demo}{"\u00a0"}→</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        <p className="jp-result">The same answer</p>
+      </div>
+      <p className="jp-summary__note">{SOURCE_ABOUT}</p>
+      <a className="js-go" href={href(EXPLORE[last].href)} {...link(EXPLORE[last].href)}>
+        {EXPLORE[last].go} →
+      </a>
+    </div>
+  );
+}
+
+/**
+ * Picks the story for the screen: the live one on a wide screen that allows
+ * motion, the summary on a narrow one, the story at rest otherwise (a wide
+ * screen with reduced motion, or one too short for the stage).
+ *
+ * The server cannot know the screen, so the first render holds both the
+ * story at rest and the summary, and journey-live.css shows the one that
+ * fits. A phone then never loads the long version and jumps to the short.
+ */
+export function JourneyLive({ base = "", counts }: { base?: string; counts?: JourneyCounts }) {
+  const [mode, setMode] = useState<"unknown" | "static" | "phone" | "live">("unknown");
   useEffect(() => {
     const mm = (q: string) => typeof window.matchMedia === "function" && window.matchMedia(q).matches;
-    if (mm("(min-width: 900px) and (min-height: 560px)") && !mm("(prefers-reduced-motion: reduce)")) setMode("live");
+    if (mm("(max-width: 899px)")) setMode("phone");
+    else if (mm("(min-width: 900px) and (min-height: 560px)") && !mm("(prefers-reduced-motion: reduce)")) setMode("live");
+    else setMode("static");
   }, []);
-  return mode === "live" ? <LiveStory base={base} /> : <StaticStory base={base} />;
+  if (mode === "live") return <LiveStory base={base} counts={counts} />;
+  if (mode === "phone") return <PhoneSummary base={base} />;
+  if (mode === "static") return <StaticStory base={base} counts={counts} />;
+  return (
+    <div className="jv-pick">
+      <StaticStory base={base} counts={counts} />
+      <PhoneSummary base={base} />
+    </div>
+  );
 }

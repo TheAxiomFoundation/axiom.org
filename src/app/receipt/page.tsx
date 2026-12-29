@@ -87,7 +87,7 @@ const provides: {
 
 export default function ReceiptPage() {
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8">
+    <div className="home-deck deck-page relative z-1 pt-32 pb-24 px-8">
       <div className="mx-auto max-w-[960px]">
         <Reveal className="mb-14 max-w-[760px]">
           <span className="kicker mb-6 inline-flex">

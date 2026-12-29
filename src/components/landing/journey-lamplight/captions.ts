@@ -37,7 +37,7 @@ export const CAPTIONS: Array<{ kicker: string; title: string }> = [
   { kicker: "5 / 8 · Cited code", title: "Every rule names its source." },
   { kicker: "6 / 8 · The graph", title: "The rules run as one graph." },
   { kicker: "7 / 8 · At scale", title: "The same process and the same checks, law by law." },
-  { kicker: "8 / 8 · Every system", title: "One set of rules powers every kind of tool, built by anyone." },
+  { kicker: "8 / 8 · Every system", title: "The same law, encoded once, for every kind of tool." },
 ];
 
 // the whole story in words, for the canvas that draws it

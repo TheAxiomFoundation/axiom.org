@@ -9,8 +9,8 @@ describe("Nav", () => {
       "href",
       "https://axiom.org/app",
     );
-    // "Axiom" names the About dropdown's first item, never an app link.
-    for (const el of screen.getAllByText("Axiom")) {
+    // "About Axiom" is the About dropdown's first item, never an app link.
+    for (const el of screen.getAllByText("About Axiom")) {
       expect(el.closest("a")).toHaveAttribute("href", "/about");
     }
     expect(screen.getAllByText("What's possible").length).toBeGreaterThan(0);
@@ -82,6 +82,28 @@ describe("Nav", () => {
       "href",
       "https://axiom-foundation.org/team",
     );
+  });
+
+  it("orders the About dropdown, with careers in it", () => {
+    const { container } = render(<Nav />);
+    const order = [
+      ["About Axiom", "/about"],
+      ["Work with us", "/work-with-us"],
+      ["Careers", "/careers"],
+      ["Roadmap", "/roadmap"],
+      ["What's available", "/available"],
+      ["Citations", "/citations"],
+      ["Slides", "/slides"],
+    ];
+    const hrefs = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    // Each list of the menu (desktop and phone) holds them in this order.
+    const first = hrefs.indexOf("/work-with-us");
+    expect(hrefs.slice(first - 1, first + 6)).toEqual(order.map(([, href]) => href));
+    for (const [label, href] of order) {
+      for (const el of screen.getAllByText(label)) {
+        expect(el.closest("a")).toHaveAttribute("href", href);
+      }
+    }
   });
 
   it("lists the slides index under the About dropdown", () => {

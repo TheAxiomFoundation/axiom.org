@@ -50,7 +50,7 @@ export default async function BlogPostPage({
   if (!post) notFound();
 
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8">
+    <div className="home-deck deck-page relative z-1 pt-32 pb-24 px-8">
       <PostArticle post={post} />
     </div>
   );

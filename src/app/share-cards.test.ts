@@ -18,7 +18,6 @@ vi.mock("geist/font/sans", () => ({
 import { DEFAULT_SHARE_IMAGE, SITE_NAME } from "@/lib/share";
 import { expectCompleteShareCard } from "@/test/share-card";
 import { metadata as layout } from "./layout";
-import { metadata as overview } from "./overview/page";
 import { metadata as iariw } from "./events/iariw-2026/page";
 import { metadata as receipt } from "./receipt/page";
 import { metadata as receiptPaper } from "./receipt/paper/page";
@@ -36,7 +35,6 @@ const SRC = join(process.cwd(), "src");
 /** Static share cards, checked below. Keys are paths under src/. */
 const STATIC_CARDS: Record<string, Metadata> = {
   "app/layout.tsx": layout,
-  "app/overview/page.tsx": overview,
   "app/events/iariw-2026/page.tsx": iariw,
   "app/receipt/page.tsx": receipt,
   "app/receipt/paper/page.tsx": receiptPaper,
@@ -49,6 +47,7 @@ const GENERATED_CARDS: Record<string, string> = {
   "app/axiom/[[...segments]]/page.tsx": "app/axiom/[[...segments]]/share-card.test.ts",
   "app/axiom/v2/[...segments]/page.tsx": "app/axiom/v2/[...segments]/share-card.test.ts",
   "app/blog/[slug]/page.tsx": "app/blog/[slug]/blog-post.test.tsx",
+  "app/careers/[role]/page.tsx": "app/careers/[role]/share-card.test.ts",
 };
 
 /** Non-test TypeScript sources under `dir`, as paths under src/. */

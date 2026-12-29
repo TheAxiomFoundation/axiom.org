@@ -5,7 +5,7 @@ import { render } from '@testing-library/react'
 import fc from 'fast-check'
 import { describe, it, expect, vi } from 'vitest'
 import { encoderRecordClaims, markdownClaims } from '@/test/encoder-record-guard'
-import { copyFiles, fileCopy, htmlCopy, pageText, publicHtmlFiles, renderedText, sourceCopy, stringsIn } from '@/test/claim-copy'
+import { copyFiles, fileCopy, htmlCopy, pageText, publicHtmlFiles, renderedText, sourceCopy } from '@/test/claim-copy'
 import { sweepPublicHtmlClaims } from '@/test/public-html-claims'
 
 vi.mock('next/link', () => ({
@@ -19,8 +19,6 @@ import VerifyPage from '@/app/verify/page'
 import ReceiptsPage from '@/app/receipts/page'
 import { EncodedLawSection } from '@/components/landing/encoded-law-section'
 import { EncoderSection } from '@/components/landing/encoder-section'
-import OverviewPage from '@/app/overview/page'
-import * as overviewContent from '@/components/overview/overview-content'
 import { SOUTHMOD_CAVEATS } from '@/lib/verification-evidence'
 
 // The verification copy must describe what the oracle harness does.
@@ -60,7 +58,6 @@ const SURFACES = [
   ['/validation', () => render(<ValidationPage />)],
   ['/verify', () => render(<VerifyPage />)],
   ['/receipts', () => render(<ReceiptsPage />)],
-  ['/overview', () => render(<OverviewPage />)],
   ['/ (encoded law section)', () => render(<EncodedLawSection />)],
   ['/ (encoder section)', () => render(<EncoderSection />)],
 ] as const
@@ -239,10 +236,6 @@ describe('encoder record claims', () => {
     })
   }
 
-  it('the overview copy, every audience panel included, makes no such claim', () => {
-    expect(stringsIn(overviewContent).flatMap(encoderRecordClaims)).toEqual([])
-  })
-
   // The downloadable PDF is rendered from this file (pdf/overview/README.md).
   it('the overview PDF print source makes no such claim', () => {
     const html = readFileSync(join(process.cwd(), 'pdf/overview/axiom-overview.html'), 'utf8')
@@ -327,13 +320,7 @@ const SCOPED: [file: string, claim: string][] = [
 // then it lets these exact claims through, in these files, and no others.
 const PENDING_454: [file: string, claim: string][] = [
   ['src/app/about/page.tsx', 'Every value cites its statute'],
-  ['src/app/overview/page.tsx', 'Every value points at the authority it came from'],
   ['src/components/landing/applications-section.tsx', 'Every value cites its source'],
-  ['src/components/landing/encoded-law-section.tsx', 'every value cites a section'],
-  ['src/components/landing/encoded-law-section.tsx', 'every value traces to a statute'],
-  ['src/components/landing/journey-live/journey-live.tsx', 'Every value tied to the provision it comes from'],
-  ['src/components/landing/the-gap-section.tsx', 'Every value cites a statute'],
-  ['src/components/overview/overview-content.ts', 'Every value cites its authority'],
   ['pdf/overview/axiom-overview.html', 'Every value cites its authority'],
 ]
 const allowed = new Set([...SCOPED, ...PENDING_454].map(([file, claim]) => `${file}: ${claim}`))

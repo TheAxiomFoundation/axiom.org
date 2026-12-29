@@ -4,7 +4,7 @@ import { CODE, GRAPH_NODES, MARKS } from "../journey-digital/data";
 import { CLUSTERS } from "../registry-snapshot";
 import {
   CAPTION_OPEN, OPEN, REST_AT, WALK, WALK_CUT, toClock, toScroll, PAGE, SPINE7, SPINES, TARGET_CELL, cellAt, GRID,
-  AMBER, CAPTION_AT, CODE_CARD, DH, DRAFT, DW, GATE_X, HERO, NODE_AT, NODE_FIRE, NODE_H, NODE_W, SOURCE_CARD,
+  AMBER, CAPTION_AT, CODE_CARD, DH, DRAFT, DW, GATE_X, HERO, NODE_AT, NODE_FIRE, NODE_H, NODE_W, LAW_CARD, RESULT_CARD, SOURCE_CARD,
   STATUTE_CARD, U, USER_CARD, USERS, clusterAt, draftX, panFor, rowIndex, scrollWithoutRun, seg,
 } from "./layout";
 import { nextStop, prevStop, stepAt } from "./deck-clock";
@@ -61,7 +61,13 @@ describe("journey-live layout", () => {
       inside(p.x - p.r, p.y - p.r, p.r * 2, p.r * 2, `cluster ${c.id}`);
     }
     inside(AMBER.x - AMBER.r, AMBER.y - AMBER.r, AMBER.r * 2, AMBER.r * 2, "amber");
+    inside(LAW_CARD.x, LAW_CARD.y, LAW_CARD.w, LAW_CARD.h, "law");
     inside(SOURCE_CARD.x, SOURCE_CARD.y, SOURCE_CARD.w, SOURCE_CARD.h, "source");
+    inside(RESULT_CARD.x, RESULT_CARD.y, RESULT_CARD.w, RESULT_CARD.h, "result");
+    // the last frame reads left to right, and no column touches the next
+    expect(LAW_CARD.x + LAW_CARD.w).toBeLessThan(SOURCE_CARD.x);
+    expect(SOURCE_CARD.x + SOURCE_CARD.w).toBeLessThan(USER_CARD.x);
+    expect(USER_CARD.x + USER_CARD.w).toBeLessThan(RESULT_CARD.x);
     USERS.forEach((_, i) => inside(USER_CARD.x, USER_CARD.y0 + i * USER_CARD.gap, USER_CARD.w, USER_CARD.h, `user ${i}`));
   });
 

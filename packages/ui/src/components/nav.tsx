@@ -96,7 +96,11 @@ const DEFAULT_LINKS: NavLink[] = [
     // The parent stays a link to /about; the dropdown carries the
     // pages that sit under the foundation rather than the product.
     items: [
-      { href: "/about", label: "Axiom" },
+      { href: "/about", label: "About Axiom" },
+      { href: "/work-with-us", label: "Work with us" },
+      { href: "/careers", label: "Careers" },
+      { href: "/roadmap", label: "Roadmap" },
+      { href: "/available", label: "What's available" },
       { href: "/citations", label: "Citations" },
       { href: "/slides", label: "Slides" },
     ],

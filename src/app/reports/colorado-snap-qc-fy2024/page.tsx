@@ -38,10 +38,10 @@ function StatRow({
 
 export default function ColoradoSnapQcReport() {
   return (
-    <div className="relative z-1 py-32 px-8">
+    <div className="home-deck deck-page deck-page--article relative z-1 py-32 px-8">
       <div className="max-w-[800px] mx-auto">
         <header className="mb-16">
-          <p className="font-body text-xs tracking-[0.14em] uppercase text-[var(--color-ink-muted)] mb-4">
+          <p className="kicker mb-6 inline-flex">
             Report · July 2026 · revised December 2026
           </p>
           <h1 className="heading-page mb-6">
