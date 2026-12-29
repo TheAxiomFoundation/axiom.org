@@ -37,17 +37,12 @@ describe("Nav", () => {
       screen.getAllByText("Ground AI models in citable law").length,
     ).toBeGreaterThan(0);
     expect(
-      screen.getAllByText("Power products on rules you don't rebuild").length,
-    ).toBeGreaterThan(0);
-    expect(
       screen.getAllByText("Simulate policy on real rules").length,
     ).toBeGreaterThan(0);
-    // Labels are active phrases, shared with the shell gallery tiles.
-    expect(
-      screen.getAllByText("Build a form")[0].closest("a"),
-    ).toHaveAttribute("href", "/demos?d=builder");
-    // The small company checker was pulled from the gallery.
+    // The form builder and the small company checker are off the gallery.
+    expect(screen.queryByText("Build a form")).not.toBeInTheDocument();
     expect(screen.queryByText("Small company checker")).not.toBeInTheDocument();
+    // Labels are active phrases, shared with the shell gallery tiles.
     expect(
       screen.getAllByText("Ask about benefits and taxes")[0].closest("a"),
     ).toHaveAttribute("href", "/demos?d=chatbot");

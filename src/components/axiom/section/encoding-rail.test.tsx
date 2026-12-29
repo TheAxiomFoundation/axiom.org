@@ -236,7 +236,6 @@ describe("EncodingRail", () => {
     placeSections({ a: 500, b: 1500 });
     renderRail();
     expect(screen.queryByText("graph ↗")).not.toBeInTheDocument();
-    expect(screen.queryByText("use in builder ↗")).not.toBeInTheDocument();
   });
 
   it("groups policy modules that encode the provision with their rule cards", () => {

@@ -45,14 +45,6 @@
       "destination": "https://axiom-reg-demo.vercel.app/gallery/reg-demo/:path(.*)"
     },
     {
-      "source": "/gallery/builder",
-      "destination": "https://dashboard-builder-flax.vercel.app/gallery/builder"
-    },
-    {
-      "source": "/gallery/builder/:path(.*)",
-      "destination": "https://dashboard-builder-flax.vercel.app/gallery/builder/:path(.*)"
-    },
-    {
       "source": "/gallery/workflow",
       "destination": "https://co-snap-workflow-checker.vercel.app/gallery/workflow"
     },
@@ -220,6 +212,16 @@
     {
       "source": "/builder/:path(.*)",
       "destination": "/gallery/builder/:path(.*)",
+      "permanent": false
+    },
+    {
+      "source": "/gallery/builder",
+      "destination": "/demos?d=builder",
+      "permanent": false
+    },
+    {
+      "source": "/gallery/builder/:path(.*)",
+      "destination": "/demos?d=builder",
       "permanent": false
     },
     {
