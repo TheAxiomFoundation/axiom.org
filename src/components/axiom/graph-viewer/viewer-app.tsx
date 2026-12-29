@@ -167,7 +167,8 @@ export function GraphViewerApp({
   );
   const [running, setRunning] = useState(false);
   const [lastRunError, setRunError] = useState<string | null>(null);
-  const [raisedFor, setRaisedFor] = useState<string | null>(null);
+  // The run that a line belongs to, and the entries it went by.
+  const [raised, setRaised] = useState({ run: 0, entries: "" });
   // Post-run edits mark the sheet stale until the NEXT explicit run
   // (edits never fire the engine by themselves).
   const [resultsStale, setResultsStale] = useState(false);
@@ -1447,7 +1448,7 @@ export function GraphViewerApp({
     ...scenario,
     ...flattenMemberAnswers([...extraMembers, ...Object.values(scopeInstanceKeys).flat()], memberScenario),
   });
-  const runError = lastRunError !== null && ABOUT_ENTRIES.test(lastRunError) && raisedFor !== entriesKey ? null : lastRunError;
+  const runError = lastRunError !== null && ABOUT_ENTRIES.test(lastRunError) && raised.entries !== entriesKey ? null : lastRunError;
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
@@ -1459,7 +1460,7 @@ export function GraphViewerApp({
     if (runResult) setResultCleared(true);
     setRunResult(null);
     setRunError(null);
-    setRaisedFor(entriesKey);
+    setRaised(({ run }) => ({ run: run + 1, entries: entriesKey }));
     setResultsStale(false);
     ranScenarioKey.current = null;
     // A Month field mid-entry names no month yet: a run now would compute
@@ -2918,6 +2919,8 @@ export function GraphViewerApp({
               <span id="run-period-hint" className="run-period-hint">{runPeriodTextIncomplete ? "type a whole month as YYYY-MM to run" : runPeriod ? "the month this run computes" : "blank runs the runtime's default month"}</span>
             </div>
           )}
+          {/* In the bar, so it's in view after the click. Each run says it anew. */}
+          {runError && <p key={raised.run} className="run-error" role="alert">{runErrorNote}</p>}
           <button
             type="button"
             className="run-button"
@@ -2927,7 +2930,6 @@ export function GraphViewerApp({
             {running ? "Running…" : "Run scenario"}
           </button>
         </div>
-        {runError && <p className="run-error">{runErrorNote}</p>}
       </>
     );
   })();

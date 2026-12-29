@@ -2767,6 +2767,30 @@ describe("a number that a file's run starts at 1", () => {
     await waits("Payment Amount", requests);
   });
 
+  it("puts the line into the run bar, before the button, and says it again after a second click", async () => {
+    const requests = await openForm([slot()], "TaxUnit");
+    const run = screen.getByRole("button", { name: "Run scenario" }), bar = run.closest<HTMLElement>(".run-actions")!;
+    expect(within(bar).queryByRole("alert")).not.toBeInTheDocument();
+    await waits("Payment Amount", requests);
+    const line = within(bar).getByRole("alert");
+    expect(line).toHaveTextContent(`Answer this before you run: Payment Amount (${hint}).`);
+    expect(line.nextElementSibling).toBe(run);
+    // A new element, so a screen reader says it once more.
+    await waits("Payment Amount", requests);
+    expect(within(bar).getByRole("alert")).not.toBe(line);
+    fireEvent.change(field(), { target: { value: "2" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("puts every other error of a run there too", async () => {
+    await openForm([slot({ default: 0 })], "TaxUnit", [], fixture.root, () => noVersion("credit"));
+    await press("Run scenario");
+    const bar = screen.getByRole("button", { name: "Run scenario" }).closest<HTMLElement>(".run-actions")!;
+    expect(await within(bar).findByRole("alert")).toHaveTextContent(/has no formula version at 2026-11-01/);
+  });
+
   it("asks on a link to one step of the file too", async () => {
     const requests = await openForm([slot()], "TaxUnit", [], fixture.output);
     await waits("Payment Amount", requests);

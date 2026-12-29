@@ -171,6 +171,13 @@ body:has(.has-workspace) .nav-bar { display: none; }
 .graph-viewer-root.has-workspace .workspace-run .run-section-label { margin-top: 0; }
 .graph-viewer-root.has-workspace .workspace-run .run-actions { max-width: none; display: flex; justify-content: space-between; align-items: center; gap: 20px; border-top: 1px solid var(--color-rule); padding-top: 16px; }
 .graph-viewer-root.has-workspace .workspace-run .run-button { width: auto; min-width: 180px; }
+.graph-viewer-root.has-workspace .workspace-run .run-actions .run-error { margin: 0; }
+@media (min-width: 761px) {
+  /* A row of its own above the button; the others keep theirs. */
+  .graph-viewer-root.has-workspace .workspace-run .run-actions:has(.run-error) { flex-wrap: wrap; row-gap: 10px; }
+  .graph-viewer-root.has-workspace .workspace-run .run-actions .run-error { order: -1; flex: 1 0 100%; }
+  .graph-viewer-root.has-workspace .workspace-run .run-actions:has(.run-error) .run-assumptions { flex: 1000 1 200px; max-width: max-content; }
+}
 .run-assumptions { margin: 0; font-size: 12px; color: var(--color-ink-secondary); }
 .run-period { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--color-ink-secondary); }
 .run-period-label { font-weight: 600; color: var(--color-ink); }
