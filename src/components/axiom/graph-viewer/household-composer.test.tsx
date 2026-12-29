@@ -25,7 +25,7 @@ it("says under a question how to count the entry, and still narrows to what feed
   expect(screen.getByText(/Showing the one input/)).toHaveTextContent("Showing the one input that feeds Shelter.");
 });
 it("shows how to count an entry in place of what every waiting number says", () => {
-  const waiting = { name: "count", label: "count", entity: "TaxUnit", hint: "Enter the number, or 0 if there are none" };
+  const waiting = { name: "count", label: "count", entity: "TaxUnit", hint: "Enter a number" };
   const props = { members: [], canAddPeople: false, running: false, onAddPerson: vi.fn(), onRemovePerson: vi.fn(), renderControl: () => <input /> };
   const { rerender } = render(<HouseholdComposer {...props} fields={[waiting]} />);
   expect(screen.getByText(waiting.hint)).toBeInTheDocument();

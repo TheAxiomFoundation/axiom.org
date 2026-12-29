@@ -2717,7 +2717,7 @@ describe("an input the package starts at a placeholder", () => {
 });
 
 describe("a number that a file's run starts at 1", () => {
-  const hint = "enter the number, or 0 if there are none";
+  const hint = "enter a number";
   const slot = (more: Partial<RootInputSlot> = {}): RootInputSlot => ({ name: "payment_amount", dtype: "integer", default: 1, entity: "TaxUnit", ...more });
   const openForm = async (slots: RootInputSlot[], entity: string, relations: RootCatalog["relations"] = [], focus: string = fixture.root, answer: Parameters<typeof stubCalculate>[0] = computed, base: ProgramGraph = graph) => {
     composedGraph = { ...base, inputs: [{ ...base.inputs[0]!, entity }] };
@@ -2743,6 +2743,7 @@ describe("a number that a file's run starts at 1", () => {
     expect(field()).toHaveAttribute("placeholder", "needed");
     await waits("Payment Amount", requests);
     fireEvent.change(field(), { target: { value: "0" } });
+    expect(screen.queryByText(/^Answer this before you run/)).not.toBeInTheDocument();
     await press("Run scenario");
     await waitFor(() => expect(requests).not.toHaveLength(0));
     for (const request of requests) expect(request.facts).toEqual({ payment_amount: 0 });
@@ -2789,6 +2790,7 @@ describe("a number that a file's run starts at 1", () => {
     stopped = false;
     requests.length = 0;
     fireEvent.change(field(), { target: { value: "3" } });
+    expect(screen.queryByText(/^This can't be calculated with 0/)).not.toBeInTheDocument();
     await press("Run scenario");
     await waitFor(() => expect(requests).not.toHaveLength(0));
     expect(requests[0]!.facts).toEqual({ payment_amount: 3 });
@@ -2817,6 +2819,7 @@ describe("a number that a file's run starts at 1", () => {
     const requests = await openForm([slot({ entity: "Person" })], "Person");
     await waits("Payment Amount", requests);
     await press(/Add person/);
+    expect(screen.queryByText(/^Answer this before you run/)).not.toBeInTheDocument();
     await waits("Payment Amount of Person 1, Payment Amount of Person 2", requests);
     for (const [person, value] of [["Person 1", "2"], ["Person 2", "0"]] as const) {
       await press(person);
@@ -2832,6 +2835,7 @@ describe("a number that a file's run starts at 1", () => {
     await press("＋ Add payment");
     await waits("Payment Amount of Payment 1", requests);
     await press("Remove Payment 1");
+    expect(screen.queryByText(/^Answer this before you run/)).not.toBeInTheDocument();
     await press("Run scenario");
     await waitFor(() => expect(requests).not.toHaveLength(0));
   });

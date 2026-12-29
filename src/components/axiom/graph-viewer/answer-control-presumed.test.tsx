@@ -119,7 +119,7 @@ const slot = (name: string, value: unknown, dtype = "decimal", entity = "Person"
 
 it("names no default for a number the runtime starts at 1, and asks for it", () => {
   const read = (...slots: Parameters<typeof withRuntimeInputs>[1]) => withRuntimeInputs(censusInputMeta([{ name: "rate", sample: 7.25 }]), slots);
-  const hint = "Enter the number, or 0 if there are none";
+  const hint = "Enter a number";
   const loaded = read(slot("rate", 1), slot("child_count", 1, "integer", "TaxUnit"), slot("ready", true, "bool"), slot("wage", 0));
   expect(loaded.placeholders).toEqual({ rate: hint, child_count: hint });
   expect(inspectorInputValue("rate", "Person", 7.25, loaded)).toEqual({ label: "Sample", value: 7.25 });

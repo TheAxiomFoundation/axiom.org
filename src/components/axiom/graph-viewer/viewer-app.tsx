@@ -69,7 +69,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ABOUT_ENTRIES, ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
 import { ENTRY_HELP } from "@/lib/axiom/runtime/entries";
 import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
@@ -1440,6 +1440,11 @@ export function GraphViewerApp({
     return entity === "Person" && extraMembers.length > 0 ? [{ ...own, of: "Person 1" }, ...each(extraMembers)] : [own];
   });
   const unansweredPlaceholder = unansweredPlaceholderMessage(awaitedAnswers);
+  // Once an entry, a person or an item changes, the line may ask for something
+  // that's gone.
+  useEffect(() => {
+    setRunError((current) => (current !== null && ABOUT_ENTRIES.test(current) ? null : current));
+  }, [scenario, memberScenario, extraMembers, scopeInstanceKeys]);
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
@@ -4347,7 +4352,7 @@ export function withRuntimeInputs(
       } else if (settledRootDefault(slot) === 1) {
         // The runtime starts counts, divisors and some rates at 1. Nobody has
         // said so, and nobody would notice: the run waits for the number.
-        merged.placeholders[slot.name] = "Enter the number, or 0 if there are none";
+        merged.placeholders[slot.name] = "Enter a number";
       }
     }
   }

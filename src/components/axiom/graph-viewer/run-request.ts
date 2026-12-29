@@ -140,6 +140,9 @@ export function unansweredPlaceholderMessage(awaited: AwaitedAnswer[]): string |
     : null;
 }
 
+/** The two lines about the entries, which go once an entry changes. */
+export const ABOUT_ENTRIES = /^(?:Answer this before you run: |This can't be calculated with 0 for )/;
+
 /** What to change where a 0 stops a file's run: below a division, or where a
  *  table has no row for it. Null where something else stopped it. */
 export function stoppedAtZeroMessage(awaited: AwaitedAnswer[], message: string | null | undefined): string | null {

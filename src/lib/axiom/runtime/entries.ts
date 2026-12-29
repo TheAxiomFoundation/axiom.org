@@ -24,7 +24,7 @@ export const ENTRY_HELP: Readonly<Record<string, Readonly<Record<string, string>
   },
   "us:policies/irs/rev-proc-2025-32/standard-deduction": {
     additional_standard_deduction_entitlement_count_under_subsection_f:
-      "Count 1 if you're 65 or older at the end of the year and 1 if you're blind. Count the same for your spouse on a joint return, or on a separate one if your spouse has no income and isn't anybody's dependent. Otherwise enter 0.",
+      "Count 1 if you're 65 or older and 1 if you're blind, both at the end of the year. Count the same for your spouse on a joint return, or on a separate one if your spouse has no gross income and isn't anybody's dependent. Otherwise enter 0.",
   },
   "us:statutes/26/3101/a": {
     wages:

@@ -245,11 +245,11 @@ it("keeps each reason once when both batches bring it", () => {
 });
 
 it("asks for each missing answer once, with what belongs there", () => {
-  const count = { name: "child_count", hint: "Enter the number, or 0 if there are none", answer: undefined };
+  const count = { name: "child_count", hint: "Enter a number", answer: undefined };
   expect(unansweredPlaceholderMessage([])).toBeNull();
   expect(unansweredPlaceholderMessage([{ ...count, answer: 0 }])).toBeNull();
   expect(unansweredPlaceholderMessage([count, { ...count, name: "months", of: "Person 2", answer: Number.NaN }, { name: "maximum", hint: "The amount", answer: undefined }]))
-    .toBe("Answer this before you run: Child Count, Months of Person 2 (enter the number, or 0 if there are none), Maximum (the amount).");
+    .toBe("Answer this before you run: Child Count, Months of Person 2 (enter a number), Maximum (the amount).");
 });
 
 it("names the zeros where a 0 stops the run, and nothing else", () => {
