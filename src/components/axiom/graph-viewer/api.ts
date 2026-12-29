@@ -1,6 +1,7 @@
 import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
 import type { PackageQuestion } from "@/lib/axiom/runtime/api";
+import { questionsOf } from "@/lib/axiom/runtime/package-questions";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import type { RelationDecl } from "@/lib/axiom/runtime/relation-roles";
 import { withheldBy, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
@@ -220,8 +221,8 @@ export interface InputMeta {
   /** Inputs whose default is a placeholder: a run needs an answer. By name,
    *  what belongs there. */
   placeholders?: Record<string, string>;
-  /** Yes/no facts the program asks for beside its inputs: by name, the
-   *  question. A run goes out without an answer. */
+  /** What the program asks a visitor, by the fact's name. A fact that isn't an
+   *  input is a yes or no. A run goes out without an answer. */
   questions?: Record<string, string>;
   options?: Record<string, number[]>;
   optionLabels?: Record<string, Record<number, string>>;
@@ -278,6 +279,7 @@ export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { f
             entity: string;
             inputs?: Array<{ name: string; dtype?: string; default?: unknown; required?: boolean; no_default?: boolean; choices?: Array<{ value: number; label: string }> }>;
           }>;
+          sample_request?: unknown;
           questions?: PackageQuestion[];
         };
       };
@@ -306,8 +308,10 @@ export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { f
       }
     }
     const questions: Record<string, string> = {};
-    for (const { name, entity, ask } of json.data?.package?.questions ?? []) {
+    for (const { name, entity, ask } of questionsOf(json.data?.package)) {
       questions[name] = ask;
+      // An input of that name keeps its type, default and entity.
+      if (Object.hasOwn(dtypes, name)) continue;
       dtypes[name] = "bool";
       defaultEntities.set(name, entity);
       // No answer isn't a no.

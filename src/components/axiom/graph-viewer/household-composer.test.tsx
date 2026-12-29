@@ -133,6 +133,22 @@ describe("a selected rule's inputs", () => {
     expect(screen.getByText("The form that was sent")).toBeInTheDocument();
   });
 
+  it("offers to narrow only where that hides an input, and says what stays", () => {
+    const asked = (name: string) => facts.map(field => field.name === name ? { ...field, hint: "Was a form sent?" } : field);
+    const one = { ...focus, names: new Set(["written_dispute"]) };
+    const { rerender } = render(<HouseholdComposer {...props} fields={asked("model_form").filter(({ name }) => ["written_dispute", "model_form"].includes(name))} focus={one} />);
+    expect(shown()).toHaveLength(2);
+    expect(screen.queryByText(/that feeds?/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
+    rerender(<HouseholdComposer {...props} fields={asked("model_form")} focus={one} />);
+    expect(shown()).toEqual(["written_dispute", "model_form"]);
+    expect(screen.getByText(/Showing the one input/)).toHaveTextContent("Showing the one input that feeds Dispute Collection Must Cease, and what the program itself asks for.");
+    fireEvent.click(screen.getByRole("button", { name: "Show all 4 inputs" }));
+    expect(shown()).toHaveLength(4);
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer inputs" }));
+    expect(shown()).toEqual(["written_dispute", "model_form"]);
+  });
+
   it("preserves declared categories when Show all puts feeding inputs first", () => {
     const categoryLists = fc.shuffledSubarray(["Disputes", "Requests", "Disclosure"], { minLength: 1 });
     fc.assert(fc.property(categoryLists, (categories) => {

@@ -138,6 +138,15 @@ describe("a question of the package", () => {
     expect(sent[0]!.household).toEqual({ period: pkg.period, entities: { Household: { unit_a: {} }, Person: { member_a: { is_student: true } } } });
   });
 
+  it.each([
+    ["the package doesn't have the entity", "Boat", {}],
+    ["the sample has no instance of the entity", "Household", { entities: { Household: {}, Person: { member_a: {} } } }],
+  ])("isn't listed as applied where %s", async (_, entity, household) => {
+    const sent = serve({ ...detailOf(pkg, household), questions: [{ ...questions[0]!, entity }] });
+    expect(await (await run(pkg.key, { [name]: false })).json()).toMatchObject({ applied: [], dropped: [name] });
+    expect(JSON.stringify(sent)).not.toContain(name);
+  });
+
   it("isn't known where the package doesn't ask it", async () => {
     const sent = serve(detailOf(pkg));
     expect(await (await run(pkg.key, { [name]: true })).json()).toMatchObject({ applied: [], dropped: [name] });
