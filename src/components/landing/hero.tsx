@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { ArrowRightIcon } from "@/components/icons";
-import { axiomAppHref } from "@/lib/urls";
 import { trackAxiomEvent } from "@/lib/analytics";
 
 export function Hero() {
@@ -39,8 +38,10 @@ export function Hero() {
           </p>
 
           <div className="mt-6 flex flex-wrap items-center gap-4">
+            {/* /app is the app's public address on every host. /axiom is
+                its internal mount, which axiom.org redirects to /app. */}
             <a
-              href={axiomAppHref()}
+              href="/app"
               onClick={() => trackAxiomEvent("hero_cta_clicked", { cta: "explore_the_law" })}
               className="btn-primary"
             >

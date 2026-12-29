@@ -33,6 +33,14 @@ describe('Landing sections', () => {
     )
   })
 
+  it('sends "Explore the law" to the app at /app', () => {
+    render(<Hero />)
+    expect(screen.getByRole('link', { name: /explore the law/i })).toHaveAttribute(
+      'href',
+      '/app',
+    )
+  })
+
   it('renders the gap section with problem framing', () => {
     render(<TheGapSection />)
     expect(
