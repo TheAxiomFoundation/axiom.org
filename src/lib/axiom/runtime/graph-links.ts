@@ -77,23 +77,6 @@ export function composeGraphViewerUrl(focus: string): string {
   return `${viewerBase()}?compose=${encodeURIComponent(focus)}`;
 }
 
-// axiom.org serves the builder at /gallery/builder through a vercel.json
-// rewrite; links name that address, not the builder's Vercel host.
-const DEFAULT_BUILDER_BASE = "https://axiom.org/gallery/builder";
-
-/**
- * Deep link into the dashboard builder with this rule preselected as
- * an output — "use this encoding in a calculator". The builder
- * resolves which curated program contains the rule, so no program
- * coordinates are needed here.
- */
-export function builderUrlForRule(ruleLegalId: string): string {
-  const base = (
-    process.env.NEXT_PUBLIC_BUILDER_URL ?? DEFAULT_BUILDER_BASE
-  ).replace(/\/$/, "");
-  return `${base}/?output=${encodeURIComponent(ruleLegalId)}`;
-}
-
 export function graphViewerUrl(
   program: { jurisdiction: string; programId: string },
   focus: string | null

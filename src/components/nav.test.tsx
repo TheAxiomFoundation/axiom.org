@@ -75,7 +75,7 @@ describe('Nav', () => {
   it('renders demos dropdown items by segment', () => {
     mockUsePathname.mockReturnValue('/')
     render(<NavClient />)
-    expect(screen.getAllByText('Build a form').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Build a form')).not.toBeInTheDocument()
     expect(screen.getAllByText('Ask about benefits and taxes').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Explore benefits cliffs').length).toBeGreaterThan(0)
     expect(screen.getAllByText('All demos').length).toBeGreaterThan(0)

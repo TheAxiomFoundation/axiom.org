@@ -27,7 +27,6 @@ const DEMO_GALLERY_URL = "https://axiom.org/demos/index.html";
 /** Modal ids the shell accepts via ?d= — mirrors its data.js. */
 const SHELL_DEMO_IDS = new Set([
   "chatbot",
-  "builder",
   "workflow",
   "snap",
   "microsim",
@@ -47,6 +46,8 @@ export default async function DemosPage({ searchParams }: PageProps) {
   const rawDemo = typeof params?.d === "string" ? params.d : "";
   const requested = LEGACY_DEMO_IDS[rawDemo] ?? rawDemo;
   const demo = SHELL_DEMO_IDS.has(requested) ? requested : null;
+  // The builder's old addresses redirect here with ?d=builder.
+  const askedForBuilder = requested === "builder";
   const gallerySrc = demo
     ? `${DEMO_SHELL_URL}/?d=${demo}`
     : `${DEMO_SHELL_URL}/`;
@@ -68,6 +69,11 @@ export default async function DemosPage({ searchParams }: PageProps) {
             statute text, the RuleSpec rules, and the citations connecting
             them. What one encoding powers, anyone can build.
           </p>
+          {askedForBuilder && (
+            <p className="m-0 mt-5 font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed">
+              We&apos;ve taken the form builder off the gallery for now.
+            </p>
+          )}
         </Reveal>
 
         <Reveal as="section" amount={0.1}>
@@ -78,7 +84,7 @@ export default async function DemosPage({ searchParams }: PageProps) {
               (and some demos error inside it) — below md we link out
               instead. lazy + display:none makes the hidden iframe
               unlikely to load below md, but that's best-effort, and
-              from md up this still embeds the gallery's six live
+              from md up this still embeds the gallery's five live
               demos — tap-to-load facades are axiom-demo-shell#7. */}
           <div className="hidden md:block border border-[var(--color-rule)] rounded-md overflow-hidden bg-[var(--color-paper-elevated)] shadow-[0_16px_48px_rgba(0,0,0,0.08)]">
             <iframe
