@@ -21,7 +21,7 @@ it.each([422,429,502,503])('does not cache a failed capability check (%s)',async
 });
 it('preserves declared metadata without inventing choices for inferred values', async () => {
  const declared = {name:'declared_status',entity:'Person',dtype:'integer',default:7,choices:[{value:7,label:'Declared A'},{value:9,label:'Declared B'}],category:'Declared category',order:2};
- const inferred = {name:'filing_status',entity:'TaxUnit',dtype:'integer',default:0,values:[0,1,2]};
+ const inferred = {name:'claim_status',entity:'TaxUnit',dtype:'integer',default:0,values:[0,1,2]};
  vi.mocked(runtimeProxyGet).mockResolvedValue({status:200,body:{status:'ok',data:{inputs:[declared,inferred]}}});
  const response = await GET(request());
  const data = (await response.json()).data;
@@ -32,7 +32,7 @@ it('preserves declared metadata without inventing choices for inferred values', 
 });
 
 vi.mock("@/lib/axiom/runtime/composition-readiness", () => ({compositionScope:vi.fn().mockResolvedValue({readiness:"ready",relations:[]})}));
-it('names the five filing statuses where the rules know each of them, and leaves the numbers', async () => {
+it('names the five filing statuses of a federal file, and leaves the numbers', async () => {
  const status = {name:'filing_status',entity:'TaxUnit',dtype:'integer',default:0}, income = {name:'adjusted_gross_income',entity:'TaxUnit',dtype:'decimal',default:0};
  const own = {...status,choices:[{value:1,label:'Joint return'}]};
  const inputsOf = async (root: string, inputs: unknown[]) => {
@@ -43,8 +43,9 @@ it('names the five filing statuses where the rules know each of them, and leaves
  const words = ['Single','Married filing jointly','Married filing separately','Head of household','Qualifying surviving spouse'].map((label, value) => ({value,label}));
  expect(await inputsOf('us:statutes/26/1411#net_investment_income_tax', [status,income])).toEqual([{...status,choices:words},income]);
  expect(await inputsOf('us:statutes/26/1411', [own])).toEqual([own]);
- // These rules tell only some of the numbers apart.
- expect(await inputsOf('us:statutes/26/199A', [status])).toEqual([status]);
+ // The child care credit names only joint and separate returns: the others are everybody else.
+ expect(await inputsOf('us:statutes/26/21', [status])).toEqual([{...status,choices:words}]);
+ expect(await inputsOf('us:statutes/26/3101/a', [status])).toEqual([status]);
  expect(await inputsOf('us-ok:policies/income_tax/2026_resident_ordinary_core', [status])).toEqual([status]);
 });
 it('does not advertise Run for unsupported relationship scopes', async () => {
