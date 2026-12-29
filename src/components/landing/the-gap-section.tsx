@@ -115,7 +115,7 @@ export function TheGapSection() {
                   </p>
                   <p className={`${BODY} mt-3 mb-0`}>
                     of SNAP benefits within 10% of the right amount, for
-                    households that qualify.
+                    households that qualify, across all {POLICYBENCH.models} models.
                   </p>
                 </div>
               </div>

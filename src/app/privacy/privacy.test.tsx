@@ -27,6 +27,14 @@ describe('PrivacyPage', () => {
     expect(text).toMatch(/Google Forms \(contact form\), Ashby \(job applications\)/)
   })
 
+  it('allows for what a visitor chooses to send', () => {
+    const { container } = render(<PrivacyPage />)
+    const text = (container.textContent ?? '').replace(/\s+/g, ' ')
+    expect(text).toContain(
+      'Beyond what you choose to send us, we do not intentionally collect personal information, and we do not intentionally send it to analytics providers.',
+    )
+  })
+
   it('renders how we use information section', () => {
     render(<PrivacyPage />)
     expect(screen.getByRole('heading', { name: /how we use information/i })).toBeInTheDocument()

@@ -82,7 +82,12 @@ describe('Landing sections', () => {
     const gap = screen.getByRole('heading', { name: /a closer look at AI models/i }).closest('section, article, div')!.parentElement!
     expect(screen.getByText(/came within 10% of the right SNAP benefit in \d+% of cases among households that qualify/)).toBeInTheDocument()
     expect(screen.getByText(/is the top model.s score on tax and benefit questions/)).toBeInTheDocument()
-    expect(screen.getByText(/of SNAP benefits within 10% of the right amount, for households that qualify/)).toBeInTheDocument()
+    // The figure beside it is one model's; this one says it covers them all.
+    expect(
+      screen.getByText(
+        new RegExp(`of SNAP benefits within 10% of the right amount, for\\s+households that qualify, across all ${POLICYBENCH.models} models\\.`),
+      ),
+    ).toBeInTheDocument()
     expect(gap.textContent).not.toMatch(/calculated .*correctly|answered correctly/i)
     expect(board.querySelectorAll('img[src^="/provider-marks/"]')).toHaveLength(5)
     expect(
@@ -287,6 +292,10 @@ describe('Landing sections', () => {
       expect(cta.closest('.coda-card')!.querySelector(`a[href="/work-with-us#${id}"]`)).not.toBeNull()
     }
     expect(screen.getByRole('link', { name: /we.re hiring/i })).toHaveAttribute('href', '/careers')
+    // The pilot's funder, by its full name and its parent.
+    expect(
+      screen.getByText(/with support from the Public Benefit Innovation Fund, a program of Renaissance Philanthropy\./),
+    ).toBeInTheDocument()
     // The one link that shows the address itself still opens an email.
     expect(screen.getByRole('link', { name: /anything else: hello@axiom\.org/i })).toHaveAttribute(
       'href',

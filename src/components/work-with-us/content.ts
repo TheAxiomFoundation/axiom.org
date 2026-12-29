@@ -48,7 +48,7 @@ export const GOVERNMENT = {
   ],
   also: "We also work with the systems integrators and vendors that build and run state eligibility systems.",
   status:
-    "Our first pilot with a state agency tests open encodings of SNAP eligibility rules, with support from the Public Benefit Innovation Fund.",
+    "Our first pilot with a state agency tests open encodings of SNAP eligibility rules, with support from the Public Benefit Innovation Fund, a program of Renaissance Philanthropy.",
   statusHref: "/blog/pbif-spring-2026-cohort",
   statusLink: "Read about the pilot",
   cta: "Talk to us about your program",
@@ -75,7 +75,7 @@ export const BUILDERS = {
       title: "Connect the MCP server",
       body: "The server gives an AI agent tools to search the rules, read them and run them.",
       link: "Read the documentation",
-      href: "/docs",
+      href: "https://api.axiom.org/docs/mcp",
     },
     {
       surface: "engine",

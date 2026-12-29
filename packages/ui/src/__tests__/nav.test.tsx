@@ -133,6 +133,27 @@ describe("Nav", () => {
     );
   });
 
+  it("lists About's pages in the mobile menu, under About", () => {
+    const { container } = render(<Nav />);
+    fireEvent.click(screen.getByLabelText("Open menu"));
+    const drawer = container.querySelector("nav.md\\:hidden")!;
+    const hrefs = [...drawer.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    const about = hrefs.indexOf("/about");
+    // the pages follow About, in the dropdown's order
+    expect(hrefs.slice(about, about + 6)).toEqual([
+      "/about",
+      "/work-with-us",
+      "/careers",
+      "/roadmap",
+      "/citations",
+      "/slides",
+    ]);
+    // the child that repeats About's own link is left out
+    expect(hrefs.filter((href) => href === "/about")).toHaveLength(1);
+    // the demos' grouped submenu stays collapsed to its one link
+    expect(hrefs.filter((href) => href?.startsWith("/demos"))).toEqual(["/demos"]);
+  });
+
   it("renders extra links when provided", () => {
     render(
       <Nav extraLinks={[{ href: "/proposal", label: "Proposal" }]} />,

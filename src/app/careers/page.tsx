@@ -73,9 +73,9 @@ const YEAR_AHEAD = {
       "SNAP",
       "Medicaid",
       "CHIP",
+      "unemployment insurance",
       "TANF",
       "SSI and state supplementary payments",
-      "unemployment insurance",
       "child care assistance",
       "Medicare",
       "WIC",
@@ -107,7 +107,7 @@ const YEAR_AHEAD = {
 const HOW_WE_WORK: Item[] = [
   {
     title: "We work in public",
-    text: "Our software is open source, and we track our progress publicly. We say what we checked and what we didn't, and when we get something wrong, we correct it where people can see it. We protect private data and handle it only as the law and each data agreement allow.",
+    text: "Our rules, engine and encoder are open source, and we track our progress publicly. We say what we checked and what we didn't, and when we get something wrong, we correct it where people can see it. We protect private data and handle it only as the law and each data agreement allow.",
   },
   {
     title: "We work with AI in everything we do",
@@ -529,7 +529,7 @@ export default function CareersPage() {
             <div className="careers-open-more">
               <p className="wwu-body m-0">
                 We turn those rules into one open set of code that anyone can check
-                and build on, with every line tied to the law it came from.{" "}
+                and build on, with its rules tied to the law they come from.{" "}
                 <Link href="/slides/encoder-walkthrough" className={LINK}>
                   How a statute gets encoded
                 </Link>{" "}
@@ -539,7 +539,7 @@ export default function CareersPage() {
                 same right answer wherever they ask.
               </p>
               <p className="wwu-body">
-                We release our software open source and dedicate the encodings to the
+                We release our engine and encoder open source and dedicate the encodings to the
                 public domain, and our users can run them locally, via our API, or
                 through AI systems by MCP. Our New York City-based{" "}
                 <Link href="/team" className={LINK}>

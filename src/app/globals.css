@@ -2982,7 +2982,7 @@ html:has([data-aspen-page]) {
 
 /* One left edge and one width, the same as /work-with-us. A page of
    running text ("deck-page--article") keeps a reading column on that edge. */
-.deck-page > [class*="max-w-"],
+.deck-page > [class*="max-w-"]:not(article),
 .deck-page > section > [class*="max-w-"] {
   max-width: 1180px;
 }

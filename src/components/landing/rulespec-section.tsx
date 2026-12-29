@@ -43,7 +43,7 @@ const WAYS: {
     status: tierOf("mcp"),
     body: "The server gives an AI agent tools to search the rules, read them and run them.",
     command: "npx -y @axiom-foundation/mcp",
-    link: { label: "Read the documentation", href: "/docs" },
+    link: { label: "Read the documentation", href: "https://api.axiom.org/docs/mcp", external: true },
   },
   {
     name: "Rules engine",
@@ -154,7 +154,7 @@ export function RuleSpecSection() {
               ))}
             </ul>
             <Link href="/roadmap#available" className="cta-link mt-8">
-              See the status and limit of every surface
+              See the status of every surface
               <CtaArrow />
             </Link>
           </Reveal>
@@ -168,7 +168,7 @@ export function RuleSpecSection() {
               CC0 1.0
             </a>
             , so anyone can use, copy and build on them. We
-            release our engine, encoder, comparison engines and site under{" "}
+            release our engine, encoder, comparison tools and site under{" "}
             <a href={LICENSE_LINKS.code} target="_blank" rel="noopener noreferrer">
               MIT
             </a>

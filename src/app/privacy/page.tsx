@@ -25,8 +25,8 @@ export default function PrivacyPage() {
             <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed">
               We collect minimal data. Our website uses PostHog and Google Analytics for usage analytics.
               We track page views and axiom browsing interactions (which rules are viewed, navigation patterns)
-              to understand how our tools are used. We do not intentionally collect personal information or send
-              personal information to analytics providers. PostHog is configured to respect Do Not Track browser
+              to understand how our tools are used. Beyond what you choose to send us, we do not intentionally
+              collect personal information, and we do not intentionally send it to analytics providers. PostHog is configured to respect Do Not Track browser
               settings.
             </p>
           </section>
