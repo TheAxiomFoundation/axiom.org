@@ -1,4 +1,5 @@
 import { compositionScope } from "@/lib/axiom/runtime/composition-readiness";
+import { resultRefusal, withoutHeldAmounts } from "@/lib/axiom/runtime/entries";
 import {
   instanceKindsOf,
   instancesConfirmed,
@@ -304,7 +305,7 @@ export async function POST(request: Request) {
         );
       }
     }
-    const outcome = await runCalculateRoot({
+    const request = {
       root,
       facts,
       people,
@@ -312,7 +313,8 @@ export async function POST(request: Request) {
       ...(relations ? { relations } : {}),
       ...(instances ? { instances } : {}),
       ...(period ? { period } : {}),
-    });
+    };
+    const outcome = await runCalculateRoot(request);
     if (outcome.kind === "unsupported") {
       return NextResponse.json(
         { error: "root_calculate_unsupported" },
@@ -354,11 +356,15 @@ export async function POST(request: Request) {
       );
     }
     if (contradictsItself(null, outcome.result)) return contradictory();
+    const refusal = resultRefusal(request, outcome.result);
+    // The visitor can change an entry, so the page keeps the form open.
+    if (refusal) return NextResponse.json({ error: "withheld_output", message: refusal }, { status: 422, headers: { "cache-control": "no-store" } });
+    const { outputs, trace } = withoutHeldAmounts(outcome.result);
     return NextResponse.json(
       {
-        outputs: outcome.result.outputs,
+        outputs,
         known_errors: scope.knownErrors,
-        trace: outcome.result.trace ?? [],
+        trace: trace ?? [],
         // The month this run computed, when the request named one; null
         // means the runtime's own default month.
         period: period ?? null,
