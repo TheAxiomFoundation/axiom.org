@@ -2808,6 +2808,47 @@ describe("a number that a file's run starts at 1", () => {
     expect(screen.queryAllByText(/^This can't be calculated with 0 for Payment Amount/).length > 0).toBe(names);
   });
 
+  it.each([true, false])("shows a line that comes late only beside the entries it is about (edited meanwhile: %s)", async (edited) => {
+    composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit" }] };
+    window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&selection=${encodeURIComponent(fixture.input)}&view=run`);
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ inputs: [slot()], relationMembership: "convention", relations: [] });
+    vi.mocked(fetchRootInputs).mockResolvedValueOnce([slot()]);
+    let answer: (response: Response) => void = () => {}, late = false;
+    const stopped = () => Response.json({ error: "runtime_error", message: "division by zero" }, { status: 422 });
+    const requests = stubCalculate(() => (late ? new Promise<Response>((resolve) => { answer = resolve; }) : computed()));
+    render(<GraphViewerApp />);
+    await screen.findByRole("button", { name: "Run scenario" });
+    fireEvent.change(field(), { target: { value: "3" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Graph" }));
+    // The graph's own field stays open while a run is under way.
+    const type = (value: string) => fireEvent.change(inspector()!.querySelector("input[type=number]")!, { target: { value } });
+    await waitFor(() => expect(answerPlaceholder()).toBeDefined());
+    await waitFor(() => expect(document.querySelector(".results-rerun")).toBeInTheDocument());
+    type("0");
+    late = true;
+    requests.length = 0;
+    fireEvent.click(document.querySelector(".results-rerun")!);
+    await waitFor(() => expect(requests).toHaveLength(1));
+    if (edited) type("3");
+    late = false;
+    vi.stubGlobal("fetch", async () => stopped());
+    await act(async () => answer(stopped()));
+    await settle();
+    expect(screen.queryAllByText(/^This can't be calculated with 0 for Payment Amount/).length > 0).toBe(!edited);
+  });
+
+  it("keeps the line when the same fields are read once more", async () => {
+    let answer: (slots: RootInputSlot[]) => void = () => {};
+    vi.mocked(fetchRootInputs).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const requests = await openForm([slot()], "TaxUnit");
+    await waits("Payment Amount", requests);
+    await act(async () => answer([slot()]));
+    await settle();
+    expect(screen.getAllByText(/^Answer this before you run/).length).toBeGreaterThan(0);
+  });
+
   it("doesn't blame a number that isn't 0", async () => {
     await openForm([slot()], "TaxUnit", [], fixture.root, () => Response.json({ error: "runtime_error", message: "division by zero" }, { status: 422 }));
     fireEvent.change(field(), { target: { value: "2" } });

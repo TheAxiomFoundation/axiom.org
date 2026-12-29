@@ -140,7 +140,7 @@ export function unansweredPlaceholderMessage(awaited: AwaitedAnswer[]): string |
     : null;
 }
 
-/** The two lines about the entries, which go once an entry changes. */
+/** The two lines about the entries, which stand only beside those entries. */
 export const ABOUT_ENTRIES = /^(?:Answer this before you run: |This can't be calculated with 0 for )/;
 
 /** What to change where a 0 stops a file's run: below a division, or where a

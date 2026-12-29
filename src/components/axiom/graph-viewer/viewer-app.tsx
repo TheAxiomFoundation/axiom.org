@@ -166,7 +166,8 @@ export function GraphViewerApp({
     [scopeInstanceKinds, instanceItems],
   );
   const [running, setRunning] = useState(false);
-  const [runError, setRunError] = useState<string | null>(null);
+  const [lastRunError, setRunError] = useState<string | null>(null);
+  const [raisedFor, setRaisedFor] = useState<string | null>(null);
   // Post-run edits mark the sheet stale until the NEXT explicit run
   // (edits never fire the engine by themselves).
   const [resultsStale, setResultsStale] = useState(false);
@@ -1440,11 +1441,13 @@ export function GraphViewerApp({
     return entity === "Person" && extraMembers.length > 0 ? [{ ...own, of: "Person 1" }, ...each(extraMembers)] : [own];
   });
   const unansweredPlaceholder = unansweredPlaceholderMessage(awaitedAnswers);
-  // Once an entry, a person or an item changes, the line may ask for something
-  // that's gone.
-  useEffect(() => {
-    setRunError((current) => (current !== null && ABOUT_ENTRIES.test(current) ? null : current));
-  }, [scenario, memberScenario, extraMembers, scopeInstanceKeys]);
+  // The lines about the entries stand only beside the entries they were raised
+  // for, however late an answer or the list of fields comes.
+  const entriesKey = scenarioKey({
+    ...scenario,
+    ...flattenMemberAnswers([...extraMembers, ...Object.values(scopeInstanceKeys).flat()], memberScenario),
+  });
+  const runError = lastRunError !== null && ABOUT_ENTRIES.test(lastRunError) && raisedFor !== entriesKey ? null : lastRunError;
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
@@ -1456,6 +1459,7 @@ export function GraphViewerApp({
     if (runResult) setResultCleared(true);
     setRunResult(null);
     setRunError(null);
+    setRaisedFor(entriesKey);
     setResultsStale(false);
     ranScenarioKey.current = null;
     // A Month field mid-entry names no month yet: a run now would compute
