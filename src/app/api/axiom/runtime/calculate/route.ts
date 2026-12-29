@@ -19,6 +19,7 @@ import {
   runtimeProxyGet,
   isRuntimeApiConfigured,
 } from "@/lib/axiom/runtime/api";
+import { INPUT_NAME_RE, questionsOf } from "@/lib/axiom/runtime/package-questions";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself, eachOnce, withheldBy } from "@/lib/axiom/runtime/withheld";
 import { CALCULATION_PAUSED } from "@/lib/axiom/runtime/paused-files";
@@ -92,7 +93,6 @@ function blankScenario(request: unknown): Scenario {
 }
 
 const SLUG_RE = /^[a-z0-9-]{1,64}$/;
-const INPUT_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,511}$/;
 // Additional household members: person_2 … person_12 (person_1 IS
 // the flat facts). Bounded so a hostile request can't fan out.
 const MEMBER_ID_RE = /^person_(?:[2-9]|1[0-2])$/;
@@ -406,20 +406,20 @@ export async function POST(request: Request) {
   sample.variables = [...new Set([...baseVariables, ...variables])];
 
   // Graft each value onto the entity that owns the input per the
-  // package registry — adding the key when the sample omits it.
+  // package registry — adding the key when the sample omits it. An answer
+  // to a question of the package goes the same way, unless it is an input too.
   const applied: string[] = [];
   const { entities } = sample.household;
-  for (const entity of detail.entities ?? []) {
-    const container = entities[entity.entity];
-    if (!container) continue;
-    for (const input of entity.inputs ?? []) {
-      // Own keys only: `in` also finds an unanswered `constructor`.
-      if (!Object.hasOwn(values, input.name)) continue;
-      for (const instance of Object.values(container)) {
-        instance[input.name] = values[input.name];
-      }
-      applied.push(input.name);
+  const inputs = (detail.entities ?? []).flatMap(({ entity, inputs }) => (inputs ?? []).map(({ name }) => ({ entity, name })));
+  const questions = questionsOf(detail).filter(({ name }) => !inputs.some((input) => input.name === name));
+  for (const { entity, name } of [...inputs, ...questions]) {
+    const container = entities[entity];
+    // Own keys only: `in` also finds an unanswered `constructor`.
+    if (!container || !Object.hasOwn(values, name)) continue;
+    for (const instance of Object.values(container)) {
+      instance[name] = values[name];
     }
+    applied.push(name);
   }
 
   const result = await runCalculate(sample);
