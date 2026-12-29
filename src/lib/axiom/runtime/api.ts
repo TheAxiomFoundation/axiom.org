@@ -263,6 +263,17 @@ export interface RuntimePackageDetail extends RuntimePackageSummary {
     inputs?: Array<{ name: string; dtype?: string; default?: unknown; no_default?: boolean }>;
   }>;
   household_aliases?: Record<string, string>;
+  questions?: PackageQuestion[];
+}
+
+/** A yes/no fact that a package asks for and doesn't list among its inputs.
+ *  While it is unanswered, the API may leave out a result that depends on it. */
+export interface PackageQuestion {
+  name: string;
+  /** The entity that the answer is about, as in `entities`. */
+  entity: string;
+  /** The question, for visitors. */
+  ask: string;
 }
 
 export async function getRuntimePackage(

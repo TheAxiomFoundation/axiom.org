@@ -3244,6 +3244,53 @@ it("keeps both known errors in place through a phone-width run and names only im
   screen.getAllByText("Known error.").forEach((el, i) => expect(el.closest("p")).toBe(notes[i]));
 });
 
+describe("a question that a program asks beside its inputs", () => {
+  const name = "lives_on_a_boat";
+  const ask = "Does the household live on a boat?";
+  const press = (label: string) => act(async () => { fireEvent.click(screen.getByRole("button", { name: label })); });
+  const open = async (questions?: Record<string, string>) => {
+    composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity: "Household" }] };
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", "co-snap")]);
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce({
+      dtypes: { payment_amount: "number", ...(questions && { [name]: "bool" }) },
+      defaults: { payment_amount: 0 },
+      defaultEntities: new Map([["payment_amount", "Household"], [name, "Household"]]),
+      unconfirmed: questions ? { [name]: true } : {},
+      questions,
+    });
+    window.history.replaceState({}, "", "/app?program=us-co%2Fco-snap&view=run");
+    const requests = stubCalculate(computed);
+    render(<GraphViewerApp />);
+    const household = within(await screen.findByRole("region", { name: "Household inputs" }));
+    return { requests, household };
+  };
+
+  it.each([
+    ["no answer", [], {}],
+    ["a no", ["false"], { [name]: false }],
+    ["a yes", ["true"], { [name]: true }],
+    ["an answer taken back", ["true", ""], {}],
+  ])("starts blank beside its text, and a run goes out with %s", async (_, picks, values) => {
+    const { requests, household } = await open({ [name]: ask });
+    const field = household.getByRole<HTMLSelectElement>("combobox", { name: /^Lives On A Boat/i });
+    expect(field).toHaveValue("");
+    expect(within(field).getAllByRole("option").map(({ textContent }) => textContent)).toEqual(["—", "false", "true"]);
+    expect(field.closest("label")).toHaveTextContent(ask);
+    for (const value of picks) fireEvent.change(field, { target: { value } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    expect(requests[0]).toEqual({ jurisdiction: "us-co", program_id: "co-snap", values, variables: expect.any(Array) });
+    expect(await screen.findByText(/^In this run, unanswered facts/))
+      .toHaveTextContent("In this run, unanswered facts count as zero or false, unless the program sets another default or needs your answer.");
+  });
+
+  it("isn't there for a program without questions", async () => {
+    const { household } = await open();
+    expect(household.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getAllByText("0 inputs answered · unanswered facts count as zero or false, unless the program sets another default")).not.toHaveLength(0);
+  });
+});
+
 describe("a program that gives no answer for some results", () => {
   const waits = { outputs: ["na_benefit", "benefit_amount"], reason: "The benefit needs a table that this program doesn't have." };
   const open = { outputs: ["work_test"], reason: "Two rules disagree for this household." };
