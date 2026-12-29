@@ -109,15 +109,13 @@ const STATIC_ENTRIES: MetadataRoute.Sitemap = [
   },
 ];
 
+/** Next.js 16 passes the id of the part as a promise of a string. */
 export default async function sitemap({
   id,
 }: {
-  id: number | string;
+  id: Promise<string>;
 }): Promise<MetadataRoute.Sitemap> {
-  // Next 16 passes ``id`` as a string; coerce defensively so the
-  // offset math doesn't collapse to NaN.
-  const chunk = typeof id === "number" ? id : Number.parseInt(id, 10);
-  const safeChunk = Number.isFinite(chunk) ? chunk : 0;
+  const safeChunk = Number(await id);
   const offset = safeChunk * CHUNK_SIZE;
   const { data, error } = await supabaseCorpus
     .from("current_provisions")
