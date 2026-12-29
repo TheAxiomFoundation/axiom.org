@@ -15,6 +15,15 @@ it("places inputs directly under their owning entity and targets the selected pe
   fireEvent.click(screen.getByRole("button", {name: "Remove Person 2"}));
   expect(onRemovePerson).toHaveBeenCalledWith("person_2");
 });
+it("says under a question how to count the entry, and still narrows to what feeds the selected rule", () => {
+  const helped = [{ ...fields[0], help: "Net earnings, not the profit." }, { name: "rent", label: "rent", entity: "TaxUnit" }];
+  const props = { fields: helped, members: [], canAddPeople: false, running: false, onAddPerson: vi.fn(), onRemovePerson: vi.fn(), renderControl: () => <input /> };
+  const { rerender } = render(<HouseholdComposer {...props} />);
+  expect(screen.getByText("Net earnings, not the profit.").closest("label")).toHaveTextContent(/^Income/);
+  rerender(<HouseholdComposer {...props} focus={{ id: "test#shelter", label: "Shelter", names: new Set(["rent"]) }} />);
+  expect(screen.queryByText("Net earnings, not the profit.")).not.toBeInTheDocument();
+  expect(screen.getByText(/Showing the one input/)).toHaveTextContent("Showing the one input that feeds Shelter.");
+});
 it("does not offer unsupported entity creation and recovers when a selected person is removed", () => {
   const props = {fields, members: ["person_2"], canAddPeople: false, running: false, onAddPerson: vi.fn(), onRemovePerson: vi.fn(), renderControl: () => <input />};
   const {rerender} = render(<HouseholdComposer {...props} />);

@@ -70,6 +70,7 @@ import {
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
 import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ENTRY_HELP } from "@/lib/axiom/runtime/entries";
 import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
 import { WithheldNotes } from "@/components/axiom/withheld-notes";
@@ -1368,10 +1369,11 @@ export function GraphViewerApp({
       category: inputMeta.presentation?.[input.name]?.category,
       order: inputMeta.presentation?.[input.name]?.order,
       hint: ownValue(hints, input.name) as string | undefined,
+      help: composeFocus ? ownValue(ENTRY_HELP[fileLegalIdOf(composeFocus)], input.name) as string | undefined : undefined,
       sample: input.sample,
       entity: input.entity,
     }));
-  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, placeholders, questions]);
+  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, placeholders, questions, composeFocus]);
 
   const allScenarioFields = scenarioFields;
   useEffect(() => { setExplanationTrail([]); }, [composeFocus, selectedPackageKey]);

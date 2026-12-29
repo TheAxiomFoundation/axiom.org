@@ -648,6 +648,22 @@ it("opens a view=run link on Run when the run check answers after the graph", as
   expect(new URL(window.location.href).searchParams.get("view")).toBe("run");
 });
 
+it("shows how to count an entry under its question, in the file it's written for", async () => {
+  const file = "us:statutes/26/1401", name = "self_employment_income", help = "Net earnings as the law counts them, usually 92.35% of the profit.";
+  const open = async (root: string) => {
+    composedGraph = JSON.parse(JSON.stringify(graph).replaceAll(fixture.root, root).replaceAll("payment_amount", name)) as ProgramGraph;
+    vi.mocked(fetchRootInputs).mockResolvedValueOnce([{ name, dtype: "decimal", default: 0, entity: "TaxUnit" }]);
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, inputs: [{ name, dtype: "decimal", default: 0, entity: "TaxUnit" }] });
+    window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(root)}&view=run`);
+    stubCalculate(() => computed());
+    render(<GraphViewerApp />);
+    return (await screen.findByText("Self Employment Income", { selector: "label span" })).closest("label")!;
+  };
+  expect(await open(file)).toHaveTextContent(help);
+  cleanup();
+  expect(await open("us:statutes/26/1402")).not.toHaveTextContent(help);
+});
+
 it("leaves a view=run link for Graph once the run check refuses the scope", async () => {
   composedGraph = regF1006_26;
   openLink(regF26, "legal_action_prohibited");
