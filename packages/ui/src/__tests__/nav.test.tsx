@@ -91,14 +91,15 @@ describe("Nav", () => {
       ["Work with us", "/work-with-us"],
       ["Careers", "/careers"],
       ["Roadmap", "/roadmap"],
-      ["What's available", "/available"],
       ["Citations", "/citations"],
       ["Slides", "/slides"],
     ];
     const hrefs = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     // Each list of the menu (desktop and phone) holds them in this order.
     const first = hrefs.indexOf("/work-with-us");
-    expect(hrefs.slice(first - 1, first + 6)).toEqual(order.map(([, href]) => href));
+    expect(hrefs.slice(first - 1, first - 1 + order.length)).toEqual(order.map(([, href]) => href));
+    // What's available is a section of the roadmap, so it has no entry.
+    expect(hrefs).not.toContain("/available");
     for (const [label, href] of order) {
       for (const el of screen.getAllByText(label)) {
         expect(el.closest("a")).toHaveAttribute("href", href);

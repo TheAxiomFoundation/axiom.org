@@ -82,9 +82,6 @@ export const RELEASE_LEVELS = [
   },
 ];
 
-export const SURFACES_LEDE =
-  "Software reaches the rules three ways. Each card shows where that way stands today and what we plan for it in 2027.";
-
 /** The 2027 milestone for each way to use the rules, keyed by the
  *  surface's id in /verify's list. */
 export const SURFACE_MILESTONES: Record<"api" | "mcp" | "engine", string> = {
@@ -93,3 +90,47 @@ export const SURFACE_MILESTONES: Record<"api" | "mcp" | "engine", string> = {
   engine:
     "The engine runs full household tax and benefit calculations, including how programs interact.",
 };
+
+/**
+ * What is in build and what is planned, beyond the surfaces /verify tests.
+ *
+ * The lists come from a recent deck's slide on what is available, as of
+ * December 5, 2026. That slide also lists "Run the rules" and "Verify the
+ * answer" as in build, while /verify says the engine and the hosted API
+ * return determinations with a citation trace today. Both rows are left out
+ * here until the team settles which is right.
+ */
+export const COMING_AS_OF = "December 5, 2026";
+
+export const COMING = [
+  {
+    kicker: "In build",
+    items: [
+      {
+        name: "Scenario comparison",
+        body: "See how a household's result changes across jurisdictions, dates or circumstances.",
+      },
+      {
+        name: "Batch processing",
+        body: "Run the rules across many households, or a whole caseload, at once.",
+      },
+      {
+        name: "Simulate a change",
+        body: "Trace how a change in the rules affects household outcomes.",
+      },
+    ],
+  },
+  {
+    kicker: "Planned",
+    items: [
+      {
+        name: "Monitor change",
+        body: "Get an alert when a law you depend on changes, with a signal on every rule that shows whether it is current.",
+      },
+      {
+        name: "Estimate a range",
+        body: "Get a range of likely answers when a household's facts are incomplete.",
+      },
+    ],
+  },
+];

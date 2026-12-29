@@ -8,7 +8,7 @@ import { Reveal } from "./reveal";
 /**
  * § III. The format the rules are written in, and the ways to use them.
  *
- * The app's line comes from /available. The other three rows read their
+ * The app's line comes from /roadmap#available. The other three rows read their
  * name's status from the list /verify tests (`surfaces`), so this section
  * cannot give a surface a status /verify does not. The license lines link
  * to the licenses src/lib/licenses.ts records as checked (LICENSE_LINKS).
@@ -128,7 +128,7 @@ export function RuleSpecSection() {
                 </li>
               ))}
             </ul>
-            <Link href="/available" className="cta-link mt-8">
+            <Link href="/roadmap#available" className="cta-link mt-8">
               See the status and limit of every surface
               <CtaArrow />
             </Link>

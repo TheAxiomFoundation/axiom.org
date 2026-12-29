@@ -100,7 +100,6 @@ const DEFAULT_LINKS: NavLink[] = [
       { href: "/work-with-us", label: "Work with us" },
       { href: "/careers", label: "Careers" },
       { href: "/roadmap", label: "Roadmap" },
-      { href: "/available", label: "What's available" },
       { href: "/citations", label: "Citations" },
       { href: "/slides", label: "Slides" },
     ],

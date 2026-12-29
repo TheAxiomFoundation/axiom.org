@@ -7,11 +7,13 @@ import { Reveal } from "@/components/landing/reveal";
 import { DECK_ICON, surfaceIcons } from "@/components/surface-icons";
 import { BUILDERS, CONTACT_PATH } from "@/components/work-with-us/content";
 import { UPDATES_URL } from "@/lib/launch";
-import { surfaces, tierLabel } from "@/lib/verify-data";
+import { axiomAppHref } from "@/lib/urls";
+import { surfaces, tierLabel, tierNote, type Tier } from "@/lib/verify-data";
 import {
+  COMING,
+  COMING_AS_OF,
   PROGRAMS,
   RELEASE_LEVELS,
-  SURFACES_LEDE,
   SURFACE_MILESTONES,
   YEARS,
 } from "@/components/roadmap/roadmap-content";
@@ -19,7 +21,7 @@ import {
 export const metadata: Metadata = {
   title: "Roadmap — Axiom Foundation",
   description:
-    "What the Axiom Foundation plans to release for US tax and benefit programs through 2029: one goal a year, the 13 programs and the two releases of each.",
+    "What the Axiom Foundation plans to release for US tax and benefit programs through 2029, what you can use today, and what is in build and planned.",
   alternates: { canonical: "/roadmap" },
 };
 
@@ -33,15 +35,25 @@ const icons: Record<string, ReactNode> = {
       <rect x="18" y="18" width="9" height="9" rx="1.5" />
     </svg>
   ),
-  // three ways in, one set of rules
-  surfaces: (
+  // usable now
+  available: (
     <svg {...DECK_ICON}>
-      <circle cx="16" cy="16" r="4" />
-      <path d="M16 4v8M6 26l7-7M26 26l-7-7" />
+      <circle cx="16" cy="16" r="11" />
+      <path d="m11 16.5 3.5 3.5 6.5-7.5" />
+    </svg>
+  ),
+  // not yet
+  coming: (
+    <svg {...DECK_ICON}>
+      <circle cx="16" cy="16" r="11" />
+      <path d="M16 9.5V16l4.5 3" />
     </svg>
   ),
   ...surfaceIcons,
 };
+
+// The statuses in the order /verify ranks them.
+const TIER_ORDER: Tier[] = ["verified", "preview", "demo", "blocked"];
 
 function Icon({ name, size = "md" }: { name: string; size?: "md" | "lg" }) {
   return <span className={`wwu-icon wwu-icon--${size}`}>{icons[name]}</span>;
@@ -112,6 +124,11 @@ function Band({
 }
 
 export default function RoadmapPage() {
+  const usedTiers = TIER_ORDER.filter((tier) => surfaces.some((s) => s.tier === tier));
+  // The three ways to build lead the band; the rest of /verify's list follows.
+  const featured = new Set<string>(BUILDERS.options.map((option) => option.surface));
+  const otherSurfaces = surfaces.filter((surface) => !featured.has(surface.id));
+
   return (
     <div className="home-deck rm-page">
       <section className="wwu-hero relative z-1" aria-labelledby="roadmap-heading">
@@ -188,11 +205,33 @@ export default function RoadmapPage() {
         </p>
       </Band>
 
+      {/* /available redirects to this band. Every status in it comes from
+          the `surfaces` list /verify checks, so this page cannot give a
+          surface a status /verify does not. The three ways to build on the
+          rules lead; the rest of that list follows with each one's limit. */}
       <Band
-        id="surfaces"
-        label="Three ways to use the rules"
-        lead={<p className="wwu-body">{SURFACES_LEDE}</p>}
+        id="available"
+        label="What you can use today"
+        lead={
+          <>
+            <p className="wwu-body">
+              The Axiom app is open to everyone, with no account. Use it to
+              search the law, read a provision beside its encoding, and see
+              what each rule depends on.
+            </p>
+            <div className="wwu-actions">
+              <a href={axiomAppHref()} className="btn-primary">
+                Open the Axiom app
+                <ArrowRightIcon className="w-5 h-5" />
+              </a>
+              <Link href="/verify" className="btn-outline">
+                Check each claim yourself
+              </Link>
+            </div>
+          </>
+        }
       >
+        <h3 className="rm-sub rm-sub--first">Three ways to use the rules</h3>
         <ul className="rm-cards rm-cards--3">
           {BUILDERS.options.map((option) => {
             const status = tierOf(option.surface);
@@ -201,7 +240,7 @@ export default function RoadmapPage() {
             return (
               <li key={option.surface} className="rm-card rm-surface">
                 <Icon name={option.surface} />
-                <h3 className="rm-card-title">{option.title}</h3>
+                <h4 className="rm-card-title">{option.title}</h4>
                 <p className="rm-card-body">{option.body}</p>
                 <dl className="rm-when">
                   {status && (
@@ -232,6 +271,73 @@ export default function RoadmapPage() {
             );
           })}
         </ul>
+
+        <h3 className="rm-sub">Also available today</h3>
+        <ul className="rm-status">
+          {otherSurfaces.map((surface) => (
+            <li key={surface.id}>
+              <div>
+                <h4 className="rm-status-name">{surface.name}</h4>
+                <span className="rs-status">{tierLabel[surface.tier]}</span>
+              </div>
+              <div>
+                <p className="rm-status-claim">{surface.claim}</p>
+                <p className="rm-status-limit">
+                  <span className="rm-status-label">Limit</span>
+                  {surface.limit}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        <h3 className="rm-sub">What each status means</h3>
+        <dl className="rm-tiers">
+          {usedTiers.map((tier) => (
+            <div key={tier}>
+              <dt>
+                <span className="rs-status">{tierLabel[tier]}</span>
+              </dt>
+              <dd>{tierNote[tier]}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="rm-asof">
+          Every status here comes from the list our{" "}
+          <Link href="/verify" className="wwu-inline-link">
+            verification page
+          </Link>{" "}
+          tests. That page gives the command to check each one.
+        </p>
+      </Band>
+
+      <Band
+        id="coming"
+        label="In build and planned"
+        tint
+        lead={
+          <p className="wwu-body">
+            These capabilities are not available yet. We will move each one to
+            the list above on the day you can use it.
+          </p>
+        }
+      >
+        <ul className="rm-cards rm-cards--2">
+          {COMING.map((group) => (
+            <li key={group.kicker} className="rm-card">
+              <h3 className="rm-card-kicker">{group.kicker}</h3>
+              <ul className="rm-coming">
+                {group.items.map((item) => (
+                  <li key={item.name}>
+                    <h4 className="rm-coming-name">{item.name}</h4>
+                    <p className="rm-coming-body">{item.body}</p>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+        <p className="rm-asof">Status as of {COMING_AS_OF}.</p>
       </Band>
 
       <section className="wwu-band relative z-1" aria-label="Next steps">
@@ -241,8 +347,8 @@ export default function RoadmapPage() {
               Work with us
               <ArrowRightIcon className="w-5 h-5" />
             </Link>
-            <Link href="/available" className="btn-outline">
-              See what you can use today
+            <Link href="/docs" className="btn-outline">
+              Read the documentation
             </Link>
             <a href={UPDATES_URL} target="_blank" rel="noopener noreferrer" className="btn-outline">
               Get updates

@@ -63,6 +63,16 @@ const STATIC_ENTRIES: MetadataRoute.Sitemap = [
     changeFrequency: "weekly",
   },
   {
+    url: `${SITE_URL}/work-with-us`,
+    priority: 0.6,
+    changeFrequency: "monthly",
+  },
+  {
+    url: `${SITE_URL}/roadmap`,
+    priority: 0.6,
+    changeFrequency: "monthly",
+  },
+  {
     url: `${SITE_URL}/slides`,
     priority: 0.4,
     changeFrequency: "monthly",

@@ -6,10 +6,10 @@ vi.mock('next/link', () => ({
 }))
 
 import RoadmapPage from './roadmap/page'
-import AvailablePage from './available/page'
 import WorkWithUsPage from './work-with-us/page'
-import { PROGRAMS, RELEASE_LEVELS, YEARS } from '@/components/roadmap/roadmap-content'
-import { surfaces } from '@/lib/verify-data'
+import { COMING, COMING_AS_OF, PROGRAMS, RELEASE_LEVELS, YEARS } from '@/components/roadmap/roadmap-content'
+import { BUILDERS } from '@/components/work-with-us/content'
+import { surfaces, tierLabel } from '@/lib/verify-data'
 
 // What these three pages never state: a dollar figure, or a month for a
 // planned release. A month would turn a forecast into a commitment, so the
@@ -27,16 +27,12 @@ function expectYearsAndNoPrices(container: HTMLElement) {
 }
 
 describe('/roadmap', () => {
-  it('states one goal a year, the 13 programs and the three ways to use the rules', () => {
+  it('states one goal a year and the 13 programs', () => {
     const { container } = render(<RoadmapPage />)
     expect(screen.getByRole('heading', { level: 1, name: 'Building the rules infrastructure for US economic security' })).toBeInTheDocument()
     for (const y of YEARS) expect(screen.getByText(y.year)).toBeInTheDocument()
     // Each year leads with the one goal it is for.
     for (const y of YEARS) expect(screen.getByText(y.goal)).toBeInTheDocument()
-    // The three ways to use the rules, each with where it stands today.
-    for (const name of [/call the hosted api/i, /connect the mcp server/i, /run the rules engine locally/i]) {
-      expect(screen.getByRole('heading', { level: 3, name })).toBeInTheDocument()
-    }
     expect(PROGRAMS).toHaveLength(13)
     expectYearsAndNoPrices(container)
   })
@@ -77,20 +73,77 @@ describe('/roadmap', () => {
     const text = container.textContent ?? ''
     expect(text).not.toMatch(/milestones/i)
     expect(text).not.toMatch(/what moves these dates/i)
-    expect(text).not.toMatch(/levels of validation|bronze|silver|gold/i)
+    // Whole words: the hosted API's limit names the "golden-household" case.
+    expect(text).not.toMatch(/levels of validation|\b(bronze|silver|gold)\b/i)
     expect(text).not.toMatch(/PolicyEngine|MyFriendBen|Amplifi/)
   })
 })
 
-describe('/available', () => {
-  it('lists every surface /verify tests, with its tier and limit', () => {
-    const { container } = render(<AvailablePage />)
-    for (const surface of surfaces) {
-      expect(screen.getByRole('heading', { name: surface.name })).toBeInTheDocument()
+// What's available is a section of the roadmap; /available redirects to it.
+describe('/roadmap, what you can use today', () => {
+  const FEATURED = BUILDERS.options.map((option) => option.surface)
+
+  it('leads with the three ways to use the rules, each with its status today and its 2027 plan', () => {
+    const { container } = render(<RoadmapPage />)
+    const band = container.querySelector('#available')! as HTMLElement
+    expect(within(band).getByRole('heading', { level: 2, name: 'What you can use today' })).toBeInTheDocument()
+    expect(within(band).getByRole('heading', { level: 3, name: 'Three ways to use the rules' })).toBeInTheDocument()
+    const cards = [...band.querySelectorAll('.rm-surface')]
+    expect(cards).toHaveLength(3)
+    BUILDERS.options.forEach((option, i) => {
+      const card = within(cards[i] as HTMLElement)
+      expect(card.getByRole('heading', { level: 4, name: option.title })).toBeInTheDocument()
+      // the status is the one /verify gives that surface
+      const surface = surfaces.find((s) => s.id === option.surface)!
+      expect(card.getByText(tierLabel[surface.tier])).toBeInTheDocument()
+      expect(cards[i]).toHaveTextContent('In 2027')
+    })
+    // The page has one section on the ways to use the rules, and this is it.
+    expect(container.querySelector('#surfaces')).toBeNull()
+    expect(within(band).getByRole('link', { name: /check each claim yourself/i })).toHaveAttribute('href', '/verify')
+  })
+
+  it('lists every other surface /verify tests, with its status and limit', () => {
+    const { container } = render(<RoadmapPage />)
+    const band = container.querySelector('#available')! as HTMLElement
+    const others = surfaces.filter((surface) => !FEATURED.includes(surface.id))
+    // every surface /verify tests is on the page once, as a card or as a row
+    expect(FEATURED.every((id) => surfaces.some((surface) => surface.id === id))).toBe(true)
+    expect(others.length + FEATURED.length).toBe(surfaces.length)
+    const rows = [...band.querySelectorAll('.rm-status > li')]
+    expect(rows).toHaveLength(others.length)
+    others.forEach((surface, i) => {
+      const row = within(rows[i] as HTMLElement)
+      expect(row.getByRole('heading', { level: 4, name: surface.name })).toBeInTheDocument()
+      expect(row.getByText(tierLabel[surface.tier])).toBeInTheDocument()
+      expect(rows[i]).toHaveTextContent(surface.claim)
+      expect(rows[i]).toHaveTextContent(surface.limit)
+    })
+  })
+
+  it('explains each status the list uses', () => {
+    const { container } = render(<RoadmapPage />)
+    const used = [...new Set(surfaces.map((s) => s.tier))]
+    const terms = [...container.querySelectorAll('.rm-tiers dt')].map((dt) => dt.textContent)
+    expect(terms.sort()).toEqual(used.map((tier) => tierLabel[tier]).sort())
+  })
+
+  it('lists what is in build and what is planned, with the date of that status', () => {
+    const { container } = render(<RoadmapPage />)
+    const band = container.querySelector('#coming')! as HTMLElement
+    expect(within(band).getByRole('heading', { level: 2, name: 'In build and planned' })).toBeInTheDocument()
+    for (const group of COMING) {
+      expect(within(band).getByRole('heading', { level: 3, name: group.kicker })).toBeInTheDocument()
+      for (const item of group.items) {
+        expect(within(band).getByRole('heading', { level: 4, name: item.name })).toBeInTheDocument()
+      }
     }
-    expect(screen.getAllByText(/developer preview/i).length).toBeGreaterThan(0)
-    expect(screen.getByRole('heading', { name: /in build and planned/i })).toBeInTheDocument()
-    expectYearsAndNoPrices(container)
+    expect(band).toHaveTextContent(`Status as of ${COMING_AS_OF}.`)
+  })
+
+  it('has no link back to the old address', () => {
+    const { container } = render(<RoadmapPage />)
+    expect(container.querySelector('a[href^="/available"]')).toBeNull()
   })
 })
 

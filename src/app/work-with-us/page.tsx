@@ -184,7 +184,7 @@ export default function WorkWithUsPage() {
           <Head track={BUILDERS}>
             <div className="wwu-actions">
               <Cta label={BUILDERS.cta} />
-              <Link href="/available" className="btn-outline">
+              <Link href="/roadmap#available" className="btn-outline">
                 See what you can use today
               </Link>
             </div>

@@ -3733,7 +3733,127 @@ html:has([data-aspen-page]) {
   background: var(--deck-accent-soft);
 }
 
+/* What you can use today: under the three ways to build, one row for each
+   other surface /verify tests, its name and status on the left, its claim
+   and limit on the right. */
+.rm-page h3.rm-sub--first {
+  margin-top: 0;
+}
+.rm-status {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid var(--deck-line-strong);
+}
+.rm-status > li {
+  display: grid;
+  grid-template-columns: minmax(0, 19rem) minmax(0, 1fr);
+  gap: 1rem 3rem;
+  align-items: start;
+  padding: 1.6rem 0 1.75rem;
+  border-top: 1px solid var(--deck-line-strong);
+}
+.rm-page h4.rm-status-name {
+  margin: 0 0 0.9rem;
+  font-family: var(--f-serif);
+  font-size: 1.4rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-transform: none;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+.rm-status .rs-status,
+.rm-tiers .rs-status {
+  display: inline-block;
+  background: var(--deck-card);
+}
+.rm-status-claim {
+  margin: 0;
+  font-family: var(--f-body);
+  font-size: 1.08rem;
+  line-height: 1.55;
+  color: var(--color-ink);
+  text-wrap: pretty;
+}
+.rm-status-limit {
+  margin: 0.8rem 0 0;
+  font-family: var(--f-body);
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+.rm-status-label {
+  margin-right: 0.7rem;
+  font-family: var(--f-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+.rm-tiers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem 2.5rem;
+  margin: 0;
+}
+.rm-tiers dd {
+  margin: 0.8rem 0 0;
+  font-family: var(--f-body);
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+
+/* In build and planned: one card for each, its capabilities listed inside. */
+.rm-page h3.rm-card-kicker {
+  font-weight: 400;
+}
+.rm-coming {
+  margin: 1.1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.rm-coming > li {
+  padding: 1.1rem 0 1.2rem;
+  border-top: 1px solid var(--deck-line);
+}
+.rm-coming > li:last-child {
+  padding-bottom: 0;
+}
+.rm-page h4.rm-coming-name {
+  margin: 0;
+  font-family: var(--f-serif);
+  font-size: 1.3rem;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  text-transform: none;
+  color: var(--color-ink);
+}
+.rm-coming-body {
+  margin: 0.45rem 0 0;
+  font-family: var(--f-body);
+  font-size: 1.04rem;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+  text-wrap: pretty;
+}
+.rm-asof {
+  margin: 1.25rem 0 0;
+  font-family: var(--f-body);
+  font-size: 0.95rem;
+  color: var(--color-ink-secondary);
+}
+
 @media (max-width: 1000px) {
+  .rm-status > li,
+  .rm-tiers {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .rm-year {
     grid-template-columns: minmax(0, 1fr);
     padding: 1.75rem 1.5rem 2rem;

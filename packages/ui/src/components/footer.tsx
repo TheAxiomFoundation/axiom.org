@@ -139,7 +139,6 @@ export function Footer({
           {renderColumn("Product", [
             { href: appUrl, label: "Axiom platform" },
             { href: "/demos", label: "Demos" },
-            { href: "/available", label: "What's available" },
             { href: "/roadmap", label: "Roadmap" },
             { href: "/coverage", label: "Coverage" },
             { href: "/validation", label: "Validation" },
