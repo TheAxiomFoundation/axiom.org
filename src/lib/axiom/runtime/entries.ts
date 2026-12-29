@@ -18,7 +18,7 @@ export const ENTRY_HELP: Readonly<Record<string, Readonly<Record<string, string>
     self_employment_income: "Usually 92.35% of your profit, or 0 if that comes to less than $400.",
   },
   "us:statutes/26/1411": {
-    qualified_plan_distributions: "Enter payouts from a retirement plan only if you also counted them in another entry here, for example as annuity income. Otherwise enter 0.",
+    qualified_plan_distributions: "Enter payouts from a retirement plan only if you also entered them here as investment income, for example under annuities or dividends. Otherwise enter 0.",
     taxable_net_gain_from_dispositions_after_active_partnership_s_corporation_exception:
       "If your capital losses are larger than your capital gains, count at most $3,000 of the difference, or $1,500 on a separate return.",
   },
