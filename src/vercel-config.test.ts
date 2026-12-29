@@ -58,7 +58,6 @@ const DEMO_ZONES: Record<string, string> = {
 const GALLERY_ZONES: Record<string, string> = {
   chatbot: "finbot-snap-demo",
   "reg-demo": "axiom-reg-demo",
-  builder: "dashboard-builder-flax",
   workflow: "co-snap-workflow-checker",
   cliffs: "axiom-co-snap",
   microsim: "axiom-microsim",
@@ -98,6 +97,33 @@ describe("gallery index", () => {
       expect(redirectFor(`/gallery/${slug}/page`)).toBeUndefined();
     },
   );
+});
+
+// The form builder's addresses, with or without a path, land on /demos, which
+// shows a sentence about it for ?d=builder.
+describe("form builder addresses", () => {
+  it.each(["/gallery/builder", "/gallery/builder/", "/gallery/builder/page"])(
+    "redirects %s to /demos",
+    (path) => {
+      expect(redirectFor(path)).toMatchObject({
+        destination: "/demos?d=builder",
+        permanent: false,
+      });
+    },
+  );
+
+  it("keeps the short address pointing at the gallery one", () => {
+    expect(redirectFor("/builder")?.destination).toBe("/gallery/builder");
+    expect(redirectFor("/builder/page")?.destination).toBe(
+      "/gallery/builder/:path(.*)",
+    );
+  });
+
+  it("has no rewrite to the builder's Vercel project", () => {
+    for (const { source, destination } of config.rewrites ?? []) {
+      expect(`${source} ${destination}`).not.toMatch(/builder/);
+    }
+  });
 });
 
 describe("demo zone rewrites", () => {
