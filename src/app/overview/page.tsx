@@ -1,6 +1,6 @@
 import { AsOf } from "@/components/as-of";
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { axiomAppHref } from "@/lib/urls";
 import { DEFAULT_SHARE_IMAGE, SITE_NAME } from "@/lib/share";
 import { ArrowRightIcon } from "@/components/icons";
