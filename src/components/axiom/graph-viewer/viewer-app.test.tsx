@@ -2717,14 +2717,14 @@ describe("an input the package starts at a placeholder", () => {
 });
 
 describe("a number that a file's run starts at 1", () => {
-  const hint = "enter 0 if there are none";
+  const hint = "enter the number, or 0 if there are none";
   const slot = (more: Partial<RootInputSlot> = {}): RootInputSlot => ({ name: "payment_amount", dtype: "integer", default: 1, entity: "TaxUnit", ...more });
-  const openForm = async (slots: RootInputSlot[], entity: string, relations: RootCatalog["relations"] = [], focus: string = fixture.root) => {
+  const openForm = async (slots: RootInputSlot[], entity: string, relations: RootCatalog["relations"] = [], focus: string = fixture.root, answer: () => Response = computed) => {
     composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity }] };
     window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(focus)}&view=run`);
     vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ inputs: slots, relationMembership: relations.length ? "explicit" : "convention", relations });
     vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
-    const requests = stubCalculate(computed);
+    const requests = stubCalculate(answer);
     render(<GraphViewerApp />);
     await screen.findByRole("button", { name: "Run scenario" });
     return requests as { facts?: unknown; persons?: unknown }[];
@@ -2776,6 +2776,30 @@ describe("a number that a file's run starts at 1", () => {
     const requests = await openForm([slot({ choices }), slot({ name: "read_nowhere" })], "TaxUnit");
     await press("Run scenario");
     await waitFor(() => expect(requests).not.toHaveLength(0));
+  });
+
+  it.each(["division by zero", "parameter `payment_standard` has no value for key `0` at 2026-01-01"])("says which number to change where a 0 stops the run, and keeps the form open (%s)", async (message) => {
+    let stopped = true;
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, () => stopped ? Response.json({ error: "runtime_error", message }, { status: 422 }) : computed());
+    fireEvent.change(field(), { target: { value: "0" } });
+    await press("Run scenario");
+    expect((await screen.findAllByText("This can't be calculated with 0 for Payment Amount. Enter another number and run again.")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Run unavailable.")).not.toBeInTheDocument();
+    expect(field()).toHaveValue(0);
+    stopped = false;
+    requests.length = 0;
+    fireEvent.change(field(), { target: { value: "3" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    expect(requests[0]!.facts).toEqual({ payment_amount: 3 });
+    expect(screen.queryByText(/^This can't be calculated with 0/)).not.toBeInTheDocument();
+  });
+
+  it("doesn't blame a number that isn't 0", async () => {
+    await openForm([slot()], "TaxUnit", [], fixture.root, () => Response.json({ error: "runtime_error", message: "division by zero" }, { status: 422 }));
+    fireEvent.change(field(), { target: { value: "2" } });
+    await press("Run scenario");
+    expect(await screen.findByText("Run unavailable.")).toBeInTheDocument();
   });
 
   it("asks each person for their own", async () => {

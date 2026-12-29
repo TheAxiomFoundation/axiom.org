@@ -17,7 +17,7 @@ const number = (facts: Facts, name: string) => Number(facts[name] ?? 0);
 
 it("says how to count an entry, and nothing about our own files", () => {
   const sentences = Object.values(ENTRY_HELP).flatMap((fields) => Object.values(fields));
-  expect(sentences).toHaveLength(8);
+  expect(sentences).toHaveLength(9);
   for (const sentence of sentences) {
     expect(sentence).toMatch(/^[A-Z].*\.$/);
     expect(sentence).not.toMatch(/error|wrong|too (?:little|low|high|much)|Axiom/i);

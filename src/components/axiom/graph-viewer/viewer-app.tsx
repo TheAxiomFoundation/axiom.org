@@ -69,7 +69,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
 import { ENTRY_HELP } from "@/lib/axiom/runtime/entries";
 import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
@@ -1432,13 +1432,14 @@ export function GraphViewerApp({
 
   // An input can start at a placeholder: no run goes out on it. On a file, each
   // added person and each item of a kind, such as a payment, answers for itself.
-  const unansweredPlaceholder = unansweredPlaceholderMessage(Object.entries(placeholders).flatMap(([name, hint]) => {
+  const awaitedAnswers = Object.entries(placeholders).flatMap(([name, hint]) => {
     const entity = composeFocus ? inputCatalog.find((input) => input.name === name)?.entity : null;
     const own = { name, hint, answer: scenario[name] };
     const each = (keys: string[]) => keys.map((key) => ({ name, hint, of: humanize(key), answer: memberScenario[key]?.[name] }));
     if (entity && scopeInstanceKinds.includes(entity)) return each(scopeInstanceKeys[entity] ?? []);
     return entity === "Person" && extraMembers.length > 0 ? [{ ...own, of: "Person 1" }, ...each(extraMembers)] : [own];
-  }));
+  });
+  const unansweredPlaceholder = unansweredPlaceholderMessage(awaitedAnswers);
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
@@ -1745,6 +1746,9 @@ export function GraphViewerApp({
             if (!composeFocus && payload.error === "missing_input") {
               throw new Error(missingInputMessage(payload.inputs ?? []));
             }
+            // Another number helps, so the form stays open.
+            const stoppedAtZero = composeFocus && payload.error === "runtime_error" ? stoppedAtZeroMessage(awaitedAnswers, payload.message) : null;
+            if (stoppedAtZero) throw new Error(stoppedAtZero);
             const blocked = new Error(
               payload.message ??
                 "the engine declined this computation without a message.",
@@ -4339,7 +4343,7 @@ export function withRuntimeInputs(
       } else if (settledRootDefault(slot) === 1) {
         // The runtime starts counts, divisors and some rates at 1. Nobody has
         // said so, and nobody would notice: the run waits for the number.
-        merged.placeholders[slot.name] = "Enter 0 if there are none";
+        merged.placeholders[slot.name] = "Enter the number, or 0 if there are none";
       }
     }
   }

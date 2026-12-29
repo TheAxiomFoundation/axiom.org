@@ -129,15 +129,23 @@ export function missingInputMessage(names: string[]): string {
 /** An answer a run waits for: what belongs there, and whose it is where several have one. */
 export interface AwaitedAnswer { name: string; hint: string; of?: string; answer: number | boolean | undefined }
 
+const named = ({ name, of }: AwaitedAnswer) => `${humanizeRuleName(name)}${of ? ` of ${of}` : ""}`;
+
 /** Asks for the answers a placeholder stands in for, or null when none is missing. */
 export function unansweredPlaceholderMessage(awaited: AwaitedAnswer[]): string | null {
   const missing = new Map<string, string[]>();
-  for (const { name, hint, of, answer } of awaited) {
-    if (Number.isFinite(answer)) continue;
-    missing.set(hint, [...(missing.get(hint) ?? []), `${humanizeRuleName(name)}${of ? ` of ${of}` : ""}`]);
-  }
+  for (const one of awaited) if (!Number.isFinite(one.answer)) missing.set(one.hint, [...(missing.get(one.hint) ?? []), named(one)]);
   return missing.size > 0
     ? `Answer this before you run: ${[...missing].map(([hint, names]) => `${names.join(", ")} (${hint.charAt(0).toLowerCase()}${hint.slice(1)})`).join(", ")}.`
+    : null;
+}
+
+/** What to change where a 0 stops a file's run: below a division, or where a
+ *  table has no row for it. Null where something else stopped it. */
+export function stoppedAtZeroMessage(awaited: AwaitedAnswer[], message: string | null | undefined): string | null {
+  const zeros = awaited.filter(({ answer }) => answer === 0).map(named);
+  return zeros.length > 0 && /division by zero|has no value for key `0`/.test(message ?? "")
+    ? `This can't be calculated with 0 for ${zeros.length > 1 ? "one of these: " : ""}${zeros.join(", ")}. Enter another number and run again.`
     : null;
 }
 
