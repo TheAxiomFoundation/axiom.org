@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildRunRequestBody, mergeRunBatches, scenarioKey, traceRootIds, classifyRunRefusal } from "./run-request";
+import { buildRunRequestBody, mergeRunBatches, scenarioKey, traceRootIds, classifyRunRefusal, unansweredPlaceholderMessage } from "./run-request";
 import type { ProgramGraph, RuleNode } from "./types";
 
 describe("buildRunRequestBody", () => {
@@ -242,4 +242,12 @@ it("keeps each reason once when both batches bring it", () => {
   const batch = (...reasons: string[]) => ({ outputs: {}, trace: [], withheld: reasons.map(group) });
   expect(mergeRunBatches(batch("a", "b"), batch("b", "c")).withheld).toEqual([group("a"), group("b"), group("c")]);
   expect(mergeRunBatches({ outputs: {}, trace: [] }, { outputs: {}, trace: [] })).not.toHaveProperty("withheld");
+});
+
+it("asks for each missing answer once, with what belongs there", () => {
+  const count = { name: "child_count", hint: "Enter 0 if there are none", answer: undefined };
+  expect(unansweredPlaceholderMessage([])).toBeNull();
+  expect(unansweredPlaceholderMessage([{ ...count, answer: 0 }])).toBeNull();
+  expect(unansweredPlaceholderMessage([count, { ...count, name: "months", of: "Person 2", answer: Number.NaN }, { name: "maximum", hint: "The amount", answer: undefined }]))
+    .toBe("Answer this before you run: Child Count, Months of Person 2 (enter 0 if there are none), Maximum (the amount).");
 });

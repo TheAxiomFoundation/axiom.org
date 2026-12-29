@@ -126,14 +126,18 @@ export function missingInputMessage(names: string[]): string {
     : "This program needs a fact that has no default, and the runtime didn't name it.";
 }
 
+/** An answer a run waits for: what belongs there, and whose it is where several have one. */
+export interface AwaitedAnswer { name: string; hint: string; of?: string; answer: number | boolean | undefined }
+
 /** Asks for the answers a placeholder stands in for, or null when none is missing. */
-export function unansweredPlaceholderMessage(
-  placeholders: Record<string, string> | undefined,
-  scenario: Record<string, number | boolean>,
-): string | null {
-  const missing = Object.entries(placeholders ?? {}).filter(([name]) => !Object.hasOwn(scenario, name) || !Number.isFinite(scenario[name]));
-  return missing.length > 0
-    ? `Answer this before you run: ${missing.map(([name, hint]) => `${humanizeRuleName(name)} (${hint.charAt(0).toLowerCase()}${hint.slice(1)})`).join(", ")}.`
+export function unansweredPlaceholderMessage(awaited: AwaitedAnswer[]): string | null {
+  const missing = new Map<string, string[]>();
+  for (const { name, hint, of, answer } of awaited) {
+    if (Number.isFinite(answer)) continue;
+    missing.set(hint, [...(missing.get(hint) ?? []), `${humanizeRuleName(name)}${of ? ` of ${of}` : ""}`]);
+  }
+  return missing.size > 0
+    ? `Answer this before you run: ${[...missing].map(([hint, names]) => `${names.join(", ")} (${hint.charAt(0).toLowerCase()}${hint.slice(1)})`).join(", ")}.`
     : null;
 }
 

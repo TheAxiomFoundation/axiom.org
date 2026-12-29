@@ -2270,7 +2270,7 @@ it.each([
   { sample: true, first: null, second: [], shown: { run: "", relationships: "", canvas: {} } },
   { sample: 7.25, first: [], second: [amountSlot(4)], shown: { run: "", relationships: "", canvas: {} } },
   { sample: 7.25, first: [amountSlot(3)], second: [amountSlot(4)], shown: { run: "", relationships: "", canvas: {} } },
-  ...[[amountSlot(1), personSlot(2)], [personSlot(2), amountSlot(1)]].map((slots) => ({ sample: 7.25, first: slots, second: slots, shown: { run: "", relationships: "", canvas: {} } })),
+  ...[[amountSlot(3), personSlot(2)], [personSlot(2), amountSlot(3)]].map((slots) => ({ sample: 7.25, first: slots, second: slots, shown: { run: "", relationships: "", canvas: {} } })),
   { sample: 7.25, first: [amountSlot(3)], second: [amountSlot(3)], shown: { run: "3", relationships: "3", canvas: { payment_amount: 3 } } },
   { sample: 7.25, first: null, second: [amountSlot(4)], shown: { run: "4", relationships: "4", canvas: { payment_amount: 4 } } },
 ])("shows in Run, Relationships and the canvas only a confirmed default ($first, then $second; sample $sample)", async ({ sample, first, second, shown }) => {
@@ -2306,7 +2306,7 @@ it("lets an answer to an unconfirmed Relationships field be taken back", async (
 it("lets an answer picked from an unconfirmed field's choices be taken back", async () => {
   composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit", sample: 1 }] };
   const choices = [{ value: 1, label: "One" }, { value: 2, label: "Two" }];
-  vi.mocked(fetchRootInputs).mockResolvedValueOnce([{ ...amountSlot(1), dtype: "integer", choices }]);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce([{ ...amountSlot(3), dtype: "integer", choices }]);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([{ ...amountSlot(2), dtype: "integer", choices }]));
   render(<GraphViewerApp />);
   const field = within(await screen.findByRole("region", { name: "Immediate dependencies" })).getByRole("combobox");
@@ -2331,7 +2331,7 @@ it("compares the choices of an input named constructor by its own entries", asyn
 
 it("withholds a TaxUnit default when an agreeing catalog also names a different Person default", async () => {
   composedGraph = withSample(7.25);
-  const slots = [amountSlot(1), { ...amountSlot(2), entity: "Person" }];
+  const slots = [amountSlot(3), { ...amountSlot(2), entity: "Person" }];
   vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(slots));
   stubCalculate(computed);
@@ -2343,14 +2343,14 @@ it("withholds a TaxUnit default when an agreeing catalog also names a different 
 
 it.each(["fails", "outlives the active scope"] as const)("uses an earlier successful empty re-read when the newer read %s", async (outcome) => {
   composedGraph = withSample(7.25);
-  const slots = [amountSlot(1)];
+  const slots = [amountSlot(3)];
   vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(slots));
   let refuse = false;
   stubCalculate(() => (refuse ? refusedRelation() : computed()));
   render(<GraphViewerApp />);
   await runComposedInspector();
-  expect(answerPlaceholder()).toBe("default — 1");
+  expect(answerPlaceholder()).toBe("default — 3");
 
   refuse = true;
   const earlier = Promise.withResolvers<RootCatalog>();
@@ -2386,28 +2386,28 @@ it.each(["fails", "outlives the active scope"] as const)("uses an earlier succes
 });
 
 it("labels a sample equal to a withdrawn runtime default as Sample", async () => {
-  composedGraph = withSample(1);
-  const slots = [amountSlot(1)];
+  composedGraph = withSample(3);
+  const slots = [amountSlot(3)];
   vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(slots));
   let refuse = false;
   stubCalculate(() => (refuse ? refusedRelation() : computed()));
   render(<GraphViewerApp />);
   await runComposedInspector();
-  expect(defaultRow()).toBe("1");
-  expect(answerPlaceholder()).toBe("default — 1");
+  expect(defaultRow()).toBe("3");
+  expect(answerPlaceholder()).toBe("default — 3");
 
   refuse = true;
   await reReadAnswering([amountSlot(2)]);
   expect(answerPlaceholder()).toBe("answer…");
   expect(defaultRow()).toBeUndefined();
-  expect(sampleRow()).toBe("1");
+  expect(sampleRow()).toBe("3");
 });
 
 const companionSlot: RootInputSlot = { name: "payment_amount", dtype: "text", default: "x", entity: "Person" };
 const reReads = [
-  { change: "changes a shared default", applied: [amountSlot(1), companionSlot], checked: [amountSlot(2), companionSlot] },
-  { change: "lists no inputs", applied: [amountSlot(1)], checked: [] },
+  { change: "changes a shared default", applied: [amountSlot(3), companionSlot], checked: [amountSlot(2), companionSlot] },
+  { change: "lists no inputs", applied: [amountSlot(3)], checked: [] },
 ];
 
 it.each(reReads)("withdraws the shown default when a later catalog $change", async ({ applied, checked }) => {
@@ -2421,13 +2421,13 @@ it.each(reReads)("withdraws the shown default when a later catalog $change", asy
   fireEvent.click(within(views).getByRole("button", { name: "Relationships" }));
   fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
   fireEvent.click(within(views).getByRole("button", { name: "Graph" }));
-  await waitFor(() => expect(answerPlaceholder()).toBe("default — 1"));
-  expect(defaultRow()).toBe("1");
+  await waitFor(() => expect(answerPlaceholder()).toBe("default — 3"));
+  expect(defaultRow()).toBe("3");
   // A re-read that agrees leaves the default named.
   refuse = true;
   await reReadAnswering(applied);
-  expect(answerPlaceholder()).toBe("default — 1");
-  expect(defaultRow()).toBe("1");
+  expect(answerPlaceholder()).toBe("default — 3");
+  expect(defaultRow()).toBe("3");
   // A disagreement clears the hint and the row falls back to its sample.
   await reReadAnswering(checked);
   expect(answerPlaceholder()).toBe("answer…");
@@ -2713,6 +2713,92 @@ describe("an input the package starts at a placeholder", () => {
     await press("Run scenario");
     expect((await screen.findAllByText(asked)).length).toBeGreaterThan(0);
     expect(requests).toHaveLength(0);
+  });
+});
+
+describe("a number that a file's run starts at 1", () => {
+  const hint = "enter 0 if there are none";
+  const slot = (more: Partial<RootInputSlot> = {}): RootInputSlot => ({ name: "payment_amount", dtype: "integer", default: 1, entity: "TaxUnit", ...more });
+  const openForm = async (slots: RootInputSlot[], entity: string, relations: RootCatalog["relations"] = [], focus: string = fixture.root) => {
+    composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity }] };
+    window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(focus)}&view=run`);
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ inputs: slots, relationMembership: relations.length ? "explicit" : "convention", relations });
+    vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
+    const requests = stubCalculate(computed);
+    render(<GraphViewerApp />);
+    await screen.findByRole("button", { name: "Run scenario" });
+    return requests as { facts?: unknown; persons?: unknown }[];
+  };
+  const press = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+  const field = () => screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Payment Amount/ });
+  const waits = async (text: string, requests: unknown[]) => {
+    await press("Run scenario");
+    expect((await screen.findAllByText(`Answer this before you run: ${text} (${hint}).`)).length).toBeGreaterThan(0);
+    expect(requests).toHaveLength(0);
+  };
+
+  it.each(["integer", "decimal"] as const)("starts blank, and no run goes out until it is answered, with 0 too (%s)", async (dtype) => {
+    const requests = await openForm([slot({ dtype })], "TaxUnit");
+    expect(field()).toHaveValue(null);
+    expect(field()).toHaveAttribute("placeholder", "needed");
+    await waits("Payment Amount", requests);
+    fireEvent.change(field(), { target: { value: "0" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    for (const request of requests) expect(request.facts).toEqual({ payment_amount: 0 });
+  });
+
+  it("sends a 1 that somebody entered, and asks again once it is taken out", async () => {
+    const requests = await openForm([slot()], "TaxUnit");
+    fireEvent.change(field(), { target: { value: "1" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    expect(requests[0]!.facts).toEqual({ payment_amount: 1 });
+    // The answer stays for the next run.
+    await press("Edit inputs");
+    expect(field()).toHaveValue(1);
+    requests.length = 0;
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    await press("Edit inputs");
+    fireEvent.change(field(), { target: { value: "" } });
+    requests.length = 0;
+    await waits("Payment Amount", requests);
+  });
+
+  it("asks on a link to one step of the file too", async () => {
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.output);
+    await waits("Payment Amount", requests);
+  });
+
+  it("doesn't wait for a number that the form doesn't ask, nor for a choice that shows its default", async () => {
+    const choices = [{ value: 1, label: "One payment" }, { value: 2, label: "Two payments" }];
+    const requests = await openForm([slot({ choices }), slot({ name: "read_nowhere" })], "TaxUnit");
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+  });
+
+  it("asks each person for their own", async () => {
+    const requests = await openForm([slot({ entity: "Person" })], "Person");
+    await waits("Payment Amount", requests);
+    await press(/Add person/);
+    await waits("Payment Amount of Person 1, Payment Amount of Person 2", requests);
+    for (const [person, value] of [["Person 1", "2"], ["Person 2", "0"]] as const) {
+      await press(person);
+      fireEvent.change(field(), { target: { value } });
+    }
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+  });
+
+  it("asks each item for its own, and nothing where there is none", async () => {
+    const relation = describeRelation({ name: "payment_of_tax_unit", kind: "data_relation", data_relation: { arity: 2, arguments: ["TaxUnit", "Payment"] } }, fixture.root)!;
+    const requests = await openForm([slot({ entity: "Payment" })], "Payment", [relation]);
+    await press("＋ Add payment");
+    await waits("Payment Amount of Payment 1", requests);
+    await press("Remove Payment 1");
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
   });
 });
 

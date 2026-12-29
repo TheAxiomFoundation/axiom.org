@@ -1348,8 +1348,12 @@ export function GraphViewerApp({
         : []),
     ];
   }, [inputOutline, selectedLevers, runBrowseSearch, composeFocus]);
-  // What a program's run waits for, by name, with what belongs there.
-  const placeholders = composeFocus ? undefined : inputMeta.placeholders;
+  // What a run waits for, by name, with what belongs there. A file's run waits
+  // only for what its form asks.
+  const placeholders = useMemo(() => {
+    const asked = new Set(inputCatalog.map(({ name }) => name));
+    return Object.fromEntries(Object.entries(inputMeta.placeholders ?? {}).filter(([name]) => !composeFocus || asked.has(name)));
+  }, [composeFocus, inputCatalog, inputMeta.placeholders]);
   // What a program asks beside its inputs, by name. A run doesn't wait for it.
   const questions = composeFocus ? undefined : inputMeta.questions;
   const unansweredFacts = Object.keys(questions ?? {}).length > 0 ? `${UNANSWERED_FACTS} or needs your answer` : UNANSWERED_FACTS;
@@ -1426,8 +1430,15 @@ export function GraphViewerApp({
     );
   }, [allScenarioFields]);
 
-  // A program can start an input at a placeholder: no run goes out on it.
-  const unansweredPlaceholder = unansweredPlaceholderMessage(placeholders, scenario);
+  // An input can start at a placeholder: no run goes out on it. On a file, each
+  // added person and each item of a kind, such as a payment, answers for itself.
+  const unansweredPlaceholder = unansweredPlaceholderMessage(Object.entries(placeholders).flatMap(([name, hint]) => {
+    const entity = composeFocus ? inputCatalog.find((input) => input.name === name)?.entity : null;
+    const own = { name, hint, answer: scenario[name] };
+    const each = (keys: string[]) => keys.map((key) => ({ name, hint, of: humanize(key), answer: memberScenario[key]?.[name] }));
+    if (entity && scopeInstanceKinds.includes(entity)) return each(scopeInstanceKeys[entity] ?? []);
+    return entity === "Person" && extraMembers.length > 0 ? [{ ...own, of: "Person 1" }, ...each(extraMembers)] : [own];
+  }));
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
@@ -4254,8 +4265,8 @@ function ownValue(record: Record<string, unknown> | undefined, key: string): unk
 /** Whether a name's registry value may not be called its default: there is
  *  none, it is a sample, two reads disagree on it, or several entities share
  *  the name. */
-function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed" | "defaultEntities">, name: string): boolean {
-  return ownValue(meta.unconfirmed, name) === true || meta.defaultEntities?.get(name) === null;
+function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed" | "defaultEntities" | "placeholders">, name: string): boolean {
+  return ownValue(meta.unconfirmed, name) === true || meta.defaultEntities?.get(name) === null || ownValue(meta.placeholders, name) !== undefined;
 }
 
 /** A composed view's registry before the runtime catalog loads. */
@@ -4298,6 +4309,7 @@ export function withRuntimeInputs(
     options: { ...current.options },
     optionLabels: { ...current.optionLabels },
     presentation: { ...current.presentation },
+    placeholders: {} as Record<string, string>,
   };
   for (const slot of slots) {
     merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
@@ -4324,6 +4336,10 @@ export function withRuntimeInputs(
       if (slot.choices?.length) {
         merged.options[slot.name] = slot.choices.map(choice => choice.value);
         merged.optionLabels[slot.name] = Object.fromEntries(slot.choices.map(choice => [choice.value, choice.label]));
+      } else if (settledRootDefault(slot) === 1) {
+        // The runtime starts counts, divisors and some rates at 1. Nobody has
+        // said so, and nobody would notice: the run waits for the number.
+        merged.placeholders[slot.name] = "Enter 0 if there are none";
       }
     }
   }
