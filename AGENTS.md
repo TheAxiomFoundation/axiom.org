@@ -208,6 +208,12 @@ Dev needs `.env.local` (gitignored) with:
 - `AXIOM_RUNTIME_API_BASE` — optional; point at a local axiom-api
   (`http://localhost:8787/v1`) to develop against unreleased endpoints. A
   keyless base override counts as configured.
+- `AXIOM_RUNTIME_PACKAGE_VERSIONS` — optional; the package versions the site
+  asks axiom-api for, such as `us-az/snap=2` (commas between several). Unset,
+  every program is on the API's current version. Set it only after the API
+  serves that version (its `AXIOM_PACKAGE_VERSIONS_FILE`), and unset it here
+  before the API stops: kept copies can outlast ten minutes. See
+  `src/lib/axiom/runtime/package-versions.ts`.
 - `AXIOM_OPS_PIPELINE_FILE` — optional, dev only: a collector dry run
   (`bun scripts/collect-encoding-pipeline.mjs --out <file>`) that `/ops`
   reads instead of `encodings.pipeline_attempts`.

@@ -169,6 +169,71 @@ it.each([
   expect(sent).toHaveLength(1);
 });
 
+it("says which version it ran, beside a result and beside a missing fact", async () => {
+  const detail = { ...detailOf(packages[0]!), package_version: "2" };
+  const sent = serve(detail, () => Response.json({ status: "ok", data: { outputs: { answer: 1 }, package_version: "2" } }));
+  expect(await (await run("us-co/co-snap", {})).json()).toMatchObject({ outputs: { answer: 1 }, package_version: "2" });
+  expect(sent[0]).toMatchObject({ package_version: "2" });
+  serve(detail, refusal("Input household_size is missing."));
+  expect(await (await run("us-co/co-snap", {})).json()).toEqual({ error: "missing_input", inputs: ["household_size"], package_version: "2" });
+});
+
+describe("a household larger than the sample's", () => {
+  const counted = (no_default: boolean) => {
+    const detail = detailOf(packages[0]!, { entities: { Household: { "household:1": {} }, Person: { "person:1:1": {}, "person:1:2": {} } } });
+    return { ...detail, entities: [
+      { entity: "Household", inputs: [{ name: "household_size", no_default: true }] },
+      { entity: "Person", id_template: "person:1:{index}", count_from: "household_size",
+        inputs: [{ name: "is_student", ...(no_default ? { no_default } : { default: false }) }, { name: "member_age", default: 30 }] },
+    ] };
+  };
+  const people = async (detail: unknown, values: Record<string, unknown>) => {
+    const sent = serve(detail);
+    await run("us-co/co-snap", values);
+    return (sent[0]!.household as { entities: Record<string, unknown> }).entities.Person;
+  };
+  const answered = { is_student: false };
+
+  it("gives each member an answer that has no default", async () => {
+    expect(await people(counted(true), { household_size: 4, is_student: false })).toEqual({
+      "person:1:1": answered, "person:1:2": answered, "person:1:3": answered, "person:1:4": answered,
+    });
+  });
+  it("goes up to fifty members", async () => {
+    expect(Object.keys(await people(counted(true), { household_size: 50, is_student: false }) as object)).toHaveLength(50);
+  });
+  it.each<[string, boolean, Record<string, unknown>]>([
+    ["where every member input has a default", false, { household_size: 4, is_student: false }],
+    ["where the size is not stated", true, { is_student: false }],
+    ["for a size past the bound", true, { household_size: 51, is_student: false }],
+    ["for a smaller household", true, { household_size: 1, is_student: false }],
+  ])("adds no member %s", async (_, noDefault, values) => {
+    expect(await people(counted(noDefault), values)).toEqual({ "person:1:1": answered, "person:1:2": answered });
+  });
+  it("adds no member while no such answer is stated", async () => {
+    expect(await people(counted(true), { household_size: 4, member_age: 9 })).toEqual({ "person:1:1": { member_age: 9 }, "person:1:2": { member_age: 9 } });
+  });
+});
+
+it("says which version it is of where the package's placeholder stops the run", async () => {
+  const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
+  serve({ ...detailOf({ ...snap("us-az/snap"), entities: { Household: { id: "unit_a", inputs: { [name]: 292 } } } }), package_version: "2" });
+  expect(await (await run("us-az/snap", {})).json()).toEqual({ error: "missing_input", inputs: [name], package_version: "2" });
+});
+
+it("says which version it is of where only the answer shows that the placeholder was used", async () => {
+  const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
+  const rule = "na_regular_month_allotment";
+  const withheld = [{ outputs: ["eligible_benefit_amount_before_recoupment_or_proration", "benefit_amount_after_allotment_test", rule], reason: "The benefit waits." }];
+  serve(
+    { ...detailOf(snap("us-az/snap")), entities: [{ entity: "Household", inputs: [{ name, default: 292 }] }], status: "partial", withheld, package_version: "2" },
+    () => Response.json({ status: "ok", data: { outputs: { [rule]: 292 }, package_version: "2" } }),
+  );
+  const response = await run("us-az/snap", {});
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual({ error: "missing_input", inputs: [name], package_version: "2" });
+});
+
 it("passes on the defaults the runtime lists", async () => {
   const defaulted_inputs = [{ name: "us:made/up#input.member_age", value: 21 }, { name: "monthly_rent", value: 0 }];
   serve(detailOf(packages[0]!), () => Response.json({ status: "ok", data: { outputs: { answer: 1 }, defaulted_inputs } }));

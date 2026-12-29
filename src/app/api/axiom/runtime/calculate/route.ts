@@ -18,6 +18,7 @@ import {
   inputNameOf,
   runtimeProxyGet,
   isRuntimeApiConfigured,
+  type RuntimePackageDetail,
 } from "@/lib/axiom/runtime/api";
 import { INPUT_NAME_RE, questionsOf } from "@/lib/axiom/runtime/package-questions";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
@@ -92,6 +93,25 @@ function blankScenario(request: unknown): Scenario {
   };
 }
 
+/**
+ * Adds the members that a stated size has beyond the sample's own. The API
+ * counts them from the size. One that the request leaves out takes the
+ * defaults, so it is added only where an answered input has none: the program
+ * would ask for that member's answer again after each run.
+ */
+function addMembers(
+  container: Record<string, Record<string, unknown>>,
+  entity: NonNullable<RuntimePackageDetail["entities"]>[number],
+  values: Record<string, unknown>
+): void {
+  const { count_from: countFrom, id_template: template } = entity;
+  if (!countFrom || !template?.includes("{index}")) return;
+  if (!entity.inputs?.some((input) => input.no_default && Object.hasOwn(values, input.name))) return;
+  const size = Object.hasOwn(values, countFrom) ? values[countFrom] : undefined;
+  if (typeof size !== "number" || size > MAX_COUNTED_MEMBERS) return;
+  for (let index = 1; index <= size; index += 1) container[template.replace("{index}", String(index))] ??= {};
+}
+
 const SLUG_RE = /^[a-z0-9-]{1,64}$/;
 // Additional household members: person_2 … person_12 (person_1 IS
 // the flat facts). Bounded so a hostile request can't fan out.
@@ -103,6 +123,8 @@ const VARIABLE_RE = /^[\w.:#/–-]{1,1024}$/;
 // pattern (src/lib/axiom/rule-id.ts) on purpose: the API and the engine still
 // refuse a colon in a root's path (TheAxiomFoundation/rulespec-us#1049).
 const ROOT_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]{1,200}$/;
+// The members added for a stated size, bounded so a hostile request can't fan out.
+const MAX_COUNTED_MEMBERS = 50;
 // More answers than a form can send: the longest asks 212 questions, and a
 // household has at most 12 people. A request above it is refused whole: an
 // answer left out would give the result of another household.
@@ -391,12 +413,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
   }
 
+  // For the page: a version other than its own means that the page is old.
+  const ofVersion = detail.package_version ? { package_version: detail.package_version } : {};
+
   // The package would work the result out from a placeholder.
   const needed = placeholderInputsOf({ jurisdiction, programId }, detail).map(({ name }) => name);
   const { sanitized: values, rejected } = sanitizeValues(body.values);
   const unanswered = needed.filter((name) => typeof values[name] !== "number");
   if (unanswered.length > 0) {
-    return NextResponse.json({ error: "missing_input", inputs: unanswered }, { status: 422 });
+    return NextResponse.json({ error: "missing_input", inputs: unanswered, ...ofVersion }, { status: 422 });
   }
 
   const sample = blankScenario(detail.sample_request);
@@ -410,6 +435,10 @@ export async function POST(request: Request) {
   // to a question of the package goes the same way, unless it is an input too.
   const applied: string[] = [];
   const { entities } = sample.household;
+  for (const entity of detail.entities ?? []) {
+    const container = entities[entity.entity];
+    if (container) addMembers(container, entity, values);
+  }
   const inputs = (detail.entities ?? []).flatMap(({ entity, inputs }) => (inputs ?? []).map(({ name }) => ({ entity, name })));
   const questions = questionsOf(detail).filter(({ name }) => !inputs.some((input) => input.name === name));
   for (const { entity, name } of [...inputs, ...questions]) {
@@ -434,7 +463,7 @@ export async function POST(request: Request) {
     // An unanswered input without a default. The client names it; nothing
     // is filled in for it here.
     return NextResponse.json(
-      { error: "missing_input", inputs: result.missingInput ? [result.missingInput] : [] },
+      { error: "missing_input", inputs: result.missingInput ? [result.missingInput] : [], ...ofVersion },
       { status: 422 }
     );
   }
@@ -447,7 +476,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "calculate_failed" }, { status: 502 });
   }
   const missed = placeholderInputsOf({ jurisdiction, programId }, detail, result).map(({ name }) => name).filter((name) => typeof values[name] !== "number");
-  if (missed.length > 0) return NextResponse.json({ error: "missing_input", inputs: missed }, { status: 422 });
+  if (missed.length > 0) return NextResponse.json({ error: "missing_input", inputs: missed, ...ofVersion }, { status: 422 });
   if (contradictsItself(detail, result)) return contradictory();
   const withheld = eachOnce(withheldBy(detail), result.withheld);
   return NextResponse.json(
@@ -456,6 +485,7 @@ export async function POST(request: Request) {
       trace: result.trace ?? [],
       ...(Array.isArray(result.defaulted_inputs) ? { defaulted_inputs: result.defaulted_inputs.map((input) => ({ ...input, name: inputNameOf(input.name) })) } : {}),
       period: detail.default_period ?? null,
+      ...ofVersion,
       provenance: result.provenance ?? null,
       ...(withheld.length > 0 ? { withheld } : {}),
       applied,

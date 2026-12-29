@@ -106,11 +106,16 @@ export interface RunPayload {
   defaulted_inputs?: Array<{ name: string; value: unknown }>;
   /** Results the program gives no answer for, with why. */
   withheld?: WithheldOutputs[];
+  /** The version that ran, stated for every version but the current one. */
+  package_version?: string;
 }
 
 /** Why no number is shown. Beside each the page offers to reload the program. */
 export const PROGRAM_CHANGED =
   "This program gives no answer for some of the results that this page asked for. It may have changed since you opened the page. Reload it, then run again.";
+/** The page's own details are of another version, or did not load. */
+export const OTHER_VERSION =
+  "The program that ran is not the one that this page shows, so its answer is left out. Reload the program, then run again.";
 export const PROGRAM_NEEDS_MORE = "This program needs an answer that this page doesn't ask for. It may have changed since you opened the page. Reload it, then run again.";
 export const ANSWER_CONTRADICTS = "This answer can't be shown: what it says about its own results doesn't fit together.";
 /** The visitor can repair this one, so the page offers no reload beside it. */

@@ -11,6 +11,7 @@
  * server props, never this module.
  */
 
+import { answersItsVersion, atItsVersion, reportOtherVersion, versionedPath } from "./package-versions";
 import type { WithheldOutputs } from "./withheld";
 
 // The hosted API's canonical host. api.axiom.org is an alias the API owns,
@@ -167,8 +168,9 @@ export function _resetRuntimeApiCache() {
  * envelope failure. `fresh` passes the kept copies by, and replaces this
  * instance's.
  */
-async function runtimeGet<T>(path: string, { fresh = false }: { fresh?: boolean } = {}): Promise<T | null> {
+async function runtimeGet<T>(unversioned: string, { fresh = false }: { fresh?: boolean } = {}): Promise<T | null> {
   if (!isRuntimeApiConfigured()) return null;
+  const path = versionedPath(unversioned);
   const cached = fresh ? undefined : memoryCache.get(path);
   if (cached && Date.now() - cached.at < REVALIDATE_SECONDS * 1000) {
     return cached.value as T;
@@ -217,7 +219,7 @@ export async function runtimeProxyGet(
       body: { status: "error", error: { code: "runtime_unconfigured" } },
     };
   }
-  const target = upstreamTarget(path);
+  const target = upstreamTarget(versionedPath(path));
   if (!target.ok) {
     const refusal = target.reason === "invalid_base" ? MISCONFIGURED : INVALID_PATH;
     return { status: refusal.status, body: refusal.body };
@@ -247,12 +249,18 @@ export async function listRuntimePackages(): Promise<RuntimePackageSummary[]> {
 }
 
 export interface RuntimePackageDetail extends RuntimePackageSummary {
+  /** Stated for every version but the current one. */
+  package_version?: string;
   default_period?: string;
   sample_request?: unknown;
   outputs?: Array<{ name: string; legal_id: string; alias_for?: string }>;
   entities?: Array<{
     entity: string;
-    inputs?: Array<{ name: string; dtype?: string; default?: unknown }>;
+    /** How the API names an instance, such as `person:1:{index}`. */
+    id_template?: string;
+    /** The input whose value says how many instances there are. */
+    count_from?: string;
+    inputs?: Array<{ name: string; dtype?: string; default?: unknown; no_default?: boolean }>;
   }>;
   household_aliases?: Record<string, string>;
   questions?: PackageQuestion[];
@@ -279,7 +287,9 @@ export async function getRuntimePackage(
     )}`,
     options
   );
-  return data?.package ?? null;
+  if (!data?.package) return null;
+  reportOtherVersion(`${jurisdiction}/${programId}`, data.package);
+  return atItsVersion(data.package);
 }
 
 export interface CalculateTraceEntry {
@@ -309,6 +319,8 @@ export interface CalculateProvenance {
 }
 
 export interface CalculateResult {
+  /** Stated for every version but the current one. */
+  package_version?: string;
   outputs: Record<string, number | string | boolean | null>;
   trace?: CalculateTraceEntry[];
   /** Present on certified-serving successes: the ledger, vintage and
@@ -391,6 +403,7 @@ export async function runCalculate(
       data?: CalculateResult;
     };
     if (envelope.status !== "ok" || !envelope.data?.outputs) return null;
+    if (!answersItsVersion(request, envelope.data)) return null;
     return envelope.data;
   } catch {
     return null;

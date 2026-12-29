@@ -118,7 +118,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-type CalculateRequest = { root?: string; period?: string; variables: string[] };
+type CalculateRequest = { root?: string; period?: string; values?: Record<string, unknown>; variables: string[] };
 /** Serves calculate requests from `answer`, recording each one. */
 function stubCalculate(answer: (request: CalculateRequest) => Response | Promise<Response>) {
   const requests: CalculateRequest[] = [];
@@ -2571,8 +2571,8 @@ it("applies the metadata a retry recovers for the package on screen, though its 
 });
 
 /** Opens a package's Run form; `answer` serves its calculations. */
-async function runPackage(answer: (request: CalculateRequest) => Response) {
-  await openPackage("co-snap", "ny-snap");
+async function runPackage(answer: (request: CalculateRequest) => Response, meta = amountMeta(3)) {
+  await openPackage("co-snap", "ny-snap", meta);
   const requests = stubCalculate(answer);
   fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Run" }));
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" })));
@@ -2605,6 +2605,185 @@ it("names the fact a program can't run without, and shows no result", async () =
   expect(requests.map(({ variables }) => variables)).toEqual([["credit"], []]);
   // Run stays: an answer is all it takes.
   expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
+});
+
+it("adds a field for the fact a run stopped at, where the program's graph lacks it", async () => {
+  const meta = amountMeta(3);
+  meta.defaultEntities.set("household_size", "TaxUnit");
+  const requests = await runPackage(
+    ({ values }) => Object.hasOwn(values ?? {}, "household_size") ? computed() : missingInput("household_size"),
+    meta,
+  );
+  const field = await screen.findByRole<HTMLInputElement>("spinbutton", { name: /^Household Size/ });
+  expect(field).toHaveValue(null);
+  fireEvent.change(field, { target: { value: "2" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" })));
+  expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
+  expect(requests.at(-1)).toMatchObject({ values: { household_size: 2 } });
+});
+
+describe("a program that asks for one fact after another", () => {
+  const facts = ["household_size", "monthly_income", "monthly_rent"];
+  /** Refuses at the first fact that the request does not state. */
+  const untilStated = (then: () => Response) => ({ values }: CalculateRequest) => {
+    const next = facts.find((name) => !Object.hasOwn(values ?? {}, name));
+    return next ? missingInput(next) : then();
+  };
+  const withFacts = () => {
+    const meta = amountMeta(3);
+    for (const name of facts) meta.defaultEntities.set(name, "TaxUnit");
+    return meta;
+  };
+  const answer = async (name: RegExp) => {
+    fireEvent.change(await screen.findByRole("spinbutton", { name }), { target: { value: "2" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" })));
+    await settle();
+  };
+
+  it("keeps each answer and its field, and asks once for each further fact", async () => {
+    const requests = await runPackage(untilStated(computed), withFacts());
+    expect(requests).toHaveLength(2);
+    await answer(/^Household Size/);
+    expect(requests).toHaveLength(3);
+    await answer(/^Monthly Income/);
+    expect(requests).toHaveLength(4);
+    expect(screen.getByRole("spinbutton", { name: /^Household Size/ })).toHaveValue(2);
+    await answer(/^Monthly Rent/);
+    expect(requests.at(-1)?.values).toEqual({ household_size: 2, monthly_income: 2, monthly_rent: 2 });
+    expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
+  });
+
+  it("shows the answer it has when the rate limit stops the trace", async () => {
+    const requests = await runPackage(
+      (request) => !Object.hasOwn(request.values ?? {}, "household_size")
+        ? missingInput("household_size")
+        : request.variables.length === 0 ? computed() : new Response(null, { status: 429 }),
+      withFacts(),
+    );
+    await answer(/^Household Size/);
+    expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
+    expect(screen.getByText(/^In this run, unanswered facts/)).toHaveTextContent("Too many runs in the last minute, so some rules have no result here.");
+    // The two of the first run, then the answer and the one that was limited.
+    expect(requests).toHaveLength(4);
+  });
+
+  it("sends nothing after the rate limit, also where part of the trace came through", async () => {
+    composedGraph = withUntraceables(16);
+    let traced = 0;
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", "co-snap")]);
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce(withFacts());
+    window.history.replaceState({}, "", "/app?program=us-co%2Fco-snap&view=run");
+    // The whole trace lacks a fact, its first part computes, the next is limited.
+    const requests = stubCalculate(({ variables }) => {
+      if (variables.length === 0) return computed();
+      traced += 1;
+      return traced === 1 ? missingInput("monthly_rent") : traced === 2 ? computed() : new Response(null, { status: 429 });
+    });
+    render(<GraphViewerApp />);
+    fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+    expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
+    expect(requests).toHaveLength(4);
+  });
+
+  it.each([["keeps", true], ["drops", false]])("%s a field on a reload by whether the version read anew needs its answer", async (_, needed) => {
+    let changed = false;
+    await runPackage(() => changed ? Response.json({ outputs: { credit: 7 }, trace: [], package_version: "2" }) : missingInput("household_size"), withFacts());
+    expect(await screen.findByRole("spinbutton", { name: /^Household Size/ })).toBeInTheDocument();
+    changed = true;
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" })));
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...withFacts(), packageVersion: "2", ...(needed ? { unconfirmed: { household_size: true as const } } : {}) });
+    vi.mocked(fetchProgramGraph).mockResolvedValueOnce(withSample(7.25));
+    await act(async () => fireEvent.click((await screen.findAllByRole("button", { name: "Reload the program" }))[0]!));
+    await settle();
+    expect(screen.queryAllByRole("spinbutton", { name: /^Household Size/ })).toHaveLength(needed ? 1 : 0);
+  });
+
+  it("keeps an entered answer on a reload whose graph has the input and arrives after the details", async () => {
+    let changed = false;
+    const requests = await runPackage(() => changed ? Response.json({ outputs: { credit: 7 }, trace: [], package_version: "2" }) : missingInput("household_size"), withFacts());
+    changed = true;
+    await answer(/^Household Size/);
+    // The new version gives the input a default.
+    const meta = amountMeta(3);
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce({
+      ...withFacts(), packageVersion: "2",
+      dtypes: { ...meta.dtypes, household_size: "integer" }, defaults: { ...meta.defaults, household_size: 1 },
+    });
+    let land = (_: ProgramGraph) => {};
+    vi.mocked(fetchProgramGraph).mockImplementationOnce(() => new Promise((resolve) => { land = resolve; }));
+    await act(async () => fireEvent.click((await screen.findAllByRole("button", { name: "Reload the program" }))[0]!));
+    await settle();
+    const amount = withSample(7.25);
+    const size = `${fixture.root}#input.household_size`;
+    await act(async () => land({
+      ...amount,
+      rules: [{ ...amount.rules[0]!, inputDeps: [fixture.input, size] }],
+      inputs: [...amount.inputs, { ...amount.inputs[0]!, legalId: size, name: "household_size" }],
+    }));
+    await settle();
+    expect(screen.getByRole("spinbutton", { name: /^Household Size/ })).toHaveValue(2);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" })));
+    await settle();
+    expect(requests.at(-1)?.values).toEqual({ household_size: 2 });
+  });
+
+  it("says so where the rate limit stops only the second batch of the trace", async () => {
+    composedGraph = withUntraceables(110);
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", "co-snap")]);
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce(withFacts());
+    window.history.replaceState({}, "", "/app?program=us-co%2Fco-snap&view=run");
+    const requests = stubCalculate(({ variables }) => variables.length === 96 ? computed() : new Response(null, { status: 429 }));
+    render(<GraphViewerApp />);
+    fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
+    expect(await screen.findByText(/^In this run, unanswered facts/)).toHaveTextContent("Too many runs in the last minute");
+    expect(requests).toHaveLength(2);
+  });
+
+  it("leaves its fields behind when another program opens, also where the refusal is still being read", async () => {
+    let read = () => {};
+    const slow = () => {
+      const response = missingInput("monthly_rent");
+      const json = response.json.bind(response);
+      response.json = () => new Promise((resolve) => { read = () => resolve(json()); });
+      response.clone = () => missingInput("monthly_rent");
+      return response;
+    };
+    let late = false;
+    await runPackage(() => late ? slow() : missingInput("household_size"), withFacts());
+    expect(await screen.findByRole("spinbutton", { name: /^Household Size/ })).toBeInTheDocument();
+    late = true;
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" })));
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce(withFacts());
+    vi.mocked(fetchProgramGraph).mockResolvedValueOnce(withSample(11));
+    fireEvent.change(screen.getByTestId("program-switch-select"), { target: { value: "us-ny/ny-snap" } });
+    await settle();
+    await act(async () => read());
+    await settle();
+    fireEvent.click(within(await screen.findByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Run" }));
+    expect(await screen.findByRole("spinbutton", { name: /^Payment Amount/i })).toBeInTheDocument();
+    expect(screen.queryByRole("spinbutton", { name: /^(Household Size|Monthly Rent)/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("a program that moved to another version after its page was opened", () => {
+  const changed = /^The program that ran is not the one that this page shows/;
+  const ofVersion = (version: string | undefined) => ({ ...amountMeta(3), packageVersion: version });
+  it.each<[string, string | undefined, () => Response]>([
+    ["an answer of version 2 on a page of the current version", undefined, () => Response.json({ outputs: { credit: 7 }, trace: [], package_version: "2" })],
+    ["a fact that version 2 asks for on a page of the current version", undefined, () => Response.json({ error: "missing_input", inputs: ["household_size"], package_version: "2" }, { status: 422 })],
+    ["an answer of the current version on a page of version 2", "2", computed],
+  ])("shows no result, and offers to reload: %s", async (_, version, response) => {
+    const requests = await runPackage(response, ofVersion(version));
+    expect((await screen.findAllByText(changed)).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Reload the program" }).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^In this run, unanswered facts/)).not.toBeInTheDocument();
+    expect(requests).toHaveLength(1);
+  });
+  it("shows the answer of the version that the page is of", async () => {
+    await runPackage(() => Response.json({ outputs: { credit: 7 }, trace: [], package_version: "2" }), ofVersion("2"));
+    expect(await screen.findByText(/^In this run, unanswered facts/)).toBeInTheDocument();
+    expect(screen.queryByText(changed)).not.toBeInTheDocument();
+  });
 });
 
 it("keeps an answer whose traced rule alone lacks a fact, and names the fact", async () => {

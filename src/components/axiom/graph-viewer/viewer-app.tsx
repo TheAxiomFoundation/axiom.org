@@ -69,7 +69,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, OTHER_VERSION, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
 import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
 import { WithheldNotes } from "@/components/axiom/withheld-notes";
@@ -85,7 +85,7 @@ import type { CorpusModule } from "@/lib/axiom/corpus-field";
 const RUN_PERIOD_INCOMPLETE = "Type a whole month as YYYY-MM in the Month field to run.";
 
 /** The errors that void a whole answer. The visitor can reload the program. */
-const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, ANSWER_CONTRADICTS]);
+const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, OTHER_VERSION, ANSWER_CONTRADICTS]);
 
 export function GraphViewerApp({
   onBackToOverview,
@@ -371,6 +371,8 @@ export function GraphViewerApp({
   const [runResult, setRunResult] = useState<(RunPayload & {
     /** Inputs without a default that rules this run left out read. */
     missingInputs?: string[];
+    /** The rate limit stopped the trace, and the answer stands without it. */
+    traceLimited?: boolean;
     submittedFacts?: Record<string, unknown>;
     submittedInstances?: InstanceAnswers;
     submittedPersonIds?: Record<string, string>;
@@ -1349,6 +1351,8 @@ export function GraphViewerApp({
   }, [inputOutline, selectedLevers, runBrowseSearch, composeFocus]);
   // What a program's run waits for, by name, with what belongs there.
   const placeholders = composeFocus ? undefined : inputMeta.placeholders;
+  // Inputs that a run of this program stopped at, for want of an answer.
+  const [stoppedAt, setStoppedAt] = useState<readonly string[]>([]);
   // What a program asks beside its inputs, by name. A run doesn't wait for it.
   const questions = composeFocus ? undefined : inputMeta.questions;
   const unansweredFacts = Object.keys(questions ?? {}).length > 0 ? `${UNANSWERED_FACTS} or needs your answer` : UNANSWERED_FACTS;
@@ -1359,7 +1363,8 @@ export function GraphViewerApp({
       ...inputCatalog,
       // The program asks for these answers even where no rule of the graph
       // reads the input, so the form takes them from the package's own lists.
-      ...Object.keys(hints)
+      // A run that stopped at an input asks for that one too.
+      ...[...new Set([...Object.keys(hints), ...(composeFocus ? [] : stoppedAt)])]
         .filter((name) => !catalogued.has(name))
         .map((name) => ({ name, sample: 0, entity: inputMeta.defaultEntities?.get(name) ?? null })),
     ].map((input) => ({
@@ -1371,7 +1376,7 @@ export function GraphViewerApp({
       sample: input.sample,
       entity: input.entity,
     }));
-  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, placeholders, questions]);
+  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, placeholders, questions, composeFocus, stoppedAt]);
 
   const allScenarioFields = scenarioFields;
   useEffect(() => { setExplanationTrail([]); }, [composeFocus, selectedPackageKey]);
@@ -1398,6 +1403,7 @@ export function GraphViewerApp({
     setRunPanelOpen(false);
     setSelectedLevers(null);
     setScenario({});
+    setStoppedAt([]);
     setExtraMembers([]);
     setMemberScenario({});
     setRelationRoles({});
@@ -1546,8 +1552,20 @@ export function GraphViewerApp({
       const askedFor = new WeakMap<Response, string[]>();
       // Inputs without a default that a program's requests stopped at.
       const missingInputs = new Set<string>();
+      // A program's answer without a trace, once a run has asked for it.
+      let outputsOnly: Response | null = null;
+      let probes = 0;
+      // The rate limit's refusal of a program's request.
+      let limited: Response | null = null;
+      // A program can move to another version after its page was opened. The
+      // graph, the inputs and the notes on screen are then not those of the
+      // answer. A page whose own details did not load can't tell, and reloads.
+      const stopIfOtherVersion = (payload: { package_version?: string } | null) => {
+        if (!composeFocus && payload && payload.package_version !== inputMeta.packageVersion) throw new Error(OTHER_VERSION);
+      };
       const attempt = async (variables: string[]) => {
         stopIfLeft();
+        if (limited) return limited;
         refusal.coverage = null;
         const root = asksForRoot(variables);
         if (root && rootAnswer && refusal.seen) {
@@ -1599,6 +1617,10 @@ export function GraphViewerApp({
         // Rate limited: more requests only dig deeper — stop the whole
         // run (including chunk probing) with an honest message.
         if (response.status === 429) {
+          // The program has answered, and only its trace is left: the answer
+          // stands, and no further request goes out.
+          if (!composeFocus) limited = response;
+          if (!composeFocus && outputsOnly) return response;
           throw new Error(
             "Too many runs in the last minute — wait a moment and run again.",
           );
@@ -1665,10 +1687,11 @@ export function GraphViewerApp({
             }
             return response;
           }
-          const payload = (await response.clone().json().catch(() => null)) as { error?: string; inputs?: string[] } | null;
+          const payload = (await response.clone().json().catch(() => null)) as { error?: string; inputs?: string[]; package_version?: string } | null;
           // A traced rule can read an input the answer itself doesn't
           // need: recovery sheds that rule, or stops at the bare run.
           if (payload?.error === "missing_input") {
+            stopIfOtherVersion(payload);
             // This program's form has no field for it: the program has to be read anew.
             if (PLACEHOLDER_INPUTS.some(({ jurisdiction, programId, name }) =>
               jurisdiction === effectiveProgram.jurisdiction && programId === effectiveProgram.programId &&
@@ -1688,6 +1711,7 @@ export function GraphViewerApp({
           );
         }
         if (root && response.ok) rootAnswer = response.clone();
+        if (!composeFocus && response.ok) stopIfOtherVersion(await response.clone().json().catch(() => null));
         askedFor.set(response, variables);
         return response;
       };
@@ -1729,8 +1753,11 @@ export function GraphViewerApp({
             } catch {
               // Anonymous refusal.
             }
+            stopIfLeft();
             if (!composeFocus && payload.error === "missing_input") {
-              throw new Error(missingInputMessage(payload.inputs ?? []));
+              const names = payload.inputs ?? [];
+              setStoppedAt((current) => [...new Set([...current, ...names])]);
+              throw new Error(missingInputMessage(names));
             }
             const blocked = new Error(
               payload.message ??
@@ -1762,16 +1789,17 @@ export function GraphViewerApp({
       // failure, probe chunks under a bounded request budget and keep
       // the good ones — so the middle of the graph still lights up
       // instead of collapsing to outputs-only.
+      // Where an earlier run stopped for want of an answer, the program often
+      // needs the next one too: one untraced request tells.
+      if (!composeFocus && stoppedAt.length > 0) outputsOnly = await runOutputsOnly();
       let response = await tryVariables(bareNames);
       let names = bareNames;
-      let outputsOnly: Response | null = null;
-      let probes = 0;
       if (!response && missingInputs.size > 0) {
         // Does the answer itself lack the fact? If so this stops here and
         // names it. If not, a few probes: each run must leave requests
         // for the next one.
-        outputsOnly = await runOutputsOnly();
-        probes = 5;
+        outputsOnly ??= await runOutputsOnly();
+        probes += 5;
       }
       if (!response && refusal.coverage) {
         // A traced rule has no version at the run's month. Only the root
@@ -1845,6 +1873,7 @@ export function GraphViewerApp({
       setRunResult({
         ...data,
         missingInputs: [...missingInputs],
+        traceLimited: limited !== null,
         submittedFacts: { ...scenario },
         submittedInstances: runInstances,
         submittedPersonIds: Object.fromEntries([...["person_1", ...extraMembers].map((id, index) => [id, `person:1:${index + 1}`]), ...allocatedIds]),
@@ -2010,12 +2039,21 @@ export function GraphViewerApp({
     const owner = programKey(program);
     let meta: InputMeta | null = null;
     const fresh = readAnew.current;
+    // Another version may not have an input that a run stopped at, or may give
+    // it a default. Its field goes only once the new graph is in too: a graph
+    // that has the input shows it itself, with what the visitor entered.
+    let graphIn = false;
+    const dropUnneededFields = () => {
+      const needed = meta?.unconfirmed;
+      if (fresh && meta && graphIn) setStoppedAt((current) => current.filter((name) => needed?.[name]));
+    };
     void fetchInputMeta(program, { fresh }).then((result) => {
       if (cancelled) return;
       // What a visitor has entered goes with the list of inputs, so one that
       // couldn't be read again doesn't replace the list on screen.
       if (fresh && Object.keys(result.dtypes).length === 0) return;
       meta = result;
+      dropUnneededFields();
       if (shownGraph.current === null || shownGraph.current === owner) setBaseInputMeta(result);
     });
     fetchProgramGraph(program, { fresh })
@@ -2027,6 +2065,8 @@ export function GraphViewerApp({
         if (shownGraph.current !== owner) setBaseInputMeta(meta ?? { dtypes: {}, defaults: {} });
         shownGraph.current = owner;
         setGraph(nextGraph);
+        graphIn = true;
+        dropUnneededFields();
         setRetryAttempt(0);
         if (surveyPendingRef.current || !pendingFocusRef.current) {
           // The survey IS the default view: first render shows the
@@ -3323,6 +3363,7 @@ export function GraphViewerApp({
             <p className="workspace-result-fallback" role="note">In this run, {unansweredFacts}.
               {(runResult.defaulted_inputs?.length ?? 0) > 0 && <> Unanswered facts it may have used: {[...new Set(runResult.defaulted_inputs!.map(({ name, value }) => `${humanizeRuleName(name)} (${String(value)})`))].join(", ")}.</>}
               {(runResult.missingInputs?.length ?? 0) > 0 && <> Some rules were left out, because at least one of them needs an answer for {runResult.missingInputs!.map(humanizeRuleName).join(", ")}.</>}
+              {runResult.traceLimited && <> Too many runs in the last minute, so some rules have no result here. Wait a moment and run again to see them.</>}
             </p>
             {workspaceView === "run" && graph && <>
               {runExplanationRootId ? <ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={runExplanationRootId} graph={graph} run={runResult} rootId={runExplanationRootId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {
