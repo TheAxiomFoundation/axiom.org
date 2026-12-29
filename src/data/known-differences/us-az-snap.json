@@ -1049,6 +1049,13 @@
       "other": "$0"
     },
     {
+      "point": "A State employment and training program under 7 USC 2015(d)(4) that has no standards approved by the Governor. The law names as a work program a State program “that meets standards approved by the Governor of the State, including a program under subsection (d)(4)”.",
+      "cite": "7 USC 2015(o)(1)(C)",
+      "household": "One person aged 30, no exemption, no income, time limit used, 20 hours a week in that program (not job search), question on the work program answered with yes",
+      "program": "$298",
+      "other": "$0, if the program counts as a work program only with standards approved by the Governor"
+    },
+    {
       "point": "Medical costs above $180 a month, of which more than $180 but not all is proved.",
       "cite": "7 CFR 273.2(f)(3)(ii); Arizona manual, “NA Medical Expenses and Deduction”",
       "household": "Age 70, income $1,200, rent $300, costs $400, proved $250",
