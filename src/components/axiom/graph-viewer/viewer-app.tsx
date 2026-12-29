@@ -70,7 +70,8 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
 import { WithheldNotes } from "@/components/axiom/withheld-notes";
 import { trackAxiomEvent } from "@/lib/analytics";
@@ -85,7 +86,7 @@ import type { CorpusModule } from "@/lib/axiom/corpus-field";
 const RUN_PERIOD_INCOMPLETE = "Type a whole month as YYYY-MM in the Month field to run.";
 
 /** The errors that void a whole answer. The visitor can reload the program. */
-const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, ANSWER_CONTRADICTS]);
+const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, ANSWER_CONTRADICTS]);
 
 export function GraphViewerApp({
   onBackToOverview,
@@ -1668,6 +1669,10 @@ export function GraphViewerApp({
           // A traced rule can read an input the answer itself doesn't
           // need: recovery sheds that rule, or stops at the bare run.
           if (payload?.error === "missing_input") {
+            // This program's form has no field for it: the program has to be read anew.
+            if (PLACEHOLDER_INPUTS.some(({ jurisdiction, programId, name }) =>
+              jurisdiction === effectiveProgram.jurisdiction && programId === effectiveProgram.programId &&
+              payload.inputs?.includes(name) && !scenarioFields.some((field) => field.name === name))) throw new Error(PROGRAM_NEEDS_MORE);
             for (const name of payload.inputs ?? []) missingInputs.add(name);
             return response;
           }

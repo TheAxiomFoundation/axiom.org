@@ -200,6 +200,30 @@ describe("a program that gives no answer for some results", () => {
     expect(await (await run("us-co/co-snap", {})).json()).not.toHaveProperty("withheld");
   });
 
+  it("runs Arizona without the food plan amount while the package withholds every result that uses it", async () => {
+    const name = "thrifty_food_plan_amount_for_budgetary_unit_size";
+    const benefit = { outputs: ["eligible_benefit_amount_before_recoupment_or_proration", "benefit_amount_after_allotment_test", "na_regular_month_allotment"], reason: "The benefit waits." };
+    const entities = [{ entity: "Household", inputs: [{ name, default: 292 }] }];
+    const sent = serve({ ...partial([benefit]), entities }, answered({ outputs: { gross_income: 900 } }));
+    const response = await run("us-az/snap", {});
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ outputs: { gross_income: 900 }, withheld: [benefit] });
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify(sent[0])).not.toContain(name);
+
+    // The API gives the benefit again, and the kept details don't say so yet.
+    for (const back of ["na_regular_month_allotment", "us-az:made/up#na_regular_month_allotment"]) {
+      for (const data of [{ outputs: { [back]: 292 } }, { outputs: {}, trace: [{ variable: back, value: 292 }] }]) {
+        serve({ ...partial([benefit]), entities }, answered(data));
+        const refused = await run("us-az/snap", {});
+        expect(refused.status).toBe(422);
+        expect(await refused.json()).toEqual({ error: "missing_input", inputs: [name] });
+      }
+    }
+    serve({ ...partial([benefit]), entities }, answered({ outputs: { "us-az:made/up#na_regular_month_allotment": 298 } }));
+    expect((await run("us-az/snap", { [name]: 298 })).status).toBe(200);
+  });
+
   it("asks nothing more once the API refuses a request for such a result", async () => {
     const sent = serve(detailOf(packages[3]!), () => Response.json(
       { status: "error", error: { code: "withheld_output", message: "Output benefit_amount is not served." } }, { status: 422 }));

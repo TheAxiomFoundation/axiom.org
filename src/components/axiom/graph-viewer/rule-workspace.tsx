@@ -299,10 +299,12 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   return <div className="rule-workspace">
     {headerSlot ? createPortal(views, headerSlot) : views}
     {/* A result that stays on the page keeps its note, also after a refused run. */}
-    {(runReady || hasRun) && !!knownErrors?.length && <div className="workspace-known-errors">{knownErrors.map(({ file, text, issue }) => (
-      <p key={file} className="workspace-run-unavailable" role="status">
-        <span><strong>Known error.</strong> {file !== rootTarget && <>In {humanizeCitation(file)}: </>}{text} <a href={issue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></span>
-      </p>
+    {(runReady || hasRun) && !!knownErrors?.length && <div className="workspace-known-errors">{[...new Set(knownErrors.map(({ file }) => file))].map((file) => (
+      <div key={file} className="workspace-run-unavailable" role="status">
+        <div>{knownErrors.filter((error) => error.file === file).map(({ text, issue, about }, i) => (
+          <p key={`${file} ${issue}`}>{i === 0 && <><strong>Known error.</strong> {file !== rootTarget && <>In {humanizeCitation(file)}: </>}</>}{text} <a href={issue} target="_blank" rel="noreferrer" aria-label={about && `See the issue on GitHub about ${about}`}>See the issue on GitHub ↗</a></p>
+        ))}</div>
+      </div>
     ))}</div>}
     <div className="workspace-subject">
       <button className="workspace-back" disabled={!trail.past.length && !onOverview} aria-label={trail.past.at(-1)?.id === RULE_LIST ? "Back to the list of rules" : trail.past.at(-1)?.view !== undefined && trail.past.at(-1)?.view !== view ? "Back to previous view" : trail.past.length ? "Back to previous rule" : onOverview ? "Back to library" : "Back to previous rule"} title="Back" onClick={back}><ArrowLeft size={16} /></button>

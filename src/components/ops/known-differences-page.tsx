@@ -5,18 +5,18 @@ import styles from "./known-differences.module.css";
 import type { DifferenceExample, KnownDifference, KnownDifferences, LawPoint } from "@/lib/axiom/known-differences";
 import { bundleHref } from "@/lib/axiom/program-bundles";
 
-const day = (iso: string) =>
+export const day = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 /** "For 7 of them, an entry gives the correct result under the conditions stated." */
 const withEntry = (rows: KnownDifference[]) =>
   `For ${rows.filter((row) => row.hasEntry).length} of them, an entry gives the correct result under the conditions stated.`;
 
-function Amounts({ example }: { example: DifferenceExample }) {
+export function Amounts({ example, label = "Program" }: { example: DifferenceExample; label?: string }) {
   return (
     <span className={styles.amounts}>
       <span>
-        Program <b>{example.program}</b>
+        {label} <b>{example.program}</b>
       </span>
       <span>
         Correct <strong>{example.correct}</strong>
@@ -26,7 +26,7 @@ function Amounts({ example }: { example: DifferenceExample }) {
   );
 }
 
-function Law({ points }: { points: LawPoint[] }) {
+export function Law({ points }: { points: LawPoint[] }) {
   return points.map((point) => (
     <p key={point.text}>
       {point.text}
@@ -91,6 +91,11 @@ export function KnownDifferencesPage({ list }: { list: KnownDifferences }) {
         </header>
 
         <section className={styles.warning} aria-label="Before you use the program">
+          {warning.served && (
+            <p>
+              <strong>{warning.served}</strong>
+            </p>
+          )}
           <p>
             <strong>{warning.headline}</strong> {warning.reason}
           </p>

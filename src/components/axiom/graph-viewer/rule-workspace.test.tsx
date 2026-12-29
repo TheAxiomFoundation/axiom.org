@@ -63,6 +63,26 @@ describe("rule workspace", () => {
     const { container } = render(<RuleWorkspace {...props} runReady hasRun knownErrors={[]} />);
     expect(container.querySelector(".workspace-known-errors")).toBeNull();
   });
+  it("shows the known errors of one file in one status, in their order, each with its issue", () => {
+    const failed = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const note = (file: string, text: string, issue: number) => ({ file, text, issue: `https://github.com/example/issues/${issue}`, rules: ["tax"] });
+    const own = [{ ...note("us:statutes/26/3101/a", "The limit is missing.", 1), about: "the limit" }, { ...note("us:statutes/26/3101/a", "The agreement is missing.", 2), about: "the agreement" }];
+    const props = { graph, rootTarget: "us:statutes/26/3101/a", selectedId: "result", onSelect: vi.fn(), view: "map" as WorkspaceView, onViewChange: vi.fn(), scopeLabel: "Test", truncated: false, scenario: null, stale: false, valueOf: () => undefined, runReady: true, hasRun: false };
+    const statuses = () => [...document.querySelectorAll(".workspace-known-errors > [role=status]")].map((status) => [...status.querySelectorAll("p")].map((line) => line.textContent));
+    const { rerender } = render(<RuleWorkspace {...props} knownErrors={own} />);
+    expect(statuses()).toEqual([["Known error. The limit is missing. See the issue on GitHub ↗", "The agreement is missing. See the issue on GitHub ↗"]]);
+    expect([...document.querySelectorAll(".workspace-known-errors a")].map((link) => link.getAttribute("href"))).toEqual(own.map(({ issue }) => issue));
+    // Each link's name says which issue it opens.
+    for (const { about, issue } of own) expect(screen.getByRole("link", { name: `See the issue on GitHub about ${about}` })).toHaveAttribute("href", issue);
+    // A file that the run takes in is named once. Another file has a status of its own, also with the same words.
+    rerender(<RuleWorkspace {...props} rootTarget="us:statutes/26/1" knownErrors={[own[0]!, note("us:statutes/26/1", own[0]!.text, 3), own[1]!]} />);
+    const [taken, root] = statuses();
+    expect(statuses()).toHaveLength(2);
+    expect(taken).toEqual([expect.stringMatching(/^Known error\. In .*3101.*: The limit is missing\./), "The agreement is missing. See the issue on GitHub ↗"]);
+    expect(root).toEqual(["Known error. The limit is missing. See the issue on GitHub ↗"]);
+    expect(failed.mock.calls.flat().join(" ")).not.toContain("same key");
+    failed.mockRestore();
+  });
   it("puts known errors above the heading, the form and the result on a wide screen", () => {
     // jsdom lays nothing out, so this reads the rows that the stylesheet gives.
     const css = readFileSync("src/components/axiom/graph-viewer/workspace.css", "utf8");

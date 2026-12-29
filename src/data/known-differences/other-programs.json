@@ -1,0 +1,700 @@
+{
+  "rows": [
+    {
+      "n": 1,
+      "checkedOn": "2026-12-27",
+      "bundles": [
+        "us-ny/snap",
+        "us-ca/snap",
+        "us-co/snap"
+      ],
+      "program": "SNAP in New York, California and Colorado, for October 2026 and later",
+      "affected": "Requests to POST /v1/household/us/calculate for the year 2026, or with a period in the longer form (month:2026-10, year:2027)",
+      "does": "For the year 2026, gives the amount for January 2026 times twelve, so October to December have the amounts of fiscal year 2026 (October 2025 to September 2026). Only axiom.warnings in the answer says so. A month from October 2026 written as 2026-10 gets no amount. But a period in the longer form, such as month:2026-10 or year:2027, still gets one month's amount of fiscal year 2026, without a warning.",
+      "law": [
+        {
+          "text": "New amounts apply from October 1, 2026: maximum allotments, minimum benefit, standard deduction, shelter limit, homeless shelter deduction, income limits, and the resource limit for a household with an elderly or disabled member.",
+          "cite": "USDA memorandum of August 21, 2026, “SNAP - Fiscal Year 2027 Cost-of-Living Adjustments”, pages 2 to 7"
+        },
+        {
+          "text": "Each State must review its utility allowances every year and adjust them to changes in costs.",
+          "cite": "7 CFR 273.9(d)(6)(iii)(B)"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Year 2026, one person aged 70, no income (nine months at $298, three at $306)",
+          "program": "$3,576",
+          "correct": "$3,600"
+        },
+        {
+          "household": "Year 2026, a parent and a child aged 5, earnings $2,000 a month, rent $900 a month, no other costs (nine months at $190, three at $209)",
+          "program": "$2,280",
+          "correct": "$2,337"
+        }
+      ],
+      "instead": "Ask for each month in a request of its own, with the income and costs of that month only, and write the month as 2026-03 everywhere in the request. For October 2026 and later, these programs have no amounts yet: do not use an amount that they give.",
+      "fix": {
+        "work": "The Federal amounts of fiscal year 2027 are rules already; the new State utility allowances are not. California's program file reads the new Federal amounts, but the API does not serve that file yet. The files of New York and Colorado do not read them yet. The minimum benefit needs its own correction.",
+        "date": "No fix date yet"
+      }
+    },
+    {
+      "n": 2,
+      "checkedOn": "2026-12-24",
+      "bundles": [
+        "us-ny/snap",
+        "us-ca/snap",
+        "us-co/snap"
+      ],
+      "program": "SNAP in New York, California and Colorado",
+      "affected": "Households of 18 or more people",
+      "does": "Adds $218 for each person after the eighth, with no limit.",
+      "law": [
+        {
+          "text": "The increase for the persons after the eighth stops at 200% of the four-person amount: $1,789 + 2 × $994 = $3,777.",
+          "cite": "7 USC 2012(u)(2)(I)"
+        }
+      ],
+      "examples": [
+        {
+          "household": "January 2026, 18 people, no income",
+          "program": "$3,969",
+          "correct": "$3,777"
+        }
+      ],
+      "instead": "Do not use these programs for 18 or more people.",
+      "fix": {
+        "work": "Add the limit.",
+        "date": "No fix date yet"
+      }
+    }
+  ],
+  "rulesCheckedOn": "2026-12-27",
+  "rules": [
+    {
+      "n": 3,
+      "run": true,
+      "bundles": [
+        "us-az/tanf"
+      ],
+      "program": "Cash assistance (TANF), AZ: FAA5 CA Benefit Determination, Payments Under $10",
+      "rule": "ca_eligible_no_pay_case",
+      "does": "Compares an annual net payment with the $10 limit that applies to the monthly payment.",
+      "law": [
+        {
+          "text": "“payment amount under $10, the case is designated as eligible no pay”",
+          "cite": "us-az/manual/des/faa5/ca-benefit-determination/block-11"
+        }
+      ],
+      "examples": [
+        {
+          "household": "All eligibility requirements met; a net payment of $5 in each month of the year ($60 a year)",
+          "program": "not “eligible no pay”, because $60 is not under $10",
+          "correct": "“eligible no pay”, because $5 is under $10"
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "run": true,
+      "bundles": [
+        "us-az/tanf"
+      ],
+      "program": "Cash assistance (TANF), AZ: FAA5 CA Benefit Determination, CA Needy Family Test",
+      "rule": "needy_family_criteria_met",
+      "does": "Returns false for cases on which the test is not conducted, as if they had failed it.",
+      "law": [
+        {
+          "text": "“CA Needy Family Test is not conducted on Kinship Foster Care (KFC) child only cases”",
+          "cite": "us-az/manual/des/faa5/ca-benefit-determination/block-4"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Kinship foster care, child-only case; all family members registered; any income",
+          "program": "criteria not met",
+          "correct": "the test does not apply, so the case cannot fail it",
+          "note": "Both readers call this a close case. A likely fault, not a certain one: the text does not settle it."
+        }
+      ]
+    },
+    {
+      "n": 5,
+      "run": false,
+      "bundles": [
+        "us-az/tanf"
+      ],
+      "program": "Cash assistance (TANF), AZ: FAA5 CA Benefit Determination, CA Payment Standard Test",
+      "rule": "ca_prospective_eligibility_requirements_met",
+      "does": "Uses only the two income tests and leaves out the other eligibility requirements.",
+      "law": [
+        {
+          "text": "“Prospective eligibility consists of meeting required eligibility factors along with the following income tests”",
+          "cite": "us-az/manual/des/faa5/ca-benefit-determination/block-3"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Needy family test met and net income $0, but no eligible dependent child",
+          "program": "eligibility requirements met",
+          "correct": "not eligible",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 6,
+      "run": false,
+      "bundles": [
+        "us-ak/tanf"
+      ],
+      "program": "Cash assistance (TANF), AK: DPA ATAP Standards 2026, page 2, adult-included need standard table",
+      "rule": "ak_atap_need_standard",
+      "does": "Uses the table for families with an adult also for child-only families.",
+      "law": [
+        {
+          "text": "“3 $2,821 $1,525 N/A $656”",
+          "cite": "us-ak/guidance/dpa/atap/standards/2026/page-4"
+        }
+      ],
+      "examples": [
+        {
+          "household": "January 2026; child-only family of 3",
+          "program": "$2,149",
+          "correct": "$1,525",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 7,
+      "run": false,
+      "bundles": [
+        "us-ak/tanf"
+      ],
+      "program": "Cash assistance (TANF), AK: DPA ATAP Standards 2026, page 2, adult-included max payment table",
+      "rule": "ak_atap_maximum_payment",
+      "does": "Uses the table for families with an adult also for child-only families, which have lower maximum payments.",
+      "law": [
+        {
+          "text": "“1 $1,938 $1,048 N/A $452”",
+          "cite": "us-ak/guidance/dpa/atap/standards/2026/page-4"
+        }
+      ],
+      "examples": [
+        {
+          "household": "January 2026; child-only family of 1",
+          "program": "$821",
+          "correct": "$452",
+          "note": "One of the two readers calls this a close case."
+        }
+      ]
+    },
+    {
+      "n": 8,
+      "run": false,
+      "bundles": [
+        "us-ak/tanf"
+      ],
+      "program": "Cash assistance (TANF), AK: DPA ATAP Standards 2026, page 2, adult-included 185% standard table",
+      "rule": "ak_atap_gross_income_limit",
+      "does": "Uses the income limits for families with an adult also for child-only families.",
+      "law": [
+        {
+          "text": "“3 $2,821 $1,525 N/A $656”",
+          "cite": "us-ak/guidance/dpa/atap/standards/2026/page-4"
+        }
+      ],
+      "examples": [
+        {
+          "household": "January 2026; child-only family of 3",
+          "program": "$3,975",
+          "correct": "$2,821",
+          "note": "One of the two readers calls this a close case."
+        }
+      ]
+    },
+    {
+      "n": 9,
+      "run": true,
+      "bundles": [
+        "us-ar/tanf"
+      ],
+      "program": "Cash assistance (TANF), AR: TEA Policy Manual section 2361, maximum payment levels table",
+      "rule": "ar_tea_maximum_benefit",
+      "does": "Ignores the family cap, and raises a family size of zero to one, giving $81.",
+      "law": [
+        {
+          "text": "“prohibits payment to a child who is born while the mother is receiving TEA benefits”",
+          "cite": "us-ar/policy/dhs/tea/manual/2024/page-92"
+        }
+      ],
+      "examples": [
+        {
+          "household": "October 2024; the mother is now on SSI and not in the family size; the only child left was born while she received TEA, so the family size is 0; the case never closed",
+          "program": "$81",
+          "correct": "no payment for this child",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 10,
+      "run": false,
+      "bundles": [
+        "us-ar/tanf"
+      ],
+      "program": "Cash assistance (TANF), AR: TEA Policy Manual section 2362, reduced payment",
+      "rule": "ar_tea",
+      "does": "Named as the TEA benefit, but it pays on income eligibility alone and ignores all other eligibility requirements.",
+      "law": [
+        {
+          "text": "“Once all eligibility requirements have been established, including income eligibility”",
+          "cite": "us-ar/policy/dhs/tea/manual/2024/page-91; the denial rule stands in us-ar/policy/dhs/tea/manual/2024/page-95"
+        }
+      ],
+      "examples": [
+        {
+          "household": "January 2024; applicant family of 3; gross income $150, income eligible; adult refuses the Drug Screening Questionnaire without good cause",
+          "program": "$204",
+          "correct": "$0: the application is denied, so no payment is determined",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 11,
+      "run": true,
+      "bundles": [
+        "us-fl/tanf"
+      ],
+      "program": "Cash assistance (TANF), FL: 2620.0111.01 Income Test and Benefit Determination (TCA), Step 3",
+      "rule": "tca_countable_earned_income_after_disregards",
+      "does": "Subtracts the $90 and also the full $200, although the $200 includes the $90.",
+      "law": [
+        {
+          "text": "“200 and 1/2 which includes the standard earned income disregard of $90”",
+          "cite": "us-fl/manual/dcf/ess-program-policy-manual/2600-calculation-of-benefits/page-20"
+        }
+      ],
+      "examples": [
+        {
+          "household": "January 2026; gross earnings $600, eligible for the $200 and 1/2 disregard, no other income",
+          "program": "$155 counted",
+          "correct": "$200 counted, so the benefit is $45 too high for a family of two or more (Tier I)"
+        }
+      ]
+    },
+    {
+      "n": 12,
+      "run": true,
+      "bundles": [
+        "us-ga/snap"
+      ],
+      "program": "SNAP, GA: 3615 Basic Considerations",
+      "rule": "dependent_care_expense_type_is_allowable",
+      "does": "If the trip is also entered as transportation, allows mileage without the conditions that the household has the vehicle and that it belongs to a member.",
+      "law": [
+        {
+          "text": "“The vehicle must belong to a member of the Supplemental Nutrition Assistance Program (SNAP) AU.”",
+          "cite": "us-ga/manual/dfcs/snap/3615/block-3"
+        }
+      ],
+      "examples": [
+        {
+          "household": "January 2025; mileage to the care provider in a neighbor’s car, entered as transportation and as mileage",
+          "program": "allowed",
+          "correct": "not allowed",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 13,
+      "run": false,
+      "bundles": [
+        "us-ga/snap"
+      ],
+      "program": "SNAP, GA: 3618 Requirements; Verification",
+      "rule": "homeless_shelter_deduction_eligible",
+      "does": "Treats the four example expenses as a closed list, though the text says it is not all inclusive.",
+      "law": [
+        {
+          "text": "“The list is not all inclusive”",
+          "cite": "us-ga/manual/dfcs/snap/3618/block-5"
+        }
+      ],
+      "examples": [
+        {
+          "household": "October 2025; a homeless household pays $120 to a halfway house, verified; no free shelter; none of the four listed payment types",
+          "program": "no deduction",
+          "correct": "eligible for the $199 deduction",
+          "note": "One of the two readers calls this a close case."
+        }
+      ]
+    },
+    {
+      "n": 14,
+      "run": true,
+      "bundles": [
+        "us-ga/tanf"
+      ],
+      "program": "Cash assistance (TANF), GA: DFCS TANF 1605 block 14, Steps 11 through 13",
+      "rule": "cash_assistance_benefit_amount_after_financial_eligibility",
+      "does": "Does not round net countable income to the nearest dollar before it subtracts the income from the standard of need.",
+      "law": [
+        {
+          "text": "“determining net countable income are rounded to the nearest dollar”",
+          "cite": "us-ga/manual/dfcs/tanf/1605/block-12"
+        }
+      ],
+      "examples": [
+        {
+          "household": "March 2026; family of 3, unearned income $200.60, no other income",
+          "program": "$424 - $200.60 = $223.40",
+          "correct": "$223: income rounds to $201, and $424 - $201 = $223"
+        }
+      ]
+    },
+    {
+      "n": 15,
+      "run": true,
+      "bundles": [
+        "us-ga/tanf"
+      ],
+      "program": "Cash assistance (TANF), GA: DFCS TANF 1605 block 3, gross income ceiling test",
+      "rule": "financially_eligible_under_gross_income_ceiling",
+      "does": "The table of ceilings stops at 11 people; the $44 for each more person is never added.",
+      "law": [
+        {
+          "text": "“must be equal to or less than the GIC for the AU size”",
+          "cite": "us-ga/manual/dfcs/tanf/1605/block-3"
+        },
+        {
+          "text": "“Each additional member +44”",
+          "cite": "us-ga/manual/dfcs/tanf/appendix-a/block-2"
+        }
+      ],
+      "examples": [
+        {
+          "household": "March 2026; family of 12, income $1,600",
+          "program": "no result",
+          "correct": "eligible under this test: the ceiling for 12 is $1,591 + $44 = $1,635",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 16,
+      "run": true,
+      "bundles": [
+        "us-ga/tanf"
+      ],
+      "program": "Cash assistance (TANF), GA: DFCS TANF 1605 block 4, standard of need test",
+      "rule": "financially_eligible_under_standard_of_need",
+      "does": "Does not round net countable income to the nearest dollar before it compares the income with the standard of need.",
+      "law": [
+        {
+          "text": "“process of determining net countable income are rounded to the nearest dollar”",
+          "cite": "us-ga/manual/dfcs/tanf/1605/block-12"
+        }
+      ],
+      "examples": [
+        {
+          "household": "March 2026; family of 2, income $605.60, earned income deduction $250, standard of need $356",
+          "program": "eligible: $355.60 is less than $356",
+          "correct": "not eligible: $355.60 rounds to $356, which is not less than $356",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 17,
+      "run": true,
+      "bundles": [
+        "us-in/tanf"
+      ],
+      "program": "Cash assistance (TANF), IN: 3050.10.00 maximum benefits with a recipient parent, from July 1, 2025",
+      "rule": "cash_assistance_maximum_monthly_benefit_for_recipient_parent_or_caretaker_ag",
+      "does": "The table has only the sizes 1 and 6; the sizes 2 to 5 and 7 to 10 are missing.",
+      "law": [
+        {
+          "text": "“3 $513 8 $1033”",
+          "cite": "us-in/manual/dfr/snap-tanf-program-policy-manual/page-300"
+        }
+      ],
+      "examples": [
+        {
+          "household": "July 2025; family of 3 with a recipient parent",
+          "program": "no result",
+          "correct": "$513",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 18,
+      "run": true,
+      "bundles": [
+        "us-in/tanf"
+      ],
+      "program": "Cash assistance (TANF), IN: 3450.35.05 Benefit Calculation, $30 and 1/3 disregard",
+      "rule": "tanf_thirty_and_one_third_earned_income_disregard",
+      "does": "Computes $30 and 1/3 on full gross earnings, not on earnings remaining after the $90 work expense disregard.",
+      "law": [
+        {
+          "text": "“a work incentive disregard of $30 and 1/3rd is applied to the remaining earned income”",
+          "cite": "us-in/manual/dfr/snap-tanf-program-policy-manual/page-368"
+        }
+      ],
+      "examples": [
+        {
+          "household": "August 2025; one working member, gross earnings $600, work expense disregard $90",
+          "program": "$30 + ($570 / 3) = $220",
+          "correct": "$190 or $200 (the text does not say if $30 or 1/3 comes off first)"
+        }
+      ]
+    },
+    {
+      "n": 19,
+      "run": true,
+      "bundles": [
+        "us-in/tanf"
+      ],
+      "program": "Cash assistance (TANF), IN: 3450.35.05 Benefit Calculation Continuation, ongoing benefit amount",
+      "rule": "tanf_ongoing_monthly_benefit_entitlement",
+      "does": "Subtracts net countable income instead of 25% of gross earned income when income is below needs.",
+      "law": [
+        {
+          "text": "“disregarding 75% of the gross earned income and applying 25%”",
+          "cite": "us-in/manual/dfr/snap-tanf-program-policy-manual/page-370"
+        }
+      ],
+      "examples": [
+        {
+          "household": "March 2026; ongoing case, parent and two children, maximum $513 read from the table for “recipient parent children only” (the program’s other table has no amount for this size, row 17), gross earnings $400, only the $90 work expense disregard, no other income",
+          "program": "$513 - ($400 - $90) = $203",
+          "correct": "$513 - 25% of $400 = $413",
+          "note": "For this income level the manual says \"the benefits are determined as above\" and does not repeat the 75% rule. Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 20,
+      "run": true,
+      "bundles": [
+        "us-ks/tanf"
+      ],
+      "program": "Cash assistance (TANF), KS: KEE SM 7411, standardized tables for TANF eligibility and payment",
+      "rule": "ks_tanf_maximum_benefit",
+      "does": "The percentages of Table II are reductions of the shelter allowance; the rule uses them as the part that is paid.",
+      "law": [
+        {
+          "text": "“plus a percentage reduction of the shelter allowance of 60% for one”",
+          "cite": "us-ks/manual/dcf/keesm/keesm7410/block-1"
+        }
+      ],
+      "examples": [
+        {
+          "household": "One person, shelter group I, shares the home with a person who is not in the plan; no exception of Table I applies",
+          "program": "$132 + $92 × 0.60 = $187.20",
+          "correct": "$132 + $92 × (1 - 0.60) = $168.80",
+          "note": "Before any rounding in the official table."
+        }
+      ]
+    },
+    {
+      "n": 21,
+      "run": false,
+      "bundles": [
+        "us-ca/snap"
+      ],
+      "program": "SNAP, CA: ACIN I-46-25, page 3, FFY 2026 Standard Utility Allowance",
+      "rule": "snap_standard_utility_allowance",
+      "does": "No end date: the FFY 2026 amount continues after September 30, 2026.",
+      "law": [
+        {
+          "text": "“for the period of October 1, 2025, through September 30, 2026”",
+          "cite": "us-ca/guidance/cdss/acin-2025-i-46-25/page-1"
+        }
+      ],
+      "examples": [
+        {
+          "household": "October 2026; household with heating and cooling costs separate from the rent",
+          "program": "$663",
+          "correct": "not known: $663 is set only for October 2025 to September 2026, and we do not have the text with the later amount",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 22,
+      "run": false,
+      "bundles": [
+        "us/income_tax"
+      ],
+      "program": "Income tax, federal: Rev. Proc. 2025-32 section 4.01",
+      "rule": "income_tax_bracket_1_threshold",
+      "does": "2026-only thresholds have no end date, so they also apply to taxable years beginning after 2026.",
+      "law": [
+        {
+          "text": "“For taxable years beginning in 2026, the tax rate tables under § 1 are as follows”",
+          "cite": "us/guidance/irs/rev-proc-2025-32/page-10"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Tax year 2027; married couple, joint return",
+          "program": "$24,800",
+          "correct": "$25,600 (us/guidance/irs/rev-proc-2026-35/page-5)",
+          "note": "One of three readers found no fault here. The two readers who name the error call it a close case."
+        }
+      ]
+    },
+    {
+      "n": 23,
+      "run": false,
+      "bundles": [
+        "us/eitc",
+        "us/income_tax"
+      ],
+      "program": "Earned income tax credit (income tax), federal: Rev. Proc. 2025-32 section 3.06(1)",
+      "rule": "eitc_earned_income_amounts",
+      "does": "No end date; amounts for taxable years beginning in 2026 continue into later years.",
+      "law": [
+        {
+          "text": "“For taxable years beginning in 2026, the following amounts are used”",
+          "cite": "us/guidance/irs/rev-proc-2025-32/page-14"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Tax year 2027; one qualifying child",
+          "program": "$13,020",
+          "correct": "$13,450 (us/guidance/irs/rev-proc-2026-35/page-10)",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 24,
+      "run": false,
+      "bundles": [
+        "us/income_tax"
+      ],
+      "program": "Income tax, federal: Rev. Proc. 2025-32 section 3.10",
+      "rule": "amt_exemption_base_amount",
+      "does": "No end date: amounts stated only for taxable years beginning in 2026 continue to apply in later years.",
+      "law": [
+        {
+          "text": "“For taxable years beginning in 2026, the exemption amounts under § 55(d)(1) are”",
+          "cite": "us/guidance/irs/rev-proc-2025-32/page-16"
+        }
+      ],
+      "examples": [
+        {
+          "household": "Tax year 2027; joint return",
+          "program": "$140,200",
+          "correct": "$144,700 (us/guidance/irs/rev-proc-2026-35/page-11)",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    },
+    {
+      "n": 25,
+      "run": false,
+      "bundles": [
+        "us-al/snap",
+        "us-co/snap",
+        "us-fl/snap",
+        "us-ga/snap",
+        "us-ma/snap",
+        "us-nc/snap",
+        "us-ny/snap",
+        "us-sc/snap",
+        "us-tn/snap"
+      ],
+      "program": "SNAP, federal: USDA SNAP FY 2026 maximum allotments and deductions",
+      "rule": "snap_maximum_allotment",
+      "does": "No end date: the amounts of fiscal year 2026 continue after September 30, 2026.",
+      "law": [
+        {
+          "text": "Maximum monthly allotments for October 1, 2026, to September 30, 2027: 1 person, $306 (48 States and D.C.)",
+          "cite": "us/guidance/usda/fns/snap-fy2027-cola/page-4"
+        }
+      ],
+      "examples": [
+        {
+          "household": "October 2026; one person in the 48 States, no income",
+          "program": "$298",
+          "correct": "$306",
+          "note": "The rule also has no limit for 18 or more people (row 2)."
+        }
+      ]
+    },
+    {
+      "n": 26,
+      "run": false,
+      "bundles": [
+        "us-al/snap",
+        "us-co/snap",
+        "us-fl/snap",
+        "us-ga/snap",
+        "us-ma/snap",
+        "us-nc/snap",
+        "us-ny/snap",
+        "us-sc/snap",
+        "us-tn/snap"
+      ],
+      "program": "SNAP, federal: USDA SNAP FY 2026 maximum allotments and deductions",
+      "rule": "snap_standard_deduction",
+      "does": "No end date: the amounts of fiscal year 2026 continue after September 30, 2026.",
+      "law": [
+        {
+          "text": "Standard deductions for October 1, 2026, to September 30, 2027: 1 or 2 people, $217 (48 States and D.C.)",
+          "cite": "us/guidance/usda/fns/snap-fy2027-cola/page-6"
+        }
+      ],
+      "examples": [
+        {
+          "household": "October 2026; one person in the 48 States",
+          "program": "$209",
+          "correct": "$217"
+        }
+      ]
+    },
+    {
+      "n": 27,
+      "run": false,
+      "bundles": [
+        "us-al/snap",
+        "us-co/snap",
+        "us-fl/snap",
+        "us-ga/snap",
+        "us-ma/snap",
+        "us-nc/snap",
+        "us-ny/snap",
+        "us-sc/snap",
+        "us-tn/snap"
+      ],
+      "program": "SNAP, federal: USDA SNAP FY 2026 income eligibility standards",
+      "rule": "snap_net_income_limit_100_percent_fpl_48_states_dc",
+      "does": "No end date; FY 2026 limits continue after September 30, 2026.",
+      "law": [
+        {
+          "text": "“effective October 1, 2025, through September 30, 2026”",
+          "cite": "us/guidance/usda/fns/snap-fy2026-income-eligibility-standards/page-1"
+        }
+      ],
+      "examples": [
+        {
+          "household": "October 2026; one person in the 48 States",
+          "program": "$1,305",
+          "correct": "$1,330 (us/guidance/usda/fns/snap-fy2027-cola/page-3)",
+          "note": "Both readers call this a close case."
+        }
+      ]
+    }
+  ]
+}

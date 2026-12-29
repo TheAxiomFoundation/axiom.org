@@ -780,7 +780,10 @@ body:has(.has-workspace) .nav-bar { display: none; }
 
 .graph-viewer-root .irg-conflict-mark { display: inline-flex; vertical-align: -1px; margin-left: 6px; color: var(--color-warning); }
 .workspace-run-unavailable a { color: var(--color-accent); }
+.workspace-known-errors p { margin: 0; }
+.workspace-known-errors p + p { margin-top: 6px; }
 
 /* A known error is a note on the page, not the run-unavailable chip. */
-.rule-workspace .workspace-known-errors .workspace-run-unavailable { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 0; padding: 8px 12px; border: 1px solid var(--color-rule); border-radius: 6px; color: var(--color-ink-muted); font-size: 13px; line-height: 1.5; }
+.rule-workspace .workspace-known-errors .workspace-run-unavailable { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 12px; border: 1px solid var(--color-rule); border-radius: 6px; color: var(--color-ink-muted); font-size: 13px; line-height: 1.5; }
 .workspace-known-errors .workspace-run-unavailable strong { color: var(--color-ink); font-weight: 600; }
+.rule-workspace .workspace-known-errors .workspace-run-unavailable + .workspace-run-unavailable { margin-top: 6px; }

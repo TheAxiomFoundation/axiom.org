@@ -113,6 +113,8 @@ export function RunSample({
         <p className="mt-1 font-mono text-[10px] text-[var(--color-ink-muted)]">
           {error === "uncertified"
             ? "Not yet certified for serving"
+            : error === "unanswered"
+            ? "No result: the sample household lacks an answer that this program needs"
             : "run failed — engine unavailable"}
         </p>
       )}
