@@ -18,7 +18,7 @@ export const ENTRY_HELP: Readonly<Record<string, Readonly<Record<string, string>
     self_employment_income: "Usually 92.35% of your profit, or 0 if that comes to less than $400.",
   },
   "us:statutes/26/1411": {
-    qualified_plan_distributions: "Enter payouts from a retirement plan only if you also counted them as annuity income. Otherwise enter 0.",
+    qualified_plan_distributions: "Enter payouts from a retirement plan only if you also counted them in another entry here, for example as annuity income. Otherwise enter 0.",
     taxable_net_gain_from_dispositions_after_active_partnership_s_corporation_exception:
       "If your capital losses are larger than your capital gains, count at most $3,000 of the difference, or $1,500 on a separate return.",
   },
@@ -32,9 +32,14 @@ type Request = Parameters<typeof runCalculateRoot>[0];
 type Answer = Parameters<typeof contradictsItself>[1];
 const fileOf = ({ root }: Request) => root.split("#")[0]!;
 
-/** The Social Security contribution and benefit base (rulespec-us,
- *  us/policies/ssa/contribution-and-benefit-base). It never falls. */
-const WAGE_BASE: Readonly<Record<string, number>> = { "2024": 168_600, "2025": 176_100, "2026": 184_500 };
+/** The Social Security contribution and benefit base of each year. It never
+ *  falls. Sources: Schedule SE (Form 1040) of 2013 to 2025; rulespec-us,
+ *  us/policies/ssa/contribution-and-benefit-base/2026; 91 FR 67380 for 2027. */
+const WAGE_BASE: Readonly<Record<number, number>> = {
+  2013: 113_700, 2014: 117_000, 2015: 118_500, 2016: 118_500, 2017: 127_200,
+  2018: 128_400, 2019: 132_900, 2020: 137_700, 2021: 142_800, 2022: 147_000,
+  2023: 160_200, 2024: 168_600, 2025: 176_100, 2026: 184_500, 2027: 192_300,
+};
 
 /** Two amounts of the Belgian files that aren't the law's: the credit per child
  *  and the savings interest that stays free of tax. No answer gives them. */
@@ -105,11 +110,14 @@ export function resultRefusal(request: Request, { outputs, trace }: Answer): str
   if (fileOf(request) === "us:statutes/26/1401") {
     // The tax for social security is never more than 12.4% of the year's base
     // (26 USC 1402(b)(1)). The file sets no limit. A total without that step
-    // goes by the net earnings.
-    const year = (request.period ?? "2026").slice(0, 4);
-    const base = WAGE_BASE[year] ?? WAGE_BASE[year < "2024" ? "2024" : "2026"]!;
+    // goes by the net earnings that the file taxes: less those under another
+    // country's system, if both answers on the agreement are yes.
+    const base = WAGE_BASE[Math.min(Math.max(Number((request.period ?? "2026").slice(0, 4)), 2013), 2027)]!;
     const step = values.get("self_employment_oasdi_tax");
-    const above = step != null ? Number(step) > 0.124 * base + 0.005 : values.has("self_employment_tax") && Number(request.facts.self_employment_income ?? 0) > base;
+    const { facts } = request, earnings = Number(facts.self_employment_income ?? 0);
+    const abroad = facts.international_social_security_agreement_under_section_233_in_effect && facts.self_employment_income_is_subject_exclusively_to_foreign_social_security_laws_under_agreement
+      ? Math.min(earnings, Number(facts.self_employment_income_amount_subject_exclusively_to_foreign_social_security_laws_under_agreement ?? 0)) : 0;
+    const above = step != null ? Number(step) > 0.124 * base + 0.005 : values.has("self_employment_tax") && earnings - abroad > base;
     return above ? `Axiom can't calculate this tax yet when net earnings are above $${base.toLocaleString("en-US")}.` : null;
   }
   if (values.size > 0 && [...values.keys()].every((name) => BELGIAN_AMOUNTS.includes(name))) return "Axiom can't show this amount yet.";
