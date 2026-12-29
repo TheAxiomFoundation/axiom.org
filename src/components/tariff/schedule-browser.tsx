@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { TariffLine } from "@/lib/tariff-schedule";
 

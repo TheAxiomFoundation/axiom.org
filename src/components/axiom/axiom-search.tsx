@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { parseCitation, type ParsedCitation } from "@/lib/axiom/citation";
 import type { AxiomSearchResults, EncodedSearchResult } from "@/lib/axiom/search";
 import {

@@ -145,12 +145,32 @@ export const PAUSED_FILES: readonly PausedFile[] = [
     issue: "https://github.com/TheAxiomFoundation/rulespec-be/issues/206",
   },
   {
+    root: "us-ak:policies/dpa/atap/standards/2026/adult-included-maximum-payment",
+    reason: cashAssistance("Alaska"),
+  },
+  {
+    root: "us-ak:regulations/aac/title-7/chapter-45/45-400-child-support-income",
+    reason: cashAssistance("Alaska"),
+  },
+  {
+    root: "us-ak:regulations/aac/title-7/chapter-45/45-485-care-disregard",
+    reason: cashAssistance("Alaska"),
+  },
+  {
+    root: "us-ak:regulations/aac/title-7/chapter-45/45-525-payment-amount",
+    reason: cashAssistance("Alaska"),
+  },
+  {
     root: "us-al:policies/dhr/public-assistance-payment-manual/appendix-n/section-2/payment-computation",
     reason: cashAssistance("Alabama"),
   },
   {
     root: "us-ca:policies/cdss/calworks/monthly-aid-payment",
     reason: cashAssistance("California", "Your county's CalWORKs office"),
+  },
+  {
+    root: "us-co:regulations/9-ccr-2503-6/3.606.2",
+    reason: cashAssistance("Colorado", "Your county human services department"),
   },
   {
     root: "us-de:regulations/title-16/4000-financial-responsibility/4007-standards-of-need-and-payment-standard",
@@ -169,8 +189,20 @@ export const PAUSED_FILES: readonly PausedFile[] = [
     reason: cashAssistance("Georgia"),
   },
   {
+    root: "us-ks:policies/dcf/keesm/keesm7400/cash-proration-rounding",
+    reason: cashAssistance("Kansas"),
+  },
+  {
+    root: "us-ny:policies/otda/tanf-state-plan-2024-2026/financial-eligibility-and-income-disregards",
+    reason: cashAssistance("New York", "Your local social services district"),
+  },
+  {
     root: "us-ny:policies/otda/tanf-state-plan-2024-2026/standard-of-need-and-monthly-grant",
-    reason: cashAssistance("New York"),
+    reason: cashAssistance("New York", "Your local social services district"),
+  },
+  {
+    root: "us-tx:policies/hhs/texas-works-handbook/a-1340-income-limits/block-16",
+    reason: cashAssistance("Texas"),
   },
 ];
 
