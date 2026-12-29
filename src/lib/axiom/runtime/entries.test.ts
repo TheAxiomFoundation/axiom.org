@@ -46,8 +46,17 @@ describe("net earnings above the year's base", () => {
     for (const [root, rules, what] of [["us:statutes/26/1401", tax, " tax"], ["us:statutes/26/164/f", deduction, " deduction"]] as const) {
       const at = (earnings: number) => ask(rules, { root, period, facts: { [INPUT[root]]: earnings } });
       expect(await at(base)).toEqual({ why: null, again: 0 });
-      expect(await at(base + 1)).toEqual({ why: yet(what, `net earnings are above ${named}`), again: 1 });
+      expect(await at(base + 1)).toEqual({ why: yet(what, `net earnings${what === " tax" ? "" : " and wages together"} are above ${named}`), again: 1 });
     }
+  });
+
+  it("counts wages first where the file asks for them", async () => {
+    const with150 = (earnings: number) => ask(deduction, { root: "us:statutes/26/164/f", facts: { net_earnings_from_self_employment: earnings, wages_paid_to_individual_during_taxable_year_for_section_1401_a: 150_000 } });
+    expect(await with150(34_500)).toEqual({ why: null, again: 0 });
+    expect(await with150(100_000)).toEqual({ why: yet(" deduction", "net earnings and wages together are above $184,500"), again: 1 });
+    // With wages above the base, none of the net earnings are left under it.
+    const facts = { net_earnings_from_self_employment: 1, wages_paid_to_individual_during_taxable_year_for_section_1401_a: 200_000 };
+    expect((await ask(deduction, { root: "us:statutes/26/164/f", facts })).why).not.toBeNull();
   });
 
   it("shows the right $0 of somebody whom the tax doesn't cover, though an earlier step changes", async () => {

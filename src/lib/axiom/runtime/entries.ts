@@ -25,7 +25,7 @@ export const ENTRY_HELP: Readonly<Record<string, Readonly<Record<string, string>
 
 /** An entry that the rules can't take in yet: its name, the entry that gives
  *  the right result in its place, and what the visitor reads. */
-type Limit = [input: string, take: (entered: number) => number, why: string];
+type Limit = [input: string, take: (entered: number, person: Parameters<typeof runCalculateRoot>[0]["facts"]) => number, why: string];
 /** `reached` names the results that rest on the entries. With `always` they
  *  aren't shown at all, otherwise only if they stay the same with the entries
  *  that `take` gives. */
@@ -39,9 +39,11 @@ const WAGE_BASE: Readonly<Record<string, number>> = { "2024": 168_600, "2025": 1
 
 function stopsOf(file: string, status: number, year: string): Stop[] {
   const base = WAGE_BASE[year] ?? WAGE_BASE[year < "2024" ? "2024" : "2026"]!;
-  const earnings = (input: string, what: string): Limit => [input, (n) => Math.min(n, base), when(what, `net earnings are above ${dollars(base)}`)];
+  // Wages use up the base first (26 USC 1402(b)(1)), where a file asks for them.
+  const earnings = (input: string, what: string, wages = ""): Limit => [input, (n, person) => Math.min(n, Math.max(0, base - Number(person[wages] ?? 0))),
+    when(what, `net earnings${wages && " and wages together"} are above ${dollars(base)}`)];
   if (file === "us:statutes/26/1401") return [{ reached: /^self_employment_tax$/, limits: [earnings("self_employment_income", " tax")] }];
-  if (file === "us:statutes/26/164/f") return [{ reached: /^self_employment_tax_deduction/, limits: [earnings("net_earnings_from_self_employment", " deduction")] }];
+  if (file === "us:statutes/26/164/f") return [{ reached: /^self_employment_tax_deduction/, limits: [earnings("net_earnings_from_self_employment", " deduction", "wages_paid_to_individual_during_taxable_year_for_section_1401_a")] }];
   if (file === "us:statutes/26/1411") {
     // The most that 26 USC 1211(b) lets a net loss count.
     const loss = status === 2 ? 1_500 : 3_000;
@@ -77,14 +79,14 @@ export async function entryRefusal(request: Parameters<typeof runCalculateRoot>[
   const { root, facts, people = {}, period = "2026-01" } = request;
   const everybody = [facts, ...Object.values(people)];
   for (const { reached, limits, always } of stopsOf(root.split("#")[0]!, Number(facts.filing_status ?? 0), period.slice(0, 4))) {
-    const over = limits.find(([input, take]) => everybody.some((answers) => Object.hasOwn(answers, input) && take(Number(answers[input])) !== Number(answers[input])));
+    const over = limits.find(([input, take]) => everybody.some((answers) => Object.hasOwn(answers, input) && take(Number(answers[input]), answers) !== Number(answers[input])));
     if (!over) continue;
     const named = Object.keys(result.outputs).some((name) => reached.test(name));
     if (always) {
       if (named) return over[2];
       continue;
     }
-    const held = (answers: typeof facts) => ({ ...answers, ...Object.fromEntries(limits.flatMap(([input, take]) => (Object.hasOwn(answers, input) ? [[input, take(Number(answers[input]))]] : []))) });
+    const held = (answers: typeof facts) => ({ ...answers, ...Object.fromEntries(limits.flatMap(([input, take]) => (Object.hasOwn(answers, input) ? [[input, take(Number(answers[input]), answers)]] : []))) });
     const again = await calculate({ ...request, facts: held(facts), ...(request.people && { people: Object.fromEntries(Object.entries(people).map(([id, answers]) => [id, held(answers)])) }) });
     // A run for one step of the file has only that step to compare.
     const compared = named ? reached : /./;

@@ -28,7 +28,7 @@ const run = async (more: Record<string, unknown>) => {
 
 it("gives no amount above the base of the month asked for, and asks the same run a second time", async () => {
   expect(await run({ period: "2025-01" })).toEqual({
-    status: 422, body: { error: "withheld_output", message: "Axiom can't calculate this deduction yet when net earnings are above $176,100." },
+    status: 422, body: { error: "withheld_output", message: "Axiom can't calculate this deduction yet when net earnings and wages together are above $176,100." },
   });
   const [first, second] = calculate.mock.calls.map(([request]) => request as Request);
   expect(second).toEqual({ ...first, facts: { [NAME]: 176_100 } });
