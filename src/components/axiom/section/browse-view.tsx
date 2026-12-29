@@ -1,3 +1,4 @@
+import { RulesUnavailable } from "@/components/unavailable/rules-unavailable";
 import { topLevelLabel } from "@/lib/axiom/top-level-label";
 import Link from "@/components/link";
 import { RefreshingUnavailable } from "@/components/unavailable/refreshing-unavailable";
@@ -392,6 +393,7 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
             )}
           </p>
         )}
+        {data.rulesUnavailable && <RulesUnavailable />}
         {sourceCredit && <SourceCreditNote credit={sourceCredit} />}
       </header>
 

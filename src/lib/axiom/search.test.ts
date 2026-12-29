@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DataUnavailableError, OnlyHeadingsError } from "@/lib/data-unavailable";
 import { searchAxiom, searchEncodedRuleSpecs } from "./search";
 
 const { mockSearchRules, mockFetchIndexedCandidates } = vi.hoisted(() => ({
@@ -419,6 +420,27 @@ vi.mock("@/lib/axiom/jurisdictions-seed", async (importOriginal) => {
     expect(results.corpus[0]?.citation_path).toBe(
       "us-co/policy/cdhs/snap/source-page"
     );
+    // There may be more, so the route keeps this answer nowhere.
+    expect(results.incomplete).toBe(true);
+  });
+
+  it("shows what the headings match, and says that it isn't the whole answer", async () => {
+    const hit = { citation_path: "us/statute/7/2014", heading: "Eligible households" };
+    mockSearchRules.mockRejectedValue(new OnlyHeadingsError([hit as never]));
+    mockFetch.mockImplementation(async () => jsonResponse(tree([])));
+    const results = await searchAxiom("qwertz");
+    expect(results.corpus).toEqual([hit]);
+    expect(results.incomplete).toBe(true);
+  });
+
+  it("throws rather than find nothing when a part of the search failed", async () => {
+    mockSearchRules.mockRejectedValue(new DataUnavailableError());
+    mockFetch.mockImplementation(async () => jsonResponse(tree([])));
+    await expect(searchAxiom("qwertz")).rejects.toThrow(DataUnavailableError);
+
+    mockSearchRules.mockResolvedValue([]);
+    mockFetch.mockImplementation(async () => new Response("down", { status: 502 }));
+    await expect(searchAxiom("qwertz")).rejects.toThrow(DataUnavailableError);
   });
 
   it("surfaces symbol-level utility allowance matches inside CO SNAP", async () => {

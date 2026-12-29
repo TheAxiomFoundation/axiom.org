@@ -111,6 +111,7 @@ function enqueue(result: QueryResult | Promise<QueryResult>): QueryBuilder {
 }
 
 const DOC_TYPE_CANDIDATES = [
+  "district-plan",
   "form",
   "guidance",
   "legislation",
@@ -122,7 +123,7 @@ const DOC_TYPE_CANDIDATES = [
 ] as const;
 
 /**
- * Enqueue the 8 candidate probe queries plus the trailing best-effort scan
+ * Enqueue the 9 candidate probe queries plus the trailing best-effort scan
  * query that `getNavigationDocTypes` issues. `probes` maps a candidate to a
  * path that should be returned for it (omit to return an empty probe);
  * `scan` overrides the scan response (defaults to an empty success).
@@ -380,21 +381,45 @@ describe("navigation index read helpers", () => {
     );
   });
 
-  it("treats a single failing probe as missing rather than unavailable when others succeed", async () => {
-    // The form probe errors but the statute probe matches, so we still
-    // surface the statute root instead of failing the whole response.
+  it.each([
+    ["holds it", { data: [{ doc_type: "form" }] }, ["form", "statute"]],
+    ["doesn't hold it", { data: [] }, ["statute"]],
+  ])("asks the provisions for a doc type whose probe failed: the corpus %s", async (_, held, docTypes) => {
+    // The form probe errors; the statute probe matches.
+    enqueue({ data: [] });
     enqueue({ error: { message: "statement timeout" } });
     for (let i = 0; i < 6; i++) enqueue({ data: [] });
     enqueue({ data: [{ doc_type: "statute", path: "us/statute/26" }] });
     enqueue({ data: [] });
+    enqueue(held);
+    enqueue({ data: [] });
 
-    await expect(getNavigationDocTypes("us", false)).resolves.toEqual({
-      docTypes: ["statute"],
-    });
+    await expect(getNavigationDocTypes("us", false)).resolves.toEqual({ docTypes });
+  });
+
+  it("throws an unavailable error when a doc type's probe and its provisions both fail", async () => {
+    enqueue({ data: [] });
+    enqueue({ error: { message: "statement timeout" } });
+    for (let i = 0; i < 6; i++) enqueue({ data: [] });
+    enqueue({ data: [{ doc_type: "statute", path: "us/statute/26" }] });
+    enqueue({ data: [] });
+    enqueue({ error: { message: "statement timeout" } });
+
+    await expect(getNavigationDocTypes("us", false)).rejects.toThrow(
+      NavigationIndexUnavailableError
+    );
+  });
+
+  it("doesn't take a failing scan for an empty jurisdiction", async () => {
+    enqueueDocTypeQueries({ scan: { error: { message: "statement timeout" } } });
+
+    await expect(getNavigationDocTypes("us", false)).rejects.toThrow(
+      NavigationIndexUnavailableError
+    );
   });
 
   it("throws an unavailable error when every probe and the scan fail", async () => {
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 9; i++) {
       enqueue({ error: { message: "statement timeout" } });
     }
     enqueue({ error: { message: "statement timeout" } });
@@ -405,7 +430,7 @@ describe("navigation index read helpers", () => {
   });
 
   it("throws an unavailable error when every probe rejects and the scan fails", async () => {
-    for (let i = 0; i < 8; i++) enqueue(Promise.reject(new Error("network")));
+    for (let i = 0; i < 9; i++) enqueue(Promise.reject(new Error("network")));
     enqueue(Promise.reject(new Error("network")));
 
     await expect(getNavigationDocTypes("us", false)).rejects.toThrow(
@@ -781,21 +806,19 @@ describe("navigation index read helpers", () => {
     });
   });
 
-  it.each([
-    ["an empty 404", EMPTY_404],
-    ["a 404 with an empty array", ARRAY_404],
-  ])("still answers page 0 from %s as an empty level", async (_, answer) => {
-    enqueue(answer);
-
-    await expect(
+  it("answers page 0 with an empty level only from a list", async () => {
+    const pageZero = () =>
       getNavigationIndexChildren({
         jurisdiction: "us",
         docType: "statute",
         parentPath: "us/statute/26",
         encodedOnly: false,
         page: 0,
-      })
-    ).resolves.toEqual({ rows: [], total: 0, hasMore: false });
+      });
+    enqueue(ARRAY_404);
+    await expect(pageZero()).resolves.toEqual({ rows: [], total: 0, hasMore: false });
+    enqueue(EMPTY_404);
+    await expect(pageZero()).rejects.toThrow(NavigationIndexUnavailableError);
   });
 
   it("loads a single navigation node by path", async () => {
@@ -1269,13 +1292,9 @@ describe("child pages at the HTTP boundary", () => {
     }
   );
 
-  it("still answers page 0 from an empty 404 as an empty level", async () => {
+  it("reports unavailable when page 0 is an empty 404", async () => {
     replies.push(emptyNotFound());
 
-    await expect(childPage(0)).resolves.toEqual({
-      rows: [],
-      total: 0,
-      hasMore: false,
-    });
+    await expect(childPage(0)).rejects.toThrow(NavigationIndexUnavailableError);
   });
 });

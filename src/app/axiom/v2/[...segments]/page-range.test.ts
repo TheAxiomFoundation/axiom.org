@@ -351,16 +351,14 @@ describe("v2 browse page past its last page", () => {
   });
 
   it("answers a missing level past page 0 as it answers page 0", async () => {
-    // The index lists no children and no node for the level, so page 0
-    // shows the outage notice: the loader cannot tell a missing level from
-    // a failing one here.
+    // The index answers that it has no children and no node for the level.
     navigation.total = 0;
     navigation.missing = ["us/statute/nonexistent"];
 
-    render(await visit("/us/statute/nonexistent"));
-    expect(screen.getByTestId("browse-unavailable")).toBeInTheDocument();
-    render(await visit("/us/statute/nonexistent?page=1"));
-    expect(screen.getAllByTestId("browse-unavailable")).toHaveLength(2);
+    await expect(visit("/us/statute/nonexistent")).rejects.toThrow("not found");
+    await expect(visit("/us/statute/nonexistent?page=1")).rejects.toThrow(
+      "not found"
+    );
     expect(redirect).not.toHaveBeenCalled();
   });
 

@@ -1,3 +1,4 @@
+import { DataUnavailableError } from "@/lib/data-unavailable";
 import { supabaseCorpus, type Rule } from "@/lib/supabase";
 
 /**
@@ -22,6 +23,9 @@ export interface RuleTreeNode {
  * depth=3 regardless of subtree shape). Most USC sections bottom out
  * within 2-3 levels of substantive text; deeper sub-subparagraphs are
  * usually available as concatenated text within a level-2 body.
+ *
+ * A level that did not load throws a DataUnavailableError: the levels
+ * above it would show part of the law as the whole.
  */
 export async function getRuleDescendants(
   rootId: string,
@@ -37,7 +41,12 @@ export async function getRuleDescendants(
       .select("*")
       .in("parent_id", frontier)
       .order("ordinal", { ascending: true, nullsFirst: false });
-    if (error || !data || data.length === 0) break;
+    if (error || !data) {
+      throw new DataUnavailableError("The subsections did not load.", {
+        cause: error,
+      });
+    }
+    if (data.length === 0) break;
     const rows = data as Rule[];
     all.push(...rows);
     frontier = rows.map((r) => r.id);
