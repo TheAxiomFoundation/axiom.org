@@ -13,7 +13,6 @@ describe("SubsectionActions", () => {
         citationLabel="7 U.S.C. § 2017(a)"
         href="/us/statute/7/2017/a"
         graphHref={null}
-        builderHref={null}
       />
     );
     fireEvent.click(screen.getByTestId("copy-citation"));
@@ -34,20 +33,15 @@ describe("SubsectionActions", () => {
         citationLabel="7 U.S.C. § 2017(a)"
         href="/us/statute/7/2017/a"
         graphHref="https://example.test/graph"
-        builderHref="https://example.test/builder"
       />
     );
     fireEvent.click(screen.getByTestId("copy-citation"));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(screen.queryByText("copied ✓")).not.toBeInTheDocument();
-    // Links render when provided.
+    // The graph link renders when provided.
     expect(screen.getByText("graph ↗")).toHaveAttribute(
       "href",
       "https://example.test/graph"
-    );
-    expect(screen.getByText("use in builder ↗")).toHaveAttribute(
-      "href",
-      "https://example.test/builder"
     );
   });
 });

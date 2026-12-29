@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/link";
 import { ArrowRightIcon } from "@/components/icons";
 import { FormatComparison } from "@/components/format/format-comparison";
 import { axiomAppHref } from "@/lib/urls";

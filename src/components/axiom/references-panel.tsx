@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { topLevelLabel } from "@/lib/axiom/top-level-label";
 import type { RuleReference } from "@/lib/supabase";
 import type { InlineReference } from "@/lib/axiom/inline-references";

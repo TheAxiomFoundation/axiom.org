@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter } from "next/navigation";
 import { getSiblings } from "@/lib/axiom/resolver";
 import type { Rule } from "@/lib/supabase";
