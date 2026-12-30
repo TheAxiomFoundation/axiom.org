@@ -39,8 +39,9 @@ describe("Nav", () => {
     expect(
       screen.getAllByText("Simulate policy on real rules").length,
     ).toBeGreaterThan(0);
-    // The form builder and the small company checker are off the gallery.
+    // The form builder, the small company checker and the guidance demo are off the gallery.
     expect(screen.queryByText("Build a form")).not.toBeInTheDocument();
+    expect(screen.queryByText("Reconcile primary sources")).not.toBeInTheDocument();
     expect(screen.queryByText("Small company checker")).not.toBeInTheDocument();
     // Labels are active phrases, shared with the shell gallery tiles.
     expect(
