@@ -6,6 +6,7 @@ const { compose, calculate } = vi.hoisted(() => ({ compose: vi.fn(), calculate: 
 vi.mock("@/lib/axiom/runtime/api", async (original) => ({
   ...(await original<typeof import("@/lib/axiom/runtime/api")>()),
   isRuntimeApiConfigured: () => true,
+  runtimeProxyGet: async () => ({ status: 200, body: { data: { inputs: [] } } }),
   runCalculateRoot: calculate,
 }));
 vi.mock("@/lib/axiom/runtime/compose-cache", () => ({ cachedCompose: compose }));

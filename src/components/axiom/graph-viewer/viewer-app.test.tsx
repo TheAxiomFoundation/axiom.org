@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fc from "fast-check";
+import { POST } from "@/app/api/axiom/runtime/calculate/route";
+import { _resetRunRouteState } from "@/app/api/axiom/runtime/run/limiter";
 import { PAUSED_FILES } from "@/lib/axiom/runtime/paused-files";
 import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
@@ -57,6 +59,15 @@ const withUntraceables = (count: number): ProgramGraph => {
 };
 // The graph the composed-graph mock serves; a test may swap it.
 let composedGraph = graph;
+
+// Run the page against the calculate route with the same catalog on both sides.
+vi.mock("@/lib/axiom/runtime/composition-readiness", () => ({ compositionScope: async () => ({ readiness: "ready", relations: [] }) }));
+vi.mock("@/lib/axiom/runtime/api", async (original) => ({
+  ...(await original<typeof import("@/lib/axiom/runtime/api")>()),
+  isRuntimeApiConfigured: () => true,
+  runtimeProxyGet: async () => ({ status: 200, body: { status: "ok", data: { inputs: [temporaryFlag] } } }),
+  runCalculateRoot: async () => ({ kind: "ok", result: { outputs: { credit: 0 }, trace: [] } }),
+}));
 
 vi.mock("./api", async (original) => ({
   ...await original<typeof import("./api")>(),
@@ -2180,6 +2191,37 @@ it("asks only the facts the selected rule reads, says Scenario, and answers that
   expect(requests[0]?.root).toBe(regF38);
 });
 
+it("names unanswered facts below the general sentence in Run and Graph, and in Relationships", async () => {
+  readyRegF38();
+  const [answered, blank, ...others] = DISPUTE_CEASE_INPUTS as [string, string, ...string[]];
+  // The answer lists the whole file's blanks; five inputs feed this rule.
+  const listed = regF1006_38.inputs.filter(({ name }) => name !== answered).map(({ name }) => ({ name, value: name === blank, entity: "Business" }));
+  stubCalculate(() => Response.json({ outputs: { dispute_collection_must_cease: false }, trace: [], defaulted_inputs: listed }));
+  render(<GraphViewerApp />);
+  const run = await screen.findByRole("region", { name: "Scenario workspace" });
+  fireEvent.change(await within(run).findByRole("combobox", { name: new RegExp(`^${humanizeRuleName(answered)}`) }), { target: { value: "true" } });
+  fireEvent.click(within(run).getByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("region", { name: "Result explanation" });
+  const expectNames = (text: string | null | undefined) => {
+    expect(text).toMatch(/^Unanswered facts filled with a default in this run include: /);
+    expect(text!.match(/\((?:yes|no)\)/g)).toHaveLength(4);
+    expect(text!.toLowerCase()).toContain(`${humanizeRuleName(blank).toLowerCase()} (yes)`);
+    for (const name of others) expect(text!.toLowerCase()).toContain(`${humanizeRuleName(name).toLowerCase()} (no)`);
+  };
+  const expectBoth = () => {
+    const [general, names, ...rest] = screen.getAllByRole("note").map((note) => note.textContent);
+    expect(general).toBe("In this run, unanswered facts count as zero or false, unless the program sets another default.");
+    expectNames(names);
+    expect(rest).toEqual([]);
+  };
+  expectBoth();
+  fireEvent.click(graphTab());
+  expectBoth();
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Relationships" }));
+  const relationships = await screen.findByRole("region", { name: "Immediate dependencies" });
+  expectNames(within(relationships).getByRole("note").textContent);
+});
+
 it("says so when the run reported no value for the selected rule, rather than answering another silently", async () => {
   readyRegF38();
   stubCalculate(summitOnly);
@@ -3302,6 +3344,25 @@ async function openBooleanRun(slot: RootInputSlot, period = "", answer: Paramete
   });
   return { field, month, pick, requests };
 }
+
+it.each([
+  { month: "2024-12", shown: false, named: "no" },
+  { month: "2025-01", shown: true, named: "yes" },
+  { month: "", shown: true, named: "yes" },
+  { month: "2027-06", shown: true, named: "yes" },
+  { month: "2028-12", shown: true, named: "yes" },
+  { month: "2029-01", shown: false, named: "no" },
+])("the calculate route names the same blank as the Run field for '$month' ($named)", async ({ month, shown, named }) => {
+  _resetRunRouteState();
+  const { field, requests } = await openBooleanRun(temporaryFlag, month, (request) =>
+    POST(new Request("http://localhost/api/axiom/runtime/calculate", { method: "POST", body: JSON.stringify(request) })));
+  expect(field()).toHaveDisplayValue(String(shown));
+  fireEvent.click(await runButton());
+  const note = await screen.findByText(/^Unanswered facts filled with a default in this run include:/);
+  expect(note.textContent).toBe(`Unanswered facts filled with a default in this run include: payment amount (${named}).`);
+  expect(requests[0]).toHaveProperty("facts", {});
+  expect(requests[0]?.period).toBe(month || undefined);
+});
 
 it("changes an untouched Boolean both ways with the month and sends no fact", async () => {
   const { field, month, requests } = await openBooleanRun(temporaryFlag, "2024-12");

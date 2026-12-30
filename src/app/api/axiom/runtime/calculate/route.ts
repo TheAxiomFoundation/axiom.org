@@ -1,4 +1,5 @@
 import { compositionScope } from "@/lib/axiom/runtime/composition-readiness";
+import { defaultedInputs, inputListOf, listBy, readInputList, type InputList } from "@/lib/axiom/runtime/defaulted-inputs";
 import { resultRefusal, withoutHeldAmounts } from "@/lib/axiom/runtime/entries";
 import {
   instanceKindsOf,
@@ -10,6 +11,7 @@ import {
   upstreamRelationsMatch,
   type InstanceAnswers,
   type InstanceKeys,
+  type RoleMembership,
 } from "@/lib/axiom/runtime/relation-roles";
 import { NextResponse } from "next/server";
 import {
@@ -109,6 +111,8 @@ const ROOT_RE = /^[a-z]{2}(?:-[a-z]{2,3})?:[\w./–-]{1,200}$/;
 // answer left out would give the result of another household.
 const MAX_ANSWERS = 5000;
 const MAX_VARIABLES = 96;
+/** The page gives up after 30 seconds. Count from the start of the request. */
+const INPUT_LIST_BUDGET_MS = 25_000;
 
 /** In place of an answer whose own statements don't fit together. */
 const contradictory = () =>
@@ -124,6 +128,7 @@ const contradictory = () =>
  * the allotment table).
  */
 export async function POST(request: Request) {
+  const arrived = Date.now();
   if (!isRuntimeApiConfigured()) {
     return NextResponse.json(
       { error: "runtime_unconfigured" },
@@ -236,6 +241,7 @@ export async function POST(request: Request) {
     // another tax unit), so the scenario must state each person's roles,
     // and the runtime must confirm it applied them instead.
     let relations: Array<{ name: string; tuples: string[][] }> | undefined;
+    let inputList: Promise<InputList | null> | undefined;
     // Per-request instances (payments): every kind the scope's relations
     // allocate travels, `{}` for none, so the runtime never stands a flat
     // fact in for an instance the scenario did not create.
@@ -304,7 +310,10 @@ export async function POST(request: Request) {
           { status: 422, headers: { "cache-control": "no-store" } }
         );
       }
+      inputList = Promise.resolve(inputListOf(catalog));
     }
+    // Reuse the catalog checked for roles, or read it alongside the calculation.
+    inputList ??= readInputList(root);
     const request = {
       root,
       facts,
@@ -360,11 +369,22 @@ export async function POST(request: Request) {
     // The visitor can change an entry, so the page keeps the form open.
     if (refusal) return NextResponse.json({ error: "withheld_output", message: refusal }, { status: 422, headers: { "cache-control": "no-store" } });
     const { outputs, trace } = withoutHeldAmounts(outcome.result);
+    const defaulted = defaultedInputs(await listBy(inputList, arrived + INPUT_LIST_BUDGET_MS), {
+      body,
+      facts,
+      people,
+      instances,
+      period,
+      relations: scope.relations,
+      roles: relations ? body.relations as RoleMembership : undefined,
+    });
     return NextResponse.json(
       {
         outputs,
         known_errors: scope.knownErrors,
         trace: trace ?? [],
+        // An absent list doesn't mean every question was answered.
+        ...(defaulted.length > 0 ? { defaulted_inputs: defaulted } : {}),
         // The month this run computed, when the request named one; null
         // means the runtime's own default month.
         period: period ?? null,
