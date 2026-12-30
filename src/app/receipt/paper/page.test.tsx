@@ -55,11 +55,20 @@ describe("receipt working paper share card", () => {
       type: "article",
       title: "receipt: verifiable custody of agent-produced records",
       description:
-        "Working paper: what an offline check of agent-produced records establishes, why the design pins trust anchors in the verifier's own code, and the four evidence classes behind the package's extraction from production systems.",
+        "What an offline check of signed records can establish, and what it can't.",
       url: `${SITE_URL}/receipt/paper`,
       siteName: "Axiom Foundation",
       images: ["/og-image.png"],
     });
     expect(metadata).not.toHaveProperty("twitter");
   });
+});
+
+it("explains the scope of the paper and which package it describes", () => {
+  render(<ReceiptPaperPage />);
+  const intro = "What an offline check of signed records can establish, and what it can't.";
+  expect(metadata.description).toBe(intro);
+  expect(screen.getByText(
+    `${intro} The paper was written for an earlier version of the package.`
+  )).toBeInTheDocument();
 });

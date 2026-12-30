@@ -7,7 +7,7 @@ import { LEDGER_AS_OF, MANIFESTS_AS_OF, WAIVER_JOIN_AS_OF } from "@/lib/verifica
 export const metadata: Metadata = {
   title: "Receipts — Axiom Foundation",
   description:
-    "Everything Axiom publishes carries the evidence to re-verify it, offline, without asking us. Trust anchors live in the verifier's own committed code, never in configuration we could swap.",
+    "Here is how you can check Axiom's records yourself, and what each check covers.",
   alternates: { canonical: `${SITE_URL}/receipts` },
 };
 
@@ -18,14 +18,14 @@ const receipts = [
   {
     name: "The receipt package",
     what:
-      "The machinery that writes them: append-only hash-chained manifests, dual RFC 3161 time witnesses, pinned Ed25519 signatures, and one offline fail-closed command — receipt verify. An open-source package anyone can adopt; it has its own page.",
+      "An open-source package that checks signed, time-stamped release records against the files in a Git commit, offline, with one command: receipt verify. Anyone can use it.",
     href: "/receipt",
     label: "axiom.org/receipt",
   },
   {
     name: "The working paper",
     what:
-      "What an offline check of agent-produced records establishes and refuses to establish, why trust anchors live in the verifier's own code, and the four evidence classes behind the package. Manuscript, PDF, and the code it describes.",
+      "What an offline check of signed records can establish, and what it can't. Manuscript, PDF, and the code it describes.",
     href: "/receipt/paper",
     label: "axiom.org/receipt/paper",
   },
@@ -40,7 +40,7 @@ const receipts = [
     name: "Encodings",
     asOf: WAIVER_JOIN_AS_OF,
     what:
-      "Every rule has a source line, and modules carry companion tests. CI runs a module's tests unless it sits on a public waiver list: 1,940 rulespec-us modules carried an active validation waiver on October 2, 2026, and they hold 23,735 of our 34,810 US rules (rule counts as of September 28). The repositories are the receipt: the citations, the tests, the waiver list, and their history are public.",
+      "Every rule has a source line, and nearly all modules carry companion tests. CI runs a module's tests unless it sits on a public waiver list: 1,940 rulespec-us modules carried an active validation waiver on October 2, 2026, and they hold 23,735 of our 34,810 US rules (rule counts as of September 28). The repositories are the receipt: the citations, the tests, the waiver list, and their history are public.",
     href: "https://github.com/TheAxiomFoundation/rulespec-us",
     label: "rulespec-us",
   },
@@ -79,10 +79,7 @@ export default function ReceiptsPage() {
           </p>
           <h1 className="heading-page mb-6 mt-2">We show our receipts</h1>
           <p className="font-body text-[1.2rem] leading-relaxed text-[var(--color-ink-secondary)] text-pretty">
-            Everything Axiom publishes carries the evidence to re-verify it,
-            offline, without asking us. Trust anchors live in the
-            verifier&apos;s own committed code, never in configuration we could
-            swap.
+            {metadata.description}
           </p>
         </Reveal>
 
