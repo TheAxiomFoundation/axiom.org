@@ -19,6 +19,22 @@ describe('PrivacyPage', () => {
     expect(screen.getByText(/PostHog and Google Analytics for usage analytics/)).toBeInTheDocument()
   })
 
+  it('names what the contact form and the hiring system store', () => {
+    const { container } = render(<PrivacyPage />)
+    const text = container.textContent ?? ''
+    expect(text).toMatch(/Google stores the name,\s+organization, email address and message you enter there/)
+    expect(text).toMatch(/Job applications go to Ashby, our\s+hiring system, which stores what you enter and upload there\./)
+    expect(text).toMatch(/Google Forms \(contact form\), Ashby \(job applications\)/)
+  })
+
+  it('allows for what a visitor chooses to send', () => {
+    const { container } = render(<PrivacyPage />)
+    const text = (container.textContent ?? '').replace(/\s+/g, ' ')
+    expect(text).toContain(
+      'Beyond what you choose to send us, we do not intentionally collect personal information, and we do not intentionally send it to analytics providers.',
+    )
+  })
+
   it('renders how we use information section', () => {
     render(<PrivacyPage />)
     expect(screen.getByRole('heading', { name: /how we use information/i })).toBeInTheDocument()
@@ -50,7 +66,7 @@ describe('PrivacyPage', () => {
     )
     expect(text).toMatch(/keep its copyright and permission notices/)
     expect(text).toMatch(/to the public domain under CC0 1\.0/)
-    expect(text).toMatch(/CC0 grants an unconditional licence instead/)
+    expect(text).toMatch(/CC0 grants an unconditional license instead/)
     expect(text).toMatch(/We ask for a citation but don.t require one/)
     expect(text).toMatch(
       /\(CI harnesses, runners, and conversion utilities\) stays under the Apache License 2\.0/,
