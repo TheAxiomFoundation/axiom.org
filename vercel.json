@@ -69,14 +69,6 @@
       "destination": "https://axiom-microsim.vercel.app/gallery/microsim/:path(.*)"
     },
     {
-      "source": "/gallery/guidance",
-      "destination": "https://guidance-impact-visualizer.vercel.app/guidance"
-    },
-    {
-      "source": "/gallery/guidance/:path(.*)",
-      "destination": "https://guidance-impact-visualizer.vercel.app/guidance/:path(.*)"
-    },
-    {
       "source": "/architecture",
       "destination": "https://axiom-architecture-one.vercel.app/architecture"
     },
@@ -222,6 +214,16 @@
     {
       "source": "/gallery/builder/:path(.*)",
       "destination": "/demos?d=builder",
+      "permanent": false
+    },
+    {
+      "source": "/gallery/guidance",
+      "destination": "/demos?d=guidance",
+      "permanent": false
+    },
+    {
+      "source": "/gallery/guidance/:path(.*)",
+      "destination": "/demos?d=guidance",
       "permanent": false
     },
     {
