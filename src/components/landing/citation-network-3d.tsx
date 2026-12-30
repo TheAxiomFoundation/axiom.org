@@ -133,6 +133,9 @@ export function CitationNetwork3D() {
     <canvas
       ref={canvasRef}
       aria-hidden
+      // On a phone the page's text runs the full width, so the network
+      // has no empty side to sit in: it fades back behind the copy.
+      className="max-md:opacity-30"
       style={{
         position: "fixed",
         inset: 0,

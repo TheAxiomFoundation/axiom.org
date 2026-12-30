@@ -10,6 +10,9 @@ const NAV_LINK =
 const MOBILE_LINK =
   "nav-link text-gradient text-[1.1rem] font-light no-underline block py-2";
 
+const MOBILE_SUBLINK =
+  "nav-link text-gradient text-[0.95rem] font-light no-underline block py-1.5 normal-case tracking-normal";
+
 const DROPDOWN_ITEM =
   "block px-4 py-2.5 no-underline text-[0.85rem] font-light text-[var(--color-ink-secondary)] hover:text-[var(--color-accent)] hover:bg-[var(--color-rule-subtle)] transition-colors duration-150 normal-case tracking-normal";
 
@@ -96,7 +99,10 @@ const DEFAULT_LINKS: NavLink[] = [
     // The parent stays a link to /about; the dropdown carries the
     // pages that sit under the foundation rather than the product.
     items: [
-      { href: "/about", label: "Axiom" },
+      { href: "/about", label: "About Axiom" },
+      { href: "/work-with-us", label: "Work with us" },
+      { href: "/careers", label: "Careers" },
+      { href: "/roadmap", label: "Roadmap" },
       { href: "/citations", label: "Citations" },
       { href: "/slides", label: "Slides" },
     ],
@@ -300,9 +306,22 @@ export function Nav({
 
   // Mobile drawer: grouped entries collapse to their top-level link
   // (the demos sub-menu made the drawer taller than the screen) —
-  // the destination page carries the full gallery.
+  // the destination page carries the full gallery. A plain list of
+  // child pages shows indented under its parent, less the child that
+  // repeats the parent's own link: those pages have no other entry.
   function renderMobileEntry(link: NavLink) {
-    return renderNavLink(link, true);
+    const children = link.groups?.length
+      ? []
+      : (link.items ?? []).filter((item) => item.href !== link.href);
+    if (!children.length) return renderNavLink(link, true);
+    return (
+      <div key={link.href}>
+        {renderNavLink(link, true)}
+        <div className="mb-2 ml-1 border-l border-[var(--color-rule)] pl-4">
+          {children.map((item) => renderNavLink(item, true, MOBILE_SUBLINK))}
+        </div>
+      </div>
+    );
   }
 
   const homeHref = baseUrl || "/";

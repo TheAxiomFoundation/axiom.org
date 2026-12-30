@@ -12,15 +12,15 @@ export const metadata: Metadata = {
 
 export default function FormatPage() {
   return (
-    <>
+    <div className="home-deck deck-page">
       <FormatComparison />
       <section className="relative z-1 pb-32 px-8">
-        <div className="max-w-[720px] mx-auto text-center">
-          <p className="font-body text-[0.95rem] text-[var(--color-ink-muted)] leading-relaxed mb-6">
+        <div className="max-w-[1280px] mx-auto">
+          <p className="font-body text-[0.95rem] text-[var(--color-ink-muted)] leading-relaxed mb-6 max-w-[640px]">
             The encoded files are written for compilers, not for casual reading.
             The human-readable view of any encoded law lives in the app.
           </p>
-          <div className="flex justify-center gap-4 flex-wrap">
+          <div className="flex gap-4 flex-wrap">
             <a
               href={axiomAppHref()}
               className="btn-primary"
@@ -40,6 +40,6 @@ export default function FormatPage() {
           </div>
         </div>
       </section>
-    </>
+    </div>
   );
 }

@@ -1,6 +1,8 @@
 # Overview PDF
 
-Print source for the downloadable version of [/overview](../../src/app/overview/page.tsx).
+Print source for the one-page overview PDF, published at
+`/Axiom-Foundation-Overview.pdf`. The `/overview` page it came with is retired
+and redirects to `/work-with-us`; the PDF stays so links already sent still open.
 Built with the `axiom-pdf` pipeline: self-contained HTML rendered by headless
 Chrome, with Geist / Geist Mono / Newsreader embedded so the PDF carries real
 glyphs and never falls back to a system font.
@@ -14,25 +16,22 @@ shasum -a 256 axiom-overview.html ../../public/Axiom-Foundation-Overview.pdf
 ```
 
 Put the two hashes in `published-pdf.json`. A test in
-`src/components/overview/overview.test.tsx` fails when the print source or the
+`src/app/overview/page.test.tsx` fails when the print source or the
 published PDF changes without the other, so a stale download can't ship
 behind updated HTML. The PDF's text is compressed, so the test can't read it;
 check it after rendering with `pdftotext -layout`.
 
 `render.sh` prints the page count. **This is a one-pager and must stay one
-page** — the site's download button literally says "Download 1-Page PDF". If a
+page**. If a
 copy change spills to a second page, trim until it fits rather than shipping a
 page that carries only the sign-off.
 
-## Keeping the two surfaces in sync
+## Keeping the claims current
 
-The web page and this file are deliberately different documents, not one source
-rendered twice. The page has room to breathe: full audience write-ups behind a
-switcher, the preview applications, and per-section calls to action. The PDF is
-the compressed leave-behind — one sentence per audience, no previews, three
-one-line CTAs. They share their *claims*, and the web copy lives in one place —
-[`overview-content.ts`](../../src/components/overview/overview-content.ts).
-**When a claim changes there, change it here too**, and re-render.
+The web page this PDF came with is retired, so this file is now the only copy
+of the overview. The claim tests (`src/app/verification-claims.test.tsx`,
+`src/app/waiver-authorship-claims.test.tsx`) still read it. **When a claim
+changes on the site, change it here too**, and re-render.
 
 ## Files
 

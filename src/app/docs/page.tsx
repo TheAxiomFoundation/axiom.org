@@ -42,7 +42,7 @@ const repoMap = [
 
 export default function DocsPage() {
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8">
+    <div className="home-deck deck-page relative z-1 pt-32 pb-24 px-8">
       <div className="mx-auto max-w-[960px]">
         {/* Header */}
         <Reveal className="mb-14 max-w-[760px]">
