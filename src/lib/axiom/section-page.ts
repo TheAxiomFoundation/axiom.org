@@ -1010,6 +1010,29 @@ export function splitNycrrSectionPath(segments: string[]): string[] | null {
   return match ? [jurisdiction, kind, title!, match[1]!, match[2]!, ...tail] : null;
 }
 
+// Batch colon spellings by depth, then let the caller pick in citation order.
+// Other paths retain their single-row reads and short-circuit on the first hit.
+async function provisionLookup(paths: string[] | null) {
+  if (!paths) return (path: string) => getProvisionByCitationPath(path).catch(() => null);
+  const rows = await provisionSpellings(paths).catch(() => new Map<string, Rule>());
+  return (path: string) => rows.get(path) ?? null;
+}
+
+async function provisionSpellings(paths: string[]): Promise<Map<string, Rule>> {
+  const result = await withTimeout(
+    supabaseCorpus.from("current_provisions").select("*").in("citation_path", paths),
+    SECTION_QUERY_TIMEOUT_MS,
+    null,
+  );
+  const rows = new Map<string, Rule>();
+  if (result && !result.error) {
+    for (const row of (result.data ?? []) as Rule[]) {
+      if (row.citation_path) rows.set(row.citation_path, row);
+    }
+  }
+  return rows;
+}
+
 export async function resolveSection(
   segments: string[],
 ): Promise<SectionResolution | null> {
@@ -1028,7 +1051,11 @@ export async function resolveSection(
   // Resolve the deepest ingested row at or above the requested path.
   // The corpus is mostly section-granular, so subsection URLs
   // (…/26/32/a) resolve to their section with a focus anchor.
-  let root = await getProvisionByCitationPath(requestedPath).catch(() => null);
+  const hasColon = requestedPath.includes(":");
+  const joined = joinedSegmentPaths(slug, ruleSegments);
+  const dashPath = enDashCitationSegments([slug, ...ruleSegments]).join("/");
+  const lookup = await provisionLookup(hasColon ? [requestedPath, dashPath, ...joined] : null);
+  let root = await lookup(requestedPath);
   if (!root) {
     const splitPath = splitNycrrSectionPath([slug, ...ruleSegments]);
     if (splitPath) {
@@ -1092,9 +1119,8 @@ export async function resolveSection(
     // (us/statute/42/1396u–1) but every human types a hyphen. Retry
     // with hyphens swapped in the rule segments (never the
     // jurisdiction slug) before giving up.
-    const dashPath = enDashCitationSegments([slug, ...ruleSegments]).join("/");
     if (dashPath !== requestedPath) {
-      root = await getProvisionByCitationPath(dashPath).catch(() => null);
+      root = await lookup(dashPath);
       if (root) {
         citationPath = dashPath;
       } else {
@@ -1115,10 +1141,8 @@ export async function resolveSection(
     // "315.264") or dashed ("us-mt/statute/15-1-1") — while encoding
     // legal ids and human URLs split it on slashes. Retry the joined
     // shapes before climbing to an ancestor.
-    for (const candidate of joinedSegmentPaths(slug, ruleSegments)) {
-      const rule = await getProvisionByCitationPath(candidate).catch(
-        () => null,
-      );
+    for (const candidate of joined) {
+      const rule = await lookup(candidate);
       if (rule) {
         root = rule;
         citationPath = candidate;
@@ -1134,13 +1158,17 @@ export async function resolveSection(
     for (let end = ruleSegments.length - 1; end >= 2; end--) {
       let candidate = "";
       let rule: Rule | null = null;
-      for (const spelled of new Set(
-        [ruleSegments, dashSegments].map((parts) =>
-          [slug, ...parts.slice(0, end)].join("/"),
-        ),
-      )) {
+      const step = ruleSegments.slice(0, end);
+      const dashed = [slug, ...dashSegments.slice(0, end)].join("/");
+      const paths = [...new Set([
+        [slug, ...step].join("/"),
+        dashed,
+        ...(hasColon ? joinedSegmentPaths(slug, step) : []),
+      ])];
+      const lookupAncestor = await provisionLookup(hasColon ? paths : null);
+      for (const spelled of paths) {
         candidate = spelled;
-        rule = await getProvisionByCitationPath(spelled).catch(() => null);
+        rule = await lookupAncestor(spelled);
         if (rule) break;
       }
       if (rule) {
@@ -1156,9 +1184,9 @@ export async function resolveSection(
         // Only an ancestor found by its en-dash spelling is asked for the
         // en-dash anchor: under a title, that anchor would match a section
         // the climb didn't find.
-        const typed = candidate === [slug, ...ruleSegments.slice(0, end)].join("/");
+        const useDash = candidate === dashed && candidate !== paths[0];
         const anchor =
-          (typed ? [typedAnchor] : [dashSegments[end], typedAnchor]).find((spelled) =>
+          (useDash ? [dashSegments[end], typedAnchor] : [typedAnchor]).find((spelled) =>
             anchorExistsUnder(found, candidate, spelled, subtree),
           ) ?? null;
         if (anchor === null && !rule.body) {

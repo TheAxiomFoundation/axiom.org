@@ -1183,3 +1183,44 @@ describe("getSectionPageDataFromResolution read sources", () => {
     expect(getRuleEncodingMock).not.toHaveBeenCalled();
   });
 });
+
+describe("Louisiana section spellings", () => {
+  const parent = "us-la/statute/47:297";
+  const section = parent + ".4";
+  const segments = ["us-la", "statute", "47:297", "4", "A", "2"];
+
+  function serve(rows: Rule[]) {
+    const batches: string[][] = [];
+    fromMock.mockImplementation(() => {
+      const query = chain({ data: [], error: null });
+      query.in = (_column: string, paths: string[]) => {
+        batches.push(paths);
+        return Promise.resolve({
+          data: rows.filter(row => paths.includes(row.citation_path!)), error: null,
+        });
+      };
+      return query;
+    });
+    encodingsFromMock.mockImplementation(() => chain({ data: [], error: null }));
+    return batches;
+  }
+
+  it.each([
+    { state: "has text", body: "Parent text" },
+    { state: "has no text", body: null },
+    { state: "is absent", body: undefined },
+  ])("opens 47:297.4 when 47:297 $state", async ({ body }) => {
+    const batches = serve([
+      rule(section, { body: "A. (1) Text. (2) More text." }),
+      ...(body === undefined ? [] : [rule(parent, { body })]),
+    ]);
+    expect((await resolveSection(segments))?.citationPath).toBe(section);
+    expect(batches).toHaveLength(3);
+    expect(batches[2]).toEqual([parent + "/4", section, parent + "-4"]);
+  });
+
+  it("prefers the typed address when a joined spelling also exists", async () => {
+    serve([rule(section), rule(parent + "/4")]);
+    expect((await resolveSection(segments))?.citationPath).toBe(parent + "/4");
+  });
+});
