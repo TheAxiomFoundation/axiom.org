@@ -7,7 +7,7 @@ import { CtaArrow } from "@/components/landing/cta-link";
 import { POLICYBENCH } from "@/components/landing/policybench-board";
 import { Reveal } from "@/components/landing/reveal";
 import { surfaceIcons } from "@/components/surface-icons";
-import { ASHBY_BOARD_URL, getRoles, roleFacts } from "@/lib/ashby";
+import { getRoles, roleFacts } from "@/lib/ashby";
 import { UPDATES_URL } from "@/lib/launch";
 
 export const metadata: Metadata = {
@@ -541,9 +541,10 @@ async function OpenRoles() {
   if (roles === null) {
     return (
       <p className="wwu-body m-0">
-        We couldn&apos;t load our open roles just now. You can see them on{" "}
-        <a href={ASHBY_BOARD_URL} className={LINK}>
-          our Ashby job board
+        We couldn&apos;t load our open roles just now. Please try again in a
+        few minutes, or email{" "}
+        <a href="mailto:hiring@axiom.org" className={LINK}>
+          hiring@axiom.org
         </a>
         .
       </p>

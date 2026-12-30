@@ -14,6 +14,8 @@ const BOARD = process.env.ASHBY_JOB_BOARD ?? "axiomfoundation";
 const API_BASE =
   process.env.ASHBY_API_BASE ?? "https://api.ashbyhq.com/posting-api/job-board";
 
+/** Where Ashby's form script and frame load from. The hosted board at this
+ * address is switched off, so never link people to it or to a page under it. */
 export const ASHBY_BOARD_URL = `https://jobs.ashbyhq.com/${BOARD}`;
 
 export interface Role {

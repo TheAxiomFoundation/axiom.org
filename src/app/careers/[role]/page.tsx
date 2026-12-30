@@ -40,8 +40,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function RolePage({ params, searchParams }: Props) {
   const { role: param } = await params;
   const { role, down } = await findRole(param);
-  // Ashby did not answer: its own board is the best place to send people.
-  if (down) redirect(ASHBY_BOARD_URL);
+  // Ashby did not answer. Its hosted board is switched off (the roles live
+  // only here), so send people to /careers, which says the roles didn't load.
+  if (down) redirect("/careers#open-roles");
   if (!role) notFound();
   // Ashby's links carry the posting id; the readable address is canonical.
   // Keep utm_source, which the form records as the candidate's source.
@@ -93,15 +94,8 @@ export default async function RolePage({ params, searchParams }: Props) {
           </h2>
           <p className="m-0 mb-8 font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed">
             We take applications through Ashby, our hiring system. If the form
-            doesn&apos;t load here, you can{" "}
-            <a
-              href={role.applyUrl}
-              className="text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] underline underline-offset-[3px]"
-            >
-              apply on Ashby&apos;s site
-            </a>
-            . If you have a question about this role or our hiring process,
-            email{" "}
+            doesn&apos;t load here, or you have a question about this role or
+            our hiring process, email{" "}
             <a
               href="mailto:hiring@axiom.org"
               className="text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] underline underline-offset-[3px]"
