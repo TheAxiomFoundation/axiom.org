@@ -10,6 +10,7 @@ import { MemberCountBreakdown } from "./member-count-breakdown";
 import { declaredParameterValue, recordedTableRow, type ExplanationRun } from "./result-explanation";
 import { RecordedFormula } from "./recorded-formula";
 import { ParameterTableView } from "./parameter-table";
+import { UnansweredFacts } from "./unanswered-facts";
 import { arrive, EMPTY_TRAIL, loadTrail, locationHref, pushStep, replaceStep, RULE_LIST, saveTrail, type Trail, type TrailLocation } from "./workspace-trail";
 import { rememberRule } from "./library-state";
 import { CitationNavigationContext, RuleBody } from "@/components/axiom/rule-body";
@@ -335,6 +336,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
           <button onClick={() => changeView("read")}>Read this rule <ArrowRight size={14} /></button></div>
         <NeighborColumn title="Used by" ids={consumers.map((item) => item.legalId)} entries={entries} label={label} onSelect={navigate} hasRun={hasRun} value={value} activeId={activeDependency} onHighlight={setActiveDependency} empty="No consumers recorded in this scope." />
       </div></RelationshipDiagram>
+      {rootTarget && hasRun && run && <UnansweredFacts graph={graph} run={run} ruleId={selectedId} />}
       <NodeMetadata key={selectedId} id={selectedId} entry={rule ?? graph.inputs.find(item => item.legalId === selectedId) ?? graph.relations.find(item => item.legalId === selectedId) ?? {}} />
       <MemberCountBreakdown graph={graph} selectedId={selectedId} members={members} run={run} stale={stale} renderInput={renderInput} valueOf={valueOf} onSelect={navigate} roles={roles} />
       {truncated && <p className="workspace-footnote">This graph is partial; additional relationships may exist.</p>}

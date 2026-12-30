@@ -3,10 +3,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import corpusSubtrees from "@/lib/axiom/corpus-subtrees.json";
 import { PAUSED_FILES } from "@/lib/axiom/runtime/paused-files";
 
-const { compose, calculate } = vi.hoisted(() => ({ compose: vi.fn(), calculate: vi.fn() }));
+const { compose, calculate, proxyGet } = vi.hoisted(() => ({ compose: vi.fn(), calculate: vi.fn(), proxyGet: vi.fn() }));
 vi.mock("@/lib/axiom/runtime/api", async (original) => ({
   ...(await original<typeof import("@/lib/axiom/runtime/api")>()),
   isRuntimeApiConfigured: () => true,
+  runtimeProxyGet: proxyGet,
   runCalculateRoot: calculate,
 }));
 vi.mock("@/lib/axiom/runtime/compose-cache", () => ({ cachedCompose: compose }));
@@ -38,6 +39,7 @@ const run = (root: string) => {
 };
 
 beforeEach(() => {
+  proxyGet.mockReset().mockResolvedValue({ status: 200, body: { data: { inputs: [] } } });
   compose.mockReset().mockImplementation(async (root: string) => ({ status: 200, body: { data: { files: closureOf(root) } } }));
   calculate.mockReset().mockResolvedValue({ kind: "ok", result: { outputs: { total: 1 }, trace: [] } });
 });
@@ -48,6 +50,7 @@ it.each(PAUSED_FILES)("refuses $root before it asks the API", async ({ root, rea
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect(await response.json()).toEqual({ error: "calculation_paused", message: reason });
   expect(compose).not.toHaveBeenCalled();
+  expect(proxyGet).not.toHaveBeenCalled();
   expect(calculate).not.toHaveBeenCalled();
 });
 
@@ -56,6 +59,7 @@ it.each(PAUSED_FILES)("refuses a file that takes in $root", async ({ root, reaso
   const response = await run("be:law");
   expect(response.status).toBe(422);
   expect(await response.json()).toEqual({ error: "calculation_paused", message: reason });
+  expect(proxyGet).not.toHaveBeenCalled();
   expect(calculate).not.toHaveBeenCalled();
 });
 

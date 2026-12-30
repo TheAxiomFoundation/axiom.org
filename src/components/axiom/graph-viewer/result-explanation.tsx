@@ -9,7 +9,7 @@ import { lookedUpTableRow } from "./parameter-table";
 import type { InstanceAnswers } from "@/lib/axiom/runtime/relation-roles";
 import type { RunPayload } from "./run-request";
 
-export type ExplanationRun = Pick<RunPayload, "provenance"> & {
+export type ExplanationRun = Pick<RunPayload, "provenance" | "defaulted_inputs"> & {
   outputs: Record<string, unknown>;
   trace: Array<{ variable: string; value: unknown; sources?: string[]; instances?: Array<{ entity_id: string; value: unknown }>; dependencies?: Array<{ variable: string; entity_id: string; value: unknown }> }>;
   submittedFacts?: Record<string, unknown>;
