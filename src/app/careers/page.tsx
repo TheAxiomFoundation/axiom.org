@@ -339,11 +339,12 @@ function Icon({ name, size = "md" }: { name: string; size?: "md" | "lg" }) {
   return <span className={`wwu-icon wwu-icon--${size}`}>{icons[name]}</span>;
 }
 
-/** The sections the tiles under the opening jump to. */
+/** The sections the tiles under the opening jump to, in page order. */
 const JUMPS = [
   { id: "open-roles", label: "Open roles" },
   { id: "why-now", label: "Why this work, now" },
   { id: "year-ahead", label: "The year ahead" },
+  { id: "founding-team", label: "Founding team" },
   { id: "how-we-work", label: "How we work" },
   { id: "compensation", label: "Compensation and benefits" },
   { id: "how-we-hire", label: "How we hire" },
@@ -434,7 +435,11 @@ function FoundingTeam() {
           <p className="careers-prose">
             We&apos;re based in New York City, and we launched the Axiom
             Foundation in July 2026. Now we&apos;re making our first hires,
-            with initial funding in place and a roadmap for 2027.
+            with initial funding in place and a{" "}
+            <Link href="/roadmap" className={LINK}>
+              roadmap for 2027
+            </Link>
+            .
           </p>
           <p className="careers-team-more">
             <Link href="/team" className="cta-link">
@@ -494,7 +499,7 @@ function YearAhead() {
       </AheadRow>
       <AheadRow icon="programs" title={programs.title}>
         <p className="careers-ahead-lead">{programs.lead}</p>
-        <ul className="careers-chips">
+        <ul className="careers-programs">
           {programs.programs.map((program) => (
             <li key={program}>{program}</li>
           ))}
