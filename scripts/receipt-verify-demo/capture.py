@@ -42,9 +42,8 @@ FIXTURE_TESTS = pathlib.Path(
 ).resolve()
 sys.path.insert(0, str(FIXTURE_TESTS))
 
-import corpus_fixture  # noqa: E402
-from corpus_fixture import (  # noqa: E402
-    _commit_fixture,
+import corpus_fixture
+from corpus_fixture import (
     ANCHOR_NAMES,
     ANCHOR_RELATIVE,
     JOURNAL_RELATIVE,
@@ -52,14 +51,15 @@ from corpus_fixture import (  # noqa: E402
     PREFIX_RELATIVE,
     SCHEMA_VERSION,
     LocalTsa,
+    _commit_fixture,
     append_release,
     build_corpus,
     created_at,
     sha256_bytes,
 )
-from receipt.canonical import canonical_bytes  # noqa: E402
-from receipt.cli import main  # noqa: E402
-from receipt.sign import generate_signing_keypair, sign_payload, spki_sha256  # noqa: E402
+from receipt.canonical import canonical_bytes
+from receipt.cli import main
+from receipt.sign import generate_signing_keypair, sign_payload, spki_sha256
 
 OUT = pathlib.Path(sys.argv[1]).resolve()
 WORK = pathlib.Path(sys.argv[2]).resolve()

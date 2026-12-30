@@ -53,7 +53,7 @@ for capture in sorted(CAPTURES.glob("*.txt")):
     environment = os.environ.copy()
     environment["PYTHONIOENCODING"] = "utf-8"
     done = subprocess.run(
-        [RECEIPT, *argv[3:]], capture_output=True, text=True, env=environment
+        [RECEIPT, *argv[3:]], check=False, capture_output=True, text=True, env=environment
     )
     problems = []
     if done.returncode != int(code):
