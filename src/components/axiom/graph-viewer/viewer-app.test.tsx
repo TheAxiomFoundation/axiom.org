@@ -295,6 +295,196 @@ it("lets no partial trace stand for a root with no version at the month", async 
   expect(requests.at(-1)?.variables).toEqual([]);
 });
 
+// The API's two ways to say that a rule begins only after the month asked for:
+// one names the rule, the other the month.
+const beginsLater = {
+  "names the rule": (rule: string) => ({ error: "runtime_error", message: `derived \`${rule}\` has no formula version at 2026-01-01` }),
+  "names the month": () => ({ error: "withheld_output", message: "We don't have all the rules that this request needs for January 2026." }),
+};
+/** A file whose first rule reads the others. */
+const fileOf = (root: string, names: string[], entity: string): ProgramGraph => {
+  const rules = names.map((name) => ({ ...graph.rules[0]!, legalId: `${root}#${name}`, name, fileLegalId: root, entity, formula: "0", ruleDeps: [] as string[], inputDeps: [] as string[] }));
+  rules[0]!.ruleDeps = rules.slice(1).map(({ legalId }) => legalId);
+  return { ...graph, rules, inputs: [], ownOutputs: [rules[0]!.legalId], terminalOutputs: [rules[0]!.legalId] };
+};
+/** Runs a file whose rules in `late` begin after the month; a bare request gives `own`. */
+const runFile = async (root: string, names: string[], own: string[], late: string[], refusal: (rule: string) => unknown, focus = root, each?: (count: number) => Response | undefined) => {
+  composedGraph = fileOf(root, names, "Person");
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ inputs: [], relationMembership: "convention", relations: [] });
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce([]);
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(focus)}&view=structure`);
+  const requests = stubCalculate(({ variables }) => {
+    const early = each?.(requests.length);
+    if (early) return early;
+    const asked = variables.length > 0 ? variables : own, stops = asked.find((name) => late.includes(name));
+    if (stops) return Response.json(refusal(stops), { status: 422 });
+    return Response.json({
+      outputs: Object.fromEntries(asked.map((name) => [name, 0])),
+      trace: asked.map((name) => ({ rule_id: name, variable: name, value: 0, sources: [`${root}#${name}`], instances: [{ entity_id: "person:1:1", value: 0 }] })),
+    });
+  });
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run scenario" })); });
+  return requests;
+};
+const shownValue = (id: string) => JSON.parse(screen.getByTestId("canvas-evidence").textContent!)[id]?.value;
+
+describe.each(Object.entries(beginsLater))("a rule that begins after the month, in an answer that %s", (_, refusal) => {
+  const pension = {
+    root: "uk:policies/govuk/state-pension",
+    own: ["state_pension_weekly_amount", "new_state_pension_weekly_amount", "basic_state_pension_weekly_amount"],
+    late: ["full_new_state_pension_weekly_rate", "category_a_basic_retirement_pension_weekly_rate"],
+  };
+
+  it("gives the State Pension's own results without the two rates of April 2026", async () => {
+    const requests = await runFile(pension.root, [...pension.own, ...pension.late], pension.own, pension.late, refusal);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${pension.root}#${pension.own[0]}`)).toBe(0);
+    expect(screen.queryByText(/has no formula version|We don't have all/)).not.toBeInTheDocument();
+    expect(requests.slice(0, 2).map(({ variables }) => variables)).toEqual([[...pension.own, ...pension.late], []]);
+    // Two more at most: each asks for a late rate alone, or for the rest without it.
+    expect(requests).toHaveLength(4);
+  });
+
+  it("gives them on a link to one step, too", async () => {
+    await runFile(pension.root, [...pension.own, ...pension.late], [...pension.own, ...pension.late], pension.late, refusal, `${pension.root}#${pension.own[0]}`);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${pension.root}#${pension.own[0]}`)).toBe(0);
+    expect(screen.queryByText(/has no formula version|We don't have all/)).not.toBeInTheDocument();
+  });
+
+  it("says to set another month where the file itself has nothing for this one", async () => {
+    // New York City's tax: its subdivision (b) begins later, and the file's own results need it.
+    const own = ["subdivision_b_joint_or_surviving_spouse_tax", "subdivision_b_head_of_household_tax", "subdivision_b_other_resident_tax"];
+    const names = [...own, "joint_or_surviving_spouse_tax_band", "head_of_household_tax_band", "other_resident_tax_band"];
+    const requests = await runFile("us-ny:statutes/NYC/11-1701", names, own, own, refusal);
+    const { message } = refusal(own[0]!);
+    expect((await screen.findAllByText(`${message.replace(/\.$/, "")}. Set the Month field to a month the rule covers and run again.`)).length).toBeGreaterThan(0);
+    expect(requests.map(({ variables }) => variables)).toEqual([names, []]);
+    // The form stays, with its Month field.
+    expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
+    expect(screen.getByLabelText("Month")).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the file's own result where many rules beside it begin later", async () => {
+    // Three late ones among twelve, each beside others that don't begin later.
+    const names = Array.from({ length: 12 }, (_, index) => `rule_${index + 1}`);
+    const requests = await runFile("us:statutes/26/22", names, ["rule_1"], ["rule_2", "rule_6", "rule_9"], refusal);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue("us:statutes/26/22#rule_1")).toBe(0);
+    expect([...requests.at(-1)!.variables].sort()).toEqual(names.filter((name) => !["rule_2", "rule_6", "rule_9"].includes(name)).sort());
+  });
+
+  it("gives Wallonia's inheritance tax of today beside the rates that begin in 2028", async () => {
+    const current = ["article_48_tax", "article_48_current_tax", "direct_spouse_or_legal_cohabitant_tax", "sibling_tax", "uncle_aunt_nephew_niece_tax", "other_tax"];
+    const late = ["article_48_2028_tax", "2028_direct_spouse_or_legal_cohabitant_tax", "2028_sibling_tax", "2028_uncle_aunt_nephew_niece_tax", "2028_other_tax"];
+    const root = "be-wal:statutes/inheritance_tax/rate_scale", names = [current[0]!, ...late, ...current.slice(1)];
+    const requests = await runFile(root, names, [current[2]!], late, refusal);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${root}#${current[0]}`)).toBe(0);
+    expect([...requests.at(-1)!.variables].sort()).toEqual([...current].sort());
+  });
+});
+
+describe("asking in parts where a refusal names only the month", () => {
+  const root = "us:statutes/26/22", refusal = beginsLater["names the month"];
+  const names = Array.from({ length: 60 }, (_, index) => `rule_${index + 1}`), late = names.filter((_, index) => index % 8 === 1);
+  /** The requests between the file's own and the last one. */
+  const parts = (requests: CalculateRequest[]) => requests.slice(2, -1);
+
+  it("stops after 16 parts, with the file's own result", async () => {
+    const requests = await runFile(root, names, ["rule_1"], late, refusal);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${root}#rule_1`)).toBe(0);
+    expect(parts(requests)).toHaveLength(16);
+    expect(requests.at(-1)!.variables).toContain("rule_1");
+    expect(requests.at(-1)!.variables.length).toBeGreaterThan(1);
+    expect(late.filter((name) => requests.at(-1)!.variables.includes(name))).toEqual([]);
+  });
+
+  it("starts no part after 30 seconds", async () => {
+    const now = Date.now;
+    let waited = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => now() + waited);
+    // Every answer takes eight seconds. The fourth part starts after 24, and
+    // nothing has gone through by then: no last request either.
+    const requests = await runFile(root, names, ["rule_1"], late, refusal, root, () => { waited += 8_000; return undefined; });
+    await screen.findByRole("button", { name: "Dismiss results" });
+    vi.mocked(Date.now).mockRestore();
+    expect(requests).toHaveLength(6);
+    expect(shownValue(`${root}#rule_1`)).toBe(0);
+  });
+
+  it("keeps the file's own result when no request is left in this minute", async () => {
+    const requests = await runFile(root, names, ["rule_1"], late, refusal, root, (count) => count > 5 ? Response.json({ error: "rate_limited" }, { status: 429 }) : undefined);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${root}#rule_1`)).toBe(0);
+    expect(requests).toHaveLength(6);
+    expect(screen.queryByText(/Too many runs/)).not.toBeInTheDocument();
+  });
+
+  it("keeps it when the last request is the one too many", async () => {
+    const requests = await runFile(root, names.slice(0, 4), ["rule_1"], ["rule_4"], refusal, root, (count) => count > 3 ? Response.json({ error: "rate_limited" }, { status: 429 }) : undefined);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${root}#rule_1`)).toBe(0);
+    expect(requests.map(({ variables }) => variables)).toEqual([names.slice(0, 4), [], ["rule_2", "rule_3"], ["rule_1", "rule_2", "rule_3"]]);
+    expect(screen.queryByText(/Too many runs/)).not.toBeInTheDocument();
+  });
+
+  it("asks for both halves of a part that failed for another reason", async () => {
+    // The engine doesn't answer once, for a part without any late rule.
+    const requests = await runFile(root, names.slice(0, 5), ["rule_1"], ["rule_5"], refusal, root, (count) => count === 3 ? Response.json({ error: "calculate_failed" }, { status: 502 }) : undefined);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    const asked = requests.map(({ variables }) => variables);
+    expect(asked[2]).toEqual(["rule_2", "rule_3"]);
+    expect(asked).toContainEqual(["rule_3"]);
+    expect([...asked.at(-1)!].sort()).toEqual(names.slice(0, 4));
+  });
+});
+
+it("never takes a part for the root check, also when it is the very rule that the page was opened on", async () => {
+  // The UK's Personal Independence Payment: the opened amount needs a rate that begins later, two of its helpers don't.
+  const root = "uk:policies/govuk/personal-independence-payment";
+  const names = ["personal_independence_payment_annual_amount", "personal_independence_payment_weekly_total", "pip_daily_living_weekly_amount", "pip_mobility_weekly_amount", "receives_enhanced_daily_living_component"];
+  const requests = await runFile(root, names, names, [names[0]!, names[1]!, names[3]!], () => ({ error: "withheld_output", message: "We don't have all the amounts that this request needs for January 2026." }), `${root}#${names[0]}`);
+  await screen.findByRole("button", { name: "Dismiss results" });
+  expect(requests.map(({ variables }) => variables)).toContainEqual([names[0]]);
+  expect([...requests.at(-1)!.variables].sort()).toEqual([names[2], names[4]].sort());
+  expect(screen.queryByText(/We don't have all the amounts/)).not.toBeInTheDocument();
+});
+
+it("goes on without an amount that begins after the month, as without any rule that stops a run", async () => {
+  // Colorado's credit: only the income limits need the amount.
+  const refusal = () => ({ error: "withheld_output", message: "We don't have all the amounts that this request needs for January 2026." });
+  const names = ["credit_allowed", "credit_refundable", "applicable_limit", "base", "limit_after_inflation", "limit_after_rounding"];
+  const requests = await runFile("us-co:statutes/39/39-22-119", names, names, names.slice(4), refusal);
+  await screen.findByRole("button", { name: "Dismiss results" });
+  expect(shownValue("us-co:statutes/39/39-22-119#credit_allowed")).toBe(0);
+  expect(requests.at(-1)!.variables).toEqual(names.slice(0, 4));
+  cleanup();
+  // Where nothing can be given without it, the advice is the month's.
+  await runFile("us-co:statutes/39/39-22-119", names, names, names, refusal);
+  expect((await screen.findAllByText(/^We don't have all the amounts that this request needs for January 2026\. Set the Month field/)).length).toBeGreaterThan(0);
+  cleanup();
+  // The same where the page is opened on one rule, and the form stays.
+  const opened = await runFile("us-co:statutes/39/39-22-119", names, names, names, refusal, "us-co:statutes/39/39-22-119#credit_allowed");
+  expect((await screen.findAllByText(/^We don't have all the amounts that this request needs for January 2026\. Set the Month field/)).length).toBeGreaterThan(0);
+  expect(opened.slice(-2).map(({ variables }) => variables)).toEqual([[], ["credit_allowed"]]);
+  expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
+});
+
+it.each([
+  "This rests on a part of a section whose other parts aren't finished yet.",
+  "We don't have the 2027 amounts yet.",
+  "We don't have the amounts from October 1, 2026 yet.",
+])("asks nothing more after another refusal: %s", async (message) => {
+  const requests = await runFile(fixture.root, ["credit", "phase_in"], ["credit"], ["phase_in"], () => ({ error: "withheld_output", message }));
+  expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+  expect(requests).toHaveLength(1);
+});
+
 const computedCredit = (credit: number) => Response.json({ outputs: { credit }, trace: [], allocated_instances: { Payment: {} } });
 const untraceableName = (name: string) => Response.json({ error: "runtime_error", message: `unknown derived output: ${name}` }, { status: 422 });
 
