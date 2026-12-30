@@ -80,7 +80,7 @@ const ORACLES: Oracle[] = [
 
 export default function ValidationPage() {
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8">
+    <div className="home-deck deck-page relative z-1 pt-32 pb-24 px-8">
       <div className="max-w-[1080px] mx-auto">
         <Reveal className="mb-16 max-w-[760px]">
           <span className="kicker mb-6 inline-flex">
@@ -94,20 +94,38 @@ export default function ValidationPage() {
             Open isn&apos;t enough &mdash; an encoding you can read but
             can&apos;t test is still a claim. We compare our rules with other
             calculators and datasets, and publish the comparisons and the code
-            that runs them. Max Ghenis is CEO of both Axiom and PolicyEngine,
-            the oracle we compare against most, and PSL Foundation fiscally
-            sponsors both. {ruleCoverageClause()}; a{" "}
-            <a
-              href={RULE_COVERAGE.perRuleFileUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] no-underline"
-            >
-              public file
-            </a>{" "}
-            gives each rule&apos;s status.
-            <AsOf>{RULE_COVERAGE.asOf}</AsOf>
+            that runs them.
           </p>
+
+          {/* Who runs the comparisons and how much they cover: its own
+              block, so the first screen says what the page is before it
+              says what limits it. */}
+          <aside
+            aria-labelledby="validation-disclosure"
+            className="mt-8 border-l-2 border-[var(--color-accent)] pl-5"
+          >
+            <h2
+              id="validation-disclosure"
+              className="m-0 mb-2 font-mono text-[0.68rem] font-normal tracking-[0.16em] uppercase text-[var(--color-ink-muted)]"
+            >
+              Who runs the comparisons, and how much they cover
+            </h2>
+            <p className="m-0 font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed text-pretty">
+              Max Ghenis is CEO of both Axiom and PolicyEngine,
+              the oracle we compare against most, and PSL Foundation fiscally
+              sponsors both. {ruleCoverageClause()}; a{" "}
+              <a
+                href={RULE_COVERAGE.perRuleFileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] no-underline"
+              >
+                public file
+              </a>{" "}
+              gives each rule&apos;s status.
+              <AsOf>{RULE_COVERAGE.asOf}</AsOf>
+            </p>
+          </aside>
 
         </Reveal>
 
@@ -228,15 +246,15 @@ export default function ValidationPage() {
           </div>
         </Reveal>
 
-        <Reveal className="border-t border-[var(--color-rule)] pt-12 text-center">
-          <p className="m-0 mb-6 font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed max-w-[640px] mx-auto">
+        <Reveal className="border-t border-[var(--color-rule)] pt-12">
+          <p className="m-0 mb-6 font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed max-w-[640px]">
             The comparison harness is open source. If you maintain a
             calculator, a screener, or an eligibility system,{" "}
             <span className="serif-italic text-[var(--color-ink)]">
               plug it in and put us to the test.
             </span>
           </p>
-          <div className="flex justify-center gap-4 flex-wrap">
+          <div className="flex gap-4 flex-wrap">
             <a
               href="https://github.com/TheAxiomFoundation/axiom-oracles"
               target="_blank"

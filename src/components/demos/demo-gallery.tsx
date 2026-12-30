@@ -18,8 +18,13 @@ const SHELL_DEMO_IDS = new Set([
   "workflow",
   "snap",
   "microsim",
-  "guidance",
   "architecture",
+]);
+
+/** Demos that are off the gallery for now, as a sentence names them. */
+const OFF_THE_GALLERY = new Map([
+  ["builder", "the form builder"],
+  ["guidance", "the guidance impact demo"],
 ]);
 
 /** Renamed ids — old links keep landing on the right demo. */
@@ -40,12 +45,13 @@ export function DemoGallery() {
   );
 }
 
-/** The builder's old addresses redirect to /demos?d=builder. */
-export function BuilderNote() {
-  if (useRequestedId() !== "builder") return null;
+/** The old addresses of these demos redirect to /demos?d=<id>. */
+export function OffTheGalleryNote() {
+  const demo = OFF_THE_GALLERY.get(useRequestedId());
+  if (!demo) return null;
   return (
     <p className="m-0 mt-5 font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed">
-      We&apos;ve taken the form builder off the gallery for now.
+      We&apos;ve taken {demo} off the gallery for now.
     </p>
   );
 }

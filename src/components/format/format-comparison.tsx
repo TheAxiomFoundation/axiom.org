@@ -369,9 +369,9 @@ function TabbedCodeExamples() {
   const filename = getFilename(activeExample, activeTab);
 
   return (
-    <div className="max-w-[800px] mx-auto mb-16">
+    <div className="max-w-[800px] mb-16">
       {/* Example selector */}
-      <div className="flex gap-2 mb-4 flex-wrap justify-center">
+      <div className="flex gap-2 mb-4 flex-wrap">
         {(Object.keys(examples) as ExampleType[]).map((ex) => (
           <button
             key={ex}
@@ -431,14 +431,14 @@ export function FormatComparison() {
   return (
     <section id="format" className="relative z-1 py-32 px-8">
       <div className="max-w-[1280px] mx-auto">
-        <div className="text-center mb-20">
+        <div className="mb-20">
           <span className="kicker mb-6 inline-flex">
             The format
           </span>
           <h1 className="heading-page mb-6 mt-2">
             How RuleSpec compares
           </h1>
-          <p className="font-body text-lg text-[var(--color-ink-secondary)] max-w-[640px] mx-auto leading-relaxed">
+          <p className="font-body text-lg text-[var(--color-ink-secondary)] max-w-[640px] leading-relaxed">
             A side-by-side look at the same statute encoded in RuleSpec, DMN,
             OpenFisca, and Catala &mdash;{" "}
             <span className="serif-italic text-[var(--color-ink)]">
@@ -452,10 +452,10 @@ export function FormatComparison() {
 
         {/* Format comparison table */}
         <div className="mt-16 mb-16">
-          <h3 className="font-display text-2xl text-[var(--color-ink)] text-center mb-2">
+          <h3 className="font-display text-2xl text-[var(--color-ink)] mb-2">
             Format comparison
           </h3>
-          <p className="font-body text-base text-[var(--color-ink-secondary)] text-center mb-8">
+          <p className="font-body text-base text-[var(--color-ink-secondary)] mb-8">
             RuleSpec is purpose-built for encoding law with auditability and temporal
             accuracy.
           </p>

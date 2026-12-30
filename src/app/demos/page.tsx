@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import {
-  BuilderNote,
   DemoGallery,
   GalleryFrame,
+  OffTheGalleryNote,
 } from "@/components/demos/demo-gallery";
 import { Reveal } from "@/components/landing/reveal";
 
@@ -44,7 +44,7 @@ export default function DemosPage() {
             them. What one encoding powers, anyone can build.
           </p>
           <Suspense>
-            <BuilderNote />
+            <OffTheGalleryNote />
           </Suspense>
         </Reveal>
 

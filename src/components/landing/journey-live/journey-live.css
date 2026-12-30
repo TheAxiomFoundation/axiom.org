@@ -18,6 +18,40 @@
 .jv-steps {
   display: none;
 }
+/* the foot of the words: where the story is (wide screens) and the button
+   that skips the story or plays it again. Narrower screens: the button
+   alone, in the stage's corner. */
+.jv-foot {
+  position: absolute;
+  z-index: 4;
+  right: clamp(20px, 3vw, 40px);
+  bottom: clamp(20px, 5vh, 40px);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.jv-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border: 1px solid var(--color-rule-strong, #78716c);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-paper, #faf9f6) 88%, transparent);
+  font: 500 13px/1 var(--font-geist-sans, system-ui, sans-serif);
+  color: var(--color-ink-secondary, #57534e);
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+.jv-ctl:hover,
+.jv-ctl:focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+.jv-ctl:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
 /* a slide that frames the story writes the words itself */
 .jv-stage[data-bare] .jv-side {
   display: none;
@@ -59,10 +93,13 @@
     pointer-events: none;
   }
   /* where the story is: one tick for each beat */
-  .jv-steps {
-    position: absolute;
+  /* the ticks keep their place: the row is centred on them */
+  .jv-foot {
     left: 0;
-    bottom: clamp(28px, 7vh, 64px);
+    right: auto;
+    bottom: calc(clamp(28px, 7vh, 64px) - 14px);
+  }
+  .jv-steps {
     display: flex;
     gap: 6px;
   }
@@ -159,11 +196,22 @@
   z-index: 2;
   color: var(--color-ink);
 }
-.jv-live > * {
+.jv-live > *,
+.jv-art > * {
   position: absolute;
   left: 0;
   top: 0;
   will-change: transform, opacity;
+}
+/* The picture's own box: the same box as the stage, so its children keep
+   their coordinates, and no layer of its own, so they stack as before. */
+.jv-live > .jv-art {
+  width: 100%;
+  height: 100%;
+  will-change: auto;
+  /* The picture takes no clicks. Parts of earlier beats stay in place at
+     no opacity, and one of them lay over the tool cards' links. */
+  pointer-events: none;
 }
 .jv-svg {
   overflow: visible;
@@ -772,61 +820,188 @@
 
 /* ── one source, every kind of user ── */
 
+.jv-law {
+  display: flex;
+  flex-direction: column;
+  padding: 22px 22px 20px;
+}
+.jv-law__title {
+  margin-top: 10px;
+  font: 400 18.5px/1.2 var(--font-serif);
+  letter-spacing: -0.015em;
+}
+/* the law as prose: three gray lines, drawn only when there is no count */
+.jv-law__prose {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 20px;
+}
+.jv-law__prose i {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-ink) 14%, transparent);
+}
+.jv-law__prose i:nth-child(2) { width: 92%; }
+.jv-law__prose i:nth-child(3) { width: 58%; }
+.jv-fig + .jv-law__prose {
+  display: none;
+}
+/* a live count: the number over what it counts */
+.jv-fig {
+  display: block;
+}
+.jv-fig b {
+  display: block;
+  font: 400 27px/1 var(--font-serif);
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-accent);
+}
+.jv-fig span {
+  display: block;
+  margin-top: 6px;
+  font: 400 12.5px/1.35 var(--font-geist-sans, system-ui), system-ui, sans-serif;
+  color: var(--color-ink-muted);
+}
+.jv-law .jv-fig {
+  margin-top: auto;
+}
+/* the one source, in rust */
 .jv-source {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 30px 30px 26px;
-  border-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  gap: 12px;
+  padding: 28px 28px 24px;
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
   box-shadow:
-    inset 3px 0 0 color-mix(in srgb, var(--color-accent) 30%, transparent),
-    0 1px 1px rgba(28, 25, 23, 0.04),
-    0 12px 24px -6px rgba(28, 25, 23, 0.07),
-    0 40px 80px -20px rgba(146, 64, 14, 0.2);
+    0 10px 22px -10px rgba(146, 64, 14, 0.3),
+    0 32px 60px -28px rgba(146, 64, 14, 0.45);
+}
+.jv-source .jv-kicker {
+  color: rgba(255, 255, 255, 0.85);
 }
 .jv-source__title {
   margin: 0;
-  font: 400 36px/1.05 var(--font-serif);
+  font: 400 31px/1.06 var(--font-serif);
   letter-spacing: -0.02em;
+  color: #fff;
 }
 .jv-source__about {
   margin: 0;
-  font: 400 14.5px/1.5 var(--font-geist-sans, system-ui), system-ui, sans-serif;
-  color: var(--color-ink-secondary);
+  font: 400 14px/1.5 var(--font-geist-sans, system-ui), system-ui, sans-serif;
+  color: rgba(255, 255, 255, 0.92);
+  text-wrap: pretty;
 }
-.jv-chips {
+.jv-source__foot {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
   margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
 }
-.jv-chip-ui {
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--color-ink) 10%, transparent);
-  font: 400 11px/1 var(--font-mono);
-  color: var(--color-ink-secondary);
+.jv-source__foot .jv-fig b {
+  color: #fff;
+}
+.jv-source__foot .jv-fig span {
+  color: rgba(255, 255, 255, 0.85);
+}
+/* the shared set of rules: one pattern of lines wherever it appears */
+.jv-code {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 5px;
+  width: 60px;
+  margin-left: auto;
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+.jv-code i {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--color-accent);
+}
+.jv-code i:nth-child(1) { width: 62%; }
+.jv-code i:nth-child(2) { width: 88%; margin-left: 12%; }
+.jv-code i:nth-child(3) { width: 50%; margin-left: 12%; }
+.jv-code i:nth-child(4) { width: 74%; }
+.jv-source__foot .jv-code {
+  background: rgba(255, 255, 255, 0.16);
+}
+.jv-source__foot .jv-code i {
+  background: #fff;
 }
 .jv-user {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 7px;
-  padding: 0 22px;
+  align-items: center;
+  gap: 16px;
+  padding: 0 18px 0 22px;
   text-decoration: none;
   color: inherit;
 }
 .jv-user:hover,
 .jv-user:focus-visible {
   border-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
-  outline: none;
+}
+.jv-user:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.jv-user__words {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
 }
 .jv-user__who {
-  font: 400 20px/1.1 var(--font-serif);
+  font: 400 23px/1.1 var(--font-serif);
   letter-spacing: -0.01em;
 }
 .jv-user__items {
-  font: 400 12.5px/1.45 var(--font-geist-sans, system-ui), system-ui, sans-serif;
+  font: 400 15.5px/1.4 var(--font-geist-sans, system-ui), system-ui, sans-serif;
+  color: var(--color-ink-muted);
+  text-wrap: pretty;
+}
+/* the demo of its kind that a tool card opens */
+.jv-user__demo {
+  font: 600 15px/1.3 var(--font-geist-sans, system-ui), system-ui, sans-serif;
+  color: var(--color-accent);
+}
+.js-user .jv-user__demo {
+  margin-top: 2px;
+  font-size: 15px;
+}
+/* where the four tools' answers meet */
+.jv-result {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: var(--color-accent);
+  box-shadow: 0 10px 22px -10px rgba(146, 64, 14, 0.35);
+  font: 400 20px/1.18 var(--font-serif);
+  letter-spacing: -0.01em;
+  text-align: center;
+  text-wrap: balance;
+  color: #fff;
+  transform-origin: 50% 50%;
+  opacity: 0;
+}
+/* where the last frame's counts were taken, under its caption */
+.jv-stamp {
+  display: block;
+  margin: 8px 0;
+  font: 400 13px/1.5 var(--font-geist-sans, system-ui), system-ui, sans-serif;
   color: var(--color-ink-muted);
 }
 
@@ -1231,9 +1406,10 @@
   color: inherit;
   text-decoration: none;
 }
-.js-card h4 {
+.js-card :is(h3, .js-h) {
   margin: 6px 0 8px;
   font: 400 20px/1.2 var(--font-serif);
+  letter-spacing: -0.04em;
 }
 .js-card p {
   margin: 0;
@@ -1394,16 +1570,248 @@
   flex-direction: column;
   gap: 10px;
 }
-.js-user {
+.js-law .jv-fig {
+  margin-top: 12px;
+}
+/* a short stem from one block of the last picture to the next */
+.js-one,
+.js-law ~ .js-user:first-of-type,
+.js-result {
+  position: relative;
+  margin-top: 16px;
+}
+.js-one::before,
+.js-law ~ .js-user:first-of-type::before,
+.js-result::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -21px;
+  height: 16px;
+  border-left: 1.5px solid var(--color-accent);
+}
+.js-card.js-one {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+}
+.js-one h3 {
+  color: #fff;
+}
+.js-one .jv-kicker {
+  color: rgba(255, 255, 255, 0.85);
+}
+.js-one p {
+  font: 400 15px/1.5 var(--font-geist-sans, system-ui), system-ui, sans-serif;
+  color: rgba(255, 255, 255, 0.92);
+}
+.js-one .jv-source__foot {
+  margin-top: 16px;
+}
+.js-card.js-user {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 14px 18px;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px 14px 18px;
 }
 .js-user b {
   font: 400 18px/1.2 var(--font-serif);
 }
-.js-user span {
-  font: 400 13px/1.45 var(--font-geist-sans, system-ui), system-ui, sans-serif;
+.js-user__items {
+  font: 400 13.5px/1.45 var(--font-geist-sans, system-ui), system-ui, sans-serif;
   color: var(--color-ink-muted);
+}
+.js-result {
+  margin-bottom: 0;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--color-accent);
+  font: 400 18px/1.2 var(--font-serif);
+  text-align: center;
+  color: #fff;
+}
+
+/* ── phones: the eight steps as a list, then the last picture ── */
+
+/* Before the page knows the screen it holds both versions: the summary
+   shows on a narrow screen, the story at rest on a wide one. */
+@media (max-width: 899px) {
+  .jv-pick > .js-story {
+    display: none;
+  }
+}
+@media (min-width: 900px) {
+  .jv-pick > .jp-summary {
+    display: none;
+  }
+}
+
+/* The same left edge as the section's heading above it (px-8). The band
+   runs the width of the screen, over the page's background, and what it
+   holds is no wider than a column of text on a tablet. */
+.jp-summary {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 22px;
+  min-width: 0;
+  padding: 8px 32px 28px;
+  background: var(--color-paper, #faf9f6);
+}
+.jp-summary > * {
+  width: 100%;
+  max-width: 576px;
+}
+.jp-summary > .js-go {
+  width: auto;
+}
+.jp-summary .js-go {
+  justify-self: start;
+  margin-top: 0;
+  font-size: 15px;
+}
+.jp-summary h3.jp-list__title {
+  margin: 0;
+  font: 400 19px/1.2 var(--font-serif);
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+.jp-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.jp-list li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 14px;
+  padding-bottom: 18px;
+}
+.jp-list li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: 34px;
+  bottom: 4px;
+  width: 1.5px;
+  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+}
+.jp-list__n {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1.5px solid var(--color-accent);
+  border-radius: 50%;
+  background: #f3ebe4;
+  font: 400 15px/1 var(--font-serif);
+  color: var(--color-accent);
+}
+.jp-summary h3.jp-list__title {
+  padding-top: 3px;
+}
+.jp-list__go {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 3px 0;
+  font: 500 14.5px/1.3 var(--font-geist-sans, system-ui), system-ui, sans-serif;
+  color: var(--color-accent);
+  text-decoration: none;
+}
+.jp-summary__note {
+  margin: -6px 0 0;
+  font: 400 15px/1.5 var(--font-geist-sans, system-ui), system-ui, sans-serif;
+  color: var(--color-ink-secondary);
+}
+
+/* One source, four kinds of tool, the same answer. */
+.jp-source {
+  display: grid;
+  gap: 18px;
+}
+.jp-one,
+.jp-result {
+  position: relative;
+  border-radius: 12px;
+  background: var(--color-accent);
+  color: #fff;
+}
+.jp-one {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 13px 14px;
+}
+.jp-one__kicker {
+  grid-column: 1;
+  font: 500 11px/1.2 var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+.jp-one b {
+  grid-column: 1;
+  font: 400 19px/1.15 var(--font-serif);
+}
+.jp-one .jv-code {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  width: 46px;
+  margin: 0;
+  background: rgba(255, 255, 255, 0.16);
+}
+.jp-one .jv-code i {
+  background: #fff;
+}
+/* a short stem from each block to the next */
+.jp-tools::before,
+.jp-result::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -14px;
+  width: 1.5px;
+  height: 10px;
+  background: var(--color-accent);
+}
+.jp-tools {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.jp-tool {
+  display: grid;
+  gap: 5px;
+  height: 100%;
+  padding: 11px 12px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-ink) 12%, transparent);
+  border-radius: 10px;
+  background: var(--color-paper-elevated, #fff);
+  text-decoration: none;
+}
+.jp-tool b {
+  font: 400 16.5px/1.15 var(--font-serif);
+  color: var(--color-ink);
+}
+.jp-tool span {
+  font: 500 13px/1.3 var(--font-geist-sans, system-ui), system-ui, sans-serif;
+  color: var(--color-accent);
+}
+.jp-tool:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.jp-result {
+  margin: 0;
+  padding: 11px 14px;
+  text-align: center;
+  font: 400 18px/1.2 var(--font-serif);
 }

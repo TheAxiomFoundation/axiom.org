@@ -21,7 +21,7 @@ describe('TeamPage', () => {
     expect(screen.getByRole('heading', { name: 'Pavel Makarchuk' })).toBeInTheDocument()
     expect(screen.getByText(/chief executive officer/i)).toBeInTheDocument()
     expect(screen.getByText(/^president$/i)).toBeInTheDocument()
-    expect(screen.getByText(/product lead/i)).toBeInTheDocument()
+    expect(screen.getByText('Director of Product')).toBeInTheDocument()
   })
 
   it('renders a headshot for each member', () => {
