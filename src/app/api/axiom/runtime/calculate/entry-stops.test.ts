@@ -5,6 +5,7 @@ const { calculate } = vi.hoisted(() => ({ calculate: vi.fn() }));
 vi.mock("@/lib/axiom/runtime/api", async (original) => ({
   ...(await original<typeof import("@/lib/axiom/runtime/api")>()),
   isRuntimeApiConfigured: () => true,
+  runtimeProxyGet: async () => ({ status: 200, body: { data: { inputs: [] } } }),
   runCalculateRoot: calculate,
 }));
 vi.mock("@/lib/axiom/runtime/composition-readiness", () => ({ compositionScope: async () => ({ readiness: "ready", relations: [] }) }));

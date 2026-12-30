@@ -102,8 +102,9 @@ export interface RunPayload {
     sources?: string[];
   }>;
   provenance?: Pick<CalculateProvenance, "certificates"> | null;
-  /** Unanswered inputs that took a default, where the runtime lists them. */
-  defaulted_inputs?: Array<{ name: string; value: unknown }>;
+  /** A file's list can be incomplete. It names the entity and, for one of
+   *  several, the person or payment. Programs can return just name and value. */
+  defaulted_inputs?: Array<{ name: string; value: unknown; entity?: string; record?: string }>;
   /** Results the program gives no answer for, with why. */
   withheld?: WithheldOutputs[];
 }

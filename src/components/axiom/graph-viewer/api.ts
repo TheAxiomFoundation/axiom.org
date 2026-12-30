@@ -3,6 +3,7 @@ import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
 import type { PackageQuestion } from "@/lib/axiom/runtime/api";
 import { questionsOf } from "@/lib/axiom/runtime/package-questions";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
+import type { RootInputDefault } from "@/lib/axiom/runtime/root-input-default";
 import type { RelationDecl } from "@/lib/axiom/runtime/relation-roles";
 import { withheldBy, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 import type { RunPayload } from "./run-request";
@@ -364,17 +365,8 @@ export async function fetchComposedGraph(focus: string): Promise<ComposedGraph> 
   };
 }
 
-export interface RootInputSlot {
+export interface RootInputSlot extends RootInputDefault {
   name: string;
-  dtype: string;
-  /** Left out for an input without a default, marked `required` or `no_default`. */
-  default?: string | number | boolean;
-  /** A blank can count differently in these years, inclusive at both ends. */
-  default_when_unmentioned?: true | 0;
-  default_when_unmentioned_from?: number;
-  default_when_unmentioned_until?: number;
-  required?: boolean;
-  no_default?: boolean;
   entity: string;
   category?: string;
   order?: number;

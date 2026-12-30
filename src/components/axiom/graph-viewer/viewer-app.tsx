@@ -8,10 +8,12 @@ import { ConventionNote, RelationRoles } from "./relation-roles";
 import { RelationTuples } from "./relation-tuples";
 import { flattenRoles, instanceKindsOf, kindStem, MAX_KIND_INSTANCES, reconcileRoles, rolesForRun, type InstanceAnswers, type RelationDecl, type RoleMembership } from "@/lib/axiom/runtime/relation-roles";
 import { isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule, RUNTIME_DEFAULT_MONTH } from "@/lib/axiom/runtime/run-period";
+import { rootInputYear, settledRootDefault } from "@/lib/axiom/runtime/root-input-default";
 import { ResultExplanation, hasReportableValue, cardValue, EvidenceConflict, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
 import { RuleChoice } from "./rule-choice";
+import { UnansweredFacts } from "./unanswered-facts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   InputEditContext,
@@ -3370,9 +3372,10 @@ export function GraphViewerApp({
               })()}
             </div>}
             <p className="workspace-result-fallback" role="note">In this run, {unansweredFacts}.
-              {(runResult.defaulted_inputs?.length ?? 0) > 0 && <> Unanswered facts it may have used: {[...new Set(runResult.defaulted_inputs!.map(({ name, value }) => `${humanizeRuleName(name)} (${String(value)})`))].join(", ")}.</>}
+              {!composeFocus && (runResult.defaulted_inputs?.length ?? 0) > 0 && <> Unanswered facts it may have used: {[...new Set(runResult.defaulted_inputs!.map(({ name, value }) => `${humanizeRuleName(name)} (${String(value)})`))].join(", ")}.</>}
               {(runResult.missingInputs?.length ?? 0) > 0 && <> Some rules were left out, because at least one of them needs an answer for {runResult.missingInputs!.map(humanizeRuleName).join(", ")}.</>}
             </p>
+            {composeFocus && <UnansweredFacts graph={graph} run={runResult} ruleId={workspaceView === "run" ? explanationTrail.at(-1) ?? runExplanationRootId : resultHeadline?.legalId ?? null} />}
             {workspaceView === "run" && graph && <>
               {runExplanationRootId ? <ResultExplanation trail={explanationTrail} onTrailChange={setExplanationTrail} key={runExplanationRootId} graph={graph} run={runResult} rootId={runExplanationRootId} stale={resultsStale} onEditInputs={() => setEditingRunInputs(true)} onRelationships={(id) => {
                 inspectRule(id); setWorkspaceView("structure"); setRunPanelOpen(false);
@@ -4329,28 +4332,9 @@ export function censusInputMeta(
   return { dtypes, defaults, unconfirmed };
 }
 
-/** The year a file's run computes. A blank month is the runtime's own one. */
-function rootInputYear(period: string | null): number {
-  return Number((period ?? RUNTIME_DEFAULT_MONTH).slice(0, 4));
-}
-
 /** "2026-01" as "January 2026", the same in every time zone. */
 function monthInWords(month: string): string {
   return new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
-}
-
-/** Without a year, return the ordinary default for catalog comparisons. */
-function settledRootDefault(slot: RootInputSlot, year?: number): RootInputSlot["default"] {
-  if (slot.required || slot.no_default || slot.default == null) return undefined;
-  // A conditional 0 depends on other answers in ways the catalog doesn't describe.
-  if (slot.dtype === "bool") {
-    const { default_when_unmentioned_from: first, default_when_unmentioned_until: last } = slot;
-    if (slot.default_when_unmentioned === true && year !== undefined &&
-      (first == null || year >= first) && (last == null || year <= last)) return true;
-    return Boolean(slot.default);
-  }
-  if (slot.dtype === "integer" || slot.dtype === "decimal") return Number(slot.default) || 0;
-  return slot.default;
 }
 
 /** A disagreement may only show up after the visitor changes the year. */
