@@ -222,13 +222,13 @@ describe("POST /api/axiom/runtime/calculate (run-by-root)", () => {
     expect(response.status).toBe(503);
   });
 
-  it("keeps the program-coordinates shape working unchanged", async () => {
+  it.each([undefined, "2027-10"])("runs the package's month with a program request period of %s", async (period) => {
     getRuntimePackageMock.mockResolvedValue({
       sample_request: {
-        household: { entities: { unit: { u1: {} } } },
+        household: { period: "2027-10", entities: { unit: { u1: {} } } },
       },
       default_outputs: ["snap_allotment"],
-      default_period: "2026-01",
+      default_period: "2027-10",
       entities: [
         { entity: "unit", inputs: [{ name: "household_size" }] },
       ],
@@ -242,14 +242,36 @@ describe("POST /api/axiom/runtime/calculate (run-by-root)", () => {
       post({
         jurisdiction: "us-co",
         program_id: "co-snap",
+        period,
         values: { household_size: 3 },
       })
     );
     expect(response.status).toBe(200);
     const data = await response.json();
     expect(data.outputs.snap_allotment).toBe(298);
-    expect(data.period).toBe("2026-01");
+    expect(data.period).toBe("2027-10");
     expect(data.applied).toEqual(["household_size"]);
+    expect(runCalculateMock).toHaveBeenCalledWith({
+      household: { period: "2027-10", entities: { unit: { u1: { household_size: 3 } } } },
+      variables: ["snap_allotment"],
+    });
+    expect(runCalculateRootMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["2026-12", "2027-10", "This program runs only for October 2027."],
+    [202710, "2027-10", "This program runs only for October 2027."],
+    ["2026-12", undefined, "You can't choose another month for this program."],
+    ["2026-12", "2026-13", "You can't choose another month for this program."],
+  ])("refuses %s before calculating a program with default_period %s", async (period, defaultPeriod, message) => {
+    getRuntimePackageMock.mockResolvedValue({
+      default_period: defaultPeriod,
+      sample_request: { household: { entities: {} } },
+    });
+    const response = await POST(post({ jurisdiction: "us-ny", program_id: "snap", period }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "period_not_available", message });
+    expect(runCalculateMock).not.toHaveBeenCalled();
     expect(runCalculateRootMock).not.toHaveBeenCalled();
   });
 });

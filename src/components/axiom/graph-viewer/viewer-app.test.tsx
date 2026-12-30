@@ -190,6 +190,8 @@ it("runs the month named by period= and the month field, and keeps the URL in st
   fireEvent.click(await screen.findByRole("button", { name: "Run" }));
   const month = screen.getByLabelText("Month") as HTMLInputElement;
   expect(month.value).toBe("2027-01");
+  expect(month.closest(".run-actions")).toHaveTextContent("the month this run computes");
+  expect(month.closest(".run-actions")).not.toHaveTextContent(/\bRuns\b/);
   fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
   await waitFor(() => expect(periods).toEqual(["2027-01"]));
   fireEvent.change(screen.getByLabelText("Month"), { target: { value: "2027-03" } });
@@ -780,6 +782,9 @@ it("ignores a period= value that is not a month", async () => {
   render(<GraphViewerApp />);
   fireEvent.click(await screen.findByRole("button", { name: "Run" }));
   expect((screen.getByLabelText("Month") as HTMLInputElement).value).toBe("");
+  const bar = screen.getByRole("button", { name: "Run scenario" }).closest(".run-actions");
+  expect(bar).toHaveTextContent("blank runs January 2026");
+  expect(bar).not.toHaveTextContent(/\bRuns\b/);
   await waitFor(() => expect(new URL(window.location.href).searchParams.has("period")).toBe(false));
 });
 
@@ -2774,6 +2779,35 @@ it("applies the metadata a retry recovers for the package on screen, though its 
   await settle();
   fireEvent.click(within(await screen.findByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Graph" }));
   await waitFor(() => expect(defaultRow()).toBe("3"));
+});
+
+it.each<[string | undefined, string]>([
+  ["2026-01", "Runs January 2026. "],
+  ["2027-10", "Runs October 2027. "],
+  [undefined, ""],
+  ["2026-13", ""],
+  ["2025", ""],
+])("names only a valid package month beside Run (default_period %s)", async (defaultPeriod, sentence) => {
+  await openPackage("co-snap", "ny-snap", { ...amountMeta(3), defaultPeriod });
+  openView("Run");
+  const bar = (await runButton()).closest<HTMLElement>(".run-actions")!;
+  const note = within(bar).getByText(/unanswered facts count as zero or false/);
+  expect(note.textContent).toBe(`${sentence}0 inputs answered · unanswered facts count as zero or false, unless the program sets another default`);
+  expect(bar).not.toHaveTextContent(/blank runs|the month this run computes/);
+  expect(within(bar).queryByLabelText("Month")).not.toBeInTheDocument();
+});
+
+it("sends no period for a program even when the URL names another month", async () => {
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-ny", "snap")]);
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), defaultPeriod: "2027-10" });
+  window.history.replaceState({}, "", "/app?program=us-ny%2Fsnap&view=run&period=2026-12");
+  const requests = stubCalculate(computed);
+  render(<GraphViewerApp />);
+  expect(await screen.findByText("Runs October 2027.")).toBeInTheDocument();
+  fireEvent.click(await runButton());
+  await screen.findByText(/^In this run, unanswered facts/);
+  expect(requests[0]).toMatchObject({ jurisdiction: "us-ny", program_id: "snap" });
+  for (const request of requests) expect(request).not.toHaveProperty("period");
 });
 
 /** Opens a package's Run form; `answer` serves its calculations. */

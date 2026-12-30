@@ -17,6 +17,15 @@ import {
 afterEach(() => vi.unstubAllGlobals());
 const foodPlan = "thrifty_food_plan_amount_for_budgetary_unit_size";
 
+it("reads the program's month from the package even when its sample names another month", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({ data: { package: {
+    default_period: "2027-10",
+    sample_request: { household: { period: "2026-01" } },
+  } } }));
+  const meta = await fetchInputMeta({ jurisdiction: "us-ny", programId: "snap" });
+  expect(meta.defaultPeriod).toBe("2027-10");
+});
+
 it("marks a package's inputs without a default, so that none is shown for them", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: { entities: [{ entity: "Person", inputs: [
     { name: "age", dtype: "integer", default: 21 },
