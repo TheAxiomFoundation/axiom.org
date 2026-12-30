@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { enDashCitationSegments } from "./citation-path";
+import { enDashCitationSegments, orValue } from "./citation-path";
 
 const EN = String.fromCharCode(0x2013);
 
@@ -27,5 +27,17 @@ describe("enDashCitationSegments", () => {
     ]);
     expect(enDashCitationSegments(["us-mt"])).toEqual(["us-mt"]);
     expect(enDashCitationSegments([])).toEqual([]);
+  });
+});
+
+describe("orValue", () => {
+  it.each([
+    ["us/statute/26/32", "us/statute/26/32"],
+    ["us-la/statute/47:297.4", "us-la/statute/47:297.4"],
+    ["us/statute/26/32(a)", '"us/statute/26/32(a)"'],
+    ["us/statute/a,b/*", '"us/statute/a,b/*"'],
+    ['us/a"b\\c', '"us/a\\"b\\\\c"'],
+  ])("writes %s as %s", (value, written) => {
+    expect(orValue(value)).toBe(written);
   });
 });

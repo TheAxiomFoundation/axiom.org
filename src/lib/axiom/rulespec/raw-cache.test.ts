@@ -62,6 +62,28 @@ describe("cachedRawFetch", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["no answer", 0, () => Promise.reject(new Error("network down"))],
+    ["status 503", 503, async () => ({ ok: false, status: 503 })],
+    ["status 404", 404, async () => ({ ok: false, status: 404 })],
+  ])("keeps %s: a failure for half a minute, a missing file for five", async (_, status, answer) => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn(answer);
+      vi.stubGlobal("fetch", fetchMock);
+      const url = "https://example.com/again";
+      expect((await cachedRawFetch(url)).status).toBe(status);
+      vi.advanceTimersByTime(29_000);
+      await cachedRawFetch(url);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(2_000);
+      await cachedRawFetch(url);
+      expect(fetchMock).toHaveBeenCalledTimes(status === 404 ? 1 : 2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("caches network errors as a miss so concurrent callers don't all retry", async () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error("network down"));
     vi.stubGlobal("fetch", fetchMock);

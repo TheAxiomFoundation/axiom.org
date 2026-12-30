@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { createClient } from "@supabase/supabase-js";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { DataUnavailableError } from "@/lib/data-unavailable";
 import { enDashCitationSegments, inListValue } from "./citation-path";
 import { citationPathPrefixes } from "./resolver";
 
@@ -140,13 +141,14 @@ describe("resolveCitationPath", () => {
     expect(out.citationPath).toBe("");
   });
 
-  it("returns none on Supabase error", async () => {
-    mockIn.mockResolvedValue({
-      data: null,
-      error: { message: "boom" },
-    });
-    const out = await resolveCitationPath("us/statute/26/32");
-    expect(out.match).toBe("none");
+  it.each([
+    ["an error", { data: null, error: { message: "boom" } }],
+    ["no data at all", { data: null, error: null }],
+  ])("throws on %s, which doesn't say that there is no provision", async (_, answer) => {
+    mockIn.mockResolvedValue(answer);
+    await expect(resolveCitationPath("us/statute/26/32")).rejects.toThrow(
+      DataUnavailableError
+    );
   });
 });
 

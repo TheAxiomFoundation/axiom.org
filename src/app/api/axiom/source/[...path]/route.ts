@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withCorpusReads } from "@/lib/axiom/corpus-read";
 import { getSectionPageData, refsForChunk } from "@/lib/axiom/section-page";
 import { sourceDisplayHeading, type WorkspaceSource } from "@/lib/axiom/workspace-source";
 import { arizonaSource } from "@/lib/axiom/arizona-source";
@@ -8,7 +9,8 @@ async function handleGet(_request: Request, { params }: { params: Promise<{ path
   const { path } = await params;
   if (path.length < 3 || path.length > 30) return NextResponse.json({ error: "Invalid provision path" }, { status: 400 });
   try {
-    const data = await getSectionPageData(path);
+    // Throws when the provision, or a part of it, did not load.
+    const { value: data } = await withCorpusReads(() => getSectionPageData(path));
     if (!data) {
       const fallback = await arizonaSource(path);
       return fallback ? NextResponse.json(fallback) : NextResponse.json({ error: "Source provision unavailable" }, { status: 404 });
