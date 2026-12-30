@@ -90,7 +90,7 @@ describe("gallery index", () => {
     expect(redirectFor("/demos")).toBeUndefined();
   });
 
-  it.each([...Object.keys(GALLERY_ZONES), "guidance"])(
+  it.each(Object.keys(GALLERY_ZONES))(
     "leaves /gallery/%s to its rewrite",
     (slug) => {
       expect(redirectFor(`/gallery/${slug}`)).toBeUndefined();
@@ -99,29 +99,26 @@ describe("gallery index", () => {
   );
 });
 
-// The form builder's addresses, with or without a path, land on /demos, which
-// shows a sentence about it for ?d=builder.
-describe("form builder addresses", () => {
-  it.each(["/gallery/builder", "/gallery/builder/", "/gallery/builder/page"])(
-    "redirects %s to /demos",
-    (path) => {
-      expect(redirectFor(path)).toMatchObject({
-        destination: "/demos?d=builder",
-        permanent: false,
-      });
-    },
-  );
+// The addresses of a demo that is off the gallery, with or without a path, land
+// on /demos, which shows a sentence about it for ?d=<id>.
+describe.each(["builder", "guidance"])("addresses of the %s demo", (id) => {
+  it.each(["", "/", "/page"])("redirects /gallery/<id>%s to /demos", (rest) => {
+    expect(redirectFor(`/gallery/${id}${rest}`)).toMatchObject({
+      destination: `/demos?d=${id}`,
+      permanent: false,
+    });
+  });
 
   it("keeps the short address pointing at the gallery one", () => {
-    expect(redirectFor("/builder")?.destination).toBe("/gallery/builder");
-    expect(redirectFor("/builder/page")?.destination).toBe(
-      "/gallery/builder/:path(.*)",
+    expect(redirectFor(`/${id}`)?.destination).toBe(`/gallery/${id}`);
+    expect(redirectFor(`/${id}/page`)?.destination).toBe(
+      `/gallery/${id}/:path(.*)`,
     );
   });
 
-  it("has no rewrite to the builder's Vercel project", () => {
+  it("has no rewrite to the demo's Vercel project", () => {
     for (const { source, destination } of config.rewrites ?? []) {
-      expect(`${source} ${destination}`).not.toMatch(/builder/);
+      expect(`${source} ${destination}`).not.toContain(id);
     }
   });
 });
@@ -178,44 +175,6 @@ describe("demo zone rewrites", () => {
       );
     },
   );
-
-  it("guidance joins the gallery scheme — its app now serves under /guidance, and its ROOT canonically redirects to axiom.org/guidance, so the old root redirect was an infinite loop", () => {
-    expect(config.redirects).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          source: "/guidance",
-          destination: "/gallery/guidance",
-          permanent: false,
-        }),
-        expect.objectContaining({
-          source: "/guidance/:path(.*)",
-          destination: "/gallery/guidance/:path(.*)",
-          permanent: false,
-        }),
-      ]),
-    );
-    expect(config.rewrites).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          source: "/gallery/guidance",
-          destination:
-            "https://guidance-impact-visualizer.vercel.app/guidance",
-        }),
-        expect.objectContaining({
-          source: "/gallery/guidance/:path(.*)",
-          destination:
-            "https://guidance-impact-visualizer.vercel.app/guidance/:path(.*)",
-        }),
-      ]),
-    );
-    // The demo's own redirect must never point back at the app's root
-    // — that root 308s to axiom.org/guidance, closing the loop.
-    for (const redirect of config.redirects) {
-      expect(redirect.destination).not.toBe(
-        "https://guidance-impact-visualizer.vercel.app/",
-      );
-    }
-  });
 
   it("rewrites the working-paper manuscript tree to the receipt Pages deployment", () => {
     expect(config.rewrites).toEqual(

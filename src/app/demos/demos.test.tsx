@@ -49,20 +49,21 @@ describe('DemosPage', () => {
     )
   })
 
-  it('answers an old form builder link with one sentence', async () => {
-    render(await DemosPage(props({ d: 'builder' })))
-    expect(
-      screen.getByText(/taken the form builder off the gallery for now/i),
-    ).toBeInTheDocument()
+  it.each([
+    ['builder', "We've taken the form builder off the gallery for now."],
+    ['guidance', "We've taken the guidance impact demo off the gallery for now."],
+  ])('answers an old %s link with one sentence', async (d, sentence) => {
+    render(await DemosPage(props({ d })))
+    expect(screen.getByText(sentence)).toBeInTheDocument()
     expect(screen.getByTitle('Axiom demo gallery')).toHaveAttribute(
       'src',
       'https://axiom-demo-shell.vercel.app/demos/',
     )
   })
 
-  it.each([{}, { d: 'snap' }])('does not mention the form builder for %o', async (params) => {
+  it.each([{}, { d: 'snap' }, { d: 'constructor' }])('names no demo that is off the gallery for %o', async (params) => {
     render(await DemosPage(props(params as Record<string, string>)))
-    expect(screen.queryByText(/form builder/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/off the gallery/i)).not.toBeInTheDocument()
   })
 
   it('strips unknown ?d= values instead of forwarding them', async () => {
