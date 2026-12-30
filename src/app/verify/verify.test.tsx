@@ -188,3 +188,13 @@ describe("Verify page", () => {
     );
   });
 });
+
+it("explains how to get a hosted API trial key without an account", () => {
+  render(<Page />);
+  expect(screen.getByText(
+    "You don't need an account for any of these. The hosted API gives you a trial key."
+  )).toBeInTheDocument();
+  expect(screen.getByText(
+    "Get a trial key with one request, without signing up."
+  )).toBeInTheDocument();
+});

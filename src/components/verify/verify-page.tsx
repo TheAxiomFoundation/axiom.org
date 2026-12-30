@@ -92,8 +92,8 @@ export function VerifyPage() {
             Check it yourself
           </h2>
           <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] max-w-[780px] leading-relaxed mb-10">
-            None of these require an account, an API key, or anything from us
-            beyond a public download.
+            You don&apos;t need an account for any of these. The hosted API
+            gives you a trial key.
           </p>
 
           <div className="space-y-6">
