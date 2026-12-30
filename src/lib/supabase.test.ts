@@ -514,6 +514,37 @@ describe('supabase lib', () => {
       })
     })
 
+    it('escapes a quote in a path the client will quote', async () => {
+      const fetchMock = vi.fn().mockRejectedValue(new Error('no network'))
+      vi.stubGlobal('fetch', fetchMock)
+      const run = { id: 'enc-1', file_path: 'statutes/26.yaml', rulespec_content: 'rule { ... }' }
+      const inFn = vi.fn(() => ({ order: () => Promise.resolve({ data: [run], error: null }) }))
+      mockFrom.mockImplementation((table: string) =>
+        table === 'current_provisions'
+          ? {
+              select: () => ({
+                eq: () => ({
+                  single: () => Promise.resolve({
+                    data: { citation_path: 'us/statute/26/1",b', jurisdiction: 'us', rulespec_path: null },
+                    error: null,
+                  }),
+                }),
+              }),
+            }
+          : { select: () => ({ in: inFn }) }
+      )
+
+      const result = await getRuleEncoding('rule-1')
+      expect(result?.encoding_run_id).toBe('enc-1')
+      expect(inFn).toHaveBeenCalledWith(
+        'file_path',
+        expect.arrayContaining(['statutes/26/1\\",b.yaml', 'statutes/26.yaml'])
+      )
+      vi.unstubAllGlobals()
+      // The matching run answers, so nothing falls back to GitHub.
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
     it('picks the most specific path when multiple matches exist', async () => {
       mockFrom.mockImplementation((table: string) => {
         if (table === 'current_provisions') {

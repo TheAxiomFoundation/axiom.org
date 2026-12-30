@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildRunRequestBody, mergeRunBatches, runValueMaps, scenarioKey, traceRootIds, classifyRunRefusal } from "./run-request";
+import { buildRunRequestBody, mergeRunBatches, scenarioKey, traceRootIds, classifyRunRefusal, stoppedAtZeroMessage, unansweredPlaceholderMessage } from "./run-request";
 import type { ProgramGraph, RuleNode } from "./types";
 
 describe("buildRunRequestBody", () => {
@@ -219,7 +219,7 @@ describe("mergeRunBatches", () => {
 
 describe("classifyRunRefusal", () => {
   it("keeps Run for refusals the user can fix by editing the household or roles", () => {
-    for (const code of ["invalid_household", "relation_roles_required", "unknown_member", "unknown_relation"]) {
+    for (const code of ["invalid_household", "missing_input", "relation_roles_required", "unknown_member", "unknown_relation", "too_many_answers", "withheld_output"]) {
       expect(classifyRunRefusal(code)).toBe("user_fixable");
     }
   });
@@ -231,23 +231,32 @@ describe("classifyRunRefusal", () => {
   });
 });
 
-describe("runValueMaps", () => {
-  it("keeps every instance's value when a rule has several, and never lets a null output erase them", () => {
-    const { valueByFragment, valueByLegalId } = runValueMaps({
-      outputs: { excluded_amount: null, unit_exclusion: 1400, single: null, missing: null },
-      trace: [
-        { variable: "excluded_amount", value: null, instances: [{ entity_id: "payment:1:1", value: 1000 }, { entity_id: "payment:1:2", value: 400 }] },
-        { variable: "us:x#applies", value: null, instances: [{ entity_id: "payment:1:1", value: true }, { entity_id: "payment:1:2", value: false }] },
-        { variable: "single", value: null, instances: [{ entity_id: "person:1:1", value: 7 }] },
-        { variable: "unit_exclusion", value: 1400 },
-      ],
-    });
-    expect(valueByFragment.get("excluded_amount")).toBe("1000 · 400");
-    expect(valueByLegalId.get("us:x#applies")).toBe("✓ · ✗");
-    expect(valueByFragment.get("single")).toBe(7);
-    expect(valueByFragment.get("unit_exclusion")).toBe(1400);
-    // An output nothing traced keeps its null: "no value", not a guess.
-    expect(valueByFragment.has("missing")).toBe(true);
-    expect(valueByFragment.get("missing")).toBeNull();
-  });
+it("keeps the defaults both batches list", () => {
+  const batch = (...names: string[]) => ({ outputs: {}, trace: [], defaulted_inputs: names.map((name) => ({ name, value: 0 })) });
+  expect(mergeRunBatches(batch("rent"), batch("age")).defaulted_inputs?.map(({ name }) => name)).toEqual(["rent", "age"]);
+  expect(mergeRunBatches({ outputs: {}, trace: [] }, { outputs: {}, trace: [] })).not.toHaveProperty("defaulted_inputs");
+});
+
+it("keeps each reason once when both batches bring it", () => {
+  const group = (reason: string) => ({ outputs: ["benefit_amount"], reason });
+  const batch = (...reasons: string[]) => ({ outputs: {}, trace: [], withheld: reasons.map(group) });
+  expect(mergeRunBatches(batch("a", "b"), batch("b", "c")).withheld).toEqual([group("a"), group("b"), group("c")]);
+  expect(mergeRunBatches({ outputs: {}, trace: [] }, { outputs: {}, trace: [] })).not.toHaveProperty("withheld");
+});
+
+it("asks for each missing answer once, with what belongs there", () => {
+  const count = { name: "child_count", hint: "Enter a number", answer: undefined };
+  expect(unansweredPlaceholderMessage([])).toBeNull();
+  expect(unansweredPlaceholderMessage([{ ...count, answer: 0 }])).toBeNull();
+  expect(unansweredPlaceholderMessage([count, { ...count, name: "months", of: "Person 2", answer: Number.NaN }, { name: "maximum", hint: "The amount", answer: undefined }]))
+    .toBe("Answer this before you run: Child Count, Months of Person 2 (enter a number), Maximum (the amount).");
+});
+
+it("names the zeros where a 0 stops the run, and nothing else", () => {
+  const count = { name: "household_size", hint: "", answer: 0 }, months = { name: "months", hint: "", of: "Person 2", answer: 0 };
+  const table = "parameter `need` has no value for key `0` at 2026-01-01";
+  expect(stoppedAtZeroMessage([count, { ...months, answer: 12 }], table)).toBe("This can't be calculated with 0 for Household Size. Enter another number and run again.");
+  expect(stoppedAtZeroMessage([count, months], "division by zero")).toBe("This can't be calculated with 0 for one of these: Household Size, Months of Person 2. Enter another number and run again.");
+  for (const message of ["unknown derived output: need", "parameter `need` has no value for key `12` at 2026-01-01", null, undefined]) expect(stoppedAtZeroMessage([count], message)).toBeNull();
+  expect(stoppedAtZeroMessage([{ ...count, answer: 1 }, { ...months, answer: undefined }], "division by zero")).toBeNull();
 });

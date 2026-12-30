@@ -9,8 +9,8 @@ describe("Nav", () => {
       "href",
       "https://axiom.org/app",
     );
-    // "Axiom" names the About dropdown's first item, never an app link.
-    for (const el of screen.getAllByText("Axiom")) {
+    // "About Axiom" is the About dropdown's first item, never an app link.
+    for (const el of screen.getAllByText("About Axiom")) {
       expect(el.closest("a")).toHaveAttribute("href", "/about");
     }
     expect(screen.getAllByText("What's possible").length).toBeGreaterThan(0);
@@ -37,17 +37,12 @@ describe("Nav", () => {
       screen.getAllByText("Ground AI models in citable law").length,
     ).toBeGreaterThan(0);
     expect(
-      screen.getAllByText("Power products on rules you don't rebuild").length,
-    ).toBeGreaterThan(0);
-    expect(
       screen.getAllByText("Simulate policy on real rules").length,
     ).toBeGreaterThan(0);
-    // Labels are active phrases, shared with the shell gallery tiles.
-    expect(
-      screen.getAllByText("Build a form")[0].closest("a"),
-    ).toHaveAttribute("href", "/demos?d=builder");
-    // The small company checker was pulled from the gallery.
+    // The form builder and the small company checker are off the gallery.
+    expect(screen.queryByText("Build a form")).not.toBeInTheDocument();
     expect(screen.queryByText("Small company checker")).not.toBeInTheDocument();
+    // Labels are active phrases, shared with the shell gallery tiles.
     expect(
       screen.getAllByText("Ask about benefits and taxes")[0].closest("a"),
     ).toHaveAttribute("href", "/demos?d=chatbot");
@@ -89,6 +84,29 @@ describe("Nav", () => {
     );
   });
 
+  it("orders the About dropdown, with careers in it", () => {
+    const { container } = render(<Nav />);
+    const order = [
+      ["About Axiom", "/about"],
+      ["Work with us", "/work-with-us"],
+      ["Careers", "/careers"],
+      ["Roadmap", "/roadmap"],
+      ["Citations", "/citations"],
+      ["Slides", "/slides"],
+    ];
+    const hrefs = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    // Each list of the menu (desktop and phone) holds them in this order.
+    const first = hrefs.indexOf("/work-with-us");
+    expect(hrefs.slice(first - 1, first - 1 + order.length)).toEqual(order.map(([, href]) => href));
+    // What's available is a section of the roadmap, so it has no entry.
+    expect(hrefs).not.toContain("/available");
+    for (const [label, href] of order) {
+      for (const el of screen.getAllByText(label)) {
+        expect(el.closest("a")).toHaveAttribute("href", href);
+      }
+    }
+  });
+
   it("lists the slides index under the About dropdown", () => {
     render(<Nav />);
     for (const el of screen.getAllByText("Slides")) {
@@ -113,6 +131,27 @@ describe("Nav", () => {
       "aria-expanded",
       "true",
     );
+  });
+
+  it("lists About's pages in the mobile menu, under About", () => {
+    const { container } = render(<Nav />);
+    fireEvent.click(screen.getByLabelText("Open menu"));
+    const drawer = container.querySelector("nav.md\\:hidden")!;
+    const hrefs = [...drawer.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    const about = hrefs.indexOf("/about");
+    // the pages follow About, in the dropdown's order
+    expect(hrefs.slice(about, about + 6)).toEqual([
+      "/about",
+      "/work-with-us",
+      "/careers",
+      "/roadmap",
+      "/citations",
+      "/slides",
+    ]);
+    // the child that repeats About's own link is left out
+    expect(hrefs.filter((href) => href === "/about")).toHaveLength(1);
+    // the demos' grouped submenu stays collapsed to its one link
+    expect(hrefs.filter((href) => href?.startsWith("/demos"))).toEqual(["/demos"]);
   });
 
   it("renders extra links when provided", () => {

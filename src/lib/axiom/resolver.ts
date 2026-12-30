@@ -2,6 +2,7 @@ import { supabaseCorpus, type Rule } from "@/lib/supabase";
 import { naturalCompare } from "@/lib/natural-sort";
 import {
   enDashCitationSegments,
+  inListValue,
   normalizeCitationPathInput,
 } from "@/lib/axiom/citation-path";
 
@@ -88,7 +89,9 @@ export function citationPathPrefixes(path: string): string[] {
  * string. An en dash encodes as nine bytes (``%E2%80%93``), so without a
  * cap a path of many hyphens would multiply the query's length and could
  * fail where the typed query alone succeeds. A real citation adds a few
- * hundred bytes.
+ * hundred bytes. An extreme address (hundreds of hyphens, or some two
+ * thousand characters after one) can go over and lose every en-dash prefix,
+ * even a short one that is stored. No real address comes near that.
  */
 export const DASH_PREFIX_BUDGET = 2048;
 
@@ -101,6 +104,7 @@ export const DASH_PREFIX_BUDGET = 2048;
  */
 function inFilterLength(values: readonly string[]): number {
   const list = values
+    .map(inListValue)
     .map((value) => (/[,()]/.test(value) ? `"${value}"` : value))
     .join(",");
   return new URLSearchParams([["citation_path", `in.(${list})`]]).toString()
@@ -145,7 +149,7 @@ export async function resolveCitationPath(
   const { data, error } = await supabaseCorpus
     .from("current_provisions")
     .select("*")
-    .in("citation_path", queried);
+    .in("citation_path", queried.map(inListValue));
 
   if (error || !data || data.length === 0) {
     return { match: "none", rule: null, missingTail: [], citationPath };

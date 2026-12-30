@@ -1208,7 +1208,7 @@ const GROUPS: Array<{ icon: "person" | "bank" | "spark" | "code" | "book"; who: 
 
 // what makes the one set of rules checkable, as on the deck's rules box
 const TRAITS = [
-  "Every value is built to cite the provision it comes from",
+  "Every rule names its source",
   "Every change carries its effective date",
   "Every release is versioned, so you can see what changed",
 ];

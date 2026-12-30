@@ -75,6 +75,22 @@ describe("getAxiomRuleMetadata", () => {
     expect(meta.description).toContain("Browse available Axiom legal-code entries");
   });
 
+  it("escapes a quote or a backslash in a path the client will quote", async () => {
+    mockIn.mockReset();
+    mockIn.mockResolvedValue({
+      data: [{ id: "title", citation_path: "us/statute/42" }],
+      error: null,
+    });
+    const meta = await getAxiomRuleMetadata(["us", "statute", "42", 'a"),\\b']);
+    expect(meta.rule?.id).toBe("title");
+    expect(mockIn.mock.calls[0][1]).toEqual([
+      'us/statute/42/a\\"),\\\\b',
+      "us/statute/42",
+      "us/statute",
+      "us",
+    ]);
+  });
+
   it("resolves chapter-prefixed state statute aliases to canonical metadata", async () => {
     let lookupPaths: string[] = [];
     mockIn.mockImplementation((_column: string, paths: string[]) => {

@@ -192,6 +192,7 @@ export function ProgramBundle({
   available,
   referenceMs,
   initialCount = "documents",
+  differencesHref = null,
 }: {
   bundle: BundleRow | null;
   documents: BundleDocumentRow[];
@@ -201,6 +202,8 @@ export function ProgramBundle({
   referenceMs: number;
   /** The count to open in: the one the /ops grid showed. */
   initialCount?: Count;
+  /** The page of the program's known differences from the law, when it has one. */
+  differencesHref?: string | null;
 }) {
   const tiers = bundle?.tiers ?? [];
   // A federal layer has no comparison run of its own: each state's bundle has one.
@@ -313,6 +316,11 @@ export function ProgramBundle({
               "The bundle tables are not available yet."
             )}
           </p>
+          {differencesHref && (
+            <p className={styles.differences}>
+              <a href={differencesHref}>Known differences from the law</a>: check them before you use a result.
+            </p>
+          )}
         </header>
 
         {tiers.length > 0 && (

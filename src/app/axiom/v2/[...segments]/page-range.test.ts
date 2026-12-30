@@ -1,7 +1,9 @@
+import fc from "fast-check";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { NextRequest } from "next/server";
 import { getRouteMatcher } from "next/dist/shared/lib/router/utils/route-matcher";
+import { getDynamicParam } from "next/dist/shared/lib/router/utils/get-dynamic-param";
 import { getRouteRegex } from "next/dist/shared/lib/router/utils/route-regex";
 import type { FakeNavigationIndex } from "@/test/navigation-index-fake";
 
@@ -58,6 +60,7 @@ vi.mock("@/lib/axiom/section-page", async (importOriginal) => ({
 }));
 
 import { notFound, redirect } from "next/navigation";
+import { citationHref } from "@/lib/axiom/public-path";
 import { getBrowsePageData } from "@/lib/axiom/browse-page";
 import { resolveSection, type SectionResolution } from "@/lib/axiom/section-page";
 import { proxy } from "@/proxy";
@@ -77,7 +80,8 @@ const PUBLIC_PATH = "x-axiom-public-path";
 
 /** What Next hands the page when a browser asks for `href`, sending the
  *  headers in `sent`: the proxy rewrites the path under /axiom/v2, and
- *  Next matches the rewrite and gives the page the request headers the
+ *  Next matches the rewrite, escapes each decoded segment again
+ *  (getDynamicParam), and gives the page the request headers the
  *  proxy names, or the browser's own when it names none. Null when the
  *  page never sees the request: Next redirects a path holding "//" before
  *  any route runs, and answers 400 to a segment that does not decode. */
@@ -106,7 +110,7 @@ function arrive(href: string, sent: Record<string, string> = {}) {
   }
   return {
     path: url.pathname,
-    segments: params.segments as string[],
+    segments: getDynamicParam(params, "segments", "c", null, null).value as string[],
     query,
     headers,
   };
@@ -186,8 +190,6 @@ describe("v2 browse page past its last page", () => {
   });
 
   it("keeps an escaped segment as the request spelled it", async () => {
-    // A fixed case: one decode or two give the same lookup here, so the
-    // generated round trips below are the ones that tell them apart.
     await expect(visit("/us/statute/5%20App?page=1")).rejects.toThrow(
       "redirect to"
     );
@@ -195,17 +197,18 @@ describe("v2 browse page past its last page", () => {
   });
 
   it("keeps a twice-escaped segment below title level", async () => {
-    // Next hands the page "a%2Fb" and the page looks up a/b; the link
-    // back keeps the request's spelling, so Next hands over "a%2Fb" again.
+    // The page looks up "a%2Fb", and the link back keeps the request's
+    // spelling, so it looks up "a%2Fb" again.
     asContainer();
     navigation.total = 120;
 
     await expect(visit("/us/regulation/7/a%252Fb?page=3")).rejects.toThrow(
       "redirect to"
     );
-    expect(lastLookup()).toEqual(["us", "regulation", "7", "a/b"]);
+    expect(lastLookup()).toEqual(["us", "regulation", "7", "a%2Fb"]);
     expect(redirect).toHaveBeenCalledWith("/us/regulation/7/a%252Fb?page=1");
-    expect(arrive(lastTarget())?.segments).toEqual(["us", "regulation", "7", "a%2Fb"]);
+    await visit(lastTarget());
+    expect(lastLookup()).toEqual(["us", "regulation", "7", "a%2Fb"]);
   });
 
   it("keeps a repeated query parameter as one parameter per value", async () => {
@@ -450,4 +453,97 @@ describe("v2 browse page past its last page", () => {
       expect(redirect).not.toHaveBeenCalled();
     }
   );
+});
+
+describe("v2 browse page links", () => {
+  beforeEach(() => {
+    cleanup();
+    vi.mocked(resolveSection).mockReset();
+    navigation.total = 250;
+    navigation.childPage = null;
+    navigation.childPages = [];
+    navigation.missing = [];
+    navigation.stale = [];
+  });
+
+  const hrefOf = (name: string | RegExp) =>
+    screen.getByRole("link", { name }).getAttribute("href")!;
+
+  // What the last segment looks up, and how the request spells it.
+  it.each([
+    ["5 App", "5%20App"],
+    ["47:297.4", "47:297.4"],
+    ["5%20App", "5%2520App"],
+    ["100%", "100%25"],
+    ["a?b", "a%3Fb"],
+    ["a#b", "a%23b"],
+    ["a\\b", "a%5Cb"],
+    ["a%2Fb", "a%252Fb"],
+    ["a/b", "a%2Fb"],
+    ["a?b#c?d", "a%3Fb%23c%3Fd"],
+    ["5 ", "5%20"],
+    ["a\tb\r\nc", "a%09b%0D%0Ac"],
+    ["a\0", "a%00"],
+  ])("lead from the level %s to its own pages and children", async (last, typed) => {
+    asContainer();
+    for (const parents of [["us", "statute"], ["us", "regulation", "7"]]) {
+      cleanup();
+      const level = [...parents, last];
+      render(await visit(`/${parents.join("/")}/${typed}?page=1`));
+      expect(lastLookup()).toEqual(level);
+      const [child, previous, next] = [hrefOf(/^101\b/), hrefOf(/previous/), hrefOf(/more/)];
+
+      expect(arrive(next)?.query).toEqual({ page: "2" });
+      expect(arrive(previous)?.query).toEqual({});
+      await visit(next);
+      expect(lastLookup(), next).toEqual(level);
+      await visit(previous);
+      expect(lastLookup(), previous).toEqual(level);
+      await visit(child);
+      // The row's citation path is one string, so the "/" in "a/b" parts it.
+      expect(lastLookup()?.join("/"), child).toBe([...level, "101"].join("/"));
+    }
+  });
+
+  it.each([
+    ["a/b", "a%2Fb"],
+    ["a/..", "a%2F.."],
+  ])("lead from below the level %s back to it and those above", async (name, typed) => {
+    asContainer();
+    render(await visit(`/us/statute/${typed}/child?page=1`));
+    const level = ["us", "statute", name, "child"];
+    expect(lastLookup()).toEqual(level);
+
+    const crumbs = within(screen.getByRole("navigation", { name: "Breadcrumb" }))
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href")!);
+    expect(crumbs[0]).toBe("/axiom");
+    expect(crumbs).toHaveLength(level.length);
+    for (const [index, href] of crumbs.slice(1).entries()) {
+      await visit(href);
+      expect(lastLookup(), href).toEqual(level.slice(0, index + 1));
+    }
+  });
+
+  it("reach any segments they name, with a query or without", () => {
+    const char = fc.oneof(
+      fc.constantFrom(..."%/?#\\ \t\n\r\0.:&=+2F"),
+      fc.string({ unit: "binary", minLength: 1, maxLength: 1 })
+    );
+    // A URL has no spelling for a segment "." or "..": %2E%2E moves up too.
+    const segment = fc
+      .string({ unit: char, minLength: 1, maxLength: 8 })
+      .filter((text) => text !== "." && text !== "..");
+    fc.assert(
+      fc.property(fc.array(segment, { maxLength: 4 }), (rest) => {
+        const href = citationHref(["us", ...rest]);
+        for (const [link, query] of [[href, {}], [`${href}?page=2`, { page: "2" }]] as const) {
+          const arrived = arrive(link);
+          expect(arrived?.segments.map(decodeURIComponent)).toEqual(["us", ...rest]);
+          expect(arrived?.query).toEqual(query);
+        }
+      }),
+      { numRuns: 1000 }
+    );
+  });
 });

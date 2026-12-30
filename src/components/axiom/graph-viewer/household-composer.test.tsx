@@ -15,6 +15,24 @@ it("places inputs directly under their owning entity and targets the selected pe
   fireEvent.click(screen.getByRole("button", {name: "Remove Person 2"}));
   expect(onRemovePerson).toHaveBeenCalledWith("person_2");
 });
+it("says under a question how to count the entry, and still narrows to what feeds the selected rule", () => {
+  const helped = [{ ...fields[0], help: "Net earnings, not the profit." }, { name: "rent", label: "rent", entity: "TaxUnit" }];
+  const props = { fields: helped, members: [], canAddPeople: false, running: false, onAddPerson: vi.fn(), onRemovePerson: vi.fn(), renderControl: () => <input /> };
+  const { rerender } = render(<HouseholdComposer {...props} />);
+  expect(screen.getByText("Net earnings, not the profit.").closest("label")).toHaveTextContent(/^Income/);
+  rerender(<HouseholdComposer {...props} focus={{ id: "test#shelter", label: "Shelter", names: new Set(["rent"]) }} />);
+  expect(screen.queryByText("Net earnings, not the profit.")).not.toBeInTheDocument();
+  expect(screen.getByText(/Showing the one input/)).toHaveTextContent("Showing the one input that feeds Shelter.");
+});
+it("shows how to count an entry in place of what every waiting number says", () => {
+  const waiting = { name: "count", label: "count", entity: "TaxUnit", hint: "Enter a number" };
+  const props = { members: [], canAddPeople: false, running: false, onAddPerson: vi.fn(), onRemovePerson: vi.fn(), renderControl: () => <input /> };
+  const { rerender } = render(<HouseholdComposer {...props} fields={[waiting]} />);
+  expect(screen.getByText(waiting.hint)).toBeInTheDocument();
+  rerender(<HouseholdComposer {...props} fields={[{ ...waiting, help: "Count 1 for each." }]} />);
+  expect(screen.getByText("Count 1 for each.")).toBeInTheDocument();
+  expect(screen.queryByText(waiting.hint)).not.toBeInTheDocument();
+});
 it("does not offer unsupported entity creation and recovers when a selected person is removed", () => {
   const props = {fields, members: ["person_2"], canAddPeople: false, running: false, onAddPerson: vi.fn(), onRemovePerson: vi.fn(), renderControl: () => <input />};
   const {rerender} = render(<HouseholdComposer {...props} />);
@@ -124,6 +142,38 @@ describe("a selected rule's inputs", () => {
     expect(screen.getByText(/appear first within each entity/)).toHaveTextContent("Inputs that feed Dispute Collection Must Cease appear first within each entity.");
     fireEvent.click(screen.getByRole("button", { name: "Show only those 2" }));
     expect(shown()).toEqual(["dispute_received", "written_dispute"]);
+  });
+
+  it("always shows an input the run waits for, though the selected rule doesn't read it", () => {
+    const waited = facts.map(field => field.name === "model_form" ? { ...field, hint: "The form that was sent" } : field);
+    render(<HouseholdComposer {...props} fields={waited} focus={focus} />);
+    expect(shown()).toEqual(["dispute_received", "written_dispute", "model_form"]);
+    expect(screen.getByText("The form that was sent")).toBeInTheDocument();
+  });
+
+  it("offers to narrow only where that hides an input, and says what stays", () => {
+    const asked = (name: string) => facts.map(field => field.name === name ? { ...field, hint: "Was a form sent?" } : field);
+    const one = { ...focus, names: new Set(["written_dispute"]) };
+    const { rerender } = render(<HouseholdComposer {...props} fields={asked("model_form").filter(({ name }) => ["written_dispute", "model_form"].includes(name))} focus={one} />);
+    expect(shown()).toHaveLength(2);
+    expect(screen.queryByText(/that feeds?/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
+    rerender(<HouseholdComposer {...props} fields={asked("model_form")} focus={one} />);
+    expect(shown()).toEqual(["written_dispute", "model_form"]);
+    expect(screen.getByText(/Showing the one input/)).toHaveTextContent("Showing the one input that feeds Dispute Collection Must Cease, and what the program itself asks for.");
+    fireEvent.click(screen.getByRole("button", { name: "Show all 4 inputs" }));
+    expect(shown()).toHaveLength(4);
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer inputs" }));
+    expect(shown()).toEqual(["written_dispute", "model_form"]);
+  });
+
+  it("puts what feeds the rule first, under its own heading, also where no input is hidden", () => {
+    // No question here: a run waits for the allowance.
+    const fields = [{ name: "allowance", label: "allowance", entity: "Household", hint: "The amount for the household's size" }, { name: "wages", label: "wages", entity: "Household" }];
+    render(<HouseholdComposer {...props} fields={fields} focus={{ id: "r#benefit", label: "Benefit", names: new Set(["wages"]) }} />);
+    expect(shown()).toEqual(["wages", "allowance"]);
+    expect(screen.getAllByRole("group").map(group => group.querySelector("legend")?.textContent)).toEqual(["Feeds Benefit", "Other inputs"]);
+    expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
   });
 
   it("preserves declared categories when Show all puts feeding inputs first", () => {

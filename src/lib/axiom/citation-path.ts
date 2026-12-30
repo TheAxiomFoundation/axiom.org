@@ -54,3 +54,14 @@ export function enDashCitationSegments(segments: string[]): string[] {
     index < 2 ? segment : segment.replace(/-/g, EN_DASH)
   );
 }
+
+/**
+ * A path as postgrest-js needs it in an ``.in()`` list. The client wraps a
+ * value that holds a comma or a parenthesis in double quotes and escapes
+ * nothing inside them, so a quote or a backslash in such a value is
+ * escaped here. The client sends any other value bare, where PostgREST
+ * reads both characters as they are.
+ */
+export function inListValue(path: string): string {
+  return /[,()]/.test(path) ? path.replace(/["\\]/g, "\\$&") : path;
+}

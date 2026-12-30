@@ -24,7 +24,7 @@ export default async function CoveragePage() {
   const data = await getCoverageData();
 
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8">
+    <div className="home-deck deck-page relative z-1 pt-32 pb-24 px-8">
       <div className="max-w-[1080px] mx-auto">
         {/* No Reveal on the header: the loading state already shows
             it, so re-animating on the stream swap reads as a jump. */}
@@ -33,7 +33,7 @@ export default async function CoveragePage() {
         </div>
 
         {data === null ? (
-          <Reveal className="py-16 text-center text-[var(--color-ink-muted)]">
+          <Reveal className="py-16 text-[var(--color-ink-muted)]">
             Live counts are temporarily unavailable. Reload to try again.
           </Reveal>
         ) : (

@@ -24,6 +24,6 @@ export const STACK_LAYERS = [
     name: "RuleSpec encodings",
     loadingPattern: "0,000",
     detail:
-      "Machine-readable rules, each linked back to the exact provisions it encodes.",
+      "Machine-readable rules, each with a source line.",
   },
 ] as const;

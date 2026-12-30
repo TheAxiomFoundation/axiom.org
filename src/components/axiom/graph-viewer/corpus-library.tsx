@@ -125,7 +125,7 @@ export function CorpusLibrary({ modules, active, mode, onModeChange, onPick, cou
               <h3>{jurisdictionLabel(id)}</h3>
               <div className="library-document-columns" aria-hidden="true"><span>Rule</span><span>Citation</span><span>Source type</span></div>
               {rows.map(entry => <button className="library-document-row" key={entry.module.target} onClick={() => open(entry.module.target)}>
-                <span className="library-document-title"><strong>{entry.title}</strong>{runs[entry.module.target]?.available && <small>Run available</small>}</span>
+                <span className="library-document-title"><strong>{entry.title}</strong>{runs[entry.module.target]?.available && !entry.module.paused && <small>Run available</small>}</span>
                 <span className="library-document-citation">{entry.citation}</span><span className="library-document-type">{documentLabel(entry.module.bucket)}</span>
               </button>)}
             </section>)}</div>

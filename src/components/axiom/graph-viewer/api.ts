@@ -1,5 +1,11 @@
+import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
+import type { PackageQuestion } from "@/lib/axiom/runtime/api";
+import { questionsOf } from "@/lib/axiom/runtime/package-questions";
+import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import type { RelationDecl } from "@/lib/axiom/runtime/relation-roles";
+import { withheldBy, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
+import type { RunPayload } from "./run-request";
 import type {
   Country,
   LegalId,
@@ -173,7 +179,7 @@ export async function fetchAllPrograms(): Promise<ProgramSummary[]> {
   const json = (await response.json()) as { data?: { packages?: ApiPackage[] } };
   const packages = json.data?.packages ?? [];
   return packages
-    .filter((pkg) => pkg.status === "ready")
+    .filter((pkg) => pkg.status === "ready" || pkg.status === "partial")
     .map(toProgramSummary)
     .sort((a, b) => displayNameForProgram(a).localeCompare(displayNameForProgram(b)));
 }
@@ -184,10 +190,11 @@ export function countriesFromPrograms(programs: ProgramSummary[]): Country[] {
   return [...seen].sort();
 }
 
-export async function fetchProgramGraph(program: ProgramRef): Promise<ProgramGraph> {
+/** `fresh` reads past every kept copy, for a program that has changed. */
+export async function fetchProgramGraph(program: ProgramRef, { fresh = false }: { fresh?: boolean } = {}): Promise<ProgramGraph> {
   const url = `${trimSlash(API_BASE)}/runtime/packages/${encodeURIComponent(
     program.jurisdiction,
-  )}/${encodeURIComponent(program.programId)}/graph`;
+  )}/${encodeURIComponent(program.programId)}/graph${fresh ? "?fresh=1" : ""}`;
   const response = await apiFetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   if (!response.ok) {
     throw await failureFrom(response, {
@@ -209,26 +216,75 @@ export interface InputMeta {
   defaults: Record<string, unknown>;
   /** A bare-name default can be shown only for the sole slot that wrote it. */
   defaultEntities?: ReadonlyMap<string, string | null>;
+  /** Inputs whose default must not be shown, such as those without one. */
+  unconfirmed?: Record<string, true>;
+  /** Inputs whose default is a placeholder: a run needs an answer. By name,
+   *  what belongs there. */
+  placeholders?: Record<string, string>;
+  /** What the program asks a visitor, by the fact's name. A fact that isn't an
+   *  input is a yes or no. A run goes out without an answer. */
+  questions?: Record<string, string>;
   options?: Record<string, number[]>;
   optionLabels?: Record<string, Record<number, string>>;
+  /** The rule behind the program's final benefit: its legal id, or its bare
+   *  name where the package gives no id. */
+  benefitRule?: string;
+  /** The results the package gives no answer for, with why. */
+  withheld?: WithheldOutputs[];
 }
-export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
+
+/** The result name every SNAP package maps to its final benefit rule. */
+const BENEFIT_RESULT = "snap_benefit_amount";
+
+interface PackageOutputs {
+  status?: string;
+  withheld?: WithheldOutputs[];
+  outputs?: Array<{ name: string; legal_id?: string }>;
+  output_aliases?: Record<string, string>;
+}
+
+function benefitRuleOf(pkg: PackageOutputs | undefined): string | undefined {
+  const aliases = pkg?.output_aliases ?? {};
+  const rule = Object.hasOwn(aliases, BENEFIT_RESULT) ? aliases[BENEFIT_RESULT] : undefined;
+  return rule && (pkg?.outputs?.find(({ name }) => name === rule)?.legal_id ?? rule);
+}
+
+/** Whether a program's graph lacks the rule behind its final benefit. */
+export function stopsBeforeBenefit(graph: ProgramGraph, benefitRule: string | undefined): boolean {
+  if (!benefitRule) return false;
+  return !graph.rules.some((rule) => benefitRule.includes("#")
+    ? rule.legalId === benefitRule
+    : rule.legalId.split("#").pop() === benefitRule);
+}
+
+/** Whether a run's results leave out the final benefit. A run asks for the
+ *  program's default results and its graph's rules, which need not name it. */
+export function resultsStopBeforeBenefit(run: Pick<RunPayload, "outputs" | "trace">, benefitRule: string | undefined): boolean {
+  if (!benefitRule) return false;
+  const names = [BENEFIT_RESULT, benefitRule, benefitRule.split("#").pop()!];
+  return !names.some((name) => run.outputs[name] != null || run.trace.some(({ variable }) => variable === name));
+}
+
+export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { fresh?: boolean } = {}): Promise<InputMeta> {
   const url = `${trimSlash(API_BASE)}/runtime/packages/${encodeURIComponent(
     program.jurisdiction,
-  )}/${encodeURIComponent(program.programId)}`;
+  )}/${encodeURIComponent(program.programId)}${fresh ? "?fresh=1" : ""}`;
   try {
     const response = await fetch(url);
     if (!response.ok) return { dtypes: {}, defaults: {} };
     const json = (await response.json()) as {
       data?: {
-        package?: {
+        package?: PackageOutputs & {
           entities?: Array<{
             entity: string;
-            inputs?: Array<{ name: string; dtype?: string; default?: unknown; choices?: Array<{ value: number; label: string }> }>;
+            inputs?: Array<{ name: string; dtype?: string; default?: unknown; required?: boolean; no_default?: boolean; choices?: Array<{ value: number; label: string }> }>;
           }>;
+          sample_request?: unknown;
+          questions?: PackageQuestion[];
         };
       };
     };
+    const unconfirmed: Record<string, true> = {};
     const dtypes: Record<string, string> = {};
     const defaults: Record<string, unknown> = {};
     const defaultEntities = new Map<string, string | null>();
@@ -236,16 +292,37 @@ export async function fetchInputMeta(program: ProgramRef): Promise<InputMeta> {
     const optionLabels: Record<string, Record<number, string>> = {};
     for (const entity of json.data?.package?.entities ?? []) {
       for (const input of entity.inputs ?? []) {
-        dtypes[input.name] = input.dtype ?? "number";
+        const dtype = input.dtype ?? "number";
+        // A name listed again is unclear only when its entity, type or
+        // default differs: SNAP packages repeat some names unchanged.
+        const clear = !defaultEntities.has(input.name) ||
+          (defaultEntities.get(input.name) === entity.entity && dtypes[input.name] === dtype && defaults[input.name] === input.default);
+        defaultEntities.set(input.name, clear ? entity.entity : null);
+        dtypes[input.name] = dtype;
         defaults[input.name] = input.default;
-        defaultEntities.set(input.name, defaultEntities.has(input.name) ? null : entity.entity);
+        if (input.required || input.no_default) unconfirmed[input.name] = true;
         if (input.choices?.length) {
           options[input.name] = input.choices.map(choice => choice.value);
           optionLabels[input.name] = Object.fromEntries(input.choices.map(choice => [choice.value, choice.label]));
         }
       }
     }
-    return { dtypes, defaults, defaultEntities, options, optionLabels };
+    const questions: Record<string, string> = {};
+    for (const { name, entity, ask } of questionsOf(json.data?.package)) {
+      questions[name] = ask;
+      // An input of that name keeps its type, default and entity.
+      if (Object.hasOwn(dtypes, name)) continue;
+      dtypes[name] = "bool";
+      defaultEntities.set(name, entity);
+      // No answer isn't a no.
+      unconfirmed[name] = true;
+    }
+    const placeholders = Object.fromEntries(
+      placeholderInputsOf(program, json.data?.package).map(({ name, hint }) => [name, hint]),
+    );
+    // Never shown as a default, also while no result of the package rests on it.
+    for (const { name } of placeholderInputsOf(program, { ...json.data?.package, withheld: [] })) unconfirmed[name] = true;
+    return { dtypes, defaults, defaultEntities, unconfirmed, placeholders, questions, options, optionLabels, benefitRule: benefitRuleOf(json.data?.package), withheld: withheldBy(json.data?.package) };
   } catch {
     return { dtypes: {}, defaults: {} };
   }
@@ -290,7 +367,10 @@ export async function fetchComposedGraph(focus: string): Promise<ComposedGraph> 
 export interface RootInputSlot {
   name: string;
   dtype: string;
-  default: string | number | boolean;
+  /** Left out for an input without a default, marked `required` or `no_default`. */
+  default?: string | number | boolean;
+  required?: boolean;
+  no_default?: boolean;
   entity: string;
   category?: string;
   order?: number;
@@ -306,6 +386,7 @@ export interface RootInputSlot {
 // panel types its controls from this. A successful catalog establishes
 // compile readiness, not household/scenario correctness.
 export interface RootCatalog {
+  knownErrors?: KnownError[];
   inputs: RootInputSlot[];
   /** Source-declared data relations in the closure. */
   relations: RelationDecl[];
@@ -322,8 +403,8 @@ export async function fetchRootCatalog(root: string): Promise<RootCatalog> {
   const url = `${trimSlash(API_BASE)}/runtime/root-inputs?root=${encodeURIComponent(root)}`;
   const response = await apiFetch(url, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
   const json = await response.json().catch(() => null) as {
-    data?: { inputs?: RootInputSlot[]; relations?: RelationDecl[]; relation_membership?: string };
-    error?: { code?: string; message?: string };
+    data?: { inputs?: RootInputSlot[]; known_errors?: KnownError[]; relations?: RelationDecl[]; relation_membership?: string };
+    error?: { code?: string; message?: string; issue?: string };
     meta?: { request_id?: string };
   } | null;
   // An outage is not a verdict on the source: it gets the calm sentence and
@@ -348,12 +429,14 @@ export async function fetchRootCatalog(root: string): Promise<RootCatalog> {
       composition_in_closure: "This source depends on a program assembly that cannot run as an individual provision.",
       relationships_unsupported: "This source relates people to units in a way a scenario cannot represent yet.",
     };
-    const error = new Error(
+    const error: Error & { issue?: string } = new Error(
       (typeof reason?.message === "string" && reason.message.trim()) ||
       fallback[reason?.code ?? ""] ||
       `The runtime could not check this source (${response.status}). Try again later.`,
     );
     if (response.status === 422) error.name = "RunUnavailableError";
+    // The public issue about a paused file.
+    if (typeof reason?.issue === "string") error.issue = reason.issue;
     throw error;
   }
   if (!Array.isArray(json?.data?.inputs)) {
@@ -364,7 +447,7 @@ export async function fetchRootCatalog(root: string): Promise<RootCatalog> {
   if (relationMembership === "explicit" && relations.length === 0) {
     throw new Error("The runtime returned an incomplete relationship catalog. Try again later.");
   }
-  return { inputs: json.data.inputs, relations, relationMembership };
+  return { inputs: json.data.inputs, relations, relationMembership, knownErrors: json.data.known_errors };
 }
 
 export function displayNameForProgram(program: ProgramSummary | ProgramRef): string {

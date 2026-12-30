@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   composeRootOutput,
+  leadRuleFor,
+  tiedRootOutputs,
   filterStandaloneRules,
   focusedComposeRule,
 } from "./compose-filter";
@@ -203,8 +205,27 @@ describe("composeRootOutput (root-first selection)", () => {
     );
   });
 
+  it("lists every rule tied for the pick, in declaration order, led by the pick", () => {
+    expect(tiedRootOutputs(graph([leafB, leafA]))).toEqual(["f#floor", "f#rate"]);
+    const other = rule({ legalId: "f#other", name: "other", ruleDeps: ["f#rate"] });
+    const g = graph([leafA, leafB, mid, other]);
+    expect(tiedRootOutputs(g)).toEqual(["f#creditable", "f#other"]);
+    expect(composeRootOutput(g)).toBe("f#creditable");
+    // A dependency reached twice counts once and doesn't end the count.
+    const twice = rule({ legalId: "f#twice", name: "twice", ruleDeps: ["f#floor", "f#rate", "f#rate"] });
+    expect(tiedRootOutputs(graph([leafA, leafB, other, twice]))).toEqual(["f#twice"]);
+    // An id listed twice doesn't tie with itself.
+    expect(tiedRootOutputs({ ...graph([leafA]), terminalOutputs: ["f#rate", "f#rate"] })).toEqual(["f#rate"]);
+  });
+
+  it("lists one rule when one leads or the file has one", () => {
+    expect(tiedRootOutputs(graph([leafA, leafB, mid, root]))).toEqual(["f#cdcc"]);
+    expect(tiedRootOutputs(graph([leafA]))).toEqual(["f#rate"]);
+  });
+
   it("returns null for an empty graph", () => {
     expect(composeRootOutput(graph([]))).toBeNull();
+    expect(tiedRootOutputs(graph([]))).toEqual([]);
   });
 });
 
@@ -260,5 +281,30 @@ describe("focusedComposeRule", () => {
 
   it("is what the opening flight needs: the summit is the consumer", () => {
     expect(composeRootOutput(g)).toBe(nonRefundable.legalId);
+  });
+});
+
+describe("leadRuleFor (what a tied file's view leads with)", () => {
+  const step = rule({ legalId: "f#step", name: "step", ruleDeps: ["f#rate"] });
+  const rate = rule({ legalId: "f#rate", name: "rate", kind: "parameter" });
+  const orphan = rule({ legalId: "f#orphan", name: "orphan", kind: "parameter" });
+  const first = rule({ legalId: "f#first", name: "first", ruleDeps: ["f#a", "f#b"] });
+  const second = rule({ legalId: "f#second", name: "second", ruleDeps: ["f#step"], relationDeps: ["f#member"] });
+  const g: ProgramGraph = {
+    ...graph([rate, orphan, step, first, second]),
+    ownOutputs: ["f#first", "f#second"], terminalOutputs: ["f#first", "f#second"],
+    inputs: ["age", "unread"].map((name) => ({ legalId: `f#input.${name}`, name, fileLegalId: "f" })),
+    relations: [{ legalId: "f#member", name: "member", fileLegalId: "f", memberInputIds: ["f#input.age"] }],
+  };
+
+  it.each([
+    ["a computed rule, itself", "f#step", "f#step"],
+    ["a parameter, the tied rule that reads it", "f#rate", "f#second"],
+    ["a relation's member input, the tied rule that reads the relation", "f#input.age", "f#second"],
+    ["a parameter no tied rule reads, itself", "f#orphan", "f#orphan"],
+    ["an input no tied rule reads, the first tied rule", "f#input.unread", "f#first"],
+  ])("names, for %s", (_, id, lead) => {
+    expect(tiedRootOutputs(g)).toEqual(["f#first", "f#second"]);
+    expect(leadRuleFor(g, id)).toBe(lead);
   });
 });

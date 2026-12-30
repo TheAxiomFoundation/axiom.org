@@ -6,6 +6,9 @@ import path from "node:path";
 const configDir = path.dirname(fileURLToPath(import.meta.url));
 
 const nextConfig: NextConfig = {
+  // Test files stay out of the build's type check: next build checks them
+  // too from 16.3 on.
+  typescript: { tsconfigPath: "tsconfig.build.json" },
   // A stray package-lock.json in the home directory makes Next infer
   // the wrong workspace root; pin it to the repo.
   turbopack: { root: configDir },
@@ -13,6 +16,20 @@ const nextConfig: NextConfig = {
     remotePatterns: [
       { hostname: "maxghenis.com" },
     ],
+  },
+  // Ashby links people to the site as /careers?ashby_jid=<posting id>; the
+  // role page then moves them to its readable address.
+  async redirects() {
+    return [
+      {
+        source: "/careers",
+        has: [
+          { type: "query", key: "ashby_jid", value: "(?<jid>[0-9a-f-]{36})" },
+        ],
+        destination: "/careers/:jid",
+        permanent: false,
+      },
+    ];
   },
   // Mirrors the /proposal rewrites in vercel.json. Vercel's platform
   // rewrites serve production; this copy makes `next dev` proxy to the

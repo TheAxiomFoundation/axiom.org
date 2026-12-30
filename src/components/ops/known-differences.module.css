@@ -1,0 +1,253 @@
+/* /ops/known-differences: one program's differences from the law, as tables a
+   user looks a household up in. Below 1100px each row becomes a labelled card. */
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--color-ink-muted);
+  text-decoration: none;
+}
+
+.back:hover {
+  color: var(--color-ink);
+}
+
+.header {
+  margin-top: 14px;
+}
+
+.meta {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--color-ink-secondary);
+}
+
+/* The one thing to read before any row. */
+.warning {
+  display: grid;
+  gap: 10px;
+  margin-top: 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--color-rule);
+  border-left: 3px solid var(--color-accent);
+  border-radius: 14px;
+  background: var(--color-paper-elevated);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.warning > p {
+  max-width: 90ch;
+}
+
+.fold {
+  margin-top: 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+}
+
+.fold summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.fold ul {
+  max-width: 90ch;
+  margin-top: 8px;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.panel {
+  margin-top: 24px;
+  padding: 20px;
+  border: 1px solid var(--color-rule);
+  border-radius: 14px;
+  background: var(--color-paper-elevated);
+}
+
+.panel h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.panel h3 {
+  margin-top: 28px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.reading {
+  max-width: 90ch;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-ink-secondary);
+}
+
+.table {
+  width: 100%;
+  margin-top: 14px;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.table + .reading {
+  margin-top: 14px;
+}
+
+.table th,
+.table td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--color-rule);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.table thead th {
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+
+.table tbody th {
+  font-weight: 500;
+}
+
+.table tbody tr {
+  scroll-margin-top: 96px;
+}
+
+.table tbody tr:target {
+  background: color-mix(in srgb, var(--color-accent) 7%, transparent);
+}
+
+.table p + p,
+.example + .example {
+  margin-top: 8px;
+}
+
+.index {
+  display: block;
+  font-family: var(--font-mono), monospace;
+  font-size: 11px;
+  color: var(--color-ink-muted);
+}
+
+.cite {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-ink-muted);
+}
+
+.muted {
+  color: var(--color-ink-muted);
+}
+
+.amounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 4px;
+  color: var(--color-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.amounts b {
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+.amounts strong {
+  color: var(--color-ink);
+}
+
+.gaps {
+  display: grid;
+  gap: 8px;
+  max-width: 90ch;
+  margin-top: 12px;
+  padding-left: 18px;
+  list-style: disc;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (min-width: 1101px) {
+  .table {
+    table-layout: fixed;
+  }
+
+  .table[data-table="rules"] th:nth-child(1) {
+    width: 17%;
+  }
+
+  .table[data-table="rules"] th:nth-child(2) {
+    width: 12%;
+  }
+
+  .table[data-table="rules"] th:nth-child(3) {
+    width: 20%;
+  }
+
+  .table[data-table="rules"] th:nth-child(4) {
+    width: 16%;
+  }
+
+  .table[data-table="rules"] th:nth-child(6) {
+    width: 13%;
+  }
+}
+
+@media (max-width: 1100px) {
+  .table thead {
+    display: none;
+  }
+
+  .table tbody tr {
+    display: grid;
+    gap: 10px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--color-rule);
+  }
+
+  .table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .table tbody th,
+  .table tbody td {
+    display: block;
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .table tbody th {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .table tbody td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-family: var(--font-mono), monospace;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-ink-muted);
+  }
+}

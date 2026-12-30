@@ -632,6 +632,71 @@ describe("resolveSection childless-leaf lift", () => {
   });
 });
 
+describe("resolveSection climb through en-dash ancestors (#413)", () => {
+  /** Serves these rows, and `under` as the rows below each path. */
+  const serve = (rows: Rule[], under: Record<string, Rule[]> = {}) => {
+    getProvisionByCitationPathMock.mockImplementation(
+      async (path: string) => rows.find((row) => row.citation_path === path) ?? null
+    );
+    fromMock.mockImplementation(() => {
+      const query = chain({ data: [], error: null });
+      query.gte = vi.fn((_column: string, from: string) =>
+        chain({ data: under[from.replace(/\/$/, "")] ?? [], error: null })
+      );
+      return query;
+    });
+  };
+  const section = "us/statute/42/1395w–113";
+  const requested = ["us", "statute", "42", "1395w-113", "z", "9"];
+
+  it("stops at the en-dash section, not at the title above it", async () => {
+    serve([rule("us/statute/42", { body: null }), rule(section, { body: "(z) Definitions." })]);
+    expect(await resolveSection(requested)).toMatchObject({
+      citationPath: section,
+      requestedPath: requested.join("/"),
+      focusAnchor: "z",
+    });
+  });
+
+  it("prefers a deeper en-dash row to a shallower typed one, and the typed row at one depth", async () => {
+    const typed = "us/statute/42/1395w-113";
+    serve([rule(typed, { body: "Typed." }), rule(`${section}/z`, { body: "(9) Nine." })]);
+    expect(await resolveSection(requested)).toMatchObject({ citationPath: `${section}/z`, focusAnchor: "9" });
+    serve([rule(typed, { body: "Typed." }), rule(section, { body: "Stored." })]);
+    expect(await resolveSection(requested)).toMatchObject({ citationPath: typed, focusAnchor: null });
+  });
+
+  it("focuses a subsection stored with an en dash", async () => {
+    serve([rule(section, { body: "Text." })], { [section]: [rule(`${section}/a–1`)] });
+    expect(await resolveSection(["us", "statute", "42", "1395w-113", "a-1", "9"])).toMatchObject({
+      citationPath: section,
+      focusAnchor: "a–1",
+    });
+  });
+
+  it("still refuses a title that holds neither spelling", async () => {
+    serve([rule("us/statute/42", { body: null })]);
+    expect(await resolveSection(requested)).toBeNull();
+  });
+
+  it("still refuses a title whose section is stored only as subsections", async () => {
+    serve([rule("us/statute/42", { body: null })], { "us/statute/42": [rule(`${section}/a`)] });
+    expect(await resolveSection(requested)).toBeNull();
+  });
+
+  it("focuses (a–1), not (a)(1), under an en-dash section", async () => {
+    serve([rule(section, { body: "Text." })], { [section]: [rule(`${section}/a/1`), rule(`${section}/a–1/2`)] });
+    expect(await resolveSection(["us", "statute", "42", "1395w-113", "a-1", "9"])).toMatchObject({ focusAnchor: "a–1" });
+  });
+
+  it("reads each ancestor of a path without a hyphen once", async () => {
+    serve([]);
+    await resolveSection(["us", "statute", "26", "32", "z", "9"]);
+    const reads = getProvisionByCitationPathMock.mock.calls.map(([path]) => path);
+    expect(reads.filter((path) => path === "us/statute/26/32")).toHaveLength(1);
+  });
+});
+
 describe("resolveSection policy-adjacent fallbacks (#191)", () => {
   it("crosswalks a policy path to its manual-classified corpus home", async () => {
     getProvisionByCitationPathMock.mockImplementation(async (path: string) =>
@@ -853,6 +918,80 @@ describe("rulespecSourceCitationPath", () => {
     expect(
       await rulespecSourceCitationPath("us", ["policy", "irs", "notice"])
     ).toBe("us/statute/26/32");
+  });
+
+  it.each([
+    "us-la/statute/47:297.4",
+    "us/statute/42/1396u\u20131",
+    "us-nj/statute/54:4-8.40",
+    "us-ak/regulation/aac/title-7/chapter-45/7 AAC 45.280",
+  ])("reads %s whole, as a scalar, quoted, and as a list's first item", async (path) => {
+    for (const yaml of [
+      `corpus_citation_path: ${path}\n`,
+      `corpus_citation_path: "${path}" # the section\n`,
+      `corpus_citation_paths:\n      - ${path}\n      - us/statute/26/1\n`,
+      `corpus_citation_paths:\n      - '${path}'\n`,
+      `corpus_citation_path:\n    corpus_citation_paths:\n      - ${path}\n`,
+      `corpus_citation_paths: [${path}]\n`,
+      `corpus_citation_path: ${JSON.stringify(path).replace("\u2013", "\\u2013")}\n`,
+      // Not YAML that parses: the text is read as it stands.
+      `corpus_citation_path: ${path}\n   broken: [\n`,
+      `corpus_citation_paths:\n      - ${path}\n   broken: [\n`,
+    ]) {
+      encodingsFromMock.mockImplementation(() =>
+        chain({ data: [{ raw_yaml: `module:\n  source_verification:\n    ${yaml}` }], error: null })
+      );
+      expect(await rulespecSourceCitationPath("us-la", ["statute", "47:297", "4"])).toBe(path);
+    }
+  });
+
+  it("takes the module's own list over a law its rules import from", async () => {
+    const yaml = (sources: string) => `module:\n  source_verification:${sources}\nrules:\n  - name: made_up\n    kind: derived\n    metadata:\n      proof:\n        atoms:\n          - kind: import\n            source:\n              corpus_citation_path: us-la/statute/47:32\n`;
+    const read = (raw_yaml: string) => {
+      encodingsFromMock.mockImplementation(() => chain({ data: [{ raw_yaml }], error: null }));
+      return rulespecSourceCitationPath("us-la", ["statute", "47:297", "4"]);
+    };
+    expect(await read(yaml("\n    corpus_citation_paths:\n      - us-la/statute/47:297.4"))).toBe("us-la/statute/47:297.4");
+    // With no source of its own, the first law the file names still stands.
+    expect(await read(yaml(" {}"))).toBe("us-la/statute/47:32");
+  });
+
+  it.each([
+    "us-ks/statute/2026/79-32-109/block-1",
+    "us-nj/statute/54a:3-1",
+    "us-ak/regulation/aac/title-7/chapter-45/7 AAC 45.280",
+  ])("keeps %s, which the file names first, over the first item of its list", async (path) => {
+    const rules = [path, "us/statute/26/63"].map((cited, i) =>
+      `  - name: made_up_${i}\n    kind: derived\n    metadata:\n      proof:\n        atoms:\n          - kind: amount\n            source:\n              corpus_citation_path: ${cited}\n`
+    );
+    const raw_yaml = `module:\n  source_verification:\n    corpus_citation_paths:\n      - us/statute/26/63\n      - ${path}\nrules:\n${rules.join("")}`;
+    encodingsFromMock.mockImplementation(() => chain({ data: [{ raw_yaml }], error: null }));
+    expect(await rulespecSourceCitationPath("us-ks", ["policy", "income_tax", "made-up"])).toBe(path);
+  });
+
+  it("opens a subsection of a file whose address has a colon on its section (#482)", async () => {
+    const section = "us-la/statute/47:297.4";
+    getProvisionByCitationPathMock.mockImplementation((path: string) =>
+      Promise.resolve(path === section ? rule(section, { body: "A. (1) Text. (2) More text." }) : null)
+    );
+    fromMock.mockImplementation(() => chain({ data: [], error: null }));
+    encodingsFromMock.mockImplementation(() => {
+      let asked: unknown;
+      const query = {
+        select: () => query,
+        eq: (_column: string, value: unknown) => { asked = value; return query; },
+        limit: () => Promise.resolve({
+          data: asked === "us-la/statute/47:297/4"
+            ? [{ raw_yaml: `module:\n  source_verification:\n    corpus_citation_path: ${section}\n` }]
+            : [],
+          error: null,
+        }),
+      };
+      return query;
+    });
+    const resolution = await resolveSection(["us-la", "statute", "47:297", "4", "A", "2"]);
+    expect(resolution?.citationPath).toBe(section);
+    expect(resolution?.root.body).toContain("(2) More text.");
   });
 
   it("refuses the mirror for a gated pilot family", async () => {

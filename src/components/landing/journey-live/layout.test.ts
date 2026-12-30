@@ -4,12 +4,29 @@ import { CODE, GRAPH_NODES, MARKS } from "../journey-digital/data";
 import { CLUSTERS } from "../registry-snapshot";
 import {
   CAPTION_OPEN, OPEN, REST_AT, WALK, WALK_CUT, toClock, toScroll, PAGE, SPINE7, SPINES, TARGET_CELL, cellAt, GRID,
-  AMBER, CAPTION_AT, CODE_CARD, DH, DRAFT, DW, GATE_X, HERO, NODE_AT, NODE_FIRE, NODE_H, NODE_W, SOURCE_CARD,
-  STATUTE_CARD, U, USER_CARD, USERS, clusterAt, draftX, panFor, rowIndex, seg,
+  AMBER, CAPTION_AT, CODE_CARD, DH, DRAFT, DW, GATE_X, HERO, NODE_AT, NODE_FIRE, NODE_H, NODE_W, LAW_CARD, RESULT_CARD, SOURCE_CARD,
+  STATUTE_CARD, U, USER_CARD, USERS, clusterAt, draftX, panFor, rowIndex, scrollWithoutRun, seg,
 } from "./layout";
 import { nextStop, prevStop, stepAt } from "./deck-clock";
 
 describe("journey-live layout", () => {
+  // The one-way story takes its run out of the track once it has played.
+  // The stage must not move on screen when it does: its place is the scroll
+  // less the scroll at which it pins, held at zero while it is pinned.
+  it("keeps the stage where it is when the run comes out of the track", () => {
+    const start = 3000;
+    const run = 19000;
+    const stageOffset = (y: number, pinnedOver: number) => Math.max(0, y - start - pinnedOver);
+    for (const y of [0, 2999, 3000, 3001, 12000, 21999, 22000, 22001, 24500]) {
+      const to = scrollWithoutRun(y, start, run);
+      expect(stageOffset(to, 0), `scroll ${y}`).toBe(stageOffset(y, run));
+      expect(to, `scroll ${y}`).toBeLessThanOrEqual(y);
+    }
+    // above the stage the page does not move; below it, it moves by the run
+    expect(scrollWithoutRun(1200, start, run)).toBe(1200);
+    expect(scrollWithoutRun(24500, start, run)).toBe(5500);
+  });
+
   it("finds every marked line and every graph node's line in the code card", () => {
     for (const m of MARKS) expect(rowIndex(m.line), `mark ${m.id}`).toBeGreaterThanOrEqual(0);
     for (const n of GRAPH_NODES) expect(rowIndex(n.line), `node ${n.id}`).toBeGreaterThanOrEqual(0);
@@ -44,7 +61,13 @@ describe("journey-live layout", () => {
       inside(p.x - p.r, p.y - p.r, p.r * 2, p.r * 2, `cluster ${c.id}`);
     }
     inside(AMBER.x - AMBER.r, AMBER.y - AMBER.r, AMBER.r * 2, AMBER.r * 2, "amber");
+    inside(LAW_CARD.x, LAW_CARD.y, LAW_CARD.w, LAW_CARD.h, "law");
     inside(SOURCE_CARD.x, SOURCE_CARD.y, SOURCE_CARD.w, SOURCE_CARD.h, "source");
+    inside(RESULT_CARD.x, RESULT_CARD.y, RESULT_CARD.w, RESULT_CARD.h, "result");
+    // the last frame reads left to right, and no column touches the next
+    expect(LAW_CARD.x + LAW_CARD.w).toBeLessThan(SOURCE_CARD.x);
+    expect(SOURCE_CARD.x + SOURCE_CARD.w).toBeLessThan(USER_CARD.x);
+    expect(USER_CARD.x + USER_CARD.w).toBeLessThan(RESULT_CARD.x);
     USERS.forEach((_, i) => inside(USER_CARD.x, USER_CARD.y0 + i * USER_CARD.gap, USER_CARD.w, USER_CARD.h, `user ${i}`));
   });
 

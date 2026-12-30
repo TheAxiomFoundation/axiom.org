@@ -12,6 +12,7 @@ vi.mock("@/lib/supabase", () => ({
   },
 }));
 
+import { inListValue } from "@/lib/axiom/citation-path";
 import { GET } from "./route";
 
 const EN = String.fromCharCode(0x2013);
@@ -20,6 +21,7 @@ const EN = String.fromCharCode(0x2013);
 const rows = [
   { id: "title", citation_path: "us/statute/42" },
   { id: "section", citation_path: `us/statute/42/1395w${EN}113` },
+  { id: "backslash", citation_path: "us/statute/42/a\\,b" },
 ];
 
 function context(path: string[]) {
@@ -35,7 +37,7 @@ beforeEach(() => {
   // Answer only the paths the query asked for, like the real ``.in()``.
   mockIn.mockImplementation((_column: string, paths: string[]) =>
     Promise.resolve({
-      data: rows.filter((row) => paths.includes(row.citation_path)),
+      data: rows.filter((row) => paths.includes(inListValue(row.citation_path))),
       error: null,
     })
   );
@@ -69,6 +71,21 @@ describe("GET /api/axiom/resolve", () => {
       resolved_citation_path: `us/statute/42/1395w${EN}113`,
       missing_tail: [],
       href: `/us/statute/42/1395w${EN}113`,
+    });
+  });
+
+  it("answers a link that leads to the path it resolved", async () => {
+    // A browser reads a bare backslash in a link as a slash.
+    const response = await GET(
+      request(),
+      context(["us", "statute", "42", "a\\,b"])
+    );
+    expect(await response.json()).toEqual({
+      match: "exact",
+      citation_path: "us/statute/42/a\\,b",
+      resolved_citation_path: "us/statute/42/a\\,b",
+      missing_tail: [],
+      href: "/us/statute/42/a%5C,b",
     });
   });
 

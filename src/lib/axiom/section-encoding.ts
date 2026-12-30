@@ -10,6 +10,7 @@ import {
   fetchEncodedFile,
   type EncodedFile,
 } from "@/lib/axiom/rulespec/repo-listing";
+import { inListValue } from "@/lib/axiom/citation-path";
 import { ruleCitationRows } from "@/lib/axiom/rulespec/source-citations";
 import { parseRuleSpec } from "@/lib/axiom/rulespec/doc";
 import {
@@ -686,7 +687,7 @@ async function findAncestorFile(
       supabaseEncodings
         .from("rulespec_files")
         .select("citation_path, file_path, raw_yaml")
-        .in("citation_path", ancestors)
+        .in("citation_path", ancestors.map(inListValue))
         .order("citation_path", { ascending: false })
         .limit(ancestors.length),
       QUERY_TIMEOUT_MS,

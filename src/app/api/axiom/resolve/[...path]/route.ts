@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { citationHref } from "@/lib/axiom/public-path";
 import { resolveCitationPath } from "@/lib/axiom/resolver";
 import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
@@ -28,7 +29,7 @@ async function handleGet(_request: Request, context: RouteContext) {
     citation_path: resolved.citationPath,
     resolved_citation_path: resolved.rule.citation_path,
     missing_tail: resolved.missingTail,
-    href: `/${resolved.rule.citation_path}`,
+    href: citationHref(resolved.rule.citation_path.split("/")),
   });
 }
 

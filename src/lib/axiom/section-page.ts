@@ -16,6 +16,7 @@ import { getProvisionByCitationPath } from "@/lib/axiom/navigation-index/read";
 import { NAVIGATION_NODES_VIEW } from "@/lib/axiom/navigation-index/table";
 import type { NavigationNodeRow } from "@/lib/axiom/navigation-index/types";
 import { parseRuleSpec } from "@/lib/axiom/rulespec/doc";
+import { moduleSourcePaths } from "@/lib/axiom/rulespec/source-citations";
 import { isGatedJurisdiction } from "@/lib/axiom/rulespec/index-visibility";
 import {
   getProvisionCoverage,
@@ -974,20 +975,28 @@ export async function rulespecSourceCitationPath(
     for (const row of data ?? []) {
       const yaml = (row as { raw_yaml: string | null }).raw_yaml;
       if (!yaml) continue;
-      // The encoder emits both spellings: singular scalar
-      // (`corpus_citation_path: us/...`) and plural list
-      // (`corpus_citation_paths:` followed by `- us/...` items). Read
-      // the scalar, else the first list item.
-      // Same-line value only: an empty scalar followed by another key
-      // must not capture the next line's token as a path.
-      const single = yaml.match(
-        /corpus_citation_path:[ \t]*["']?([\w./-]+)["']?/,
+      const { singular, plural } = moduleSourcePaths(parseRuleSpec(yaml));
+      // The first path the text names. Same-line value only: an empty scalar
+      // must not capture the next line. A path can hold a colon
+      // (us-la/statute/47:297.4), an en dash (us/statute/42/1396u–1) or
+      // single spaces (us-ak/.../7 AAC 45.280): cut short there, it names
+      // other law.
+      const named = yaml.match(
+        /corpus_citation_path:[ \t]*["']?([\w./:\u2013-]+(?: [\w./:\u2013-]+)*)["']?/,
+      )?.[1];
+      // The module's own declaration comes first, singular or the legacy
+      // plural list, so a rule's import never speaks for the module. A list
+      // need not start with the main source: the path named first stands
+      // when the list holds it, else the list's first item does.
+      const declared =
+        singular ?? plural.find((path) => path === named) ?? plural[0];
+      if (declared) return declared;
+      // A module that declares none, or doesn't parse, is read as text.
+      if (named) return named;
+      const listed = yaml.match(
+        /corpus_citation_paths:\s*\n\s*-\s*["']?([\w./:\u2013-]+(?: [\w./:\u2013-]+)*)["']?/,
       );
-      if (single?.[1]) return single[1];
-      const plural = yaml.match(
-        /corpus_citation_paths:\s*\n\s*-\s*["']?([\w./-]+)["']?/,
-      );
-      if (plural?.[1]) return plural[1];
+      if (listed?.[1]) return listed[1];
     }
   }
   return null;
@@ -1118,11 +1127,22 @@ export async function resolveSection(
     }
   }
   if (!root) {
+    // Each ancestor as typed, then in its en-dash spelling (#413): the
+    // deeper match wins, and the typed spelling wins a tie, as in
+    // resolveCitationPath.
+    const dashSegments = enDashCitationSegments([slug, ...ruleSegments]).slice(1);
     for (let end = ruleSegments.length - 1; end >= 2; end--) {
-      const candidate = [slug, ...ruleSegments.slice(0, end)].join("/");
-      const rule = await getProvisionByCitationPath(candidate).catch(
-        () => null,
-      );
+      let candidate = "";
+      let rule: Rule | null = null;
+      for (const spelled of new Set(
+        [ruleSegments, dashSegments].map((parts) =>
+          [slug, ...parts.slice(0, end)].join("/"),
+        ),
+      )) {
+        candidate = spelled;
+        rule = await getProvisionByCitationPath(spelled).catch(() => null);
+        if (rule) break;
+      }
       if (rule) {
         // Only focus the anchor when it really exists under the
         // ancestor. When it doesn't: a body-bearing section still
@@ -1130,23 +1150,31 @@ export async function resolveSection(
         // "(3)" vs "3." — and Source links append them best-effort),
         // so render it unfocused; a bodyless container keeps the hard
         // 404 — rendering Title 7 for a missing …/7/2011 would lie.
-        const anchor = ruleSegments[end];
         const subtree = await getSubtreeProvisions(candidate);
-        const anchored = anchorExistsUnder(rule, candidate, anchor, subtree);
-        if (!anchored && !rule.body) {
+        const found = rule;
+        const typedAnchor = ruleSegments[end];
+        // Only an ancestor found by its en-dash spelling is asked for the
+        // en-dash anchor: under a title, that anchor would match a section
+        // the climb didn't find.
+        const typed = candidate === [slug, ...ruleSegments.slice(0, end)].join("/");
+        const anchor =
+          (typed ? [typedAnchor] : [dashSegments[end], typedAnchor]).find((spelled) =>
+            anchorExistsUnder(found, candidate, spelled, subtree),
+          ) ?? null;
+        if (anchor === null && !rule.body) {
           return null;
         }
-        if (!anchored && process.env.NODE_ENV !== "production") {
+        if (anchor === null && process.env.NODE_ENV !== "production") {
           // #190: silent focus no-ops are undiagnosable — say which
           // cited anchor found no home under the resolved section.
           console.warn(
-            `[reader] focus anchor "${anchor}" (from ${requestedPath}) ` +
+            `[reader] focus anchor "${typedAnchor}" (from ${requestedPath}) ` +
               `not found under ${candidate} — rendering unfocused`,
           );
         }
         root = rule;
         citationPath = candidate;
-        focusAnchor = anchored ? anchor : null;
+        focusAnchor = anchor;
         prefetchedSubtree = subtree;
         break;
       }

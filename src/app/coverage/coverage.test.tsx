@@ -93,7 +93,7 @@ describe("CoveragePage", () => {
       screen.getByText(/Statutes, regulations, and agency guidance/)
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Machine-readable rules, each linked back/)
+      screen.getByText(/Machine-readable rules, each with a source line/)
     ).toBeInTheDocument();
 
     // Jurisdiction rows: one line each — documents, provisions,

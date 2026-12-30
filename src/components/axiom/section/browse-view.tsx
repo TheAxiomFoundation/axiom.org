@@ -1,7 +1,9 @@
-import Link from "next/link";
+import { topLevelLabel } from "@/lib/axiom/top-level-label";
+import Link from "@/components/link";
 import { RefreshingUnavailable } from "@/components/unavailable/refreshing-unavailable";
 import type { BrowsePageData, EncodedEntry } from "@/lib/axiom/browse-page";
 import { TrackView } from "@/components/axiom/track-view";
+import { citationHref } from "@/lib/axiom/public-path";
 import { baseDirection } from "@/lib/axiom/text-direction";
 import {
   sourceCreditForJurisdiction,
@@ -33,7 +35,9 @@ function displayLabel(label: string): string {
 
 function Breadcrumbs({ data }: { data: BrowsePageData }) {
   // Ancestors only — the current level is the page title, not a
-  // crumb. At /us that leaves just "Axiom".
+  // crumb. At /us that leaves just "Axiom". The crumbs after it stand for
+  // the page's segments in order, and link by them: a segment can hold a
+  // "/", so a joined path cannot be split back into them.
   const ancestors = data.breadcrumbs.slice(0, -1);
   if (ancestors.length === 0) return null;
   return (
@@ -43,7 +47,7 @@ function Breadcrumbs({ data }: { data: BrowsePageData }) {
           <li key={item.href} className="flex items-center gap-1.5">
             {index > 0 && <span aria-hidden>/</span>}
             <Link
-              href={item.href}
+              href={index === 0 ? item.href : citationHref(data.segments.slice(0, index))}
               className="text-[var(--color-ink-secondary)] underline decoration-[var(--color-rule)] underline-offset-[3px] hover:text-[var(--color-accent)] hover:decoration-current transition-colors"
             >
               {item.label}
@@ -86,11 +90,18 @@ const DOC_TYPE_BLURBS: Readonly<Record<string, string>> = {
 };
 
 /** What one child of this level is, for count lines. */
-function childNoun(depth: number, sampleSegment: string | undefined): string {
+function childNoun(depth: number, sampleSegment: string | undefined, titles = false): string {
   if (sampleSegment?.startsWith("subpart")) return "subparts";
   if (depth === 1) return "collections";
-  if (depth === 2) return "titles";
+  if (depth === 2) return titles ? "titles" : "entries";
   return "sections";
+}
+
+/** Whether every row under a doc type is a Title, by its heading or number. */
+function listsTitles({ segments, nodes }: BrowsePageData): boolean {
+  const [jurisdiction, docType] = segments;
+  return nodes.every(({ label, segment }) =>
+    /^title\b/i.test(label) || topLevelLabel(jurisdiction, docType, segment) !== segment);
 }
 
 /** The numeral (or letter) that names a node in legal ordering:
@@ -239,18 +250,18 @@ function entryFallbackLabel(entry: EncodedEntry): string {
 
 /** A group the corpus has no heading for, named from its path. */
 function groupFallbackName(group: string): string {
-  const [, docType, ...rest] = group.split("/");
+  const [jurisdiction, docType, ...rest] = group.split("/");
   const slug = rest.at(-1);
   // An entry shallow enough to group under its doc type.
   if (!slug) return displayDocType(docType ?? "");
   if (slug === "composed") return "Composed pipelines";
-  // The finding list on this page names a bare-number volume "Title 26".
+  // The finding list on this page names a bare-number volume the same way.
   if (
     rest.length === 1 &&
     /^\d/.test(slug) &&
     (docType === "statute" || docType === "regulation")
   ) {
-    return `Title ${slug}`;
+    return topLevelLabel(jurisdiction!, docType, slug);
   }
   // Acronym-length segments read as initialisms (CMS, AAC), as the
   // browse loader names synthesized containers.
@@ -310,7 +321,7 @@ function EncodedList({ entries }: { entries: EncodedEntry[] }) {
                     className="border-b border-[var(--color-rule)]"
                   >
                     <Link
-                      href={`/${entry.citationPath}`}
+                      href={citationHref(entry.citationPath.split("/"))}
                       title={entry.citationPath}
                       // The row takes the heading's direction, as the
                       // reader's chunk rows do: a Hebrew row puts its
@@ -347,10 +358,10 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
     (data.segments.length === 1
       ? data.jurisdictionLabel
       : data.breadcrumbs.at(-1)?.label ?? data.segments.at(-1));
-  const basePath = data.segments.join("/");
+  const baseHref = citationHref(data.segments);
   const depth = data.segments.length;
   const isRoot = depth === 1;
-  const noun = childNoun(depth, data.nodes[0]?.segment);
+  const noun = childNoun(depth, data.nodes[0]?.segment, depth === 2 && listsTitles(data));
   const encodedCount = data.nodes.filter((n) => n.hasRuleSpec).length;
   const sourceCredit = sourceCreditForJurisdiction(data.segments[0]);
 
@@ -372,7 +383,7 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
         {data.nodes.length > 0 && !data.hasMore && data.page === 0 && (
           <p className="mt-3 font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-muted)]">
             {data.nodes.length}{" "}
-            {data.nodes.length === 1 ? noun.replace(/s$/, "") : noun}
+            {data.nodes.length === 1 ? noun.replace(/ies$/, "y").replace(/s$/, "") : noun}
             {encodedCount > 0 && (
               <>
                 {" "}· <span className="text-[var(--color-accent)]">∀</span>{" "}
@@ -400,8 +411,8 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
               <Link
                 href={
                   node.rule?.citation_path
-                    ? `/${node.rule.citation_path}`
-                    : `/${basePath}/${node.segment}`
+                    ? citationHref(node.rule.citation_path.split("/"))
+                    : citationHref([...data.segments, node.segment])
                 }
                 title={node.label}
                 className="group block py-5 no-underline"
@@ -449,14 +460,15 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
             return data.nodes.map((node) => {
             const raw = displayLabel(node.label);
             // A label that just repeats the segment carries no
-            // information at the title level — name the volume.
+            // information at the title level — name the volume, where the
+            // law calls it a Title.
             const bareNumber = raw === node.segment && /^\d/.test(node.segment);
             let label =
               bareNumber &&
               depth === 2 &&
               (data.segments[1] === "statute" ||
                 data.segments[1] === "regulation")
-                ? `Title ${node.segment}`
+                ? topLevelLabel(data.segments[0]!, data.segments[1], node.segment)
                 : raw;
             const key = orderingKey(node.segment);
             const showKey = key !== null && label !== node.segment;
@@ -477,8 +489,8 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
                   // segment would 404.
                   href={
                     node.rule?.citation_path
-                      ? `/${node.rule.citation_path}`
-                      : `/${basePath}/${node.segment}`
+                      ? citationHref(node.rule.citation_path.split("/"))
+                      : citationHref([...data.segments, node.segment])
                   }
                   title={node.label}
                   className="group flex items-baseline gap-3 py-3 no-underline sm:gap-4"
@@ -547,7 +559,7 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
         >
           {data.page > 0 ? (
             <Link
-              href={`/${basePath}${data.page - 1 > 0 ? `?page=${data.page - 1}` : ""}`}
+              href={`${baseHref}${data.page - 1 > 0 ? `?page=${data.page - 1}` : ""}`}
               className="text-[var(--color-ink-muted)] no-underline hover:text-[var(--color-accent)]"
             >
               ← previous
@@ -557,7 +569,7 @@ export function BrowseView({ data }: { data: BrowsePageData }) {
           )}
           {data.hasMore && (
             <Link
-              href={`/${basePath}?page=${data.page + 1}`}
+              href={`${baseHref}?page=${data.page + 1}`}
               className="text-[var(--color-ink-muted)] no-underline hover:text-[var(--color-accent)]"
             >
               more →

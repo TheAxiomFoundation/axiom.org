@@ -290,7 +290,7 @@ export async function getNavigationIndexChildren({
   }
 
   const rows = (result.data ?? []) as NavigationNodeRow[];
-  const total = result.count ?? rows.length;
+  const total = isRowCount(result.count) ? result.count : rows.length;
 
   return {
     rows,

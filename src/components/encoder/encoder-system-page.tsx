@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState } from "react";
 import CodeBlock from "@/components/code-block";
 import { axiomAppHref } from "@/lib/urls";
@@ -554,12 +554,12 @@ export function EncoderSystemPage() {
     artifactPanels.find((artifact) => artifact.id === selectedArtifactId) ?? artifactPanels[0];
 
   return (
-    <div className="relative z-1 py-32 px-8">
+    <div className="home-deck deck-page relative z-1 py-32 px-8">
       <div className="max-w-[1280px] mx-auto">
         <header className="mb-20">
           <div className="flex flex-wrap items-start justify-between gap-8 mb-10">
             <div className="max-w-[760px]">
-              <p className="font-mono text-xs uppercase tracking-[0.18em] text-[var(--color-accent)] mb-4">
+              <p className="kicker mb-6 inline-flex">
                 Encoder system map
               </p>
               <h1 className="heading-page mb-6">

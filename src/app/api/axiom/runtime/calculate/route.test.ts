@@ -17,6 +17,7 @@ const {
 }));
 
 vi.mock("@/lib/axiom/runtime/api", () => ({
+  inputNameOf: (id: string) => id,
   getRuntimePackage: getRuntimePackageMock,
   runCalculate: runCalculateMock,
   runCalculateRoot: runCalculateRootMock,
@@ -53,6 +54,18 @@ describe("POST /api/axiom/runtime/calculate (run-by-root)", () => {
     expect(response.status).toBe(200);
     expect(runCalculateRootMock).toHaveBeenCalledWith({root:"us:statutes/20/1070a/b/5",facts:{[name]:6000},people:{person_2:{[name]:5000}},variables:[variable]});
     expect(await response.json()).toMatchObject({applied:[name],dropped:["invalid-key"]});
+  });
+
+  it("passes on every answer of every person, and counts them all toward the limit", async () => {
+    const answers = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, index) => [`answer_${index}`, index]));
+    runCalculateRootMock.mockResolvedValue({ kind: "ok", result: { outputs: {}, trace: [] } });
+    const request = (facts: number) => POST(post({ root: "us:statutes/26/32", facts: answers(facts), people: { person_2: answers(900) }, variables: [] }));
+    expect((await request(4100)).status).toBe(200);
+    expect(runCalculateRootMock).toHaveBeenCalledWith({ root: "us:statutes/26/32", facts: answers(4100), people: { person_2: answers(900) }, variables: [] });
+    const response = await request(4101);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: "too_many_answers" });
+    expect(runCalculateRootMock).toHaveBeenCalledTimes(1);
   });
 
   it("passes the run's month to the runtime and echoes it", async () => {
@@ -193,7 +206,7 @@ describe("POST /api/axiom/runtime/calculate (run-by-root)", () => {
   });
 
   it("rejects malformed roots without touching the upstream", async () => {
-    for (const root of ["statutes/7/2014", "us:", "us:stat utes", 7, "x:#a"]) {
+    for (const root of ["statutes/7/2014", "us:", "us:stat utes", 7, "x:#a", "us-la:statutes/47:297/4"]) {
       const response = await POST(post({ root }));
       expect(response.status).toBe(400);
       expect((await response.json()).error).toBe("invalid_root");

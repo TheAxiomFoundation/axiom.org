@@ -204,7 +204,7 @@ export function isUsState(value: unknown): value is (typeof US_STATES)[number] {
  * The household chips. Participants ask the AI about them; the chat runs no
  * rules check. All but the Connecticut couple are in states whose SNAP the
  * gallery chatbot's Axiom rules cover; finbot has no Connecticut SNAP, so the
- * live demo on At scale 7/7 asks its own question (LIVE_DEMO). The retiree in
+ * live demo on At scale 7/7 had its own question (LIVE_DEMO). The retiree in
  * Phoenix leads: the convening is in Phoenix. The Connecticut couple is At
  * scale's example household (PolicyBench scenario_027), so participants can
  * ask the AI about it before the room sees how 50 models did. The first person and
@@ -980,7 +980,7 @@ export const ENGINE_PILOT: EnginePilot = {
 /**
  * At scale 7/7: the live chatbot demo (TheAxiomFoundation/finbot-snap-demo,
  * served at axiom.org/gallery/chatbot). `compare=1` puts plain AI beside AI
- * with the Axiom rules engine, and `q` prefills the question. Inside a frame
+ * with the Axiom rules engine; the message box starts empty. Inside a frame
  * the demo never sends on its own, so the presenter presses Send. The model
  * is OpenAI's GPT-6 Luna (finbot's default; production sets no FINBOT_MODEL,
  * checked Oct 23, 2026); the demo's copy says what it does and doesn't
@@ -1016,8 +1016,10 @@ export const LIVE_DEMO = {
     "What's the maximum monthly TANF cash benefit in Utah this month for a single parent with two children and no income?",
 } as const;
 
+/** The chatbot in compare mode, without the talk's question: the chatbot gives no cash assistance
+ *  amounts and says whom to ask. The question stays above as it was asked. */
 export function liveDemoUrl(): string {
-  return `${LIVE_DEMO.base}?compare=1&q=${encodeURIComponent(LIVE_DEMO.question)}`;
+  return `${LIVE_DEMO.base}?compare=1`;
 }
 
 /** The same rules for every system: what one shared set of rules gives each group. */
@@ -1060,7 +1062,7 @@ export function percent(part: number, whole: number): number {
 
 /** What makes the one set of rules checkable: the dark box on Shared foundation 1/4. */
 export const FOUNDATION_TRAITS = [
-  "Every value is built to cite the provision it comes from",
+  "Every rule names its source",
   "Every change carries its effective date",
   "Every release is versioned, so you can see what changed",
 ] as const;
@@ -1097,14 +1099,14 @@ export const ONE_SET_OF_RULES = [
 /**
  * The encoding pipeline, a former Shared foundation slide (off the deck since the dry run, Oct 25; the journey covers it).
  * Copied from the InnovateUS deck (axiom-slides, public/decks/innovateus-2026-10,
- * slide 12; axiom.org/slides/innovateus-2026-10#12), wording unchanged. Each
+ * slide 12; axiom.org/slides/innovateus-2026-10#12), but for the citation line (#352). Each
  * step's small illustration lives with the slide; its text lives here.
  */
 export const ENCODING_PIPELINE = {
   heading: "The encoding pipeline",
   lead:
     "We take the law from its official sources, encode it rule by rule, and apply each rule only after its required checks pass. " +
-    "An AI judge flags issues for review. Every value keeps the citation it came from. " +
+    "An AI judge flags issues for review. Every rule names its source. " +
     "One artifact then serves every surface, from a chatbot to a government rules engine.",
   steps: [
     { name: "Intake", caption: "Hundreds of official sources", foot: "Goal: keep every version" },

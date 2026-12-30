@@ -37,7 +37,7 @@ const MEMBERS = [
   },
   {
     name: "Pavel Makarchuk",
-    title: "Product Lead",
+    title: "Director of Product",
     image: "/team/pavel-makarchuk.webp",
     linkedin: "https://www.linkedin.com/in/pavel-makarchuk",
     bio: [
@@ -49,7 +49,7 @@ const MEMBERS = [
 
 export default function TeamPage() {
   return (
-    <div className="relative z-1 py-32 px-8">
+    <div className="home-deck deck-page deck-page--article relative z-1 py-32 px-8">
       <div className="max-w-[800px] mx-auto">
         <header className="mb-16">
           <h1 className="heading-page mb-6">Founding team</h1>

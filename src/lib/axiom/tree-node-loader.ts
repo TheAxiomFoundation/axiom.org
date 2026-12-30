@@ -1,3 +1,4 @@
+import { topLevelLabel } from "@/lib/axiom/top-level-label";
 import type { Rule } from "@/lib/supabase";
 import type { TreeNode } from "@/lib/tree-data";
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
@@ -656,7 +657,7 @@ function rulespecOnlyChildren(
       const exactOnly = Boolean(entry.exact) && !entry.hasDeeper;
       return {
         segment,
-        label: formatRulespecOnlyNodeLabel(segs, segment),
+        label: formatRulespecOnlyNodeLabel(jurisdiction, segs, segment),
         hasChildren: entry.hasDeeper,
         childCount: entry.hasDeeper ? entry.descendantCount : undefined,
         nodeType: "section",
@@ -703,10 +704,10 @@ function rulespecOnlyMinimalRule(
   };
 }
 
-function formatRulespecOnlyNodeLabel(segs: string[], segment: string): string {
+function formatRulespecOnlyNodeLabel(jurisdiction: string, segs: string[], segment: string): string {
   const docType = segs[0];
   if (segs.length === 1 && (docType === "statute" || docType === "regulation")) {
-    return `Title ${segment}`;
+    return /^\d/.test(segment) ? topLevelLabel(jurisdiction, docType, segment) : formatRulespecOnlySegment(segment);
   }
   if (
     (docType === "statute" || docType === "regulation") &&

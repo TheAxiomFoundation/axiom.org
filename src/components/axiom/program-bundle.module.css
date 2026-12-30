@@ -94,6 +94,16 @@
   color: var(--color-ink-secondary);
 }
 
+.differences {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--color-ink-secondary);
+}
+
+.differences a {
+  color: var(--color-accent);
+}
+
 .muted {
   color: var(--color-ink-muted);
 }

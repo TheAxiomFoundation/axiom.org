@@ -129,3 +129,25 @@ it("classifies relation shapes without reading names or descriptions", async () 
  const described = sourceRelationships(`rules: [${rel("x", "spouse_of_taxpayer", "TaxUnit, Person", "label: Spouse of the taxpayer, description: The spouse on a joint return, source: 26 USC 63(f), ")}]`, "us:x")[0]!;
  expect(described).toMatchObject({label: "Spouse of the taxpayer", description: "The spouse on a joint return", source: "26 USC 63(f)", personSlot: 1});
 });
+
+it("pauses each listed file before it asks the API", async () => {
+ const {compositionScope} = await import("./composition-readiness");
+ const {PAUSED_FILES} = await import("./paused-files");
+ for (const paused of PAUSED_FILES) {
+  expect(await compositionScope(paused.root)).toEqual({readiness: "paused", relations: [], paused});
+ }
+ expect(mocks.compose).not.toHaveBeenCalled();
+ expect(mocks.rows).not.toHaveBeenCalled();
+});
+
+it("pauses a file that takes a listed one in, and runs it without that import", async () => {
+ const {compositionScope} = await import("./composition-readiness");
+ const {PAUSED_FILES} = await import("./paused-files");
+ for (const paused of PAUSED_FILES) {
+  mocks.compose.mockResolvedValueOnce({status:200,body:{data:{files:["be:law", paused.root]}}});
+  expect(await compositionScope("be:law")).toEqual({readiness: "paused", relations: [], paused});
+ }
+ mocks.compose.mockResolvedValueOnce({status:200,body:{data:{files:["be:law"]}}});
+ mocks.rows.mockResolvedValueOnce({data:[{file_path:"law.yaml",raw_yaml:"rules: [{name: total, kind: derived}]"}]});
+ expect(await compositionScope("be:law")).toEqual({readiness: "ready", relations: []});
+});

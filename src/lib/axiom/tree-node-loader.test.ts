@@ -316,6 +316,27 @@ describe("loadTreeNodes", () => {
     ]);
   });
 
+  it.each([
+    ["us-ma", "62", "62"],
+    ["us-co", "39", "Title 39"],
+  ])("names a volume known only from encodings as the law of %s does", async (jurisdiction, volume, label) => {
+    mockGetNavigationIndexNode.mockResolvedValue(null);
+    mockGetNavigationIndexChildren.mockResolvedValue({ rows: [], hasMore: false, total: 0 });
+    mockListEncodedFiles.mockResolvedValue([
+      { filePath: `statutes/${volume}/6.yaml`, citationPath: `${jurisdiction}/statute/${volume}/6`, bucket: "statutes" },
+    ]);
+
+    const result = await loadTreeNodes({
+      dbJurisdictionId: jurisdiction,
+      ruleSegments: ["statute"],
+      hasCitationPaths: true,
+      encodedOnly: false,
+      page: 0,
+    });
+
+    expect(result.nodes.map((node) => [node.segment, node.label])).toEqual([[volume, label]]);
+  });
+
   it("merges RuleSpec-only encoded title branches with encoded navigation rows", async () => {
     mockGetNavigationIndexNode.mockResolvedValue(
       navRow({

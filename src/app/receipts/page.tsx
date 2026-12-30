@@ -40,7 +40,7 @@ const receipts = [
     name: "Encodings",
     asOf: WAIVER_JOIN_AS_OF,
     what:
-      "Every rule cites the provision of law it encodes, and modules carry companion tests. CI runs a module's tests unless it sits on a public waiver list: 1,940 rulespec-us modules carried an active validation waiver on October 2, 2026, and they hold 23,735 of our 34,810 US rules (rule counts as of September 28). The repositories are the receipt: the citations, the tests, the waiver list, and their history are public.",
+      "Every rule has a source line, and modules carry companion tests. CI runs a module's tests unless it sits on a public waiver list: 1,940 rulespec-us modules carried an active validation waiver on October 2, 2026, and they hold 23,735 of our 34,810 US rules (rule counts as of September 28). The repositories are the receipt: the citations, the tests, the waiver list, and their history are public.",
     href: "https://github.com/TheAxiomFoundation/rulespec-us",
     label: "rulespec-us",
   },
@@ -63,7 +63,7 @@ const receipts = [
 
 export default function ReceiptsPage() {
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8">
+    <div className="home-deck deck-page relative z-1 pt-32 pb-24 px-8">
       <div className="mx-auto max-w-[960px]">
         <Reveal className="mb-14 max-w-[760px]">
           <span className="kicker mb-6 inline-flex">

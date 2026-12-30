@@ -1203,6 +1203,23 @@ describe("child pages at the HTTP boundary", () => {
     });
   });
 
+  // postgrest-js reads a total of * as NaN, and any other text as parseInt does.
+  it.each([
+    [0, "0-0/*"],
+    [1, "100-100/*"],
+    [0, "0-0/-5"],
+    [1, "100-100/99999999999999999999"],
+  ])("counts the rows of page %i when Content-Range is %s", async (page, range) => {
+    const row = navRow({ id: "nav-101", path: "us/statute/26/101" });
+    replies.push(json(206, [row], range));
+
+    await expect(childPage(page)).resolves.toEqual({
+      rows: [row],
+      total: 1,
+      hasMore: false,
+    });
+  });
+
   it("reports unavailable when the second read after a 416 answers a success PostgREST never sends for a page", async () => {
     // postgrest-js passes any 2xx through as a success with its rows; only
     // 200 and 206 are a page PostgREST sent.

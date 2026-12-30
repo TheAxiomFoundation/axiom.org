@@ -1,5 +1,5 @@
-import { ArrowRightIcon } from "@/components/icons";
 import { DemoThumb } from "./demo-thumb";
+import { CtaArrow } from "./cta-link";
 import { Reveal, RevealGroup, RevealItem } from "./reveal";
 
 /**
@@ -16,7 +16,7 @@ const APPLICATIONS = [
     n: "01",
     title: "Calculators that audit themselves",
     body:
-      "Tax software, benefit estimators, eligibility tools — all running off the same encoding, all able to point at the statute behind any number.",
+      "Tax software, benefit estimators, eligibility tools — all running off the same encoding, all able to point at the source each rule names.",
     actor: "for builders",
     demo: {
       label: "SNAP workflow checker",
@@ -76,7 +76,7 @@ export function ApplicationsSection() {
         <Reveal className="text-center mb-12">
           <span className="kicker mb-6 inline-flex">
             <span className="kicker-mark">&sect;</span>
-            IV &middot; What it powers
+            V &middot; What it powers
           </span>
           <h2 className="heading-section mb-5 mt-2">
             One encoding. Many places to use it.
@@ -101,17 +101,17 @@ export function ApplicationsSection() {
               className="card-edition p-5 flex flex-col transition-transform duration-300 hover:-translate-y-1"
             >
               <div className="flex items-baseline justify-between mb-3">
-                <span className="serif-italic text-[0.85rem] text-[var(--color-ink-muted)]">
+                <span className="serif-italic text-[0.95rem] text-[var(--color-ink-muted)]">
                   {app.actor}
                 </span>
-                <span className="font-mono text-[0.58rem] tracking-[0.2em] uppercase text-[var(--color-ink-muted)]">
+                <span className="font-mono text-[0.72rem] tracking-[0.2em] uppercase text-[var(--color-ink-muted)]">
                   {app.n}
                 </span>
               </div>
-              <h3 className="font-body text-[1rem] font-medium text-[var(--color-ink)] mb-2 leading-snug">
+              <h3 className="font-body text-[1.15rem] font-medium text-[var(--color-ink)] mb-2 leading-snug">
                 {app.title}
               </h3>
-              <p className="font-body text-[0.83rem] text-[var(--color-ink-secondary)] leading-relaxed m-0">
+              <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed m-0">
                 {app.body}
               </p>
               <a
@@ -124,9 +124,9 @@ export function ApplicationsSection() {
                   poster={app.demo.poster}
                   title={`${app.demo.label} — preview`}
                 />
-                <span className="mt-2.5 inline-flex items-center gap-2 font-mono text-[0.58rem] tracking-[0.16em] uppercase text-[var(--color-accent)] group-hover/demo:text-[var(--color-accent-hover)] transition-colors">
+                <span className="cta-link mt-2.5">
                   Explore
-                  <ArrowRightIcon className="w-3 h-3" />
+                  <CtaArrow />
                 </span>
               </a>
             </RevealItem>
@@ -136,10 +136,10 @@ export function ApplicationsSection() {
         <Reveal className="mt-10 text-center">
           <a
             href="/demos"
-            className="inline-flex items-center gap-2 font-mono text-[0.75rem] tracking-[0.12em] uppercase text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] transition-colors no-underline"
+            className="cta-link"
           >
             Open the full demo gallery
-            <ArrowRightIcon className="w-4 h-4" />
+            <CtaArrow />
           </a>
         </Reveal>
       </div>

@@ -5,22 +5,19 @@ import { useState } from "react";
 /**
  * Quiet action row at a deep-linked subsection heading — the verbs a
  * sent visitor came for, surfaced at the point of attention instead
- * of buried in the rail: copy a formatted citation, open the
- * dependency graph, or use the subsection's rule as a calculator
- * output in the builder.
+ * of buried in the rail: copy a formatted citation or open the
+ * dependency graph.
  */
 export function SubsectionActions({
   citationLabel,
   href,
   graphHref,
-  builderHref,
 }: {
   /** Formatted legal citation, e.g. "7 U.S.C. § 2017(a)". */
   citationLabel: string;
   /** App-relative canonical path for this subsection. */
   href: string;
   graphHref: string | null;
-  builderHref: string | null;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -62,17 +59,6 @@ export function SubsectionActions({
           className={linkClass}
         >
           graph ↗
-        </a>
-      )}
-      {builderHref && (
-        <a
-          href={builderHref}
-          target="_blank"
-          rel="noreferrer"
-          title="Use this subsection's rule as a calculator output in the builder"
-          className={linkClass}
-        >
-          use in builder ↗
         </a>
       )}
     </p>

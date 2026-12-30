@@ -1,6 +1,7 @@
-import { fileLegalIdOf } from "./citations";
+import { fileLegalIdOf, humanizeRuleName } from "./citations";
 import type { LegalId, ProgramGraph } from "./types";
 import type { CalculateProvenance } from "@/lib/axiom/runtime/api";
+import { eachOnce, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 
 /**
  * The calculate request for a run: compose mode speaks the
@@ -97,8 +98,58 @@ export interface RunPayload {
     variable: string;
     value: unknown;
     instances?: Array<{ entity_id: string; value: unknown }>;
+    /** What the value comes from: the API lists the rule's own full id. */
+    sources?: string[];
   }>;
   provenance?: Pick<CalculateProvenance, "certificates"> | null;
+  /** Unanswered inputs that took a default, where the runtime lists them. */
+  defaulted_inputs?: Array<{ name: string; value: unknown }>;
+  /** Results the program gives no answer for, with why. */
+  withheld?: WithheldOutputs[];
+}
+
+/** Why no number is shown. Beside each the page offers to reload the program. */
+export const PROGRAM_CHANGED =
+  "This program gives no answer for some of the results that this page asked for. It may have changed since you opened the page. Reload it, then run again.";
+export const PROGRAM_NEEDS_MORE = "This program needs an answer that this page doesn't ask for. It may have changed since you opened the page. Reload it, then run again.";
+export const ANSWER_CONTRADICTS = "This answer can't be shown: what it says about its own results doesn't fit together.";
+/** The visitor can repair this one, so the page offers no reload beside it. */
+export const TOO_MANY_ANSWERS = "This run has more answers than the calculator takes at once. Clear some of them, then run again.";
+
+/** What an unanswered fact counts as, for the Run form and its result. */
+export const UNANSWERED_FACTS = "unanswered facts count as zero or false, unless the program sets another default";
+
+/** Names the unanswered inputs a program can't run without. */
+export function missingInputMessage(names: string[]): string {
+  return names.length > 0
+    ? `This program has no default for ${names.map(humanizeRuleName).join(", ")}. Answer it and run again.`
+    : "This program needs a fact that has no default, and the runtime didn't name it.";
+}
+
+/** An answer a run waits for: what belongs there, and whose it is where several have one. */
+export interface AwaitedAnswer { name: string; hint: string; of?: string; answer: number | boolean | undefined }
+
+const named = ({ name, of }: AwaitedAnswer) => `${humanizeRuleName(name)}${of ? ` of ${of}` : ""}`;
+
+/** Asks for the answers a placeholder stands in for, or null when none is missing. */
+export function unansweredPlaceholderMessage(awaited: AwaitedAnswer[]): string | null {
+  const missing = new Map<string, string[]>();
+  for (const one of awaited) if (!Number.isFinite(one.answer)) missing.set(one.hint, [...(missing.get(one.hint) ?? []), named(one)]);
+  return missing.size > 0
+    ? `Answer this before you run: ${[...missing].map(([hint, names]) => `${names.join(", ")} (${hint.charAt(0).toLowerCase()}${hint.slice(1)})`).join(", ")}.`
+    : null;
+}
+
+/** The two lines about the entries, which stand only beside those entries. */
+export const ABOUT_ENTRIES = /^(?:Answer this before you run: |This can't be calculated with 0 for )/;
+
+/** What to change where a 0 stops a file's run: below a division, or where a
+ *  table has no row for it. Null where something else stopped it. */
+export function stoppedAtZeroMessage(awaited: AwaitedAnswer[], message: string | null | undefined): string | null {
+  const zeros = awaited.filter(({ answer }) => answer === 0).map(named);
+  return zeros.length > 0 && /division by zero|has no value for key `0`/.test(message ?? "")
+    ? `This can't be calculated with 0 for ${zeros.length > 1 ? "one of these: " : ""}${zeros.join(", ")}. Enter another number and run again.`
+    : null;
 }
 
 /**
@@ -110,8 +161,13 @@ export interface RunPayload {
 export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayload {
   const traced = new Set(primary.trace.map((entry) => entry.variable));
   const provenance = primary.provenance ?? extra.provenance;
+  const defaulted = [...(primary.defaulted_inputs ?? []), ...(extra.defaulted_inputs ?? [])];
+  // Each batch brings the program's whole list: one that repeats counts once.
+  const withheld = eachOnce(primary.withheld, extra.withheld);
   return {
     ...primary,
+    ...(withheld.length > 0 && { withheld }),
+    ...(defaulted.length > 0 && { defaulted_inputs: defaulted }),
     outputs: { ...extra.outputs, ...primary.outputs },
     trace: [...primary.trace, ...extra.trace.filter((entry) => !traced.has(entry.variable))],
     ...(provenance && {
@@ -128,52 +184,19 @@ export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayl
   };
 }
 
-/**
- * The values a run lit, by legal id and by bare name. A per-instance rule
- * (two people, two payments) shows one member's exact value, or every
- * member's joined ("1000 · 400", "✓ · ✗"); its null scalar output never
- * overwrites that, since null only means "no single value". Scalar outputs
- * fill in everything else.
- */
-export function runValueMaps(run: Pick<RunPayload, "outputs" | "trace">): {
-  valueByFragment: Map<string, unknown>;
-  valueByLegalId: Map<string, unknown>;
-} {
-  const valueByFragment = new Map<string, unknown>();
-  const valueByLegalId = new Map<string, unknown>();
-  const record = (variable: string, value: unknown) => {
-    if (variable.includes("#")) valueByLegalId.set(variable, value);
-    else valueByFragment.set(variable, value);
-  };
-  for (const entry of run.trace) {
-    const instanceValues = (entry.instances ?? []).map((item) => item.value);
-    const value =
-      entry.value ??
-      (instanceValues.length === 1
-        ? instanceValues[0]
-        : instanceValues.length > 1
-          ? instanceValues
-              .map((item) => (typeof item === "boolean" ? (item ? "✓" : "✗") : String(item ?? "—")))
-              .join(" · ")
-          : entry.value);
-    record(entry.variable, value);
-  }
-  for (const [name, value] of Object.entries(run.outputs)) {
-    if (value === null && (valueByLegalId.get(name) ?? valueByFragment.get(name)) !== undefined) continue;
-    record(name, value);
-  }
-  return { valueByFragment, valueByLegalId };
-}
-
 /** Refusals that describe the household as entered (members, roles), not
  *  the scope: they surface as a run error and leave Run available. */
 const USER_FIXABLE_REFUSALS = new Set([
   "invalid_household",
+  "missing_input",
   "relation_roles_required",
   "unknown_member",
   "unknown_relation",
   "unknown_instance_kind",
   "unknown_instance",
+  "too_many_answers",
+  // A file's result that waits for a fact: the API's message names it.
+  "withheld_output",
 ]);
 
 /**

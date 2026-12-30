@@ -1,16 +1,12 @@
-import Link from "next/link";
+import Image from "next/image";
 import type { Metadata } from "next";
-import { DemoThumb } from "@/components/landing/demo-thumb";
-import { AsOf } from "@/components/as-of";
-import { Reveal, RevealGroup, RevealItem } from "@/components/landing/reveal";
-import {
-  countWord,
-  RULE_COVERAGE,
-  ruleCoverageClause,
-  snapQcAsOf,
-  snapQcTotals,
-  SOUTHMOD_FACTS,
-} from "@/lib/verification-evidence";
+import type { ReactNode } from "react";
+import Link from "@/components/link";
+import { ArrowRightIcon } from "@/components/icons";
+import { CtaArrow } from "@/components/landing/cta-link";
+import { USERS } from "@/components/landing/journey-live/layout";
+import { Reveal } from "@/components/landing/reveal";
+import { UPDATES_URL } from "@/lib/launch";
 
 export const metadata: Metadata = {
   title: "About — Axiom Foundation",
@@ -18,258 +14,523 @@ export const metadata: Metadata = {
     "The Axiom Foundation publishes open, machine-readable encodings of the world's rules, starting with tax and benefit policy — cited, time-aware, and executable.",
 };
 
-// Each clause is backed by a generated file; see src/lib/verification-evidence.ts.
-const HOW_WE_VERIFY = [
-  "The calculators include PolicyEngine, TAXSIM, UKMOD, EUROMOD, UNU-WIDER's SOUTHMOD, and Statistics Canada's SPSD/M.",
-  "Max Ghenis is CEO of both Axiom and PolicyEngine, which he co-founded, and our TAXSIM runs use the TAXSIM executable that PolicyEngine packages.",
-  `SOUTHMOD's licence bars giving its models to anyone else, so we run them ${SOUTHMOD_FACTS.caveats.manualRuns.marker}, on synthetic households (the bundle has ${SOUTHMOD_FACTS.caveats.syntheticHouseholds.marker} at all), and none of the rules they check went through our ${SOUTHMOD_FACTS.caveats.notEncoderOutput.marker}.`,
-  `We also replay USDA's SNAP quality-control cases from ${countWord(snapQcTotals().states)} states to check our benefit arithmetic; the file keeps only eligible households, so the replay leaves eligibility untested.`,
-].join(" ");
-
-const BUILD = [
+const BUILD: {
+  id: string;
+  title: string;
+  desc: string;
+  href: string | null;
+  link?: string;
+}[] = [
   {
-    n: "01",
+    id: "app",
     title: "The Axiom App",
     desc: "Explore the law: fetch and cite source documents, inspect the RuleSpec encodings that make them executable, and trace the logic through the computation graph. Every rule names its source; rule versions carry effective dates where the source gives one.",
     href: "/axiom",
+    link: "Open the Axiom app",
   },
   {
-    n: "02",
+    id: "rulespec",
     title: "RuleSpec",
     desc: "The open format for encoding statutes and regulations as executable, cited rules.",
     href: "/docs",
+    link: "Read the docs",
   },
   {
-    n: "03",
+    id: "encoder",
     title: "The Encoder",
     // `axiom-encode encode` takes one citation and drafts that provision's
     // encoding from its full text (cli.py run_model_eval(citations=[...]);
     // harness/evals.py resolve_corpus_source_unit). A signed apply manifest is
     // what it records; see src/components/landing/encoder-section.tsx.
-    desc: "An AI-assisted pipeline that reads a cited provision of source law, drafts its encoding, and leaves a signed manifest naming the source citation and the model for each encoding it applies.",
+    desc: "An AI-assisted pipeline that reads a cited provision of source law, drafts its encoding, and leaves a signed manifest naming the source citation for each encoding it applies.",
     // Held back for now — the /encoder page link returns later.
     href: null,
   },
   {
-    n: "04",
+    id: "validation",
     title: "Validation",
     desc: "The open-source harness that runs test cases through our encodings and another calculator or dataset, and publishes the results.",
     href: "/validation",
+    link: "See how we validate",
   },
 ];
 
-/** Editorial two-column band: mono label left, prose right. */
-function ProseBand({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
+// Four of the gallery's demos, the same four the homepage's story links to.
+// The label, title and line of each are its card's in the gallery
+// (axiom-demo-shell data.js, as of December 29, 2026), but for the workflow
+// checker's line; the posters are in
+// public/demo-posters (scripts/capture-demo-posters.mjs).
+const DEMOS = [
+  {
+    id: "chatbot",
+    kicker: "Chatbot",
+    title: "Ask about benefits and taxes",
+    desc: "An OpenAI model with tool access to the Axiom rules engine, for US benefit and tax estimates.",
+  },
+  {
+    id: "workflow",
+    kicker: "Workflow checker",
+    title: "Check a workflow",
+    // Ours: the gallery's card names Colorado alone, and the demo checks
+    // either state, each against the source the demo itself names.
+    desc: "SNAP processing rules for Colorado (10 CCR 2506-1) or New York (OTDA SNAP Source Book §4), mapped to RuleSpec.",
+  },
+  {
+    id: "snap",
+    kicker: "Benefits cliff explorer",
+    title: "Explore benefits cliffs",
+    desc: "Reform New York SNAP parameters and watch cliffs and marginal rates shift live.",
+  },
+  {
+    id: "microsim",
+    kicker: "Microsim",
+    title: "Simulate household impacts",
+    desc: "Run federal and state reforms on data that represents the US population, and see what they change.",
+  },
+];
+
+// Names, titles and portraits as on /team, which holds each person's bio.
+const TEAM = [
+  { name: "Max Ghenis", title: "Chief Executive Officer and Founder", image: "/team/max-ghenis.jpg" },
+  { name: "Ariel Kennan", title: "President", image: "/team/ariel-kennan.jpg" },
+  { name: "Pavel Makarchuk", title: "Director of Product", image: "/team/pavel-makarchuk.webp" },
+];
+
+// The licenses as /privacy states them.
+const ORGANIZED = [
+  { label: "Fiscal sponsor", value: "PSL Foundation" },
+  { label: "Encodings", value: "CC0 1.0" },
+  { label: "Software", value: "MIT License" },
+];
+
+const JUMPS = [
+  { id: "why", label: "Why", title: "The same law, encoded again and again" },
+  { id: "what-we-build", label: "What we build", title: "Four open parts, and demos on top" },
+  { id: "team", label: "Who we are", title: "A founding team that is hiring" },
+  { id: "organized", label: "How we're organized", title: "A sponsored project with public code" },
+];
+
+/* ── Icons, in /work-with-us's line weight. All are decoration beside a
+      text label. ── */
+
+const ICON = {
+  viewBox: "0 0 32 32",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.7,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  "aria-hidden": true,
+} as const;
+
+const icons: Record<string, ReactNode> = {
+  // one page of law, copied twice
+  why: (
+    <svg {...ICON}>
+      <path d="M5 5h10l4 4v9H5Z" />
+      <path d="M8.5 11h6M8.5 14.5h6" />
+      <path d="M13 22v5h14V13h-4" />
+      <path d="M17 22.5h6" />
+    </svg>
+  ),
+  // parts fitted together
+  "what-we-build": (
+    <svg {...ICON}>
+      <rect x="5" y="5" width="9.5" height="9.5" rx="1.5" />
+      <rect x="17.5" y="5" width="9.5" height="9.5" rx="1.5" />
+      <rect x="5" y="17.5" width="9.5" height="9.5" rx="1.5" />
+      <rect x="17.5" y="17.5" width="9.5" height="9.5" rx="1.5" />
+    </svg>
+  ),
+  // people
+  team: (
+    <svg {...ICON}>
+      <circle cx="11.5" cy="11" r="4.5" />
+      <path d="M3.5 27c0-4.7 3.6-8 8-8s8 3.3 8 8" />
+      <path d="M21 7a4.5 4.5 0 0 1 0 8.5M24 19.6c2.7 1.2 4.5 3.9 4.5 7.4" />
+    </svg>
+  ),
+  // a public building, as for governments on /work-with-us
+  organized: (
+    <svg {...ICON}>
+      <path d="M4 12 16 5l12 7H4Z" />
+      <path d="M8 15v9M13.3 15v9M18.7 15v9M24 15v9" />
+      <path d="M5 27h22" />
+    </svg>
+  ),
+  // an envelope
+  contact: (
+    <svg {...ICON}>
+      <rect x="4.5" y="7.5" width="23" height="17" rx="2" />
+      <path d="m5.5 9.5 10.5 8 10.5-8" />
+    </svg>
+  ),
+  // a window with a search field
+  app: (
+    <svg {...ICON}>
+      <rect x="4.5" y="6" width="23" height="20" rx="2" />
+      <path d="M4.5 11.5h23" />
+      <circle cx="14.5" cy="18" r="3" />
+      <path d="m17 20.5 3 3" />
+    </svg>
+  ),
+  // a page of code
+  rulespec: (
+    <svg {...ICON}>
+      <path d="M8 4.5h11l5 5v18H8Z" />
+      <path d="M19 4.5v5h5" />
+      <path d="m14 15.5-2.5 3 2.5 3M18 15.5l2.5 3-2.5 3" />
+    </svg>
+  ),
+  // a draft: a large spark and a small one, as for AI on /work-with-us
+  encoder: (
+    <svg {...ICON}>
+      <path d="M14 5c.8 5.4 3.6 8.2 9 9-5.4.8-8.2 3.6-9 9-.8-5.4-3.6-8.2-9-9 5.4-.8 8.2-3.6 9-9Z" />
+      <path d="M24.5 20.5c.3 2 1.4 3.1 3.5 3.5-2.1.4-3.2 1.5-3.5 3.5-.3-2-1.4-3.1-3.5-3.5 2.1-.4 3.2-1.5 3.5-3.5Z" />
+    </svg>
+  ),
+  // a checked list
+  validation: (
+    <svg {...ICON}>
+      <rect x="6" y="5" width="20" height="22" rx="2" />
+      <path d="m10.5 12 2 2 3.5-3.5M10.5 20l2 2 3.5-3.5M19.5 12.5h3M19.5 20.5h3" />
+    </svg>
+  ),
+};
+
+function Icon({ name, size = "md" }: { name: string; size?: "md" | "lg" }) {
+  return <span className={`wwu-icon wwu-icon--${size}`}>{icons[name]}</span>;
+}
+
+/** A small page: lines of prose, or lines of code when `code` is set. */
+function Sheet({ code = false }: { code?: boolean }) {
   return (
-    <Reveal className="border-t border-[var(--color-rule)] py-12 grid gap-4 md:grid-cols-[220px_minmax(0,1fr)] md:gap-12">
-      <h2 className="m-0 font-display text-[1.35rem] font-light tracking-[0.02em] leading-snug text-[var(--color-ink)] md:pt-0.5">
-        <span aria-hidden className="mb-3 hidden h-px w-7 bg-[var(--color-accent)] md:block" />
-        {label}
-      </h2>
-      <div>{children}</div>
-    </Reveal>
+    <span className={`about-sheet${code ? " about-sheet--code" : ""}`}>
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
+const SYSTEMS = USERS.map((user) => user.who);
+
+/**
+ * Today and with open rules, one over the other. The words in the picture
+ * are real text, so a screen reader reads it as two short lists.
+ */
+function Compare() {
+  return (
+    <div className="about-compare">
+      <section className="about-compare-panel" aria-labelledby="about-today">
+        <h3 id="about-today" className="about-compare-label">
+          Today
+        </h3>
+        <ul className="about-systems">
+          {SYSTEMS.map((name, i) => (
+            <li key={name} className={`about-system about-system--own about-system--${i}`}>
+              <span className="about-system-name">{name}</span>
+              <Sheet code />
+            </li>
+          ))}
+        </ul>
+        <p className="about-compare-result">Each has its own copy of the rules</p>
+      </section>
+      <section
+        className="about-compare-panel about-compare-panel--open"
+        aria-labelledby="about-open"
+      >
+        <h3 id="about-open" className="about-compare-label">
+          With open rules
+        </h3>
+        <p className="about-shared">
+          <Sheet code />
+          <span>One set of encoded, cited rules</span>
+        </p>
+        <span className="about-compare-stem" aria-hidden="true" />
+        <ul className="about-systems">
+          {SYSTEMS.map((name) => (
+            <li key={name} className="about-system">
+              <span className="about-system-name">{name}</span>
+              <Sheet code />
+            </li>
+          ))}
+        </ul>
+        <p className="about-compare-result">Each runs the same rules</p>
+      </section>
+    </div>
   );
 }
 
 export default function AboutPage() {
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8">
-      <div className="max-w-[960px] mx-auto">
-        {/* Header — descriptor as the lede */}
-        <Reveal className="mb-20 max-w-[760px]">
-          <h1 className="heading-page mb-7">About Axiom</h1>
-          <p className="font-body text-[1.35rem] text-[var(--color-ink-secondary)] leading-[1.65] text-pretty">
-            The Axiom Foundation publishes open, machine-readable encodings of the
-            world&apos;s rules, starting with tax and benefit policy &mdash;
-            statutes, regulations, and policy rules turned into{" "}
-            <span className="serif-italic text-[var(--color-ink)]">
-              cited, time-aware, executable code
-            </span>{" "}
-            that anyone can run, audit, or reform.
-          </p>
-          <Link
-            href="/overview"
-            className="mt-7 inline-flex items-center gap-2 rounded-md border border-[var(--color-rule)] px-5 py-2.5 font-mono text-[0.8rem] tracking-[0.12em] text-[var(--color-accent)] no-underline transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-accent-hover)]"
-          >
-            Read the one-page overview &rarr;
-          </Link>
-        </Reveal>
-
-        <ProseBand label="Why">
-          <p className="m-0 font-body text-[1.05rem] text-[var(--color-ink-secondary)] leading-relaxed text-pretty">
-            The rules that decide who gets food assistance, health coverage, and
-            tax credits are written in prose &mdash; then re-implemented,
-            separately and privately, inside every eligibility system,
-            calculator, and policy tool that needs them. The interpretation
-            lives in closed code: hard to verify, harder to fix, duplicated
-            everywhere. The Axiom Foundation publishes that layer in the open, so
-            there is{" "}
-            <span className="serif-italic text-[var(--color-ink)]">
-              one cited, checkable source for what a rule actually computes
+    // .home-deck gives the page the homepage's look (globals.css).
+    <div className="home-deck about-page">
+      <section className="wwu-hero relative z-1">
+        <div className="wwu-wrap">
+          <Reveal>
+            <span className="kicker mb-6 inline-flex">
+              <span className="kicker-mark">&sect;</span>
+              About the Axiom Foundation
             </span>
-            .
-          </p>
-        </ProseBand>
-
-        {/* What we build — numbered edition cards */}
-        <Reveal className="border-t border-[var(--color-rule)] py-12">
-          <h2 className="m-0 mb-8 font-display text-[1.35rem] font-light tracking-[0.02em] text-[var(--color-ink)]">
-            <span aria-hidden className="mb-3 block h-px w-7 bg-[var(--color-accent)]" />
-            What we build
-          </h2>
-          <RevealGroup
-            className="grid gap-5 sm:grid-cols-2"
-            staggerChildren={0.08}
-          >
-            {BUILD.map((card) => (
-              <RevealItem
-                key={card.n}
-                as="div"
-                className="card-edition p-7 flex flex-col transition-transform duration-300 hover:-translate-y-1"
-              >
-                <div className="flex items-baseline justify-between mb-4">
-                  <span className="font-mono text-[0.65rem] tracking-[0.18em] text-[var(--color-ink-muted)]">
-                    {card.n}
-                  </span>
-                  <span className="h-px flex-1 mx-4 bg-[var(--color-rule-subtle)]" />
-                </div>
-                <h3 className="font-display text-[1.25rem] font-light tracking-[0.02em] text-[var(--color-ink)] mb-3 leading-snug">
-                  {card.title}
-                </h3>
-                <p className="m-0 font-body text-[0.92rem] text-[var(--color-ink-secondary)] leading-relaxed">
-                  {card.desc}
-                </p>
-                {card.href && (
-                  <Link
-                    href={card.href}
-                    className="mt-auto pt-4 inline-flex items-center gap-2 font-mono text-[0.68rem] tracking-[0.14em] uppercase text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] transition-colors no-underline"
-                  >
-                    Explore &rarr;
-                  </Link>
-                )}
-              </RevealItem>
+            <h1 className="m-0">Computable law for all</h1>
+            <p className="wwu-lede about-mission">
+              The Axiom Foundation publishes open, machine-readable encodings of
+              the world&apos;s rules, starting with tax and benefit policy
+              &mdash; statutes, regulations, and policy rules turned into cited,
+              time-aware, executable code that anyone can run, audit, or reform.
+            </p>
+            <div className="wwu-actions">
+              <Link href="/work-with-us" className="btn-primary">
+                Work with us
+                <ArrowRightIcon className="w-5 h-5" />
+              </Link>
+              <Link href="/roadmap" className="btn-outline">
+                See the roadmap
+              </Link>
+            </div>
+          </Reveal>
+          <nav aria-label="On this page" className="wwu-tiles about-tiles">
+            {JUMPS.map((jump) => (
+              <a key={jump.id} href={`#${jump.id}`} className="wwu-tile">
+                <Icon name={jump.id} />
+                <span className="wwu-for">{jump.label}</span>
+                <span className="wwu-tile-title">{jump.title}</span>
+              </a>
             ))}
-          </RevealGroup>
+          </nav>
+        </div>
+      </section>
 
-          {/* Demos highlight — a two-column card: the pitch on the
-              left, a thumb of the gallery on the right (live iframe on
-              desktop only — see DemoThumb). */}
-          <Reveal className="mt-8">
-            <Link
-              href="/demos"
-              className="card-edition group/demos grid gap-6 p-7 no-underline transition-transform duration-300 hover:-translate-y-1 md:grid-cols-2 md:items-center"
-            >
-              <div>
-                <h3 className="font-display text-[1.25rem] font-light tracking-[0.02em] text-[var(--color-ink)] mb-3 leading-snug">
-                  See it running
-                </h3>
-                <p className="m-0 font-body text-[0.95rem] text-[var(--color-ink-secondary)] leading-relaxed">
-                  We also build demonstrations on top of this layer &mdash;
-                  previews of what open, computable law makes possible.{" "}
-                  <span className="serif-italic text-[var(--color-ink)]">
-                    The layer underneath is the product.
-                  </span>
-                </p>
-                <span className="mt-5 inline-flex items-center gap-2 font-mono text-[0.68rem] tracking-[0.14em] uppercase text-[var(--color-accent)] group-hover/demos:text-[var(--color-accent-hover)] transition-colors">
-                  Open the demo gallery &rarr;
-                </span>
-              </div>
-              <DemoThumb
-                src="https://axiom-demo-shell.vercel.app/demos/"
-                poster="/demo-posters/gallery.png"
-                title="Demo gallery — preview"
-              />
+      <section id="why" className="wwu-band wwu-band--tint relative z-1">
+        <div className="wwu-wrap wwu-grid about-grid--center">
+          <Reveal className="wwu-head">
+            <Icon name="why" size="lg" />
+            <p className="wwu-for m-0">Why</p>
+            <h2 className="heading-section wwu-title">
+              The same law, encoded again and again
+            </h2>
+            <p className="wwu-body">
+              Governments write law as prose. To apply a rule, software needs it
+              as code. Most teams write that code out of sight, one system at a
+              time, and the people it affects can&apos;t check it.
+            </p>
+            <p className="wwu-body wwu-goal">
+              The Axiom Foundation publishes rules as open code that anyone can
+              run and check against the law.
+            </p>
+          </Reveal>
+          <Reveal delay={0.06}>
+            <Compare />
+          </Reveal>
+        </div>
+      </section>
+
+      <section id="what-we-build" className="wwu-band relative z-1">
+        <div className="wwu-wrap">
+          <Reveal className="about-head">
+            <div>
+              <Icon name="what-we-build" size="lg" />
+              <h2 className="heading-section wwu-title">What we build</h2>
+            </div>
+            <Link href="/roadmap" className="btn-outline">
+              View the roadmap
             </Link>
           </Reveal>
-        </Reveal>
+          <ul className="about-build">
+            {BUILD.map((part) => (
+              <li key={part.id} className="about-part">
+                <Icon name={part.id} />
+                <div className="min-w-0">
+                  <h3 className="about-part-title">{part.title}</h3>
+                  <p className="wwu-step-body">{part.desc}</p>
+                  {part.href && (
+                    <Link href={part.href} className="cta-link mt-3">
+                      {part.link}
+                      <CtaArrow />
+                    </Link>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
 
-        <ProseBand label="How we verify">
-          <p className="m-0 font-body text-[1.05rem] text-[var(--color-ink-secondary)] leading-relaxed text-pretty">
-            We compare encodings with other calculators and datasets and publish the results. {ruleCoverageClause()}.
-            <AsOf>{RULE_COVERAGE.asOf}</AsOf>
-            {HOW_WE_VERIFY}{" "}
-            <AsOf>{snapQcAsOf("all")}</AsOf>{" "}
-            Open isn&apos;t enough &mdash; the point is that{" "}
-            <span className="serif-italic text-[var(--color-ink)]">
-              you can check our work
-            </span>
-            . Our team has spent years keeping tax-and-benefit rules correct at
-            scale, in government, research, and open source.
-          </p>
-          <Link
-            href="/validation"
-            className="mt-5 inline-flex items-center gap-2 font-mono text-[0.68rem] tracking-[0.14em] uppercase text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] transition-colors no-underline"
-          >
-            See the validation dashboard &rarr;
-          </Link>
-        </ProseBand>
+          {/* Four demos from the gallery, each opening on its own demo. */}
+          <Reveal className="about-running">
+            <h3 className="about-running-title">See it running</h3>
+            <p className="wwu-body">
+              We also build demonstrations on top of this layer &mdash;
+              previews of what open, computable law makes possible. The layer
+              underneath is the product.
+            </p>
+            <ul className="about-demos">
+              {DEMOS.map((demo) => (
+                <li key={demo.id}>
+                  <Link href={`/demos?d=${demo.id}`} className="about-demo">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={`/demo-posters/${demo.id}.png`}
+                      alt=""
+                      width={720}
+                      height={405}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                    <span className="about-demo-words">
+                      <span className="about-demo-kicker">{demo.kicker}</span>
+                      <span className="about-demo-title">{demo.title}</span>
+                      <span className="about-demo-desc">{demo.desc}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <Link href="/demos" className="cta-link mt-6">
+              Open the demo gallery
+              <CtaArrow />
+            </Link>
+          </Reveal>
+        </div>
+      </section>
 
-        {/*
-          Public: every rulespec-* repo, axiom-corpus, axiom-encode,
-          axiom-rules-engine and axiom-oracles. Not all of the code is public
-          (axiom-api, the hosted runtime, is private), so this names what is.
-        */}
-        <ProseBand label="How we're organized">
-          <p className="m-0 font-body text-[1.05rem] text-[var(--color-ink-secondary)] leading-relaxed text-pretty">
-            The Axiom Foundation is a fiscally sponsored project of the{" "}
+      <section id="team" className="wwu-band wwu-band--tint relative z-1">
+        <div className="wwu-wrap wwu-grid">
+          <Reveal className="wwu-head">
+            <Icon name="team" size="lg" />
+            <p className="wwu-for m-0">Who we are</p>
+            <h2 className="heading-section wwu-title">Founding team</h2>
+            <p className="wwu-body">
+              We&apos;re the founding team of the Axiom Foundation &mdash; and
+              we&apos;ve spent years making policy rules computable, in
+              government, in research, and in open source.
+            </p>
+            <div className="wwu-actions">
+              <Link href="/team" className="btn-outline">
+                Meet the team
+              </Link>
+            </div>
+          </Reveal>
+          <Reveal delay={0.06}>
+            <ul className="about-people">
+              {TEAM.map((person) => (
+                <li key={person.name} className="about-person">
+                  <Image
+                    src={person.image}
+                    alt=""
+                    width={84}
+                    height={84}
+                    className="about-person-photo"
+                  />
+                  <div className="min-w-0">
+                    <h3 className="about-part-title">{person.name}</h3>
+                    <p className="about-person-title">{person.title}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="about-hiring">
+              <div>
+                <p className="about-hiring-label">
+                  <span className="about-hiring-dot" aria-hidden="true" />
+                  We&apos;re hiring
+                </p>
+                <p className="about-hiring-line">
+                  Our New York City-based founding team is making its first
+                  hires.
+                </p>
+              </div>
+              <Link href="/careers" className="btn-primary">
+                See open roles
+                <ArrowRightIcon className="w-5 h-5" />
+              </Link>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
+      {/*
+        Public: every rulespec-* repo, axiom-corpus, axiom-encode,
+        axiom-rules-engine and axiom-oracles. Not all of the code is public
+        (axiom-api, the hosted runtime, is private), so this names what is.
+      */}
+      <section id="organized" className="wwu-band relative z-1">
+        <div className="wwu-wrap wwu-grid">
+          <Reveal className="wwu-head">
+            <Icon name="organized" size="lg" />
+            <h2 className="heading-section wwu-title">How we&apos;re organized</h2>
+            <p className="wwu-body">
+              The Axiom Foundation is a fiscally sponsored project of the{" "}
+              <a
+                href="https://psl-foundation.org"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="wwu-inline-link"
+              >
+                PSL Foundation
+              </a>
+              , which also sponsors PolicyEngine. Max Ghenis is CEO of both
+              Axiom and PolicyEngine, which he co-founded.
+            </p>
+            <p className="wwu-body about-organized-more">
+              Our encodings and source corpus are public, and so is the code
+              for the encoder, the rules engine and the comparison harness.
+            </p>
             <a
-              href="https://psl-foundation.org"
+              href="https://github.com/TheAxiomFoundation"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] no-underline"
+              className="cta-link mt-6"
             >
-              PSL Foundation
+              Browse the code on GitHub
+              <CtaArrow />
             </a>
-            , which also sponsors PolicyEngine. Our encodings and source corpus
-            are public, and so is the code for the encoder, the rules engine
-            and the comparison harness.
-          </p>
-          <a
-            href="https://github.com/TheAxiomFoundation"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-5 inline-flex items-center gap-2 font-mono text-[0.68rem] tracking-[0.14em] uppercase text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] transition-colors no-underline"
-          >
-            Browse the code on GitHub &rarr;
-          </a>
-        </ProseBand>
+          </Reveal>
+          <Reveal delay={0.06}>
+            <dl className="about-facts">
+              {ORGANIZED.map((fact) => (
+                <div key={fact.label} className="about-fact">
+                  <dt>{fact.label}</dt>
+                  <dd>{fact.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </Reveal>
+        </div>
+      </section>
 
-        <ProseBand label="Founding team">
-          <p className="m-0 font-body text-[1.05rem] text-[var(--color-ink-secondary)] leading-relaxed">
-            The Axiom Foundation&apos;s founding team is Max Ghenis (CEO and
-            Founder), Ariel Kennan (President), and Pavel Makarchuk (Product
-            Lead).
-          </p>
-          <Link
-            href="/team"
-            className="mt-5 inline-flex items-center gap-2 rounded-md border border-[var(--color-rule)] px-5 py-2.5 font-mono text-[0.8rem] tracking-[0.12em] text-[var(--color-accent)] no-underline transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-accent-hover)]"
-          >
-            Meet the team &rarr;
-          </Link>
-        </ProseBand>
-
-        {/* Get in touch — quiet closing card */}
-        <Reveal className="border-t border-[var(--color-rule)] pt-16 text-center">
-          <h2 className="m-0 mb-5 font-display text-[1.35rem] font-light tracking-[0.02em] text-[var(--color-ink)]">
-            <span aria-hidden className="mx-auto mb-3 block h-px w-7 bg-[var(--color-accent)]" />
-            Get in touch
-          </h2>
-          <div className="inline-block px-7 py-3.5 bg-[var(--color-paper-elevated)] border border-[var(--color-rule)] rounded-md transition-transform duration-300 hover:-translate-y-0.5">
-            <a
-              href="mailto:hello@axiom.org"
-              className="font-mono text-[var(--color-accent)] text-[0.95rem] no-underline hover:underline"
-            >
-              hello@axiom.org
-            </a>
-          </div>
-        </Reveal>
-      </div>
+      <section id="contact" className="wwu-band wwu-join relative z-1">
+        <div className="wwu-wrap">
+          <Reveal className="wwu-join-inner">
+            <div>
+              <Icon name="contact" size="lg" />
+              <h2 className="heading-section wwu-title">Get in touch</h2>
+            </div>
+            <div className="wwu-join-words">
+              <p className="wwu-join-lead">
+                Partnerships, contributions, funding, press &mdash; or just a
+                question about open, computable law.
+              </p>
+              <div className="wwu-actions">
+                <a href="mailto:hello@axiom.org" className="btn-primary">
+                  hello@axiom.org
+                </a>
+                <Link href="/work-with-us" className="btn-outline about-join-outline">
+                  Work with us
+                </Link>
+                <a
+                  href={UPDATES_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-outline about-join-outline"
+                >
+                  Get updates
+                </a>
+              </div>
+            </div>
+          </Reveal>
+        </div>
+      </section>
     </div>
   );
 }

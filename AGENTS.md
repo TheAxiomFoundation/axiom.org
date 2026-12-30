@@ -27,6 +27,13 @@ The proxy (`src/proxy.ts`) owns which surface serves a URL:
 
 Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
 
+## Links
+
+Import `Link` from `@/components/link`, never from `next/link`. Ours never
+preloads: Next's default fetches the page behind every link near the viewport,
+so each page view would also ask for the whole menu and every row of a list.
+`src/components/link.test.tsx` fails on a direct import.
+
 ## Data sources
 
 - **Corpus text** (`corpus.current_provisions`, `current_navigation_nodes`):
@@ -177,6 +184,15 @@ Bare citation paths are canonical — never generate `/axiom/v2/...` hrefs.
   says its counts are being refreshed). A bundle's page opens in the same
   count. The old
   `?tab=bundles` links and the old `/ops/bundles/<id>` address only redirect.
+- **Known differences from the law** (`src/data/known-differences/<bundle>.json`,
+  one file per program, listed in `src/lib/axiom/known-differences.ts`): a
+  reviewed list, not collected. `/ops/known-differences/<bundle id>` renders
+  it, and the bundle's page in the Program coverage tab links to it. Known
+  differences of a program without its own list go in `other-programs.json`
+  (`/ops/known-differences/other-programs`); each row's `bundles` names the
+  bundle pages that link to it, and `rules` holds the landed rules with a wrong
+  result in one stated case. Change an amount, condition or citation only
+  from a new review, and set `checkedOn`.
 - **Everything executable** (packages, graphs, calculate): the hosted
   axiom-api via `src/lib/axiom/runtime/api.ts`, server-side only.
 
@@ -204,8 +220,8 @@ Dev needs `.env.local` (gitignored) with:
   repo's pin history through GitHub's GraphQL API with it (cached 15
   minutes). Without it, Corpus ingest has no times and Release pin shows as
   not measured (`GH_TOKEN=$(gh auth token) bun run dev` works locally).
-- `NEXT_PUBLIC_GRAPH_VIEWER_URL` / `NEXT_PUBLIC_BUILDER_URL` — optional
-  overrides for the graph-viewer / dashboard-builder deep-link targets.
+- `NEXT_PUBLIC_GRAPH_VIEWER_URL` — optional override for the graph-viewer
+  deep-link target.
 
 Local axiom-api (for runtime endpoint development), from an axiom-api checkout:
 
@@ -218,12 +234,13 @@ AXIOM_RUNTIME_SOURCE=compiled \
 
 - `bun run dev` — dev server (localhost:3000)
 - `bun run test` — vitest (builds packages/ui first)
-- `bun run build` — production build + typecheck. `next build` drops type
-  errors in files named `*.test.*`, `*.spec.*`, `test.*` or `spec.*` and under
-  `__tests__` or `__mocks__`, so keep fixtures in those files in sync with
-  types by hand. A fixture or helper under another name, such as
-  `src/test/setup.ts`, can still fail it when it is in Next's TypeScript
-  program. The packages/ui check runs first, on its own `tsconfig.json`.
+- `bun run build` — production build + typecheck. The typecheck reads
+  `tsconfig.build.json`, which leaves out files named `*.test.*`, `*.spec.*`,
+  `test.*` or `spec.*` and those under `__tests__` or `__mocks__`, so keep
+  fixtures in those files in sync with types by hand. A fixture or helper
+  under another name, such as `src/test/setup.ts`, can still fail it. A path
+  added to `exclude` in `tsconfig.json` goes in `tsconfig.build.json` too.
+  The packages/ui check runs first, on its own `tsconfig.json`.
 
 ## After pushing changes
 
