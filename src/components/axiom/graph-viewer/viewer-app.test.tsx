@@ -3715,3 +3715,127 @@ describe("a program that gives no answer for some results", () => {
     expect(await runButton()).toBeEnabled();
   });
 });
+
+it("Back opens the previous file at its rule and Forward returns to the next file", async () => {
+  openTiedFile();
+  stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  await pick(/^Dispute Collection Must Cease/);
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  const address = window.location.href;
+  const state = window.history.state;
+  findRule("Duplicative Dispute");
+  overviewFile = fixture.root;
+  composedGraph = graph;
+  fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open provision" }));
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  const next = window.location.href;
+  const length = window.history.length;
+  const replace = vi.spyOn(window.history, "replaceState");
+  try {
+    composedGraph = regF1006_38;
+    await goBack();
+    await waitFor(() => expect(h1()).toHaveTextContent("Dispute Collection Must Cease"));
+    expect(window.location.href).toBe(address);
+    expect(window.history.state).toEqual(state);
+    composedGraph = graph;
+    await traverse(() => window.history.forward());
+    await waitFor(() => expect(h1()).toHaveTextContent("Credit"));
+    expect(window.location.href).toBe(next);
+    expect(window.history.length).toBe(length);
+    expect(replace).not.toHaveBeenCalled();
+  } finally {
+    replace.mockRestore();
+  }
+});
+
+const creditAddress = `/app?compose=${encodeURIComponent(fixture.root)}`;
+
+it("Back shows the overview and Forward opens its file", async () => {
+  overviewFile = fixture.root;
+  window.history.replaceState({ visit: 1 }, "", "/app");
+  window.history.pushState({}, "", creditAddress);
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run" });
+  await goBack();
+  expect(await screen.findByRole("button", { name: "Open provision" })).toBeInTheDocument();
+  expect(window.history.state).toEqual({ visit: 1 });
+  await traverse(() => window.history.forward());
+  await waitFor(() => expect(h1()).toHaveTextContent("Credit"));
+});
+
+it("keeps the previous file open when the next file finishes loading after Back", async () => {
+  const { fetchComposedGraph } = await import("./api");
+  window.history.replaceState({}, "", creditAddress);
+  window.history.pushState({}, "", `/app?compose=${encodeURIComponent(regF38)}`);
+  let finish!: () => void;
+  vi.mocked(fetchComposedGraph).mockImplementationOnce(() => new Promise((resolve) => {
+    finish = () => resolve({ graph: regF1006_38, files: [regF38], truncated: false });
+  }));
+  render(<GraphViewerApp />);
+  await goBack();
+  await waitFor(() => expect(h1()).toHaveTextContent("Credit"));
+  await act(async () => finish());
+  expect(h1()).toHaveTextContent("Credit");
+  expect(screen.queryByRole("region", { name: "Choose a rule" })).not.toBeInTheDocument();
+});
+
+it("opens a fresh Run form in each file on Back and Forward", async () => {
+  stubCalculate(() => computedCredit(4321));
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(secondFile)}&view=run`);
+  window.history.pushState({}, "", creditAddress + "&view=run");
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "＋ Add payment" }));
+  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "1000" } });
+  fireEvent.click(await runButton());
+  await screen.findByRole("button", { name: "Dismiss results" });
+  composedGraph = JSON.parse(JSON.stringify(graph).replaceAll(fixture.root, secondFile));
+  await goBack();
+  const expectFresh = async () => {
+    await screen.findByRole("button", { name: "＋ Add payment" });
+    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  };
+  await expectFresh();
+  composedGraph = graph;
+  await traverse(() => window.history.forward());
+  await expectFresh();
+});
+
+it("Back opens the previous file's text in Read", async () => {
+  vi.stubGlobal("fetch", async (url: string) => Response.json(url.includes("/source")
+    ? { heading: "Credit", blocks: [{ anchor: "a", body: "Text of the credit provision", refs: [] }] }
+    : { content: "" }));
+  window.history.replaceState({}, "", creditAddress + "&view=read");
+  window.history.pushState({}, "", `/app?compose=${encodeURIComponent(regF38)}`);
+  composedGraph = regF1006_38;
+  render(<GraphViewerApp />);
+  await choice();
+  composedGraph = graph;
+  await goBack();
+  expect(await screen.findByText("Text of the credit provision")).toBeInTheDocument();
+});
+
+it("Back opens the program named by the address", async () => {
+  window.history.replaceState({}, "", "/app?program=us-co%2Fone");
+  window.history.pushState({}, "", creditAddress);
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run" });
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-ny", "two"), pkg("us-co", "one"), pkg("nz", "three")]);
+  await goBack();
+  expect(await screen.findByTestId("program-switch-select")).toHaveValue("us-co/one");
+});
+
+it("Back opens the tied rule saved on the entry when the address names only its file", async () => {
+  const state = { axiomEntrySelections: [`${regF38}#dispute_collection_must_cease`], visit: 3 };
+  window.history.replaceState(state, "", `/app?compose=${encodeURIComponent(regF38)}`);
+  window.history.pushState({}, "", creditAddress);
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run" });
+  composedGraph = regF1006_38;
+  await goBack();
+  await waitFor(() => expect(h1()).toHaveTextContent("Dispute Collection Must Cease"));
+  expect(window.history.state).toEqual(state);
+  expect(new URLSearchParams(window.location.search).has("selection")).toBe(false);
+});

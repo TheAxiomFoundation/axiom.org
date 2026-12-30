@@ -88,14 +88,26 @@ const RUN_PERIOD_INCOMPLETE = "Type a whole month as YYYY-MM in the Month field 
 /** The errors that void a whole answer. The visitor can reload the program. */
 const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, ANSWER_CONTRADICTS]);
 
-export function GraphViewerApp({
-  onBackToOverview,
-}: {
+type ViewerProps = {
   /** The landing field mounts the viewer in place over the zoomed
    *  field — its Back-to-overview replays the host's own history
    *  journey instead of navigating. Omitted on standalone routes. */
   onBackToOverview?: () => void;
-} = {}) {
+};
+
+export function GraphViewerApp(props: ViewerProps = {}) {
+  // A different scope starts like a fresh link. Unmounting the old viewer
+  // also retires its pending reads, answers and results.
+  const [visit, setVisit] = useState(0);
+  const reopen = useCallback(() => setVisit((previous) => previous + 1), []);
+  return <ViewerScope key={visit} {...props} fromHistory={visit > 0} reopen={reopen} />;
+}
+
+function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
+  fromHistory: boolean;
+  reopen: () => void;
+}) {
+  const restoring = useRef(fromHistory);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("map");
   const [graphMounted, setGraphMounted] = useState(false);
   useEffect(() => { if (workspaceView === "map") setGraphMounted(true); }, [workspaceView]);
@@ -186,7 +198,8 @@ export function GraphViewerApp({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    if ((url.searchParams.get("period") ?? null) === runPeriod) return;
+    if (restoring.current && parseRunPeriod(url.searchParams.get("period")) === runPeriod) return;
+    if (url.searchParams.get("period") === runPeriod) return;
     if (runPeriod) url.searchParams.set("period", runPeriod);
     else url.searchParams.delete("period");
     window.history.replaceState(window.history.state, "", url.toString());
@@ -619,7 +632,9 @@ export function GraphViewerApp({
   );
   // The workspace URL also records automatic selections. Keep the explicit
   // choices on the history entry so going back can distinguish the two.
-  const [entrySelections, setEntrySelections] = useState(linkEntrySelections);
+  const [entrySelections, setEntrySelections] = useState<LegalId[]>(() =>
+    fromHistory ? window.history.state?.axiomEntrySelections ?? linkEntrySelections() : linkEntrySelections(),
+  );
   // Among tied rules the summit is only the first one listed, so a tied
   // file has no default rule: the rule on screen is the last one opened,
   // its card open or closed. An input's or a parameter's card doesn't
@@ -785,10 +800,21 @@ export function GraphViewerApp({
   const entrySelectionsRef = useRef(entrySelections);
   entrySelectionsRef.current = entrySelections;
   useEffect(() => {
-    if (!composeFocus) return;
-    window.history.replaceState({ ...window.history.state, axiomEntrySelections: entrySelections }, "");
+    if (!fromHistory && initialParam("compose")) {
+      window.history.replaceState({ ...window.history.state, axiomEntrySelections: entrySelectionsRef.current }, "");
+    }
+  }, [fromHistory]);
+  useEffect(() => {
     const restore = () => {
-      if (initialParam("compose") !== composeFocus) return;
+      const target = initialParam("compose");
+      if (target !== composeFocus) return reopen();
+      if (!composeFocus) {
+        const key = initialParam("program");
+        const active = requestedProgramKey ?? (program && launcher === "closed" ? programKey(program) : null);
+        const overviewChanged = !key && (initialParam("focus") || launcher === "closed" || initialCountry() !== country);
+        if (key !== active || overviewChanged) reopen();
+        return;
+      }
       const restored: LegalId[] = window.history.state?.axiomEntrySelections ?? linkEntrySelections();
       if (restored.length === entrySelections.length && restored.every((id, i) => id === entrySelections[i])) return;
       pendingFocusRef.current = initialParam("selection") ?? initialParam("focus");
@@ -800,7 +826,7 @@ export function GraphViewerApp({
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [composeFocus, entrySelections, openComposedGraph]);
+  }, [composeFocus, entrySelections, openComposedGraph, reopen, requestedProgramKey, program, launcher, country]);
   const ruleChoices = useMemo(
     () => (composeFocus && graph && rulesTie && !addressedNode(graph, [...entrySelections, composeFocus]) ? tiedIds : []),
     [composeFocus, graph, entrySelections, rulesTie, tiedIds],
@@ -917,6 +943,7 @@ export function GraphViewerApp({
   // canonical ?compose= deep link (replaceState — the viewer never
   // grows its own history entries).
   const enterComposeMode = (target: string, recent?: RecentRule) => {
+    restoring.current = false;
     setWorkspaceView("map");
     setGraphMounted(false);
     // A backdrop program may have parked an opening flight while the
@@ -934,7 +961,8 @@ export function GraphViewerApp({
     setComposedFiles([]);
     setComposedTruncated(false);
     setReadyGraphKey(null);
-    setEntrySelections(recent ? [recent.selection] : []);
+    const selections = recent ? [recent.selection] : [];
+    setEntrySelections(selections);
     setComposeFocus(target);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -947,7 +975,7 @@ export function GraphViewerApp({
         url.searchParams.set("selection", recent.selection);
         url.searchParams.set("view", "map");
       }
-      window.history.replaceState({}, "", url.toString());
+      window.history.replaceState({ axiomEntrySelections: selections }, "", url.toString());
     }
     dismissLauncher();
   };
@@ -958,6 +986,7 @@ export function GraphViewerApp({
   // lands on the launcher too. (The graph state resets; the backdrop
   // program re-defaults exactly like a cold arrival.)
   const exitToLauncher = () => {
+    restoring.current = false;
     setWorkspaceView("map");
     setGraphMounted(false);
     pendingOpeningRef.current = null;
@@ -1989,7 +2018,7 @@ export function GraphViewerApp({
   );
 
   useEffect(() => {
-    syncCountryToUrl(country);
+    if (!restoring.current) syncCountryToUrl(country);
   }, [country]);
 
   // Escape closes the topmost surface — keyboard users must never be
@@ -2017,7 +2046,7 @@ export function GraphViewerApp({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    if (program && launcherRef.current === "closed") {
+    if (program && launcherRef.current === "closed" && !restoring.current) {
       // Only a CHOSEN program earns the URL — the backdrop default
       // behind the launcher must not become a deep link.
       url.searchParams.set("program", programKey(program));
@@ -3069,7 +3098,10 @@ export function GraphViewerApp({
                 className="list-state-select"
                 data-testid="country-switch"
                 value={country}
-                onChange={(event) => setCountry(event.target.value)}
+                onChange={(event) => {
+                  restoring.current = false;
+                  setCountry(event.target.value);
+                }}
                 aria-label="Switch country"
               >
                 {countries.map((option) => (
@@ -3087,7 +3119,10 @@ export function GraphViewerApp({
                     const next = programs.find(
                       (item) => programKey(item) === event.target.value,
                     );
-                    if (next) setProgram(programRefFromSummary(next));
+                    if (next) {
+                      restoring.current = false;
+                      setProgram(programRefFromSummary(next));
+                    }
                   }}
                   aria-label="Switch program"
                 >
