@@ -2,21 +2,26 @@ import { render, screen } from '@testing-library/react'
 import ContactPage, { metadata } from './page'
 
 describe('ContactPage', () => {
-  it('renders the header, form, and channels', () => {
+  it('renders the header and the contact form in its frame', () => {
     render(<ContactPage />)
     expect(
       screen.getByRole('heading', { name: /get in touch/i }),
     ).toBeInTheDocument()
-    expect(screen.getByLabelText(/name/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/message/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /send message/i })).toBeInTheDocument()
+    const frame = screen.getByTitle('Contact form')
+    expect(frame).toHaveAttribute(
+      'src',
+      expect.stringMatching(/^https:\/\/docs\.google\.com\/forms\/d\/e\/[\w-]+\/viewform\?embedded=true$/),
+    )
+    // The form that opened the visitor's mail client is gone.
+    expect(screen.queryByRole('button', { name: /send message/i })).not.toBeInTheDocument()
   })
 
   it('lists the direct channels', () => {
     render(<ContactPage />)
-    expect(
-      screen.getByRole('link', { name: /hello@axiom\.org/i }),
-    ).toHaveAttribute('href', 'mailto:hello@axiom.org')
+    // The email address is in the channels and under the form's frame.
+    for (const link of screen.getAllByRole('link', { name: /hello@axiom\.org/i })) {
+      expect(link).toHaveAttribute('href', 'mailto:hello@axiom.org')
+    }
     expect(
       screen.getByRole('link', { name: /axiom foundation/i }),
     ).toHaveAttribute(

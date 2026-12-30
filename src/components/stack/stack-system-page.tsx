@@ -474,11 +474,11 @@ export function StackSystemPage() {
     journeyArtifacts.find((artifact) => artifact.id === selectedArtifactId) ?? journeyArtifacts[0];
 
   return (
-    <div className="relative z-1 py-32 px-8">
+    <div className="home-deck deck-page relative z-1 py-32 px-8">
       <div className="max-w-[1280px] mx-auto">
         <header className="mb-20">
           <div className="mb-10 max-w-[900px]">
-            <p className="font-mono text-xs uppercase tracking-[0.18em] text-[var(--color-accent)] mb-4">
+            <p className="kicker mb-6 inline-flex">
               Axiom technical stack
             </p>
             <h1 className="heading-page mb-6">
@@ -540,7 +540,7 @@ export function StackSystemPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4 min-w-[320px] flex-1">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4 sm:min-w-[320px] flex-1">
                 {stackStats.map((stat) => (
                   <div
                     key={stat.label}

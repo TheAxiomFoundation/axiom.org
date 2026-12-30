@@ -20,3 +20,8 @@ surface — and the source URL for each poster. Current set captured
 2026-09-01 from the then-live deployments. The URLs are mutable
 production surfaces, so a poster records whatever was deployed at
 capture time; there is no pinned source revision to reproduce from.
+
+`graph.png` is the homepage graph section's poster: the rule graph of
+7 USC § 2017(a) in the app, at 1440x810 with deviceScaleFactor 1, because
+that section shows it about 700px wide. Captured 2026-12-28;
+`bun run posters:capture graph` regenerates it alone.

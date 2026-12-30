@@ -4,6 +4,7 @@ import Link from "@/components/link";
 import { useSearchParams } from "next/navigation";
 import type { Rule, RuleReference } from "@/lib/supabase";
 import { RuleBody } from "./rule-body";
+import { UnavailableScreen } from "@/components/unavailable/unavailable-screen";
 import { useRuleDescendants } from "@/hooks/use-rule-descendants";
 import {
   buildRuleTree,
@@ -149,19 +150,19 @@ function TreeNode({
   );
 }
 
-function useTreeOrSeed(
-  rule: Rule,
-  immediateChildren: Rule[]
-): RuleTreeNode {
-  const { descendants } = useRuleDescendants(rule.id);
+function useTreeOrSeed(rule: Rule, immediateChildren: Rule[]) {
+  const { descendants, ...query } = useRuleDescendants(rule.id);
   // While the deep descendant query is in flight (and even after it
   // returns empty), fall back to the immediate-children list as a
-  // scaffold so the page paints real structure on first frame and
-  // degrades gracefully if the BFS can't resolve the subtree.
-  return buildRuleTree(
-    rule,
-    descendants.length > 0 ? descendants : immediateChildren
-  );
+  // scaffold so the page paints real structure on first frame. When the
+  // query failed, the caller shows the unavailable screen instead.
+  return {
+    tree: buildRuleTree(
+      rule,
+      descendants.length > 0 ? descendants : immediateChildren
+    ),
+    ...query,
+  };
 }
 
 /**
@@ -252,7 +253,10 @@ function RuleInlineTree({
   rule: Rule;
   immediateChildren: Rule[];
 }) {
-  const tree = useTreeOrSeed(rule, immediateChildren);
+  const { tree, failed, loading, attempt, retry } = useTreeOrSeed(
+    rule,
+    immediateChildren
+  );
   const strippedBody = stripBodyLabel(rule);
   // Render the root body only when it carries stand-alone content
   // — e.g. an introductory sentence before a list of enumerated
@@ -262,6 +266,18 @@ function RuleInlineTree({
   const showRootBody =
     strippedBody.length > 0 &&
     !bodyConcatenatesChildren(strippedBody, immediateChildren);
+
+  if (failed) {
+    return (
+      <UnavailableScreen
+        variant="panel"
+        subject={rule.citation_path}
+        onRetry={retry}
+        retrying={loading}
+        attempt={attempt}
+      />
+    );
+  }
 
   return (
     <div data-testid="rule-inline-summary" className="max-w-[720px]">

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { withCorpusReads } from "@/lib/axiom/corpus-read";
 import { loadTreeNodes } from "@/lib/axiom/tree-node-loader";
 import {
   NavigationIndexMissingError,
@@ -27,18 +28,25 @@ async function handleGet(request: NextRequest) {
   }
 
   try {
-    const result = await loadTreeNodes({
-      dbJurisdictionId,
-      ruleSegments,
-      hasCitationPaths,
-      encodedOnly,
-      page,
-    });
+    const { value: result } = await withCorpusReads(() =>
+      loadTreeNodes({
+        dbJurisdictionId,
+        ruleSegments,
+        hasCitationPaths,
+        encodedOnly,
+        page,
+      })
+    );
+    // The reader shows the level's own text above the list: without it the
+    // list would stand for the whole.
+    if (result.currentRuleUnavailable) throw new NavigationIndexUnavailableError();
     return NextResponse.json({
       nodes: result.nodes,
       hasMore: result.hasMore,
       currentRule: result.currentRule ?? null,
       leafRule: result.leafRule ?? null,
+      // Without the listing `hasRuleSpec: false` says nothing.
+      ...(result.encodingsUnavailable && { encodingsUnavailable: true }),
     });
   } catch (error) {
     const missing = error instanceof NavigationIndexMissingError;

@@ -174,12 +174,13 @@ export function useRule(id: string | null) {
           const lower = `${ruleData.citation_path}.`;
           const upper = bumpLastChar(lower);
           if (upper) {
-            const { data: siblingsData } = await supabaseCorpus
+            const { data: siblingsData, error: siblingsError } = await supabaseCorpus
               .from("current_provisions")
               .select("*")
               .gte("citation_path", lower)
               .lt("citation_path", upper)
               .order("citation_path");
+            if (siblingsError) throw siblingsError;
             if (siblingsData && siblingsData.length > 0) {
               collected = siblingsData as Rule[];
             }

@@ -1,3 +1,4 @@
+import { DataUnavailableError, sentRows } from "@/lib/data-unavailable";
 import { supabaseCorpus, type Rule } from "@/lib/supabase";
 import type { TreeNode } from "@/lib/tree-data";
 import type {
@@ -19,6 +20,7 @@ const DOC_TYPE_SCAN_TIMEOUT_MS = 1500;
 // us-ca) where the scan times out. A best-effort small scan still runs to
 // catch novel doc_types; add new ones here once they appear.
 const DOC_TYPE_DISCOVERY_CANDIDATES = [
+  "district-plan",
   "form",
   "guidance",
   "legislation",
@@ -29,9 +31,12 @@ const DOC_TYPE_DISCOVERY_CANDIDATES = [
   "statute",
 ];
 
-export class NavigationIndexUnavailableError extends Error {
-  constructor(message = "Navigation index is temporarily unavailable.") {
-    super(message);
+export class NavigationIndexUnavailableError extends DataUnavailableError {
+  constructor(
+    message = "Navigation index is temporarily unavailable.",
+    options?: ErrorOptions
+  ) {
+    super(message, options);
     this.name = "NavigationIndexUnavailableError";
   }
 }
@@ -50,9 +55,10 @@ export async function getNavigationDocTypes(
   // Run the candidate probes and a small best-effort scan in parallel. The
   // probes are tiny indexed (jurisdiction, doc_type) lookups that usually
   // complete quickly; the scan catches novel doc_types not in the candidate
-  // list. Both tolerate individual failures so one slow query cannot
-  // poison the whole response, but if *every* probe and the scan failed we
-  // surface unavailable rather than pretending the jurisdiction is empty.
+  // list. One slow query must not take the whole response down, so a doc
+  // type whose probe failed is looked up in the provisions instead. What
+  // cannot be told either way is unavailable. Only a doc type that is not in
+  // the candidate list can still be left out, when the scan fails.
   const [probed, scanned] = await Promise.all([
     probeNavigationDocTypes(jurisdiction, encodedOnly),
     scanNavigationDocTypes(jurisdiction, encodedOnly),
@@ -60,12 +66,24 @@ export async function getNavigationDocTypes(
 
   const docTypeSet = new Set<string>(probed.docTypes);
   if (scanned) for (const docType of scanned) docTypeSet.add(docType);
+  if (probed.failed.length === DOC_TYPE_DISCOVERY_CANDIDATES.length && !scanned) {
+    throw new NavigationIndexUnavailableError();
+  }
+  // With encodedOnly the caller lists the repo's own doc types.
+  const unsure = encodedOnly
+    ? []
+    : probed.failed.filter((docType) => !docTypeSet.has(docType));
+  const held = await Promise.all(
+    unsure.map((docType) => provisionsHoldDocType(jurisdiction, docType))
+  );
+  if (held.includes(null)) throw new NavigationIndexUnavailableError();
+  unsure.forEach((docType, index) => {
+    if (held[index]) docTypeSet.add(docType);
+  });
   const docTypes = Array.from(docTypeSet).sort();
 
   if (docTypes.length === 0) {
-    if (probed.allFailed && scanned === null) {
-      throw new NavigationIndexUnavailableError();
-    }
+    if (scanned === null) throw new NavigationIndexUnavailableError();
     if (!encodedOnly) {
       throw new NavigationIndexMissingError(
         `Navigation index has no document types for ${jurisdiction}.`
@@ -93,9 +111,9 @@ async function scanNavigationDocTypes(
   }
 
   const result = await withTimeout(query, DOC_TYPE_SCAN_TIMEOUT_MS);
-  if (!result || result.error) return null;
+  if (!sentRows(result)) return null;
 
-  const rows = (result.data ?? []) as Array<{
+  const rows = result.data as Array<{
     doc_type?: string | null;
     path?: string | null;
   }>;
@@ -107,13 +125,11 @@ async function scanNavigationDocTypes(
 async function probeNavigationDocTypes(
   jurisdiction: string,
   encodedOnly: boolean
-): Promise<{ docTypes: string[]; allFailed: boolean }> {
-  // Each probe is best-effort: a slow or failing probe contributes no
-  // candidate rather than failing the whole request. Large jurisdictions
-  // (us, us-ca) can otherwise have one slow indexed lookup poison the
-  // entire root navigation response. The caller still needs to tell
-  // "everything failed" apart from "everything returned empty", so we
-  // report both pieces.
+): Promise<{ docTypes: string[]; failed: string[] }> {
+  // A slow or failing probe doesn't fail the whole request: large
+  // jurisdictions (us, us-ca) could otherwise have one slow indexed lookup
+  // poison the entire root navigation response. The caller learns which
+  // doc types got no answer, so it never takes them for absent.
   const outcomes = await Promise.all(
     DOC_TYPE_DISCOVERY_CANDIDATES.map(async (docType) => {
       let query = supabaseCorpus
@@ -129,17 +145,17 @@ async function probeNavigationDocTypes(
       }
 
       const result = await withTimeout(query, NAVIGATION_QUERY_TIMEOUT_MS);
-      if (!result || result.error) {
-        return { docType: null, failed: true };
+      if (!sentRows(result)) {
+        return { docType: null, failed: docType };
       }
 
-      const [row] = (result.data ?? []) as Array<{
+      const [row] = result.data as Array<{
         doc_type?: string | null;
         path?: string | null;
       }>;
       return {
         docType: row ? navigationRootSegment(row.path, row.doc_type) : null,
-        failed: false,
+        failed: null,
       };
     })
   );
@@ -147,9 +163,52 @@ async function probeNavigationDocTypes(
   const docTypes = outcomes
     .map((outcome) => outcome.docType)
     .filter((docType): docType is string => Boolean(docType));
-  const allFailed =
-    outcomes.length > 0 && outcomes.every((outcome) => outcome.failed);
-  return { docTypes, allFailed };
+  const failed = outcomes
+    .map((outcome) => outcome.failed)
+    .filter((docType): docType is string => docType !== null);
+  return { docTypes, failed };
+}
+
+/** Whether the jurisdiction holds a provision of the doc type; null when
+ *  the lookup failed. */
+async function provisionsHoldDocType(
+  jurisdiction: string,
+  docType: string
+): Promise<boolean | null> {
+  const docTypeResult = await withTimeout(
+    supabaseCorpus
+      .from("current_provisions")
+      .select("doc_type")
+      .eq("jurisdiction", jurisdiction)
+      .eq("doc_type", docType)
+      .limit(1),
+    NAVIGATION_QUERY_TIMEOUT_MS
+  );
+  if (!sentRows(docTypeResult)) return null;
+
+  const docTypeRows = docTypeResult.data as Array<{
+    doc_type: string | null;
+  }>;
+  if (docTypeRows.some((row) => row.doc_type === docType)) return true;
+
+  const path = `${jurisdiction}/${docType}`;
+  const result = await withTimeout(
+    supabaseCorpus
+      .from("current_provisions")
+      .select("citation_path")
+      .eq("jurisdiction", jurisdiction)
+      .or(
+        `citation_path.eq.${path},and(citation_path.gte.${path}/,citation_path.lt.${path}~)`
+      )
+      .limit(1),
+    NAVIGATION_QUERY_TIMEOUT_MS
+  );
+  if (!sentRows(result)) return null;
+
+  const rows = result.data as Array<{
+    citation_path: string | null;
+  }>;
+  return rows.some((row) => row.citation_path?.split("/")[1] === docType);
 }
 
 export async function getProvisionCoveredDocTypes(
@@ -166,46 +225,11 @@ export async function getProvisionCoveredDocTypes(
   // index already vouches for the doc_type's existence; this lookup just
   // filters orphaned entries that have no matching provisions.
   const checks = await Promise.all(
-    docTypes.map(async (docType) => {
-      const docTypeResult = await withTimeout(
-        supabaseCorpus
-          .from("current_provisions")
-          .select("doc_type")
-          .eq("jurisdiction", jurisdiction)
-          .eq("doc_type", docType)
-          .limit(1),
-        NAVIGATION_QUERY_TIMEOUT_MS
-      );
-      if (!docTypeResult || docTypeResult.error) return docType;
-
-      const docTypeRows = (docTypeResult.data ?? []) as Array<{
-        doc_type: string | null;
-      }>;
-      if (docTypeRows.some((row) => row.doc_type === docType)) {
-        return docType;
-      }
-
-      const path = `${jurisdiction}/${docType}`;
-      const result = await withTimeout(
-        supabaseCorpus
-          .from("current_provisions")
-          .select("citation_path")
-          .eq("jurisdiction", jurisdiction)
-          .or(
-            `citation_path.eq.${path},and(citation_path.gte.${path}/,citation_path.lt.${path}~)`
-          )
-          .limit(1),
-        NAVIGATION_QUERY_TIMEOUT_MS
-      );
-      if (!result || result.error) return docType;
-
-      const rows = (result.data ?? []) as Array<{
-        citation_path: string | null;
-      }>;
-      return rows.some((row) => row.citation_path?.split("/")[1] === docType)
-        ? docType
-        : null;
-    })
+    docTypes.map(async (docType) =>
+      (await provisionsHoldDocType(jurisdiction, docType)) === false
+        ? null
+        : docType
+    )
   );
 
   for (const docType of checks) {
@@ -285,11 +309,12 @@ export async function getNavigationIndexChildren({
     !isSentPage(result, from)
   ) {
     // A later page with no rows names the level's last page, so it too has
-    // to be a page PostgREST sent. Page 0 keeps its answer.
+    // to be a page PostgREST sent. Page 0 keeps an empty answer.
     throw new NavigationIndexUnavailableError();
   }
+  if (!sentRows(result)) throw new NavigationIndexUnavailableError();
 
-  const rows = (result.data ?? []) as NavigationNodeRow[];
+  const rows = result.data as NavigationNodeRow[];
   const total = isRowCount(result.count) ? result.count : rows.length;
 
   return {
@@ -348,9 +373,8 @@ export async function getNavigationIndexNode(
       .limit(1),
     NAVIGATION_QUERY_TIMEOUT_MS
   );
-  if (!result) throw new NavigationIndexUnavailableError();
-  if (result.error) throw new NavigationIndexUnavailableError();
-  const rows = (result.data ?? []) as NavigationNodeRow[];
+  if (!sentRows(result)) throw new NavigationIndexUnavailableError();
+  const rows = result.data as NavigationNodeRow[];
   return rows[0] ?? null;
 }
 
@@ -375,9 +399,8 @@ export async function getNavigationIndexPrefixRows({
   }
 
   const result = await withTimeout(query, NAVIGATION_QUERY_TIMEOUT_MS);
-  if (!result) throw new NavigationIndexUnavailableError();
-  if (result.error) throw new NavigationIndexUnavailableError();
-  return (result.data ?? []) as NavigationNodeRow[];
+  if (!sentRows(result)) throw new NavigationIndexUnavailableError();
+  return result.data as NavigationNodeRow[];
 }
 
 export async function getProvisionForNavigationNode(
@@ -393,7 +416,9 @@ export async function getProvisionForNavigationNode(
     NAVIGATION_QUERY_TIMEOUT_MS
   );
   if (!result) throw new NavigationIndexUnavailableError();
-  if (result.error) throw new NavigationIndexUnavailableError();
+  if (result.error) {
+    throw new NavigationIndexUnavailableError(undefined, { cause: result.error });
+  }
   return (result.data as Rule | null) ?? null;
 }
 
@@ -409,7 +434,10 @@ export async function getProvisionByCitationPath(
     NAVIGATION_QUERY_TIMEOUT_MS
   );
   if (!result) throw new NavigationIndexUnavailableError();
-  if (result.error) throw new NavigationIndexUnavailableError();
+  // The cause tells a caller that two rows share the path (isNotOneRow).
+  if (result.error) {
+    throw new NavigationIndexUnavailableError(undefined, { cause: result.error });
+  }
   return (result.data as Rule | null) ?? null;
 }
 
@@ -446,9 +474,8 @@ export async function getResolvableNavigationNodeIds(
           .in("id", provisionIds.slice(i, i + 100)),
         NAVIGATION_QUERY_TIMEOUT_MS
       );
-      if (!result) throw new NavigationIndexUnavailableError();
-      if (result.error) throw new NavigationIndexUnavailableError();
-      for (const row of (result.data ?? []) as Array<{ id: string | null }>) {
+      if (!sentRows(result)) throw new NavigationIndexUnavailableError();
+      for (const row of result.data as Array<{ id: string | null }>) {
         if (row.id) matchedProvisionIds.add(row.id);
       }
     }
@@ -472,9 +499,8 @@ export async function getResolvableNavigationNodeIds(
           .or(filters.slice(i, i + 40).join(",")),
         NAVIGATION_QUERY_TIMEOUT_MS
       );
-      if (!result) throw new NavigationIndexUnavailableError();
-      if (result.error) throw new NavigationIndexUnavailableError();
-      for (const row of (result.data ?? []) as Array<{
+      if (!sentRows(result)) throw new NavigationIndexUnavailableError();
+      for (const row of result.data as Array<{
         citation_path: string | null;
       }>) {
         if (row.citation_path) matchedCitationPaths.add(row.citation_path);

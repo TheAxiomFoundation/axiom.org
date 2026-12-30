@@ -1,4 +1,5 @@
-import { githubJson } from "@/lib/github/client";
+import { DataUnavailableError } from "@/lib/data-unavailable";
+import { githubJson, isNothingThere } from "@/lib/github/client";
 import {
   isAppReadableJurisdiction,
   ruleSpecRawFileUrlForLocation,
@@ -7,7 +8,7 @@ import {
   ruleSpecRepoSubtreeApiUrl,
   RULESPEC_REPOS,
 } from "@/lib/axiom/repo-map";
-import { cachedRawFetch } from "./raw-cache";
+import { cachedRawFetch, isNoFile } from "./raw-cache";
 import { isRuleSpecRepoReadable, ruleSpecReadLocation } from "./visibility";
 
 /**
@@ -79,9 +80,9 @@ const REVALIDATE_SECONDS = 600;
 
 /**
  * Fetch and filter the encoded-file listing for one jurisdiction.
- * Returns an empty list when the jurisdiction has no repo or the API
- * call fails — the caller renders that as "no encodings yet" instead
- * of surfacing the network error.
+ * Returns an empty list when the jurisdiction has no repo or no
+ * directory in it. A listing that GitHub didn't answer throws a
+ * DataUnavailableError, so no caller takes it for "no encodings yet".
  *
  * The ``rulespec-*`` repos are monorepos shared across a whole
  * jurisdiction family (federal + every state live in ``rulespec-us``
@@ -159,8 +160,11 @@ const TREE_MAX_AGE_MS = 30 * 60 * 1000;
 async function fetchTree(url: string): Promise<GitHubTreeResponse | null> {
   try {
     return await githubJson<GitHubTreeResponse>(url, { maxAgeMs: TREE_MAX_AGE_MS });
-  } catch {
-    return null;
+  } catch (error) {
+    if (isNothingThere(error)) return null;
+    throw new DataUnavailableError("The repository listing did not load.", {
+      cause: error,
+    });
   }
 }
 
@@ -289,7 +293,8 @@ function citationBucketToRepoBucket(citationBucket: string): string {
 
 /**
  * Fetch the raw YAML from the canonical ``rulespec-*`` repo for a given
- * citation path. Returns null when the repo or file is missing.
+ * citation path. Returns null when the repo or file is missing, and
+ * throws a DataUnavailableError when GitHub didn't answer.
  */
 export async function fetchEncodedFile(
   citationPath: string
@@ -306,6 +311,7 @@ export async function fetchEncodedFile(
   const res = await cachedRawFetch(url, {
     next: { revalidate: REVALIDATE_SECONDS },
   } as RequestInit);
-  if (!res.ok) return null;
+  if (isNoFile(res.status)) return null;
+  if (!res.ok) throw new DataUnavailableError("The rule file did not load.");
   return { filePath, content: res.body };
 }

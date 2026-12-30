@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { ArrowRightIcon, GitHubIcon } from "@/components/icons";
 import { Reveal } from "@/components/landing/reveal";
 import { ContactForm } from "@/components/contact/contact-form";
-import { UPDATES_URL } from "@/lib/launch";
+import { ContactFormEmbed, googleFormEmbedSrc } from "@/components/contact/contact-form-embed";
+import { CONTACT_FORM_URL, UPDATES_URL } from "@/lib/launch";
 
 export const metadata: Metadata = {
   title: "Contact — Axiom Foundation",
@@ -50,8 +51,9 @@ const CHANNELS = [
 ];
 
 export default function ContactPage() {
+  const formSrc = googleFormEmbedSrc(CONTACT_FORM_URL);
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8">
+    <div className="home-deck deck-page relative z-1 pt-32 pb-24 px-8">
       <div className="max-w-[960px] mx-auto">
         <Reveal className="mb-16 max-w-[720px]">
           <span className="kicker mb-6 inline-flex">
@@ -61,13 +63,17 @@ export default function ContactPage() {
           <h1 className="heading-page mb-6 mt-2">Get in touch</h1>
           <p className="font-body text-[1.2rem] text-[var(--color-ink-secondary)] leading-relaxed text-pretty">
             Partnerships, contributions, funding, press &mdash; or just a
-            question about open, computable law. We read everything.
+            question about open, computable law.
           </p>
         </Reveal>
 
         <div className="grid gap-14 md:grid-cols-[1fr_280px]">
           <Reveal>
-            <ContactForm />
+            {formSrc ? (
+              <ContactFormEmbed src={formSrc} formUrl={CONTACT_FORM_URL} />
+            ) : (
+              <ContactForm />
+            )}
           </Reveal>
 
           <Reveal delay={0.08}>
