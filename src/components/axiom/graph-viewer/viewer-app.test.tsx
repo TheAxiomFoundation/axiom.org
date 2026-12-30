@@ -818,11 +818,11 @@ const regF38Led: ProgramGraph = {
     { ...regF1006_38.rules[0]!, legalId: regF38Window, name: "validation_period_days", kind: "parameter", inputDeps: [] },
   ],
 };
-const readyRegF38 = () => {
+const readyRegF38 = (slots: RootInputSlot[] = boolSlots(regF1006_38)) => {
   composedGraph = regF1006_38;
   openLink(regF38, "dispute_collection_must_cease");
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(conventionCatalog);
-  vi.mocked(fetchRootInputs).mockResolvedValueOnce(boolSlots(regF1006_38) as Awaited<ReturnType<typeof fetchRootInputs>>);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
 };
 /** What a result says about whose answer it is, not the note on unanswered facts. */
 const NOTICE = /^This run re(ported|corded) /;
@@ -849,20 +849,28 @@ it("opens a view=run link on Run when the run check answers after the graph", as
   expect(new URL(window.location.href).searchParams.get("view")).toBe("run");
 });
 
-it("shows how to count an entry under its question, in the file it's written for", async () => {
+it("shows only the site's sentence when the file also describes the entry", async () => {
   const file = "us:statutes/26/1401", name = "self_employment_income", help = "Usually 92.35% of your profit, or 0 if that comes to less than $400.";
+  const description = "Income from self-employment.";
   const open = async (root: string) => {
     composedGraph = JSON.parse(JSON.stringify(graph).replaceAll(fixture.root, root).replaceAll("payment_amount", name)) as ProgramGraph;
-    vi.mocked(fetchRootInputs).mockResolvedValueOnce([{ name, dtype: "decimal", default: 0, entity: "TaxUnit" }]);
-    vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, inputs: [{ name, dtype: "decimal", default: 0, entity: "TaxUnit" }] });
+    const inputs = [{ name, dtype: "decimal", default: 0, entity: "TaxUnit", description }];
+    vi.mocked(fetchRootInputs).mockResolvedValueOnce(inputs);
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(inputs));
     window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(root)}&view=run`);
     stubCalculate(() => computed());
     render(<GraphViewerApp />);
     return (await screen.findByText("Self Employment Income", { selector: "label span" })).closest("label")!;
   };
-  expect(await open(file)).toHaveTextContent(help);
+  const label = await open(file);
+  expect(label).toHaveTextContent(help);
+  expect(label).not.toHaveTextContent(description);
+  expect(screen.queryByText(description)).not.toBeInTheDocument();
+  expect(label.querySelectorAll("small")).toHaveLength(1);
   cleanup();
-  expect(await open("us:statutes/26/1402")).not.toHaveTextContent(help);
+  const other = await open("us:statutes/26/1402");
+  expect(other).not.toHaveTextContent(help);
+  expect(other).toHaveTextContent(description);
 });
 
 it("leaves a view=run link for Graph once the run check refuses the scope", async () => {
@@ -2191,19 +2199,47 @@ it("asks only the facts the selected rule reads, says Scenario, and answers that
   expect(requests[0]?.root).toBe(regF38);
 });
 
+it("shows the description over the hint and keeps the question the program asks for", async () => {
+  composedGraph = regF1006_38;
+  openLink(regF38, "dispute_collection_must_cease");
+  const name = "current_and_original_creditor_same";
+  const description = "Use the creditor number from the statement.";
+  // This input is outside the five the selected rule reads.
+  const slots = boolSlots(composedGraph).map(slot => slot.name === name
+    ? { ...slot, dtype: "integer", default: 1, description } : slot);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(slots));
+  const requests = stubCalculate(computed);
+  render(<GraphViewerApp />);
+  const run = within(await screen.findByRole("region", { name: "Scenario workspace" }));
+  expect(await run.findByText(/Showing the 5 inputs that feed/)).toHaveTextContent("and what the program itself asks for");
+  const field = run.getByRole("spinbutton", { name: /^Current And Original Creditor Same/ });
+  expect(field.closest("label")!.querySelector("small")?.textContent).toBe(description);
+  expect(run.queryByText("Enter a number")).not.toBeInTheDocument();
+  expect(field).toHaveValue(null);
+  fireEvent.click(run.getByRole("button", { name: "Run scenario" }));
+  expect(await run.findByText("Answer this before you run: Current And Original Creditor Same (enter a number).")).toBeInTheDocument();
+  expect(requests).toHaveLength(0);
+  fireEvent.change(run.getByRole("searchbox", { name: "Find inputs across all entities" }), { target: { value: "statement" } });
+  expect(run.getByText("No matching inputs across the scenario.")).toBeInTheDocument();
+});
+
 it("names unanswered facts below the general sentence in Run and Graph, and in Relationships", async () => {
-  readyRegF38();
   const [answered, blank, ...others] = DISPUTE_CEASE_INPUTS as [string, string, ...string[]];
+  const description = "The collector received the dispute.";
+  readyRegF38(boolSlots(regF1006_38).map(slot => slot.name === blank ? { ...slot, description } : slot));
   // The answer lists the whole file's blanks; five inputs feed this rule.
   const listed = regF1006_38.inputs.filter(({ name }) => name !== answered).map(({ name }) => ({ name, value: name === blank, entity: "Business" }));
   stubCalculate(() => Response.json({ outputs: { dispute_collection_must_cease: false }, trace: [], defaulted_inputs: listed }));
   render(<GraphViewerApp />);
   const run = await screen.findByRole("region", { name: "Scenario workspace" });
+  expect((await within(run).findByText(description)).closest("label")).toHaveTextContent(humanizeRuleName(blank));
   fireEvent.change(await within(run).findByRole("combobox", { name: new RegExp(`^${humanizeRuleName(answered)}`) }), { target: { value: "true" } });
   fireEvent.click(within(run).getByRole("button", { name: "Run scenario" }));
   await screen.findByRole("region", { name: "Result explanation" });
   const expectNames = (text: string | null | undefined) => {
     expect(text).toMatch(/^Unanswered facts filled with a default in this run include: /);
+    expect(text).not.toContain(description);
     expect(text!.match(/\((?:yes|no)\)/g)).toHaveLength(4);
     expect(text!.toLowerCase()).toContain(`${humanizeRuleName(blank).toLowerCase()} (yes)`);
     for (const name of others) expect(text!.toLowerCase()).toContain(`${humanizeRuleName(name).toLowerCase()} (no)`);
@@ -2969,6 +3005,35 @@ describe("a number that a file's run starts at 1", () => {
     expect(requests).toHaveLength(0);
   };
 
+  it("sends the same calculate request with and without a description", async () => {
+    const run = async (input: RootInputSlot) => {
+      const requests = await openForm([input], "TaxUnit");
+      expect(field().closest("label")!.querySelector("small")?.textContent).toBe(input.description ?? "Enter a number");
+      fireEvent.change(field(), { target: { value: "42" } });
+      await press("Run scenario");
+      await screen.findByRole("button", { name: "Edit inputs" });
+      expect(requests[0]?.facts).toEqual({ payment_amount: 42 });
+      return requests;
+    };
+    const plain = await run(slot());
+    cleanup();
+    expect(await run(slot({ description: "Amount paid this month." }))).toEqual(plain);
+  });
+
+  it.each(["Person", "Payment"])("labels each %s's field with the description", async entity => {
+    const description = "Amount paid this month.";
+    const relations = entity === "Payment"
+      ? [describeRelation({ name: "payment_of_tax_unit", kind: "data_relation", data_relation: { arity: 2, arguments: ["TaxUnit", "Payment"] } }, fixture.root)!] : [];
+    await openForm([slot({ entity, description })], entity, relations);
+    if (entity === "Payment") await press("＋ Add payment");
+    await press(entity === "Payment" ? "＋ Add payment" : /Add person/);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find inputs across all entities" }), { target: { value: "payment amount" } });
+    for (const number of [1, 2]) {
+      const fields = within(screen.getByRole("region", { name: `${entity} ${number} fields` }));
+      expect(fields.getByRole("spinbutton").closest("label")).toHaveTextContent(description);
+    }
+  });
+
   it.each(["integer", "decimal"] as const)("starts blank, and no run goes out until it is answered, with 0 too (%s)", async (dtype) => {
     const requests = await openForm([slot({ dtype })], "TaxUnit");
     expect(field()).toHaveValue(null);
@@ -3203,6 +3268,99 @@ async function openAnother(target = secondFile, file = graph) {
 }
 const openView = (name: "Run" | "Graph" | "Relationships") => fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name }));
 const runButton = () => screen.findByRole("button", { name: "Run scenario" });
+
+describe("a file's input descriptions", () => {
+  const amount = amountSlot(3);
+  const described = { ...amount, description: "Amount paid this month." };
+  const open = async (checked: RootInputSlot[], inputs: RootInputSlot[] | Promise<RootInputSlot[]> = checked) => {
+    composedGraph = withSample(7.25);
+    openInputOnRun();
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(checked));
+    vi.mocked(fetchRootInputs).mockReturnValueOnce(Promise.resolve(inputs));
+    stubCalculate(computed);
+    render(<GraphViewerApp />);
+    await runButton();
+    await settle();
+  };
+  const field = () => screen.getByRole("spinbutton", { name: /^Payment Amount/ });
+  const label = () => field().closest("label")!;
+
+  it.each([
+    ["absent", amount],
+    ["blank", { ...amount, description: "  \t\n " }],
+    ["non-text", { ...amount, description: ["amount"] }],
+    ["over 1,000 characters", { ...amount, description: "x".repeat(1_001) }],
+  ] as const)("keeps the whole label unchanged when the description is %s", async (_, input) => {
+    await open([input as RootInputSlot]);
+    const expected = render(
+      <label><span>Payment Amount</span><input type="number" className="scenario-field-input" step="any" defaultValue="3" /></label>,
+      { container: document.createElement("div") },
+    );
+    expect(label().isEqualNode(expected.container.firstElementChild)).toBe(true);
+  });
+
+  it("shows repeated text once, folding whitespace and treating markup and links as text", async () => {
+    const description = 'Use <b>gross</b> pay. <a href="https://example.org">Details</a> https://example.org';
+    const repeated = { ...amount, description: `  ${description.replace(" pay.", "\n\t  pay.")}  ` };
+    await open([repeated, repeated]);
+    expect(label().querySelectorAll("small.run-hint")).toHaveLength(1);
+    expect(label().querySelector("small")?.textContent).toBe(description);
+    expect(label().querySelector("b, a")).toBeNull();
+  });
+
+  it.each([200, 1_000])("includes all %i characters in the field's accessible name", async length => {
+    const description = "a".repeat(length - 1) + "🧾";
+    await open([{ ...amount, description }]);
+    expect(field()).toHaveAccessibleName(new RegExp(`^Payment Amount\\s*${description}$`));
+  });
+
+  it("drops conflicting descriptions within a list without withdrawing the default", async () => {
+    await open([described, { ...amount, description: "Annual total." }, described]);
+    expect(label().textContent).toBe("Payment Amount");
+    expect(field()).toHaveValue(3);
+  });
+
+  it("drops the description when the other read disagrees, even if it finishes last", async () => {
+    const inputs = Promise.withResolvers<RootInputSlot[]>();
+    await open([described], inputs.promise);
+    expect(label()).toHaveTextContent(described.description);
+    await act(async () => inputs.resolve([{ ...amount, description: "Annual total." }]));
+    expect(label().textContent).toBe("Payment Amount");
+    expect(field()).toHaveValue(3);
+  });
+
+  it.each(["fails", "matches the retry"])("keeps conflicting catalogs silent when the delayed inputs read %s", async outcome => {
+    const inputs = Promise.withResolvers<RootInputSlot[]>();
+    await open([described], inputs.promise);
+    expect(label()).toHaveTextContent(described.description);
+    const retry = [{ ...amount, description: "Annual total." }];
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(retry));
+    stubCalculate(refusedRelation);
+    fireEvent.click(await runButton());
+    await waitFor(() => expect(label().textContent).toBe("Payment Amount"));
+    await act(async () => {
+      if (outcome === "fails") inputs.reject(new Error("inputs request failed"));
+      else inputs.resolve(retry);
+    });
+    expect(label().textContent).toBe("Payment Amount");
+    expect(field()).toHaveValue(3);
+  });
+
+  it.each(["loaded", "pending"])("clears the first file's description on a switch with inputs %s", async state => {
+    const inputs = Promise.withResolvers<RootInputSlot[]>();
+    if (state === "loaded") inputs.resolve([described]);
+    await open([described], inputs.promise);
+    expect(label()).toHaveTextContent(described.description);
+    vi.mocked(fetchRootInputs).mockResolvedValueOnce([amount]);
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([amount]));
+    await openAnother(secondFile, withSample(7.25));
+    await runButton();
+    expect(label().textContent).toBe("Payment Amount");
+    if (state === "pending") await act(async () => inputs.resolve([described]));
+    expect(label().textContent).toBe("Payment Amount");
+    expect(field()).toHaveValue(3);
+  });
+});
 
 it.each([
   ["answer", () => computedCredit(4321)],

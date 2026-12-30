@@ -371,6 +371,8 @@ export interface RootInputSlot extends RootInputDefault {
   category?: string;
   order?: number;
   label?: string;
+  /** Plain text from the rule file, when the runtime supplies it. */
+  description?: string;
   /** Explicit complete enum declaration, including display labels. */
   choices?: Array<{ value: number; label: string }>;
   /** Legacy inferred suggestions; not a complete enum declaration. */

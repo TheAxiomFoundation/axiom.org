@@ -430,7 +430,7 @@ export function GraphViewerApp({
   // and default — the single source of truth for answer controls.
   // `options` and labels come from explicit enum metadata.
   const [inputSource, setInputSource] = useState<InputMeta | RootInputSource>({ dtypes: {}, defaults: {} });
-  const [catalogInputSlots, setCatalogInputSlots] = useState<{ focus: string; slots: RootInputSlot[]; knownErrors?: KnownError[] } | null>(null);
+  const [catalogInputSlots, setCatalogInputSlots] = useState<RunCatalogInputs | null>(null);
   // Whose graph is on screen: a package key, `compose:<focus>`, or null.
   const shownGraph = useRef<string | null>(null);
   // A composed scope's catalog reads: the slots that wrote its defaults,
@@ -743,7 +743,7 @@ export function GraphViewerApp({
     return { ...applied, unconfirmed: { ...applied.unconfirmed, ...inputSource.unconfirmed } };
   }, [inputSource, runYear]);
   const inputMeta = useMemo(() => catalogInputSlots?.focus === composeFocus
-    ? withRunCatalog(baseInputMeta, catalogInputSlots.slots, runYear)
+    ? withRunCatalog(baseInputMeta, catalogInputSlots, runYear)
     : baseInputMeta, [baseInputMeta, catalogInputSlots, composeFocus, runYear]);
   // Compose can open on an own output when the graph lists no terminals.
   const defaultComposeRule = useMemo(() => composeFocus && graph && !rulesTie
@@ -1370,6 +1370,12 @@ export function GraphViewerApp({
   const scenarioFields = useMemo(() => {
     const catalogued = new Set(inputCatalog.map((input) => input.name));
     const hints = { ...questions, ...placeholders };
+    const file = composeFocus ? fileLegalIdOf(composeFocus) : null;
+    const entryHelp = (name: string) => {
+      if (!file) return undefined;
+      const sentence = ownValue(ENTRY_HELP[file], name);
+      return typeof sentence === "string" ? sentence : inputMeta.presentation?.[name]?.description ?? undefined;
+    };
     return [
       ...inputCatalog,
       // The program asks for these answers even where no rule of the graph
@@ -1383,7 +1389,7 @@ export function GraphViewerApp({
       category: inputMeta.presentation?.[input.name]?.category,
       order: inputMeta.presentation?.[input.name]?.order,
       hint: ownValue(hints, input.name) as string | undefined,
-      help: composeFocus ? ownValue(ENTRY_HELP[fileLegalIdOf(composeFocus)], input.name) as string | undefined : undefined,
+      help: entryHelp(input.name),
       sample: input.sample,
       entity: input.entity,
     }));
@@ -2288,7 +2294,10 @@ export function GraphViewerApp({
           }
         }
         if (cancelled) return;
-        setCatalogInputSlots({ focus: composeFocus, slots: catalog.inputs, knownErrors: catalog.knownErrors });
+        setCatalogInputSlots(previous => ({
+          focus: composeFocus, slots: catalog.inputs, knownErrors: catalog.knownErrors,
+          earlierDescriptions: previous?.focus === composeFocus ? rememberDescriptions(previous) : undefined,
+        }));
         setRootRelations({ relations: catalog.relations, mode: catalog.relationMembership });
         if (!focusChanged) setRelationRoles((current) => reconcileRoles(current, catalog.relations));
         rememberRunCapability(root, true);
@@ -4340,7 +4349,7 @@ function InputOutlineBranch({
  * samples and defaults withdrawn after conflicting catalog reads.
  */
 type InputMeta = RuntimeInputMeta & {
-  presentation?: Record<string, { category?: string; order?: number; label?: string }>;
+  presentation?: Record<string, { category?: string; order?: number; label?: string; description?: string | null }>;
 };
 
 type RootInputSource = {
@@ -4348,6 +4357,13 @@ type RootInputSource = {
   slots: RootInputSlot[];
   /** Catalog disagreements stay withdrawn across changes of month. */
   unconfirmed: Record<string, true>;
+};
+
+type RunCatalogInputs = {
+  focus: string;
+  slots: RootInputSlot[];
+  knownErrors?: KnownError[];
+  earlierDescriptions?: ReadonlyMap<string, string | null>;
 };
 
 /** Own keys only: an input may be named `constructor`. */
@@ -4395,6 +4411,27 @@ function sameRootDefault(a: RootInputSlot, b: RootInputSlot): boolean {
     a.default_when_unmentioned_until === b.default_when_unmentioned_until;
 }
 
+/** Only distinct, usable texts disagree. Keep a conflict (null) through
+ *  repeated names and the Run catalog overlay, independently of defaults. */
+function mergeDescription(previous: string | null | undefined, raw: unknown): string | null | undefined {
+  if (previous === null || typeof raw !== "string") return previous;
+  const text = raw.trim().replace(/\s+/g, " ");
+  // Count Unicode code points after folding whitespace.
+  if (!/^.{1,1000}$/u.test(text)) return previous;
+  return previous === undefined || previous === text ? text : null;
+}
+
+/** A retry can replace the readiness catalog before the inputs read settles.
+ *  Earlier texts can veto a different one, never supply a field's help. */
+function rememberDescriptions(previous: RunCatalogInputs) {
+  const texts = new Map(previous.earlierDescriptions);
+  for (const { name, description } of previous.slots) {
+    const text = mergeDescription(texts.get(name), description);
+    if (text !== undefined) texts.set(name, text);
+  }
+  return texts;
+}
+
 /** The registry once the runtime catalog's slots replace census samples. */
 export function withRuntimeInputs(
   current: InputMeta,
@@ -4414,7 +4451,11 @@ export function withRuntimeInputs(
     placeholders: {} as Record<string, string>,
   };
   for (const slot of slots) {
-    merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
+    const description = mergeDescription(merged.presentation[slot.name]?.description, slot.description);
+    merged.presentation[slot.name] = {
+      label: slot.label, category: slot.category, order: slot.order,
+      ...(description !== undefined && { description }),
+    };
     const numeric = slot.dtype === "integer" || slot.dtype === "decimal";
     // Text/date slots can't travel the run wire (facts are number|boolean).
     if (slot.dtype !== "bool" && !numeric) continue;
@@ -4453,8 +4494,16 @@ export function withRuntimeInputs(
  * keeps its applied default. A default the two reads disagree on stays
  * unconfirmed.
  */
-function withRunCatalog(applied: InputMeta, slots: RootInputSlot[], year: number): InputMeta {
+function withRunCatalog(applied: InputMeta, { slots, earlierDescriptions }: RunCatalogInputs, year: number): InputMeta {
   const checked = withRuntimeInputs(applied, slots, year);
+  if (earlierDescriptions && checked.presentation) {
+    for (const [name, earlier] of earlierDescriptions) {
+      const field = checked.presentation[name];
+      if (field?.description && field.description !== earlier) {
+        checked.presentation[name] = { ...field, description: null };
+      }
+    }
+  }
   // No first read, so nothing to disagree with.
   if (!applied.defaultEntities) return checked;
   for (const { name } of slots) {
