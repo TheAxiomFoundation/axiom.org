@@ -36,6 +36,20 @@ export function isRunPeriodCoverageRefusal(message: string | null | undefined): 
   return /has no formula version at /.test(text) || COVERAGE_DEBUG_RE.test(text);
 }
 
+/** The API's own words where a rule, or an amount of a table, begins only after
+ *  the month: "We don't have all the rules that this request needs for January
+ *  2026." They come with the code `withheld_output`, and so do refusals that no
+ *  other month and no smaller request helps: the words decide, not the code. */
+const BEGINS_LATER_RE = /^We don't have all the (rules|amounts) that this request needs for /;
+
+/** What a refusal says there is none of yet at the month the run asked for, or
+ *  null when it is about something else. */
+export function missingAtRunPeriod(code: string | undefined, message: string | null | undefined): "rules" | "amounts" | null {
+  if (code === "runtime_error") return isRunPeriodCoverageRefusal(message) ? "rules" : null;
+  if (code !== "withheld_output") return null;
+  return (BEGINS_LATER_RE.exec(message ?? "")?.[1] as "rules" | "amounts" | undefined) ?? null;
+}
+
 /** The rule a coverage refusal names, or null when it names none: a traced
  *  run drops that rule and retries. */
 export function runPeriodCoverageRule(message: string | null | undefined): string | null {

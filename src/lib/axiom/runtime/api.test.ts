@@ -200,6 +200,18 @@ describe("runtime api client", () => {
     expect(onRefused).toHaveBeenCalledTimes(times);
   });
 
+  it.each([
+    ["We don't have all the rules that this request needs for January 2026.", 1, null],
+    ["We don't have all the amounts that this request needs for January 2026.", 1, null],
+    ["We don't have the 2027 amounts yet.", 0, { withheldRefusal: true }],
+  ])("reports a 422 withheld_output that says %j as a nameless refusal %i times", async (message, times, answer) => {
+    vi.stubEnv("AXIOM_RUNTIME_API_KEY", "k");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ status: "error", error: { code: "withheld_output", message } }, { status: 422 })));
+    const onRefused = vi.fn();
+    expect(await runCalculate({}, onRefused)).toEqual(answer);
+    expect(onRefused).toHaveBeenCalledTimes(times);
+  });
+
   it("passes calculate provenance through on success", async () => {
     vi.stubEnv("AXIOM_RUNTIME_API_KEY", "test-key");
     const provenance = {

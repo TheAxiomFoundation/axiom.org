@@ -11,6 +11,7 @@
  * server props, never this module.
  */
 
+import { missingAtRunPeriod } from "./run-period";
 import type { WithheldOutputs } from "./withheld";
 
 // The hosted API's canonical host. api.axiom.org is an alias the API owns,
@@ -337,7 +338,8 @@ export const inputNameOf = (id: string) => (id.split("#").pop() ?? id).replace(/
  * request that names a result the package gives no answer for, surfaces as
  * `withheldRefusal`.
  *
- * Any other 422 (an output the package doesn't define, say) and a run the
+ * Any other 422 (an output the package doesn't define, say, or a rule that
+ * begins only after the request's month, in whatever words) and a run the
  * engine rejects (502 `runtime_error`) stay null, and `onRefused` is called,
  * so a caller that can ask for less can do so. An engine timeout is a
  * `runtime_error` too, and can't be told from a rejected run here.
@@ -376,7 +378,7 @@ export async function runCalculate(
             const id = /^Input (\S+)/.exec(failure.error?.message ?? "")?.[1];
             return { missingInput: id ? inputNameOf(id) : null };
           }
-          if (response.status === 422 && code === "withheld_output") {
+          if (response.status === 422 && code === "withheld_output" && !missingAtRunPeriod(code, failure.error?.message)) {
             return { withheldRefusal: true };
           }
         } catch {
