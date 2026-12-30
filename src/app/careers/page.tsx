@@ -722,6 +722,20 @@ export default function CareersPage() {
             </li>
           ))}
         </ol>
+        <aside className="careers-ask" aria-labelledby="careers-ask-label">
+          <div>
+            <p id="careers-ask-label" className="careers-ask-label">
+              <span className="careers-ask-dot" aria-hidden="true" />
+              Questions?
+            </p>
+            <p className="careers-ask-line">
+              Email us about a role or our hiring process.
+            </p>
+          </div>
+          <a href="mailto:hiring@axiom.org" className="careers-ask-address">
+            hiring@axiom.org
+          </a>
+        </aside>
       </Band>
 
       <Band

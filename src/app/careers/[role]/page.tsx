@@ -100,6 +100,14 @@ export default async function RolePage({ params, searchParams }: Props) {
             >
               apply on Ashby&apos;s site
             </a>
+            . If you have a question about this role or our hiring process,
+            email{" "}
+            <a
+              href="mailto:hiring@axiom.org"
+              className="text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] underline underline-offset-[3px]"
+            >
+              hiring@axiom.org
+            </a>
             .
           </p>
           <ApplicationForm
