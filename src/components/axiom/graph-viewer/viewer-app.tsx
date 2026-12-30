@@ -1828,7 +1828,7 @@ export function GraphViewerApp({
         outputsOnly = await runRootOutputs();
         if (!named) {
           const { outputs } = (await outputsOnly.clone().json()) as RunPayload;
-          const computed = Object.keys(outputs).map((key) => key.split("#").pop());
+          const computed = Object.keys(outputs ?? {}).map((key) => key.split("#").pop());
           own = names.filter((name) => computed.includes(name));
         }
         while (!response && named && probes < 9) {

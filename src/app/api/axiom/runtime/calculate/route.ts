@@ -1,3 +1,5 @@
+import { cachedCompose } from "@/lib/axiom/runtime/compose-cache";
+import { factOwners, underOwnNames } from "@/lib/axiom/runtime/fact-owners";
 import { compositionScope } from "@/lib/axiom/runtime/composition-readiness";
 import { resultRefusal, withoutHeldAmounts } from "@/lib/axiom/runtime/entries";
 import {
@@ -257,6 +259,7 @@ export async function POST(request: Request) {
       instanceKeys = allocated.keys;
       droppedFacts.push(...allocated.dropped);
     }
+    let inputList: unknown;
     if (readiness === "roles_required") {
       const order = ["person_1", ...Object.keys(people ?? {})];
       const built = membershipTuples(scope.relations, body.relations, order, instanceKeys);
@@ -285,6 +288,7 @@ export async function POST(request: Request) {
         `/runtime/root-inputs?root=${encodeURIComponent(root)}`,
         { timeoutMs: 20_000, fresh: true }
       );
+      inputList = catalog.body;
       if (catalog.status !== 200) {
         return NextResponse.json(
           { error: "unavailable", message: "The runtime's relationship catalog could not be read. Try again." },
@@ -314,7 +318,30 @@ export async function POST(request: Request) {
       ...(instances ? { instances } : {}),
       ...(period ? { period } : {}),
     };
-    const outcome = await runCalculateRoot(request);
+    // Keep the form's flat answers for resultRefusal and applied below.
+    let outgoing = request;
+    const names = Object.keys(facts);
+    if (names.length && (people || relations || instances)) {
+      try {
+        const compose = await cachedCompose(root);
+        const owners = compose.status === 200 ? factOwners(compose.body, inputList) : null;
+        if (owners) {
+          const { person, others } = owners;
+          let resolved = owners;
+          if (!inputList && scope.relations.length && names.some(name => others.has(name) && !person.has(name))) {
+            const list = await runtimeProxyGet(
+              `/runtime/root-inputs?root=${encodeURIComponent(root)}`,
+              { timeoutMs: 5_000 }
+            ).catch(() => null);
+            if (list?.status === 200) resolved = factOwners(compose.body, list.body) ?? owners;
+          }
+          outgoing = { ...request, ...underOwnNames(facts, people, resolved) };
+        }
+      } catch {
+        // Without a readable graph the runtime still accepts the flat answers.
+      }
+    }
+    const outcome = await runCalculateRoot(outgoing);
     if (outcome.kind === "unsupported") {
       return NextResponse.json(
         { error: "root_calculate_unsupported" },
