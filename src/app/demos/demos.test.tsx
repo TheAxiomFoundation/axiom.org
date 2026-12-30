@@ -1,13 +1,22 @@
 import { render, screen } from '@testing-library/react'
+import { vi } from 'vitest'
+
+const address = vi.hoisted(() => ({ query: '' }))
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(address.query),
+}))
+
+import { GalleryFrame } from '@/components/demos/demo-gallery'
 import DemosPage, { metadata } from './page'
 
-const props = (params: Record<string, string> = {}) => ({
-  searchParams: Promise.resolve(params),
-})
+const show = (query = '') => {
+  address.query = query
+  return render(<DemosPage />)
+}
 
 describe('DemosPage', () => {
-  it('renders the header and embeds the demo-shell gallery', async () => {
-    render(await DemosPage(props()))
+  it('renders the header and embeds the demo-shell gallery', () => {
+    show()
     expect(
       screen.getByRole('heading', { name: /built on the open layer/i }),
     ).toBeInTheDocument()
@@ -30,8 +39,8 @@ describe('DemosPage', () => {
     ).toHaveAttribute('href', 'https://axiom.org/local')
   })
 
-  it('passes valid ?d= deep links through to the shell', async () => {
-    render(await DemosPage(props({ d: 'chatbot' })))
+  it('passes valid ?d= deep links through to the shell', () => {
+    show('d=chatbot')
     expect(screen.getByTitle('Axiom demo gallery')).toHaveAttribute(
       'src',
       'https://axiom-demo-shell.vercel.app/demos/?d=chatbot',
@@ -41,8 +50,8 @@ describe('DemosPage', () => {
     ).toHaveAttribute('href', 'https://axiom.org/demos/index.html?d=chatbot')
   })
 
-  it('maps legacy renamed ids onto their new demo', async () => {
-    render(await DemosPage(props({ d: 'finbot' })))
+  it('maps legacy renamed ids onto their new demo', () => {
+    show('d=finbot')
     expect(screen.getByTitle('Axiom demo gallery')).toHaveAttribute(
       'src',
       'https://axiom-demo-shell.vercel.app/demos/?d=chatbot',
@@ -52,8 +61,8 @@ describe('DemosPage', () => {
   it.each([
     ['builder', "We've taken the form builder off the gallery for now."],
     ['guidance', "We've taken the guidance impact demo off the gallery for now."],
-  ])('answers an old %s link with one sentence', async (d, sentence) => {
-    render(await DemosPage(props({ d })))
+  ])('answers an old %s link with one sentence', (d, sentence) => {
+    show(`d=${d}`)
     expect(screen.getByText(sentence)).toBeInTheDocument()
     expect(screen.getByTitle('Axiom demo gallery')).toHaveAttribute(
       'src',
@@ -61,17 +70,34 @@ describe('DemosPage', () => {
     )
   })
 
-  it.each([{}, { d: 'snap' }, { d: 'constructor' }])('names no demo that is off the gallery for %o', async (params) => {
-    render(await DemosPage(props(params as Record<string, string>)))
+  it.each(['', 'd=snap', 'd=constructor'])('names no demo that is off the gallery for "%s"', (query) => {
+    show(query)
     expect(screen.queryByText(/off the gallery/i)).not.toBeInTheDocument()
   })
 
-  it('strips unknown ?d= values instead of forwarding them', async () => {
-    render(await DemosPage(props({ d: 'not-a-demo"><script>' })))
+  it('strips unknown ?d= values instead of forwarding them', () => {
+    show('d=not-a-demo"><script>')
     expect(screen.getByTitle('Axiom demo gallery')).toHaveAttribute(
       'src',
       'https://axiom-demo-shell.vercel.app/demos/',
     )
+  })
+
+  it('opens the gallery itself when the address names two demos', () => {
+    show('d=chatbot&d=snap')
+    expect(screen.getByTitle('Axiom demo gallery')).toHaveAttribute(
+      'src',
+      'https://axiom-demo-shell.vercel.app/demos/',
+    )
+  })
+
+  // The page is built once, so the HTML everybody gets does not know ?d= yet.
+  it('keeps the frame empty until the address is read, with the link in place', () => {
+    render(<GalleryFrame />)
+    expect(screen.queryByTitle('Axiom demo gallery')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /open the gallery/i }),
+    ).toHaveAttribute('href', 'https://axiom.org/demos/index.html')
   })
 
   it('keeps the page metadata', () => {
@@ -83,8 +109,8 @@ describe('DemosPage', () => {
   // outputs carry no legal id (finbot-snap-demo catalog), so neither may say
   // the assistants are grounded in cited rules or that every demo shares
   // one encoding.
-  it('describes the demos without overstating the chatbot', async () => {
-    const { container } = render(await DemosPage(props()))
+  it('describes the demos without overstating the chatbot', () => {
+    const { container } = show()
     const text = `${String(metadata.description)} ${container.textContent ?? ''}`
     expect(text).not.toMatch(/grounded in cited rules/i)
     expect(text).not.toMatch(/every demo runs on the same/i)

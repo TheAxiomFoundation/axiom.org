@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { DataUnavailableError } from "@/lib/data-unavailable";
 import { supabaseCorpus } from "@/lib/supabase";
 import { AXIOM_SITEMAP_CHUNKS } from "@/lib/sitemap-config";
 import { AXIOM_APP_URL, SITE_URL } from "@/lib/urls";
@@ -136,10 +137,14 @@ export default async function sitemap({
     .order("citation_path", { ascending: true })
     .range(offset, offset + CHUNK_SIZE - 1);
 
-  if (error) {
-    return safeChunk === 0 ? STATIC_ENTRIES : [];
+  // An error status makes a crawler ask again and keep what it has. A short
+  // or empty sitemap would tell it that the addresses are gone.
+  if (error || !data) {
+    throw new DataUnavailableError("The sitemap's provisions did not load.", {
+      cause: error,
+    });
   }
-  if (!data || data.length === 0) {
+  if (data.length === 0) {
     return safeChunk === 0 ? STATIC_ENTRIES : [];
   }
 

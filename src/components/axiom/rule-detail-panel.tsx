@@ -40,7 +40,7 @@ export function RuleDetailPanel({
    */
   heroSlot?: (ctx: { outgoingRefs: InlineReference[] }) => React.ReactNode;
 }) {
-  const { encoding, sessionEvents, agentTranscripts, loading } = useEncoding(rule.id);
+  const { encoding, sessionEvents, agentTranscripts, loading, error } = useEncoding(rule.id);
   const { outgoing, incoming } = useRuleReferences(rule.citation_path);
   const [logsOpen, setLogsOpen] = useState(false);
   const hasEncodingRunData = isEncodingRun(encoding);
@@ -167,6 +167,7 @@ export function RuleDetailPanel({
               <RuleSpecTab
                 encoding={encoding}
                 loading={loading}
+                unavailable={error !== null}
                 jurisdiction={document.jurisdiction}
                 citationPath={rule.citation_path}
                 isRepealed={document.isRepealed}

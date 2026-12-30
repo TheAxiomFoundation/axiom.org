@@ -21,10 +21,11 @@ vi.mock("@/lib/axiom/section-page", async (importOriginal) => ({
 
 vi.mock("@/lib/axiom/browse-page", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/axiom/browse-page")>()),
-  getBrowsePageData: vi.fn(async () => "unavailable" as const),
+  getBrowsePageData: vi.fn(async () => null),
 }));
 
 import { notFound } from "next/navigation";
+import { getBrowsePageData } from "@/lib/axiom/browse-page";
 import { corpusReadFetch } from "@/lib/axiom/corpus-read";
 import { resolveSection } from "@/lib/axiom/section-page";
 import SectionPage from "./page";
@@ -58,6 +59,23 @@ describe("v2 reader when the database does not answer", () => {
     expect(screen.getByTestId("browse-unavailable")).toHaveTextContent(
       "us/statute/42/609/a/8/A/i/I"
     );
+    expect(notFound).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["at browse depth", "/us/statute/99"],
+    ["below it", "/us/statute/42/609"],
+  ])("shows the notice when a list came back empty while a read failed, %s", async (_, path) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+    vi.mocked(resolveSection).mockResolvedValue(null);
+    vi.mocked(getBrowsePageData).mockImplementationOnce(async () => {
+      await corpusReadFetch("https://db.example.test/rest/v1/current_navigation_nodes");
+      return null;
+    });
+
+    render(await visit(path));
+
+    expect(screen.getByTestId("browse-unavailable")).toBeInTheDocument();
     expect(notFound).not.toHaveBeenCalled();
   });
 

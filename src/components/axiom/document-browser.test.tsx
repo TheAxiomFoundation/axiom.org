@@ -75,6 +75,7 @@ vi.mock("@/lib/supabase", () => ({
 }));
 
 import { useTreeNodes } from "@/hooks/use-tree-nodes";
+import type { Rule } from "@/lib/supabase";
 import { useRule } from "@/hooks/use-rules";
 import { resolveDisplayContext } from "@/lib/tree-data";
 import { AxiomBrowser } from "./document-browser";
@@ -98,6 +99,24 @@ describe("AxiomBrowser", () => {
       loading: false,
       error: null,
     });
+  });
+
+  it("shows the unavailable screen when a provision's text or subsections did not load", () => {
+    const rule = { id: "r", jurisdiction: "ca", citation_path: "ca/statute/x", heading: "X", body: "Text of X." } as Rule;
+    vi.mocked(useTreeNodes).mockReturnValue({
+      nodes: [],
+      loading: false,
+      error: null,
+      hasMore: false,
+      loadMore: mockLoadMore,
+      leafRule: null,
+      currentRule: rule,
+    });
+    vi.mocked(useRule).mockReturnValue({ rule, children: [], loading: false, error: "down" });
+    render(<AxiomBrowser segments={["ca", "statute", "x"]} />);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByText("Text of X.")).not.toBeInTheDocument();
+    expect(screen.queryByText("down")).not.toBeInTheDocument();
   });
 
   describe("jurisdiction-picker phase (empty segments)", () => {

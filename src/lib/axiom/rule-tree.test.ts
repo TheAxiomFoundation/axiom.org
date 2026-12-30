@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { DataUnavailableError } from "@/lib/data-unavailable";
 
 const { mockIn, mockOrder } = vi.hoisted(() => ({
   mockIn: vi.fn(),
@@ -208,13 +209,12 @@ describe("getRuleDescendants", () => {
     expect(out).toEqual([]);
   });
 
-  it("stops BFS when a level errors", async () => {
+  it("throws when a level did not load, rather than hand on the levels above", async () => {
     mockQueryResult = Promise.resolve({
       data: null,
       error: { message: "boom" },
     });
-    const out = await getRuleDescendants("root");
-    expect(out).toEqual([]);
+    await expect(getRuleDescendants("root")).rejects.toThrow(DataUnavailableError);
   });
 
   it("collects rules returned by the first level of BFS", async () => {
