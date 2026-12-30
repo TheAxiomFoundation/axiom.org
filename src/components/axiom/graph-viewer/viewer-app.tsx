@@ -7,7 +7,7 @@ import { inputsFeeding } from "./feeding-inputs";
 import { ConventionNote, RelationRoles } from "./relation-roles";
 import { RelationTuples } from "./relation-tuples";
 import { flattenRoles, instanceKindsOf, kindStem, MAX_KIND_INSTANCES, reconcileRoles, rolesForRun, type InstanceAnswers, type RelationDecl, type RoleMembership } from "@/lib/axiom/runtime/relation-roles";
-import { isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule } from "@/lib/axiom/runtime/run-period";
+import { isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule, RUNTIME_DEFAULT_MONTH } from "@/lib/axiom/runtime/run-period";
 import { ResultExplanation, hasReportableValue, cardValue, EvidenceConflict, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
@@ -427,7 +427,7 @@ export function GraphViewerApp({
   // The runtime's input registry: every settable input, its dtype
   // and default — the single source of truth for answer controls.
   // `options` and labels come from explicit enum metadata.
-  const [baseInputMeta, setBaseInputMeta] = useState<InputMeta>({ dtypes: {}, defaults: {} });
+  const [inputSource, setInputSource] = useState<InputMeta | RootInputSource>({ dtypes: {}, defaults: {} });
   const [catalogInputSlots, setCatalogInputSlots] = useState<{ focus: string; slots: RootInputSlot[]; knownErrors?: KnownError[] } | null>(null);
   // Whose graph is on screen: a package key, `compose:<focus>`, or null.
   const shownGraph = useRef<string | null>(null);
@@ -734,9 +734,15 @@ export function GraphViewerApp({
   const [graphControlsSlot, setGraphControlsSlot] = useState<HTMLElement | null>(
     null,
   );
+  const runYear = rootInputYear(runPeriod);
+  const baseInputMeta = useMemo(() => {
+    if (!("slots" in inputSource)) return inputSource;
+    const applied = withRuntimeInputs(inputSource.census, inputSource.slots, runYear);
+    return { ...applied, unconfirmed: { ...applied.unconfirmed, ...inputSource.unconfirmed } };
+  }, [inputSource, runYear]);
   const inputMeta = useMemo(() => catalogInputSlots?.focus === composeFocus
-    ? withRunCatalog(baseInputMeta, catalogInputSlots.slots)
-    : baseInputMeta, [baseInputMeta, catalogInputSlots, composeFocus]);
+    ? withRunCatalog(baseInputMeta, catalogInputSlots.slots, runYear)
+    : baseInputMeta, [baseInputMeta, catalogInputSlots, composeFocus, runYear]);
   // Compose can open on an own output when the graph lists no terminals.
   const defaultComposeRule = useMemo(() => composeFocus && graph && !rulesTie
     ? summitOutput ?? composeRootOutput(graph)
@@ -1413,7 +1419,7 @@ export function GraphViewerApp({
     setResultsStale(false);
     ranScenarioKey.current = null;
     readAnew.current = false;
-    setBaseInputMeta({ dtypes: {}, defaults: {} });
+    setInputSource({ dtypes: {}, defaults: {} });
     setLensTrail([]);
     savedSelection.current = null;
     restoreFoldedRef.current = null;
@@ -2050,7 +2056,7 @@ export function GraphViewerApp({
       // couldn't be read again doesn't replace the list on screen.
       if (fresh && Object.keys(result.dtypes).length === 0) return;
       meta = result;
-      if (shownGraph.current === null || shownGraph.current === owner) setBaseInputMeta(result);
+      if (shownGraph.current === null || shownGraph.current === owner) setInputSource(result);
     });
     fetchProgramGraph(program, { fresh })
       .then((nextGraph) => {
@@ -2058,7 +2064,7 @@ export function GraphViewerApp({
         graphJustLoaded.current = true;
         // The package on screen keeps its registry while retry metadata is
         // pending. A resolved response replaces it, even with empty maps.
-        if (shownGraph.current !== owner) setBaseInputMeta(meta ?? { dtypes: {}, defaults: {} });
+        if (shownGraph.current !== owner) setInputSource(meta ?? { dtypes: {}, defaults: {} });
         shownGraph.current = owner;
         setGraph(nextGraph);
         setRetryAttempt(0);
@@ -2123,6 +2129,14 @@ export function GraphViewerApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [program, reloadNonce]);
 
+  // Keep the slots so a new year can settle both reads without fetching again.
+  const applyRootInputs = (slots: RootInputSlot[], checked: RootInputSlot[] | undefined) => {
+    setInputSource((current) => {
+      const census = "slots" in current ? current.census : current;
+      return withdrawMovedDefaults({ census, slots, unconfirmed: {} }, slots, checked);
+    });
+  };
+
   // The inputs read failed, so the scope applies the first readiness read
   // that lists inputs: Graph and Run then type an input alike. From there it
   // is like any applied read: a later one only withdraws its defaults.
@@ -2130,7 +2144,7 @@ export function GraphViewerApp({
     const { firstListed, checked } = reads;
     if (!reads.inputsFailed || reads.applied !== undefined || firstListed === undefined) return;
     reads.applied = firstListed;
-    setBaseInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, firstListed), firstListed, checked));
+    applyRootInputs(firstListed, checked);
   };
 
   // Compose mode: fetch the on-demand graph for the focus legal id. The
@@ -2153,7 +2167,7 @@ export function GraphViewerApp({
         // No package registry backs a composed view; the graph's own
         // input census (name + sample) is the best available registry
         // for the run panel's controls.
-        setBaseInputMeta(censusInputMeta(composed.graph.inputs));
+        setInputSource(censusInputMeta(composed.graph.inputs));
         // Runtime metadata supplies input types, choices and presentation.
         // The independent readiness read starts earlier and either can finish first.
         fetchRootInputs(fileLegalIdOf(composeFocus))
@@ -2161,7 +2175,7 @@ export function GraphViewerApp({
             if (cancelled) return;
             reads.applied = slots;
             const checked = reads.checked;
-            setBaseInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, slots), slots, checked));
+            applyRootInputs(slots, checked);
           })
           .catch(() => {
             // The independent readiness probe controls Run.
@@ -2219,7 +2233,7 @@ export function GraphViewerApp({
           if (catalog.inputs.length > 0) reads.firstListed ??= catalog.inputs;
           const applied = reads.applied;
           if (applied !== undefined) {
-            setBaseInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
+            setInputSource((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
           } else {
             applyCatalogInstead(reads);
           }
@@ -2919,7 +2933,7 @@ export function GraphViewerApp({
                 onInput={(event) => readRunPeriodField(event.currentTarget)}
                 onBlur={(event) => readRunPeriodField(event.currentTarget)}
               />
-              <span id="run-period-hint" className="run-period-hint">{runPeriodTextIncomplete ? "type a whole month as YYYY-MM to run" : runPeriod ? "the month this run computes" : "blank runs the runtime's default month"}</span>
+              <span id="run-period-hint" className="run-period-hint">{runPeriodTextIncomplete ? "type a whole month as YYYY-MM to run" : runPeriod ? "the month this run computes" : `blank runs ${monthInWords(RUNTIME_DEFAULT_MONTH)}`}</span>
             </div>
           )}
           {/* In the bar, so it's in view after the click. Each run says it anew. */}
@@ -4279,6 +4293,13 @@ type InputMeta = RuntimeInputMeta & {
   presentation?: Record<string, { category?: string; order?: number; label?: string }>;
 };
 
+type RootInputSource = {
+  census: InputMeta;
+  slots: RootInputSlot[];
+  /** Catalog disagreements stay withdrawn across changes of month. */
+  unconfirmed: Record<string, true>;
+};
+
 /** Own keys only: an input may be named `constructor`. */
 function ownValue(record: Record<string, unknown> | undefined, key: string): unknown {
   return record && Object.hasOwn(record, key) ? record[key] : undefined;
@@ -4308,18 +4329,46 @@ export function censusInputMeta(
   return { dtypes, defaults, unconfirmed };
 }
 
-/** Settle the catalog defaults the same way for applying and comparing them. */
-function settledRootDefault(slot: RootInputSlot): RootInputSlot["default"] {
+/** The year a file's run computes. A blank month is the runtime's own one. */
+function rootInputYear(period: string | null): number {
+  return Number((period ?? RUNTIME_DEFAULT_MONTH).slice(0, 4));
+}
+
+/** "2026-01" as "January 2026", the same in every time zone. */
+function monthInWords(month: string): string {
+  return new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+/** Without a year, return the ordinary default for catalog comparisons. */
+function settledRootDefault(slot: RootInputSlot, year?: number): RootInputSlot["default"] {
   if (slot.required || slot.no_default || slot.default == null) return undefined;
-  if (slot.dtype === "bool") return Boolean(slot.default);
+  // A conditional 0 depends on other answers in ways the catalog doesn't describe.
+  if (slot.dtype === "bool") {
+    const { default_when_unmentioned_from: first, default_when_unmentioned_until: last } = slot;
+    if (slot.default_when_unmentioned === true && year !== undefined &&
+      (first == null || year >= first) && (last == null || year <= last)) return true;
+    return Boolean(slot.default);
+  }
   if (slot.dtype === "integer" || slot.dtype === "decimal") return Number(slot.default) || 0;
   return slot.default;
+}
+
+/** A disagreement may only show up after the visitor changes the year. */
+function sameRootDefault(a: RootInputSlot, b: RootInputSlot): boolean {
+  const ordinary = settledRootDefault(a);
+  if (ordinary !== settledRootDefault(b)) return false;
+  if (a.dtype !== "bool" || ordinary !== false) return true;
+  if (a.default_when_unmentioned !== true) return b.default_when_unmentioned !== true;
+  return b.default_when_unmentioned === true &&
+    a.default_when_unmentioned_from === b.default_when_unmentioned_from &&
+    a.default_when_unmentioned_until === b.default_when_unmentioned_until;
 }
 
 /** The registry once the runtime catalog's slots replace census samples. */
 export function withRuntimeInputs(
   current: InputMeta,
   slots: RootInputSlot[],
+  year = rootInputYear(null),
 ): InputMeta {
   const defaultEntities = new Map<string, string | null>();
   const seen = new Map<string, RootInputSlot>();
@@ -4341,10 +4390,10 @@ export function withRuntimeInputs(
     // As in fetchInputMeta: an unchanged repeat of a name leaves it clear.
     const earlier = seen.get(slot.name);
     const clear = !earlier || (defaultEntities.get(slot.name) === slot.entity &&
-      earlier.dtype === slot.dtype && settledRootDefault(earlier) === settledRootDefault(slot));
+      earlier.dtype === slot.dtype && sameRootDefault(earlier, slot));
     defaultEntities.set(slot.name, clear ? slot.entity : null);
     seen.set(slot.name, slot);
-    merged.defaults[slot.name] = settledRootDefault(slot);
+    merged.defaults[slot.name] = settledRootDefault(slot, year);
     if (merged.defaults[slot.name] === undefined) merged.unconfirmed[slot.name] = true;
     else delete merged.unconfirmed[slot.name];
     if (slot.dtype === "bool") {
@@ -4358,7 +4407,7 @@ export function withRuntimeInputs(
       if (slot.choices?.length) {
         merged.options[slot.name] = slot.choices.map(choice => choice.value);
         merged.optionLabels[slot.name] = Object.fromEntries(slot.choices.map(choice => [choice.value, choice.label]));
-      } else if (settledRootDefault(slot) === 1) {
+      } else if (merged.defaults[slot.name] === 1) {
         // The runtime starts counts, divisors and some rates at 1. Nobody has
         // said so, and nobody would notice: the run waits for the number.
         merged.placeholders[slot.name] = "Enter a number";
@@ -4373,8 +4422,8 @@ export function withRuntimeInputs(
  * keeps its applied default. A default the two reads disagree on stays
  * unconfirmed.
  */
-function withRunCatalog(applied: InputMeta, slots: RootInputSlot[]): InputMeta {
-  const checked = withRuntimeInputs(applied, slots);
+function withRunCatalog(applied: InputMeta, slots: RootInputSlot[], year: number): InputMeta {
+  const checked = withRuntimeInputs(applied, slots, year);
   // No first read, so nothing to disagree with.
   if (!applied.defaultEntities) return checked;
   for (const { name } of slots) {
@@ -4405,11 +4454,11 @@ function rootSlotsByName(slots: RootInputSlot[]): Map<string, RootInputSlot[]> {
  * node sample, blank number fields lose the hint or value, selects start
  * at "—", and canvas cards name no value.
  */
-export function withdrawMovedDefaults(
-  current: InputMeta,
+export function withdrawMovedDefaults<T extends Pick<InputMeta, "unconfirmed">>(
+  current: T,
   applied: RootInputSlot[],
   checked: RootInputSlot[] | undefined,
-): InputMeta {
+): T {
   if (checked === undefined) return current;
   const before = rootSlotsByName(applied);
   const after = rootSlotsByName(checked);
@@ -4421,7 +4470,7 @@ export function withdrawMovedDefaults(
     return appliedSlots.some((slot, index) => {
       const latest = checkedSlots[index];
       return slot.entity !== latest.entity || slot.dtype !== latest.dtype ||
-        settledRootDefault(slot) !== settledRootDefault(latest);
+        !sameRootDefault(slot, latest);
     });
   });
   if (moved.length === 0) return current;
