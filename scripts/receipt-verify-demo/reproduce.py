@@ -36,7 +36,7 @@ if RECEIPT is None:
 
 # capture.py writes one file per run, 01-21: the eighteen the demo shows — six
 # scenarios at three levels of auditor pinning — plus three runs of the pristine
-# clone it does not show, `04-pristine-spec-pinned`, `05-pristine-fully-pinned`
+# clone it does not show, `04-pristine-tree-pinned`, `05-pristine-fully-pinned`
 # and `06-pristine-json`. Raise this alongside any run added there.
 EXPECTED = 21
 

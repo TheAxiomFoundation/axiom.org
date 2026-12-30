@@ -11,13 +11,10 @@ verify` run. Nothing the demo prints is written by hand; it all comes from here.
 
 Two things a naive driver gets wrong, and this one does not:
 
-  * The spec is the *auditor's* copy, held outside every tree under test, which
-    is receipt's actual deployment story: trust anchors live in the consumer's
-    committed code, so a producer who swaps the signing key cannot also move
-    the pin that refuses it. The fixture emits the spec into the corpus for its
-    own convenience; this moves it out before the first commit.
+  * The auditor keeps the policy outside every tree under test. Moving it out
+    before the first commit keeps a producer from changing the auditor's pins.
   * Every corpus variant reuses one producer keypair and one pair of timestamp
-    authorities, so a single spec (one sha256) governs all six scenarios and
+    authorities, so a single policy (one sha256) governs all six scenarios and
     the demo tells one corpus's story rather than six unrelated ones.
 
 Usage:
@@ -67,7 +64,7 @@ from receipt.sign import generate_signing_keypair, sign_payload, spki_sha256  # 
 OUT = pathlib.Path(sys.argv[1]).resolve()
 WORK = pathlib.Path(sys.argv[2]).resolve()
 AUDITOR = WORK / "auditor"
-SPEC = AUDITOR / "spec.py"
+POLICY = AUDITOR / "policy.json"
 RATE = "rules/tax/rate.yaml"
 PUBLISHED_RATE = "name: rate\nvalue: 0.15\n"
 CORRECTED_RATE = "name: rate\nvalue: 0.17\n"
@@ -105,7 +102,10 @@ def commit(repo: pathlib.Path, message: str) -> str:
 def capture(name: str, repo: pathlib.Path, *extra: str) -> str:
     """Run one `receipt verify` invocation and write its whole console record."""
 
-    argv = ["verify", "--spec", str(SPEC), "--root", str(repo), *extra]
+    argv = [
+        "verify", "--policy", str(POLICY), "--expect-policy-sha256", policy_sha256,
+        "--root", str(repo), *extra,
+    ]
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
@@ -262,24 +262,16 @@ def fresh(name: str) -> tuple[pathlib.Path, pathlib.Path]:
 
 # --- the published corpus the demo's story is about -------------------------
 
-def hand_the_spec_to_the_auditor(repo: pathlib.Path) -> None:
-    """Move the emitted spec module out of the producer's tree entirely.
-
-    The fixture writes the consumer-side spec into the corpus repository for
-    its own convenience. Receipt's design principle is the opposite: the
-    anchors live in the consumer's committed code, where a producer who swaps
-    a signing key cannot also move the pin that refuses it. Relocating the
-    module before the first commit makes every transcript below a run of that
-    arrangement rather than of the fixture's shortcut.
-    """
+def hand_the_policy_to_the_auditor(repo: pathlib.Path) -> None:
+    """Keep the policy emitted by the fixture's write_policy outside the clone."""
 
     AUDITOR.mkdir(parents=True, exist_ok=True)
-    emitted = repo / "verification/spec.py"
-    if SPEC.exists():
+    emitted = repo / "verification/policy.json"
+    if POLICY.exists():
         # Every variant emits byte-identical anchors, so the auditor keeps one.
-        assert emitted.read_bytes() == SPEC.read_bytes(), "spec drifted between variants"
+        assert emitted.read_bytes() == POLICY.read_bytes(), "policy drifted between variants"
     else:
-        shutil.copy2(emitted, SPEC)
+        shutil.copy2(emitted, POLICY)
     shutil.rmtree(repo / "verification")
 
 
@@ -288,10 +280,10 @@ origin_repo = origin / "corpus"
 origin_repo.mkdir(parents=True)
 origin_workspace = origin / "producer-workspace"
 build_corpus(origin_repo, origin_workspace, commit=False)
-hand_the_spec_to_the_auditor(origin_repo)
+hand_the_policy_to_the_auditor(origin_repo)
 genesis = _commit_fixture(origin_repo, "publish corpus release 0000", initialize=True)
 published = append_release(origin_repo, origin_workspace, content=REVIEWED_TESTS)
-spec_sha256 = sha256_bytes(SPEC.read_bytes())
+policy_sha256 = sha256_bytes(POLICY.read_bytes())
 
 corpus_fixture.generate_signing_keypair = reuse_producer_key(origin_workspace, origin_repo)
 corpus_fixture.build_local_tsa = reuse_authorities(origin_workspace)
@@ -307,7 +299,7 @@ facts: dict[str, object] = {
     "genesis_commit": genesis,
     "published_commit": published,
     "published_tree": git(origin_repo, "rev-parse", "HEAD^{tree}"),
-    "spec_sha256": spec_sha256,
+    "policy_sha256": policy_sha256,
     "producer_spki": spki_sha256(
         (origin_repo / ANCHOR_RELATIVE / "producer-ed25519.pub").read_bytes()
     ),
@@ -323,10 +315,9 @@ capture("02-pristine-base-ref", pristine, "--commit", "HEAD",
         "--expect-commit", published, "--base-ref", genesis)
 capture("03-base-ref-without-expect-commit", pristine, "--commit", "HEAD",
         "--base-ref", genesis)
-capture("04-pristine-spec-pinned", pristine, "--commit", "HEAD",
-        "--expect-spec-sha256", spec_sha256)
+capture("04-pristine-tree-pinned", pristine, "--commit", "HEAD",
+        "--expect-tree", str(facts["published_tree"]))
 capture("05-pristine-fully-pinned", pristine, "--commit", "HEAD",
-        "--expect-spec-sha256", spec_sha256,
         "--expect-commit", published,
         "--expect-tree", str(facts["published_tree"]),
         "--verify-objects")
@@ -397,7 +388,7 @@ build_corpus(
         },
     ],
 )
-hand_the_spec_to_the_auditor(dropgate_repo)
+hand_the_policy_to_the_auditor(dropgate_repo)
 dropgate_genesis = _commit_fixture(
     dropgate_repo, "publish corpus release 0000", initialize=True
 )
@@ -408,10 +399,10 @@ capture("15-dropgate", dropgate_repo, "--commit", "HEAD")
 capture("16-dropgate-base-ref", dropgate_repo, "--commit", "HEAD",
         "--expect-commit", dropgate_head, "--base-ref", dropgate_genesis)
 
-# --- the new 0.6.0 argument rule, per scenario ------------------------------
+# --- the base-ref argument rule, per scenario -------------------------------
 #
 # `--base-ref` names a history to bind against, which is only meaningful once
-# the revision under test is pinned; 0.6.0 refuses the pair on the arguments,
+# the revision under test is pinned; receipt refuses the pair on the arguments,
 # after parsing them, rather than verifying against a moving target. Captured
 # per scenario rather than assumed identical.
 
