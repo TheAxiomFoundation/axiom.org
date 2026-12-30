@@ -109,8 +109,9 @@ const ENCODING_LEAF = /^block-\d+$/i;
 
 /** Jurisdiction and path, split at the first colon: a path can hold another
  *  ("us-la:statutes/47:297/4"). */
-function splitFileLegalId(fileLegalId: string): [string, string] {
+export function splitFileLegalId(fileLegalId: string): [string, string] {
   const colon = fileLegalId.indexOf(":");
+  if (colon < 0) return [fileLegalId, ""];
   return [fileLegalId.slice(0, colon), fileLegalId.slice(colon + 1)];
 }
 

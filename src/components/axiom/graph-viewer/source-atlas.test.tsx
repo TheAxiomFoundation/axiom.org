@@ -51,3 +51,19 @@ it("refreshes legacy rule-only and missing previews on visibility without cancel
  view.unmount();
  vi.unstubAllGlobals();
 });
+
+it("groups Louisiana files by their full section numbers", () => {
+  const files = ["47:297", "47:298"].map(number => ({
+    ...modules[0]!, jurisdiction: "us-la", target: `us-la:statutes/${number}/4`,
+  }));
+  expect(atlasSections(files, "statutes")).toEqual([
+    { id: "us-la:statutes/47:297", title: "Louisiana Code § 47:297", modules: [files[0]] },
+    { id: "us-la:statutes/47:298", title: "Louisiana Code § 47:298", modules: [files[1]] },
+  ]);
+});
+
+it("keeps the group for a file without a colon", () => {
+  const file = { ...modules[0]!, target: "statutes/26/21" };
+  expect(atlasSections([file], "statutes")[0]?.id).toBe("statutes/26/21:");
+  expect(atlasSections(modules, "statutes/26")[0]?.id).toBe("us:statutes/26/21");
+});
