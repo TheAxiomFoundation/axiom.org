@@ -1555,6 +1555,8 @@ export function GraphViewerApp({
       // far was, or was without naming a rule; and which numbers to change,
       // once a 0 has stopped a request.
       const refusal: { coverage: string | null; late: boolean; seen: boolean; unnamed: boolean; atZero: string | null } = { coverage: null, late: false, seen: false, unnamed: false, atZero: null };
+      let sent = 0;
+      const endsRecovery = new Set<unknown>();
       const tooManyRuns = "Too many runs in the last minute — wait a moment and run again.";
       // The root's own outputs. The request's root drops a focus's "#rule"
       // fragment, so for a focus on one rule `variables: []` asks for every
@@ -1589,13 +1591,22 @@ export function GraphViewerApp({
           askedFor.set(reused, variables);
           return reused;
         }
-        const response = await fetch("/api/axiom/runtime/calculate", {
+        const init = {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ ...requestBody(variables), ...(readAnew.current && !composeFocus && { fresh: true }) }),
           // A hung request must never strand the Run buttons disabled.
           signal: AbortSignal.timeout(30_000),
-        });
+        };
+        let response: Response;
+        sent += 1;
+        try {
+          response = await fetch("/api/axiom/runtime/calculate", init);
+        } catch (err) {
+          stopIfLeft();
+          if (composeFocus) endsRecovery.add(err);
+          throw err;
+        }
         stopIfLeft();
         // The root endpoint vanished mid-session (deploy rollback):
         // fold the affordance back away instead of error-looping.
@@ -1628,13 +1639,15 @@ export function GraphViewerApp({
           } catch {
             // No body: the generic message below.
           }
-          throw new Error(payload.message ?? "The runtime is unavailable right now. Try again shortly.");
+          const error = new Error(payload.message ?? "The runtime is unavailable right now. Try again shortly.");
+          endsRecovery.add(error);
+          throw error;
         }
-        // Rate limited: more requests only dig deeper — stop the whole run
-        // (including chunk probing) with an honest message. Two late steps
-        // of recovery end with the root's own answer instead, if it's there.
+        // A rate limit ends recovery for programs as well as files.
         if (response.status === 429) {
-          throw new Error(tooManyRuns);
+          const error = new Error(tooManyRuns);
+          endsRecovery.add(error);
+          throw error;
         }
         if (response.status === 422) {
           // No request follows any of these: whether to ask again is the
@@ -1694,7 +1707,9 @@ export function GraphViewerApp({
                 correctiveRunErrorRef.current = message;
                 setCatalogNonce((n) => n + 1);
               }
-              throw new Error(message);
+              const error = new Error(message);
+              if (payload.error === "withheld_output") endsRecovery.add(error);
+              throw error;
             }
             if (classifyRunRefusal(payload.error) === "scope_blocked") {
               const blocked = new Error(
@@ -1728,7 +1743,10 @@ export function GraphViewerApp({
             }`,
           );
         }
-        if (root && response.ok) rootAnswer = response.clone();
+        if (root && response.ok) {
+          rootAnswer = response.clone();
+          askedFor.set(rootAnswer, variables);
+        }
         askedFor.set(response, variables);
         return response;
       };
@@ -1819,18 +1837,23 @@ export function GraphViewerApp({
       // The names that the root check computed, where a refusal names no rule:
       // probing leaves them out, and so can't lose them to a neighbour's refusal.
       let own: string[] = [];
+      let named: string | null = null;
       if (!response && refusal.coverage) {
         // A traced rule has no version at the run's month. Only the root
         // check says whether the root computes at it (it throws the run
         // error if not); if the root does, drop each rule a refusal names,
         // within the probe budget, before probing chunks.
-        let named = runPeriodCoverageRule(refusal.coverage);
+        named = runPeriodCoverageRule(refusal.coverage);
         outputsOnly = await runRootOutputs();
         if (!named) {
           const { outputs } = (await outputsOnly.clone().json()) as RunPayload;
           const computed = Object.keys(outputs).map((key) => key.split("#").pop());
           own = names.filter((name) => computed.includes(name));
         }
+      }
+      const reportsAnswer = (data: RunPayload) => answerRuleId !== null && reportsRule(data, answerRuleId);
+      let kept: RunPayload | null = null;
+      try {
         while (!response && named && probes < 9) {
           const rule = named.split("#").pop() ?? named;
           if (!names.includes(rule)) break;
@@ -1840,42 +1863,40 @@ export function GraphViewerApp({
           response = await tryVariables(names);
           named = response ? null : runPeriodCoverageRule(refusal.coverage);
         }
-      }
-      const others = names.filter((name) => !own.includes(name));
-      if (!response && others.length > 0) {
-        const good: string[] = [];
-        const probe = async (chunk: string[], depth: number) => {
-          if (chunk.length === 0 || probes >= 9) return;
-          probes += 1;
-          const result = await attempt(chunk, true);
-          if (result.ok) {
-            good.push(...chunk);
-            return;
+        const others = names.filter((name) => !own.includes(name));
+        if (!response && others.length > 0) {
+          const good: string[] = [];
+          const probe = async (chunk: string[], depth: number) => {
+            if (chunk.length === 0 || probes >= 9) return;
+            probes += 1;
+            const result = await attempt(chunk, true);
+            if (result.ok) {
+              good.push(...chunk);
+              return;
+            }
+            // One halving pass, then drop the poisoned few.
+            if (depth >= 1 || chunk.length === 1) return;
+            const mid = Math.ceil(chunk.length / 2);
+            await probe(chunk.slice(0, mid), depth + 1);
+            await probe(chunk.slice(mid), depth + 1);
+          };
+          const size = Math.ceil(others.length / 4);
+          if (!refusal.unnamed) for (let i = 0; i < others.length; i += size) {
+            await probe(others.slice(i, i + size), 0);
           }
-          // One halving pass, then drop the poisoned few.
-          if (depth >= 1 || chunk.length === 1) return;
-          const mid = Math.ceil(chunk.length / 2);
-          await probe(chunk.slice(0, mid), depth + 1);
-          await probe(chunk.slice(mid), depth + 1);
-        };
-        const size = Math.ceil(others.length / 4);
-        if (!refusal.unnamed) for (let i = 0; i < others.length; i += size) {
-          await probe(others.slice(i, i + size), 0);
-        }
-        // Without a rule's name: halve each refused part, one after the other,
-        // down to the one name that the refusal is about. At most 16 parts, so
-        // that a second run in the same minute has its requests, and none
-        // starts after 30 seconds. `late`: refused for the month.
-        const refused = refusal.unnamed ? [{ part: others, late: true }] : [], until = Date.now() + 30_000;
-        const passes = async (part: string[]) => {
-          if (probes >= 16 || Date.now() > until) return false;
-          probes += 1;
-          const { ok } = await attempt(part, true);
-          if (ok) good.push(...part);
-          else refused.push({ part, late: refusal.late });
-          return ok;
-        };
-        try {
+          // Without a rule's name: halve each refused part, one after the other,
+          // down to the one name that the refusal is about. At most 16 parts, so
+          // that a second run in the same minute has its requests, and none
+          // starts after 30 seconds. `late`: refused for the month.
+          const refused = refusal.unnamed ? [{ part: others, late: true }] : [], until = Date.now() + 30_000;
+          const passes = async (part: string[]) => {
+            if (probes >= 16 || Date.now() > until) return false;
+            probes += 1;
+            const { ok } = await attempt(part, true);
+            if (ok) good.push(...part);
+            else refused.push({ part, late: refusal.late });
+            return ok;
+          };
           for (const { part, late } of refused) {
             const mid = Math.ceil(part.length / 2), first = part.slice(0, mid), rest = part.slice(mid);
             if (rest.length === 0) continue;
@@ -1886,11 +1907,26 @@ export function GraphViewerApp({
           }
           // Only chunks that traced cleanly earn a traced request. With none,
           // the untraced answer below stands, asked once.
-          if (good.length > 0) response = await tryVariables([...own, ...good]);
-        } catch (err) {
-          // No requests left in this minute: the root's own answer stands.
-          if (!outputsOnly || !(err instanceof Error) || err.message !== tooManyRuns) throw err;
+          if (good.length > 0) {
+            try {
+              response = await tryVariables([...own, ...good]);
+            } catch (err) {
+              // Programs keep their default outputs on a rate limit only
+              // here, when combining the parts that already ran.
+              if (composeFocus || !outputsOnly || !(err instanceof Error) || err.message !== tooManyRuns) throw err;
+            }
+          }
         }
+      } catch (err) {
+        stopIfLeft();
+        const answer = outputsOnly ?? rootAnswer;
+        if (!composeFocus || !answer || !endsRecovery.has(err)) throw err;
+        // The rule the page opened on may differ from the one Run answers.
+        // An unreadable answer can't stand in for the failure either.
+        const data = (await answer.json().catch(() => null)) as RunPayload | null;
+        if (!data?.outputs || !Array.isArray(data.trace) || !reportsAnswer(data)) throw err;
+        kept = data;
+        response = outputsOnly = answer;
       }
       // A probe refused for the month too: no trace stands for the run
       // until the root itself computes at it.
@@ -1898,8 +1934,9 @@ export function GraphViewerApp({
       if (!response) response = outputsOnly ?? (await runOutputsOnly());
       stopIfLeft();
       lastRunRequest.current = requestBody(askedFor.get(response) ?? []);
-      let data = (await response.json()) as RunPayload;
-      if (overflowNames.length > 0) {
+      let data = kept ?? ((await response.json()) as RunPayload);
+      // At most 1 initial + 16 probes + 1 final + 2 outputs requests.
+      if (!kept && sent < 20 && overflowNames.length > 0) {
         try {
           const extra = await attempt(overflowNames);
           if (extra.ok) data = mergeRunBatches(data, (await extra.json()) as RunPayload);
@@ -1911,8 +1948,7 @@ export function GraphViewerApp({
       }
       if (contradictsItself(null, data)) throw new Error(ANSWER_CONTRADICTS);
       // Recovery can keep other rules where a 0 stops the one that Run answers.
-      const answers = [...Object.keys(data.outputs), ...data.trace.map(({ variable }) => variable)].map((name) => name.split("#").pop());
-      if (refusal.atZero && !answers.includes(answerRuleId?.split("#").pop())) throw new Error(refusal.atZero);
+      if (refusal.atZero && !reportsAnswer(data)) throw new Error(refusal.atZero);
       stopIfLeft();
       // Scenario key → engine instance id: people by household order, and
       // per-request instances (payments) as the runtime echoed them.
@@ -2559,15 +2595,18 @@ export function GraphViewerApp({
     const rank = (legalId: LegalId) => ({ name, legalId, size: closureSizeOf(legalId) });
     return [first, ...rest].sort((a, b) => Number(b === workspaceSelectedId) - Number(a === workspaceSelectedId) || compareResultCandidates(rank(a), rank(b)))[0];
   }, [rulesByFragment, workspaceSelectedId, closureSizeOf, compareResultCandidates]);
+  // Recovery and the displayed result must agree on whose value this is.
+  const reportsRule = useCallback((run: RunPayload, legalId: LegalId) =>
+    !!graph && hasReportableValue(recordedEvidence(graph, run, legalId)?.value) &&
+    ruleReadAs(legalId.split("#").at(-1)!) === legalId, [graph, ruleReadAs]);
   // The rules this run reported a value for as their own, best first.
   const reportedRules = useMemo(() => {
     if (!runResult || !graph) return [];
     return graph.rules
-      .filter(({ legalId }) => hasReportableValue(recordedEvidence(graph, runResult, legalId)?.value))
+      .filter(({ legalId }) => reportsRule(runResult, legalId))
       .map(({ legalId }) => ({ name: legalId.split("#").at(-1)!, legalId, size: closureSizeOf(legalId) }))
-      .filter(({ name, legalId }) => ruleReadAs(name) === legalId)
       .sort(compareResultCandidates);
-  }, [runResult, graph, closureSizeOf, compareResultCandidates, ruleReadAs]);
+  }, [runResult, graph, closureSizeOf, compareResultCandidates, reportsRule]);
   // That rule, when this run has no answer for it: Graph and Run say so,
   // and both show the best answer there is.
   const unreportedId = runResult && answerRuleId && !reportedRules.some(({ legalId }) => legalId === answerRuleId) ? answerRuleId : null;

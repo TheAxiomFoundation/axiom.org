@@ -308,11 +308,16 @@ const fileOf = (root: string, names: string[], entity: string): ProgramGraph => 
   return { ...graph, rules, inputs: [], ownOutputs: [rules[0]!.legalId], terminalOutputs: [rules[0]!.legalId] };
 };
 /** Runs a file whose rules in `late` begin after the month; a bare request gives `own`. */
-const runFile = async (root: string, names: string[], own: string[], late: string[], refusal: (rule: string) => unknown, focus = root, each?: (count: number) => Response | undefined) => {
+const runFile = async (
+  root: string, names: string[], own: string[], late: string[], refusal: (rule: string) => unknown,
+  focus = root, each?: (count: number) => Response | undefined, selection?: string,
+) => {
   composedGraph = fileOf(root, names, "Person");
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ inputs: [], relationMembership: "convention", relations: [] });
   vi.mocked(fetchRootInputs).mockResolvedValueOnce([]);
-  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(focus)}&view=structure`);
+  const params = new URLSearchParams({ compose: focus, view: "structure" });
+  if (selection) params.set("selection", selection);
+  window.history.replaceState({}, "", `/app?${params}`);
   const requests = stubCalculate(({ variables }) => {
     const early = each?.(requests.length);
     if (early) return early;
@@ -404,17 +409,23 @@ describe("asking in parts where a refusal names only the month", () => {
     expect(late.filter((name) => requests.at(-1)!.variables.includes(name))).toEqual([]);
   });
 
-  it("starts no part after 30 seconds", async () => {
-    const now = Date.now;
+  it.each([30_000, 30_001])("starts another part through 30 seconds, checked at %i ms", async (delay) => {
+    const start = Date.now();
     let waited = 0;
-    vi.spyOn(Date, "now").mockImplementation(() => now() + waited);
-    // Every answer takes eight seconds. The fourth part starts after 24, and
-    // nothing has gone through by then: no last request either.
-    const requests = await runFile(root, names, ["rule_1"], late, refusal, root, () => { waited += 8_000; return undefined; });
-    await screen.findByRole("button", { name: "Dismiss results" });
-    vi.mocked(Date.now).mockRestore();
-    expect(requests).toHaveLength(6);
-    expect(shownValue(`${root}#rule_1`)).toBe(0);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => start + waited);
+    try {
+      const requests = await runFile(root, names, ["rule_1"], late, refusal, root, (count) => {
+        if (count === 3) waited += delay;
+        return undefined;
+      });
+      await screen.findByRole("button", { name: "Dismiss results" });
+      expect(requests[2]!.variables).toContain("rule_2");
+      if (delay === 30_000) expect(requests.length).toBeGreaterThan(3);
+      else expect(requests).toHaveLength(3);
+      expect(shownValue(`${root}#rule_1`)).toBe(0);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("keeps the file's own result when no request is left in this minute", async () => {
@@ -440,6 +451,9 @@ describe("asking in parts where a refusal names only the month", () => {
     const asked = requests.map(({ variables }) => variables);
     expect(asked[2]).toEqual(["rule_2", "rule_3"]);
     expect(asked).toContainEqual(["rule_3"]);
+    const trace = JSON.parse(screen.getByTestId("canvas-evidence").textContent!)[`${root}#rule_1`];
+    expect(trace.children).toContainEqual(expect.objectContaining({ legalId: `${root}#rule_3`, value: 0 }));
+    expect(asked).not.toContainEqual(["rule_5"]);
     expect([...asked.at(-1)!].sort()).toEqual(names.slice(0, 4));
   });
 });
@@ -3027,6 +3041,17 @@ describe("a number that a file's run starts at 1", () => {
     expect(screen.queryAllByText(/^This can't be calculated with 0 for Payment Amount/).length > 0).toBe(names);
   });
 
+  it("keeps the zero-input advice when the recovered result lists only null for the leading rule", async () => {
+    await openForm([slot()], "TaxUnit", [], fixture.root, ({ variables }) =>
+      variables.includes("credit")
+        ? Response.json({ error: "runtime_error", message: "division by zero" }, { status: 422 })
+        : Response.json({ outputs: { phase_in: 7, credit: null }, trace: [{ variable: "credit", value: null }] }), withTraceOnlyRule);
+    fireEvent.change(field(), { target: { value: "0" } });
+    await press("Run scenario");
+    expect((await screen.findAllByText("This can't be calculated with 0 for Payment Amount. Enter another number and run again.")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  });
+
   it.each([true, false])("shows a line that comes late only beside the entries it is about (edited meanwhile: %s)", async (edited) => {
     composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit" }] };
     window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&selection=${encodeURIComponent(fixture.input)}&view=run`);
@@ -3714,4 +3739,239 @@ describe("a program that gives no answer for some results", () => {
     expect(screen.queryByRole("button", { name: "Reload the program" })).not.toBeInTheDocument();
     expect(await runButton()).toBeEnabled();
   });
+});
+
+describe("keeping a file's own answer while asking in parts", () => {
+  const root = "us:statutes/26/22", names = ["a", "b", "c", "d"];
+  const month = beginsLater["names the month"];
+  const amounts = () => ({ error: "withheld_output", message: "We don't have all the amounts that this request needs for January 2026." });
+  const rent = "This result needs the household's rent.";
+  const withheld = () => Response.json({ error: "withheld_output", message: rent }, { status: 422 });
+  const outage = () => Response.json({ message: "Runtime unavailable." }, { status: 503 });
+  const limited = () => new Response(null, { status: 429 });
+  const offline = () => { throw new TypeError("No connection"); };
+  const timeout = () => { throw new DOMException("Timed out", "TimeoutError"); };
+  const tooManyRuns = "Too many runs in the last minute — wait a moment and run again.";
+  const timedOut = "The run timed out — the engine didn't answer. Try again.";
+  const kept = async () => {
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${root}#a`)).toBe(0);
+    expect(screen.queryAllByText(/Too many runs|needs the household's rent|Runtime unavailable|run timed out|No connection/)).toHaveLength(0);
+  };
+  const stopped = async (message: string) => {
+    expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  };
+
+  describe.each([
+    ["a rate limit", limited],
+    ["a withheld result", withheld],
+    ["an outage", outage],
+    ["a timeout", timeout],
+  ] as const)("keeps the result after %s", (_, fail) => {
+    it("stops on the first part", async () => {
+      const requests = await runFile(root, names, ["a"], ["d"], month, root, n => n === 3 ? fail() : undefined);
+      await kept();
+      expect(requests.map(r => r.variables)).toEqual([names, [], ["b", "c"]]);
+    });
+
+    it("stops on the last request", async () => {
+      const requests = await runFile(root, names, ["a"], ["d"], month, root, n => n === 4 ? fail() : undefined);
+      await kept();
+      expect(requests.map(r => r.variables)).toEqual([names, [], ["b", "c"], ["a", "b", "c"]]);
+    });
+
+    it("stops on the second try without a named rule", async () => {
+      const requests = await runFile(root, names, ["a"], ["b", "c"], beginsLater["names the rule"], root, n => n === 4 ? fail() : undefined);
+      await kept();
+      expect(requests.map(r => r.variables)).toEqual([names, [], ["a", "c", "d"], ["a", "d"]]);
+    });
+  });
+
+  it("keeps the result when the first part loses its connection", async () => {
+    const requests = await runFile(root, names, ["a"], ["d"], month, root, n => n === 3 ? offline() : undefined);
+    await kept();
+    expect(requests.map(r => r.variables)).toEqual([names, [], ["b", "c"]]);
+  });
+
+  const opened = `${root}#a`, chosen = `${root}#b`;
+  it.each([
+    ["the refusal", withheld, rent],
+    ["the rate limit", limited, tooManyRuns],
+    ["the outage", outage, "Runtime unavailable."],
+    ["the lost connection", offline, "No connection"],
+    ["the timeout", timeout, timedOut],
+  ] as const)("shows %s when only the opened rule answered and the visitor chose another", async (_, fail, message) => {
+    const requests = await runFile(root, names, names, ["d"], month, opened, n => n === 3 ? fail() : undefined, chosen);
+    await stopped(message);
+    expect(requests.map(r => r.variables)).toEqual([["b", "a", "c", "d"], ["a"], ["b", "c"]]);
+  });
+
+  it("shows the refusal when only a successful probe of the opened rule is on hand", async () => {
+    // An amount begins later. No outputs-only request runs, but one part
+    // asks for exactly the opened rule and leaves its answer for reuse.
+    const requests = await runFile(root, names, names, ["b"], amounts, opened, n => n === 6 ? withheld() : undefined, chosen);
+    await stopped(rent);
+    expect(requests.map(r => r.variables)).toEqual([
+      ["b", "a", "c", "d"], ["b", "a"], ["c", "d"], ["b"], ["a"], ["c", "d", "a"],
+    ]);
+  });
+
+  it("shows the refusal when the opened rule's saved answer is unreadable", async () => {
+    const requests = await runFile(root, names, names, ["b"], amounts, opened, n => {
+      if (n === 4) return new Response("not JSON");
+      return n === 5 ? withheld() : undefined;
+    });
+    await stopped(rent);
+    expect(requests.map(r => r.variables)).toEqual([names, ["a", "b"], ["c", "d"], ["a"], ["c", "d", "a"]]);
+  });
+
+  it("requires the file's leading result when no rule was chosen", async () => {
+    const requests = await runFile(root, names, ["b"], ["d"], month, root, n => n === 3 ? withheld() : undefined);
+    await stopped(rent);
+    expect(requests.map(r => r.variables)).toEqual([names, [], ["a", "c"]]);
+  });
+
+  it.each([
+    ["a false output", false, [], false],
+    ["a zero recorded only for a person", null, [{ variable: chosen, value: null, instances: [{ entity_id: "person:1:1", value: 0 }] }], 0],
+    ["only null values", null, [{ variable: "b", value: null, instances: [{ entity_id: "person:1:1", value: null }] }], null],
+    ["another file's trace", null, [{ variable: "b", value: 7, sources: ["us:statutes/26/23#b"] }], null],
+  ] as const)("checks the chosen rule for a value when the saved answer has %s", async (_, output, trace, expected) => {
+    const requests = await runFile(root, names, names, ["d"], month, opened, n => {
+      if (n === 2) return Response.json({ outputs: { a: 0, b: output }, trace });
+      return n === 3 ? withheld() : undefined;
+    }, chosen);
+    if (expected === null) await stopped(rent);
+    else {
+      await kept();
+      const result = JSON.parse(screen.getByTestId("canvas-evidence").textContent!)[opened];
+      expect(result.children).toContainEqual(expect.objectContaining({ legalId: chosen, value: expected }));
+      expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    }
+    expect(requests.map(r => r.variables)).toEqual([["b", "a", "c", "d"], ["a"], ["c"]]);
+  });
+
+  it.each([
+    ["contradictory_answer", ANSWER_CONTRADICTS, 422],
+    ["too_many_answers", TOO_MANY_ANSWERS, 422],
+    ["relation_roles_required", "Choose roles.", 422],
+    ["missing endpoint", "Running composed views isn't available on this deployment yet.", 404],
+  ] as const)("shows no result after %s on the first part", async (error, message, status) => {
+    const requests = await runFile(root, names, ["a"], ["d"], month, root,
+      n => n === 3 ? Response.json({ error, message }, { status }) : undefined);
+    await stopped(message);
+    expect(requests).toHaveLength(3);
+  });
+
+  it.each([1, 2])("shows the refusal before an own answer on request %i", async (count) => {
+    const requests = await runFile(root, names, ["a"], ["d"], month, root, n => n === count ? withheld() : undefined);
+    await stopped(rent);
+    expect(requests).toHaveLength(count);
+    expect(await runButton()).toBeEnabled();
+  });
+
+  // A traced input is missing, but the program's default outputs compute.
+  const programWithParts = (part: (n: number) => Response) => {
+    let count = 0;
+    return runPackage(() => {
+      count += 1;
+      if (count === 1) return missingInput("household_size");
+      return count === 2 ? computed() : part(count);
+    });
+  };
+
+  it("shows that a program changed when a part is withheld", async () => {
+    const requests = await programWithParts(withheld);
+    await stopped(PROGRAM_CHANGED);
+    expect(requests.map(r => r.variables)).toEqual([["credit"], [], ["credit"]]);
+  });
+
+  it.each([
+    ["a rate limit", limited, tooManyRuns],
+    ["no connection", offline, "No connection"],
+    ["a timeout", timeout, timedOut],
+  ] as const)("stops a program on %s while probing a part", async (_, fail, message) => {
+    const requests = await programWithParts(fail);
+    await stopped(message);
+    expect(requests.map(r => r.variables)).toEqual([["credit"], [], ["credit"]]);
+  });
+
+  it("leaves out a program's part on 503 and keeps the missing fact notice", async () => {
+    const requests = await programWithParts(outage);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(fixture.output)).toBe(0);
+    expect(screen.getByText(/^In this run, unanswered facts/)).toHaveTextContent(
+      "Some rules were left out, because at least one of them needs an answer for Household Size.",
+    );
+    expect(screen.queryByText("Runtime unavailable.")).not.toBeInTheDocument();
+    expect(requests.map(r => r.variables)).toEqual([["credit"], [], ["credit"]]);
+  });
+
+  it("keeps a program's default outputs when the final combined request hits the rate limit", async () => {
+    const requests = await programWithParts(n => n === 3 ? computedCredit(42) : limited());
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(fixture.output)).toBe(0);
+    expect(screen.queryByText(tooManyRuns)).not.toBeInTheDocument();
+    expect(requests.map(r => r.variables)).toEqual([["credit"], [], ["credit"], ["credit"]]);
+  });
+
+  it.each([429, 503])("keeps the opened rule's own answer after %i", async (status) => {
+    const requests = await runFile(root, names, names, ["b"], amounts, `${root}#a`, n => {
+      if (n === 3) return new Response(null, { status: 502 });
+      if (n === 7) return status === 503 ? outage() : new Response(null, { status });
+      return undefined;
+    });
+    await kept();
+    expect(requests.map(r => r.variables)).toEqual([names, ["a", "b"], ["c", "d"], ["a"], ["c"], ["d"], ["a", "c", "d"]]);
+  });
+
+  const many = Array.from({ length: 100 }, (_, i) => `rule_${i}`);
+  const focus = `${root}#rule_0`;
+  it("leaves out rules beyond 96 after 20 requests", async () => {
+    const late = many.filter((_, i) => i % 16 === 1);
+    const requests = await runFile(root, many, many, late, amounts, focus,
+      n => n === 18 ? new Response(null, { status: 502 }) : undefined);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(focus)).toBe(0);
+    expect(requests).toHaveLength(20);
+    expect(requests.slice(-2).map(r => r.variables)).toEqual([[], ["rule_0"]]);
+    expect(requests.flatMap(r => r.variables).filter(name => many.slice(96).includes(name))).toEqual([]);
+  });
+
+  it("asks for rules beyond 96 as request 20 after reusing the opened rule's answer", async () => {
+    // Two late amounts split the first few names down to rule_0 alone.
+    // The combined trace fails, then the file's outputs lack a rule for
+    // the month. The root check reuses that single-rule probe.
+    const requests = await runFile(root, many, many, ["rule_1", "rule_3"], amounts, focus, n => {
+      if (n === 18) return new Response(null, { status: 502 });
+      if (n === 19) return Response.json(month(), { status: 422 });
+      return undefined;
+    });
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(focus)).toBe(0);
+    expect(requests).toHaveLength(20);
+    expect(requests[0]!.variables).toEqual(many.slice(0, 96));
+    expect(requests.filter(r => r.variables.length === 1 && r.variables[0] === "rule_0")).toHaveLength(1);
+    expect(requests[17]!.variables).toContain("rule_0");
+    expect(requests.slice(-2).map(r => r.variables)).toEqual([[], many.slice(96)]);
+  });
+
+  it("asks for rules beyond 96 when the first request succeeds", async () => {
+    const requests = await runFile(root, many, many, [], amounts, focus);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(requests.map(r => r.variables)).toEqual([many.slice(0, 96), many.slice(96)]);
+  });
+});
+
+
+it("shows a part's refusal before the opened rule has answered", async () => {
+  const root = "us:statutes/26/22", names = ["a", "b", "c", "d"];
+  const message = "This result needs the household's rent.";
+  const requests = await runFile(root, names, names, ["b"],
+    () => ({ error: "withheld_output", message: "We don't have all the amounts that this request needs for January 2026." }),
+    `${root}#a`, n => n === 2 ? Response.json({ error: "withheld_output", message }, { status: 422 }) : undefined);
+  expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  expect(requests.map(r => r.variables)).toEqual([names, ["a", "b"]]);
 });
