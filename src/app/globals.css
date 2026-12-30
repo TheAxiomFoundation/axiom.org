@@ -2886,6 +2886,63 @@ html:has([data-aspen-page]) {
 .wwu-grid > div > .wwu-steps {
   margin-top: 0.75rem;
 }
+/* The founding team: heading and text on the left, the launch photo on the
+   right. On a narrow screen the photo sits between the heading and the text. */
+.careers-team {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "head photo"
+    "text photo";
+  grid-template-rows: auto 1fr;
+  column-gap: 5rem;
+  align-items: start;
+}
+.careers-team-head {
+  grid-area: head;
+}
+.careers-team-photo {
+  grid-area: photo;
+}
+.careers-team-text {
+  grid-area: text;
+  margin-top: 1.5rem;
+}
+.careers-team-photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  object-position: 50% 40%;
+  border: 1px solid var(--color-rule);
+  border-radius: 14px;
+}
+.careers-team-photo figcaption {
+  margin-top: 0.7rem;
+  font-family: var(--f-body);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--color-ink-muted);
+  text-wrap: pretty;
+}
+.careers-team-more {
+  margin: 1.5rem 0 0;
+}
+@media (max-width: 960px) {
+  .careers-team {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "head"
+      "photo"
+      "text";
+    grid-template-rows: auto;
+    row-gap: 1.75rem;
+  }
+  .careers-team-text {
+    margin-top: 0;
+  }
+}
 /* Open roles: one large card each. */
 .careers-roles {
   display: grid;
