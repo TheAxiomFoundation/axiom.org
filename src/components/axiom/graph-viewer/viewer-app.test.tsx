@@ -3040,6 +3040,19 @@ describe("a number that a file's run starts at 1", () => {
     expect(screen.queryByText("Run unavailable.")).not.toBeInTheDocument();
   });
 
+  it("asks for the result alone where only its neighbour in a large file stops", async () => {
+    const words = "The need table has no entry for 12 in January 2026. Its keys range from 1 to 10.";
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, ({ variables }) =>
+      variables.length === 0 || variables.includes("phase_in") ? Response.json({ error: "withheld_output", message: words }, { status: 422 })
+        : Response.json({ outputs: Object.fromEntries(variables.map((name) => [name, 7])), trace: [] }), withUntraceables(11));
+    fireEvent.change(field(), { target: { value: "12" } });
+    await press("Run scenario");
+    await screen.findByRole("button", { name: "Edit inputs" });
+    expect(screen.queryByText(words)).not.toBeInTheDocument();
+    expect(requests.some(({ variables }) => variables.join() === "credit")).toBe(true);
+    expect(requests.at(-1)!.variables).toContain("credit");
+  });
+
   it("asks no more after a refusal of the whole request", async () => {
     const words = "We can't say yet who gets SSI or how much: our rules for it aren't complete.";
     const requests = await openForm([slot()], "TaxUnit", [], fixture.root, () => Response.json({ error: "withheld_output", message: words }, { status: 422 }), withTraceOnlyRule);

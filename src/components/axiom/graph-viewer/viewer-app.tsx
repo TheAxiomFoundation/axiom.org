@@ -1891,6 +1891,10 @@ export function GraphViewerApp({
             if ((await passes(first)) && late) refused.push({ part: rest, late });
             else await passes(rest);
           }
+          // In a large file the smallest chunk holds several names, so the one
+          // that Run answers can fall with its neighbour: it's asked for alone.
+          const asked = answerRuleId?.split("#").pop();
+          if (refusal.stopped && !refusal.unnamed && size > 2 && asked && others.includes(asked) && !good.includes(asked) && (await attempt([asked], true)).ok) good.unshift(asked);
           // Only chunks that traced cleanly earn a traced request. With none,
           // the untraced answer below stands, asked once.
           if (good.length > 0) response = await tryVariables([...own, ...good]);

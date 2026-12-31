@@ -204,7 +204,7 @@ const USER_FIXABLE_REFUSALS = new Set([
  *  work, so the page asks for less, as after a `runtime_error`. */
 export function stoppedAtOneRule(code: string | undefined, message: string | null | undefined): string | null {
   return code === "withheld_output" && message &&
-    /^(We can't give this yet: |The \S+ table has no entry for |We don't have the amount this request needs for )/.test(message)
+    /^(We can't give this yet: one of its rules |The \S+ table has no entry for |We don't have the amount this request needs for )/.test(message)
     ? message
     : null;
 }

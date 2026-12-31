@@ -268,6 +268,7 @@ it.each([
   ["The need table has no entry for 12 in January 2026. Its keys range from 1 to 10.", true],
   ["We don't have the amount this request needs for January 2026.", true],
   ["We don't have all the amounts that this request needs for January 2026.", false],
+  ["We can't give this yet: these rules use `x` for a person and for something else, and they can't take two different values for it.", false],
   ["We can't say yet who gets SSI or how much: our rules for it aren't complete.", false]
 ])("knows a refusal about one rule by its words (%s)", (message, one) => {
   expect(stoppedAtOneRule("withheld_output", message)).toBe(one ? message : null);
