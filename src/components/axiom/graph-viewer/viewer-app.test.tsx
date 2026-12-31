@@ -3027,6 +3027,28 @@ describe("a number that a file's run starts at 1", () => {
     expect(screen.queryAllByText(/^This can't be calculated with 0 for Payment Amount/).length > 0).toBe(names);
   });
 
+  it.each([["credit", true], ["phase_in", false]])("where the API's words stop only %s, says them only if that is the result asked for", async (stops, says) => {
+    const words = "The need table has no entry for 12 in January 2026. Its keys range from 1 to 10.";
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, ({ variables }) =>
+      variables.length === 0 || variables.includes(stops) ? Response.json({ error: "withheld_output", message: words }, { status: 422 })
+        : Response.json({ outputs: Object.fromEntries(variables.map((name) => [name, 7])), trace: [] }), withTraceOnlyRule);
+    fireEvent.change(field(), { target: { value: "12" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests.length).toBeGreaterThan(1));
+    await screen.findByRole("button", { name: says ? "Run scenario" : "Edit inputs" });
+    expect(screen.queryAllByText(words).length > 0).toBe(says);
+    expect(screen.queryByText("Run unavailable.")).not.toBeInTheDocument();
+  });
+
+  it("asks no more after a refusal of the whole request", async () => {
+    const words = "We can't say yet who gets SSI or how much: our rules for it aren't complete.";
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, () => Response.json({ error: "withheld_output", message: words }, { status: 422 }), withTraceOnlyRule);
+    fireEvent.change(field(), { target: { value: "2" } });
+    await press("Run scenario");
+    expect((await screen.findAllByText(words)).length).toBeGreaterThan(0);
+    expect(requests).toHaveLength(1);
+  });
+
   it.each([true, false])("shows a line that comes late only beside the entries it is about (edited meanwhile: %s)", async (edited) => {
     composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit" }] };
     window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&selection=${encodeURIComponent(fixture.input)}&view=run`);

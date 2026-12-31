@@ -147,7 +147,7 @@ export const ABOUT_ENTRIES = /^(?:Answer this before you run: |This can't be cal
  *  table has no row for it. Null where something else stopped it. */
 export function stoppedAtZeroMessage(awaited: AwaitedAnswer[], message: string | null | undefined): string | null {
   const zeros = awaited.filter(({ answer }) => answer === 0).map(named);
-  return zeros.length > 0 && /division by zero|has no value for key `0`/.test(message ?? "")
+  return zeros.length > 0 && /division by zero|has no value for key `0`|^The \S+ table has no entry for 0 in /.test(message ?? "")
     ? `This can't be calculated with 0 for ${zeros.length > 1 ? "one of these: " : ""}${zeros.join(", ")}. Enter another number and run again.`
     : null;
 }
@@ -198,6 +198,16 @@ const USER_FIXABLE_REFUSALS = new Set([
   // A file's result that waits for a fact: the API's message names it.
   "withheld_output",
 ]);
+
+/** What a file's refusal says about one rule that stopped the request, or null
+ *  when it is about the whole request. Without that rule the others can still
+ *  work, so the page asks for less, as after a `runtime_error`. */
+export function stoppedAtOneRule(code: string | undefined, message: string | null | undefined): string | null {
+  return code === "withheld_output" && message &&
+    /^(We can't give this yet: |The \S+ table has no entry for |We don't have the amount this request needs for )/.test(message)
+    ? message
+    : null;
+}
 
 /**
  * How the run panel treats a compose-mode 422 by its error code:

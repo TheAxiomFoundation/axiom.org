@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildRunRequestBody, mergeRunBatches, scenarioKey, traceRootIds, classifyRunRefusal, stoppedAtZeroMessage, unansweredPlaceholderMessage } from "./run-request";
+import { buildRunRequestBody, mergeRunBatches, scenarioKey, traceRootIds, classifyRunRefusal, stoppedAtOneRule, stoppedAtZeroMessage, unansweredPlaceholderMessage } from "./run-request";
 import type { ProgramGraph, RuleNode } from "./types";
 
 describe("buildRunRequestBody", () => {
@@ -257,6 +257,20 @@ it("names the zeros where a 0 stops the run, and nothing else", () => {
   const table = "parameter `need` has no value for key `0` at 2026-01-01";
   expect(stoppedAtZeroMessage([count, { ...months, answer: 12 }], table)).toBe("This can't be calculated with 0 for Household Size. Enter another number and run again.");
   expect(stoppedAtZeroMessage([count, months], "division by zero")).toBe("This can't be calculated with 0 for one of these: Household Size, Months of Person 2. Enter another number and run again.");
-  for (const message of ["unknown derived output: need", "parameter `need` has no value for key `12` at 2026-01-01", null, undefined]) expect(stoppedAtZeroMessage([count], message)).toBeNull();
+  const words = "The need table has no entry for 0 in January 2026. Its keys range from 1 to 10.";
+  expect(stoppedAtZeroMessage([count], words)).toBe(stoppedAtZeroMessage([count], table));
+  for (const message of [words.replace("for 0 in", "for 10 in"), "unknown derived output: need", "parameter `need` has no value for key `12` at 2026-01-01", null, undefined]) expect(stoppedAtZeroMessage([count], message)).toBeNull();
   expect(stoppedAtZeroMessage([{ ...count, answer: 1 }, { ...months, answer: undefined }], "division by zero")).toBeNull();
+});
+
+it.each([
+  ["We can't give this yet: one of its rules is about a person and reads `x`, which isn't a fact about a person, in a way that we can't calculate.", true],
+  ["The need table has no entry for 12 in January 2026. Its keys range from 1 to 10.", true],
+  ["We don't have the amount this request needs for January 2026.", true],
+  ["We don't have all the amounts that this request needs for January 2026.", false],
+  ["We can't say yet who gets SSI or how much: our rules for it aren't complete.", false]
+])("knows a refusal about one rule by its words (%s)", (message, one) => {
+  expect(stoppedAtOneRule("withheld_output", message)).toBe(one ? message : null);
+  expect(stoppedAtOneRule("invalid_household", message)).toBeNull();
+  expect(stoppedAtOneRule("withheld_output", null)).toBeNull();
 });
