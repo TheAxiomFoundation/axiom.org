@@ -369,6 +369,10 @@ export interface RootInputSlot {
   dtype: string;
   /** Left out for an input without a default, marked `required` or `no_default`. */
   default?: string | number | boolean;
+  /** A blank can count differently in these years, inclusive at both ends. */
+  default_when_unmentioned?: true | 0;
+  default_when_unmentioned_from?: number;
+  default_when_unmentioned_until?: number;
   required?: boolean;
   no_default?: boolean;
   entity: string;

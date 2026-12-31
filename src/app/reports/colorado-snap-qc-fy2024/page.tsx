@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import { SITE_URL } from "@/lib/urls";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Colorado SNAP and the FY 2024 Quality Control data - Axiom Foundation",
-  description:
-    "Encoded SNAP rules run against all 856 Colorado cases in USDA's FY 2024 Quality Control file, and what the error cases show about where payment-error dollars come from.",
+  ...pageMetadata({
+    title: "Colorado SNAP and the FY 2024 Quality Control data - Axiom Foundation",
+    description:
+      "Encoded SNAP rules run against all 856 Colorado cases in USDA's FY 2024 Quality Control file, and what the error cases show about where payment-error dollars come from.",
+  }),
   alternates: {
     canonical: `${SITE_URL}/reports/colorado-snap-qc-fy2024`,
   },
@@ -38,10 +41,10 @@ function StatRow({
 
 export default function ColoradoSnapQcReport() {
   return (
-    <div className="relative z-1 py-32 px-8">
+    <div className="home-deck deck-page deck-page--article relative z-1 py-32 px-8">
       <div className="max-w-[800px] mx-auto">
         <header className="mb-16">
-          <p className="font-body text-xs tracking-[0.14em] uppercase text-[var(--color-ink-muted)] mb-4">
+          <p className="kicker mb-6 inline-flex">
             Report · July 2026 · revised December 2026
           </p>
           <h1 className="heading-page mb-6">

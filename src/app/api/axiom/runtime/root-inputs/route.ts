@@ -7,6 +7,7 @@ import {
 } from "@/lib/axiom/runtime/relation-roles";
 import { NextResponse } from "next/server";
 import { runtimeProxyGet } from "@/lib/axiom/runtime/api";
+import { withFilingStatusWords } from "@/lib/axiom/runtime/filing-status";
 import { CALCULATION_PAUSED, pausedFileAmong, type PausedFile } from "@/lib/axiom/runtime/paused-files";
 import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
@@ -75,6 +76,7 @@ async function handleGet(request: Request) {
     ...envelope,
     data: {
       ...(envelope.data ?? {}),
+      inputs: withFilingStatusWords(root, envelope.data?.inputs),
       relations: scope.relations,
       known_errors: scope.knownErrors,
       relation_membership: explicit ? "explicit" : "convention",

@@ -1,5 +1,5 @@
 {
   "note": "sha256 of axiom-overview.html and of the PDF rendered from it and copied to public/Axiom-Foundation-Overview.pdf. Re-render and update both after any change to either (README.md, Rebuild).",
-  "html": "602d6c63837f0e16119d98ac16326ff94dcff2d3d089b5bfe1bef17dcd56a17f",
-  "pdf": "366229d61ffc5c62e108c8d306533c15167f53419bd12d2b29955645f3f32c74"
+  "html": "0fd180398f8e566a3d8c9ac329291045f6dea3667c09c64a033adf60a8a93c59",
+  "pdf": "daaee420382c6084b1fc2336f064998fca2b40422bc7538fb331c577a3ce9796"
 }

@@ -7,18 +7,21 @@ import {
   formatCitationDate,
   groupedCitations,
 } from "@/lib/citations";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Citations — Axiom Foundation",
-  description:
-    "Who cites Axiom: the articles, papers, reports, and products that discuss or build on the corpus, the RuleSpec encodings, and the engine.",
+  ...pageMetadata({
+    title: "Citations — Axiom Foundation",
+    description:
+      "Who cites Axiom: the articles, papers, reports, and products that discuss or build on the corpus, the RuleSpec encodings, and the engine.",
+  }),
 };
 
 export default function CitationsPage() {
   const groups = groupedCitations(CITATIONS);
 
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8">
+    <div className="home-deck deck-page relative z-1 pt-32 pb-24 px-8">
       <div className="max-w-[1080px] mx-auto">
         <Reveal className="mb-16 max-w-[760px]">
           <span className="kicker mb-6 inline-flex">

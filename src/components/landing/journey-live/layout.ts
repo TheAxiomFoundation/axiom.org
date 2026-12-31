@@ -36,6 +36,14 @@ export const WALK_CUT = 0.7;
 export const toClock = (x: number) => (x < WALK - WALK_CUT ? (x * WALK) / (WALK - WALK_CUT) : x + WALK_CUT);
 /** the story's clock → screens of scroll */
 export const toScroll = (s: number) => (s < WALK ? (s * (WALK - WALK_CUT)) / WALK : s - WALK_CUT);
+/**
+ * The page's scroll once the story's run is out of the track, such that
+ * nothing on screen moves. `start` is the scroll at which the stage pins
+ * and `run` the scroll the story ran over. Below the run the page moves up
+ * by it. Inside the run the stage is pinned (on its last frame, when this
+ * is used), and it is pinned at `start` too.
+ */
+export const scrollWithoutRun = (y: number, start: number, run: number) => (y <= start ? y : y >= start + run ? y - run : start);
 // where the opening's captions (CAPTIONS[0..2]) take over
 // (the second waits until the book is off the shelf and starts to open:
 // a deck rests on the closed book, with the first words still up)
@@ -247,17 +255,26 @@ export const PROGRAMS: Array<{ name: string; x: number; y: number; r: number }> 
   { name: "Child Nutrition Act", x: 150, y: 470, r: 62 },
 ];
 
-// ── beat 8: one source, four kinds of tool ──
-export const SOURCE_CARD = { x: 60, y: 140, w: 380, h: 300 };
-export const USER_CARD = { x: 760, w: 480, h: 112, gap: 138, y0: 37 };
+// ── beat 8: the law, one source, four kinds of tool, the same answer ──
+// Four columns on one center line (y 300): the law, the source that encodes
+// it, the tools that run the source, and where their answers meet.
+// The tool cards set their words at a size that still reads once the stage
+// is scaled to a laptop screen, so the four of them take most of the
+// stage's height. The other three cards share their middle line.
+export const LAW_CARD = { x: 16, y: 231, w: 224, h: 208 };
+export const SOURCE_CARD = { x: 286, y: 175, w: 310, h: 320 };
+export const USER_CARD = { x: 690, w: 396, h: 158, gap: 168, y0: 4 };
+export const RESULT_CARD = { x: 1126, y: 287, w: 138, h: 96 };
 
 // The four kinds of tool, in the words of the journey film's last slide
-// (style-frames/lamplight2.ts GROUPS).
-export const USERS: Array<{ who: string; items: string[]; href: string }> = [
-  { who: "AI tools", items: ["The chatbots and assistants residents and staff already ask"], href: "/docs" },
-  { who: "Government tools", items: ["Eligibility systems, caseworker guidance and training, and policy changes tested before they land"], href: "/validation" },
-  { who: "Navigation tools", items: ["Community screeners and navigators that say what to apply for"], href: "/demos" },
-  { who: "Research tools", items: ["Microsimulation and policy analysis that show how a change reaches households and budgets"], href: "/coverage" },
+// (style-frames/lamplight2.ts GROUPS). Each links to a demo of its kind in
+// the gallery: `demo` is that demo's title there, `href` its ?d= address
+// (the ids /demos accepts, SHELL_DEMO_IDS).
+export const USERS: Array<{ who: string; items: string[]; demo: string; href: string }> = [
+  { who: "AI tools", items: ["The chatbots and assistants residents and staff already ask"], demo: "Ask about benefits and taxes", href: "/demos?d=chatbot" },
+  { who: "Government tools", items: ["Eligibility systems, caseworker guidance and training, and policy changes tested before they land"], demo: "Check a workflow", href: "/demos?d=workflow" },
+  { who: "Navigation tools", items: ["Community screeners and navigators that say what to apply for"], demo: "Explore benefits cliffs", href: "/demos?d=snap" },
+  { who: "Research tools", items: ["Microsimulation and policy analysis that show how a change reaches households and budgets"], demo: "Simulate household impacts", href: "/demos?d=microsim" },
 ];
 
 // ── time helpers ──

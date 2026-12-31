@@ -1,3 +1,4 @@
+import { DataUnavailableError } from "@/lib/data-unavailable";
 import { supabaseCorpus, type Rule } from "@/lib/supabase";
 import { naturalCompare } from "@/lib/natural-sort";
 import {
@@ -80,6 +81,8 @@ export function citationPathPrefixes(path: string): string[] {
  * and so does a path whose en-dash prefixes would add more than
  * ``DASH_PREFIX_BUDGET`` bytes to the query string.
  *
+ * A lookup that failed throws a DataUnavailableError.
+ *
  * This is the load-bearing primitive for the command palette and
  * direct-URL entry: every wayfinding path ultimately resolves an
  * input to an atomic ``rules`` row here.
@@ -151,7 +154,12 @@ export async function resolveCitationPath(
     .select("*")
     .in("citation_path", queried.map(inListValue));
 
-  if (error || !data || data.length === 0) {
+  if (error || !data) {
+    throw new DataUnavailableError("The provision did not load.", {
+      cause: error,
+    });
+  }
+  if (data.length === 0) {
     return { match: "none", rule: null, missingTail: [], citationPath };
   }
 

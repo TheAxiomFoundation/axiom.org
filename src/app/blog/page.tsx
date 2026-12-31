@@ -2,11 +2,14 @@ import Link from "@/components/link";
 import type { Metadata } from "next";
 import { Reveal } from "@/components/landing/reveal";
 import { getBlogPosts } from "@/lib/ghost";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Blog — Axiom Foundation",
-  description:
-    "News and writing from the Axiom Foundation — encoding the world's rules as open, executable, cited infrastructure.",
+  ...pageMetadata({
+    title: "Blog — Axiom Foundation",
+    description:
+      "News and writing from the Axiom Foundation — encoding the world's rules as open, executable, cited infrastructure.",
+  }),
 };
 
 const dateFormat = new Intl.DateTimeFormat("en-US", {
@@ -26,7 +29,7 @@ export default async function BlogPage() {
   const posts = await getBlogPosts();
 
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8">
+    <div className="home-deck deck-page relative z-1 pt-32 pb-24 px-8">
       <div className="max-w-[960px] mx-auto">
         <Reveal className="mb-16 max-w-[760px]">
           <h1 className="heading-page mb-7">Blog</h1>

@@ -295,6 +295,196 @@ it("lets no partial trace stand for a root with no version at the month", async 
   expect(requests.at(-1)?.variables).toEqual([]);
 });
 
+// The API's two ways to say that a rule begins only after the month asked for:
+// one names the rule, the other the month.
+const beginsLater = {
+  "names the rule": (rule: string) => ({ error: "runtime_error", message: `derived \`${rule}\` has no formula version at 2026-01-01` }),
+  "names the month": () => ({ error: "withheld_output", message: "We don't have all the rules that this request needs for January 2026." }),
+};
+/** A file whose first rule reads the others. */
+const fileOf = (root: string, names: string[], entity: string): ProgramGraph => {
+  const rules = names.map((name) => ({ ...graph.rules[0]!, legalId: `${root}#${name}`, name, fileLegalId: root, entity, formula: "0", ruleDeps: [] as string[], inputDeps: [] as string[] }));
+  rules[0]!.ruleDeps = rules.slice(1).map(({ legalId }) => legalId);
+  return { ...graph, rules, inputs: [], ownOutputs: [rules[0]!.legalId], terminalOutputs: [rules[0]!.legalId] };
+};
+/** Runs a file whose rules in `late` begin after the month; a bare request gives `own`. */
+const runFile = async (root: string, names: string[], own: string[], late: string[], refusal: (rule: string) => unknown, focus = root, each?: (count: number) => Response | undefined) => {
+  composedGraph = fileOf(root, names, "Person");
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ inputs: [], relationMembership: "convention", relations: [] });
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce([]);
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(focus)}&view=structure`);
+  const requests = stubCalculate(({ variables }) => {
+    const early = each?.(requests.length);
+    if (early) return early;
+    const asked = variables.length > 0 ? variables : own, stops = asked.find((name) => late.includes(name));
+    if (stops) return Response.json(refusal(stops), { status: 422 });
+    return Response.json({
+      outputs: Object.fromEntries(asked.map((name) => [name, 0])),
+      trace: asked.map((name) => ({ rule_id: name, variable: name, value: 0, sources: [`${root}#${name}`], instances: [{ entity_id: "person:1:1", value: 0 }] })),
+    });
+  });
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "Run" }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run scenario" })); });
+  return requests;
+};
+const shownValue = (id: string) => JSON.parse(screen.getByTestId("canvas-evidence").textContent!)[id]?.value;
+
+describe.each(Object.entries(beginsLater))("a rule that begins after the month, in an answer that %s", (_, refusal) => {
+  const pension = {
+    root: "uk:policies/govuk/state-pension",
+    own: ["state_pension_weekly_amount", "new_state_pension_weekly_amount", "basic_state_pension_weekly_amount"],
+    late: ["full_new_state_pension_weekly_rate", "category_a_basic_retirement_pension_weekly_rate"],
+  };
+
+  it("gives the State Pension's own results without the two rates of April 2026", async () => {
+    const requests = await runFile(pension.root, [...pension.own, ...pension.late], pension.own, pension.late, refusal);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${pension.root}#${pension.own[0]}`)).toBe(0);
+    expect(screen.queryByText(/has no formula version|We don't have all/)).not.toBeInTheDocument();
+    expect(requests.slice(0, 2).map(({ variables }) => variables)).toEqual([[...pension.own, ...pension.late], []]);
+    // Two more at most: each asks for a late rate alone, or for the rest without it.
+    expect(requests).toHaveLength(4);
+  });
+
+  it("gives them on a link to one step, too", async () => {
+    await runFile(pension.root, [...pension.own, ...pension.late], [...pension.own, ...pension.late], pension.late, refusal, `${pension.root}#${pension.own[0]}`);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${pension.root}#${pension.own[0]}`)).toBe(0);
+    expect(screen.queryByText(/has no formula version|We don't have all/)).not.toBeInTheDocument();
+  });
+
+  it("says to set another month where the file itself has nothing for this one", async () => {
+    // New York City's tax: its subdivision (b) begins later, and the file's own results need it.
+    const own = ["subdivision_b_joint_or_surviving_spouse_tax", "subdivision_b_head_of_household_tax", "subdivision_b_other_resident_tax"];
+    const names = [...own, "joint_or_surviving_spouse_tax_band", "head_of_household_tax_band", "other_resident_tax_band"];
+    const requests = await runFile("us-ny:statutes/NYC/11-1701", names, own, own, refusal);
+    const { message } = refusal(own[0]!);
+    expect((await screen.findAllByText(`${message.replace(/\.$/, "")}. Set the Month field to a month the rule covers and run again.`)).length).toBeGreaterThan(0);
+    expect(requests.map(({ variables }) => variables)).toEqual([names, []]);
+    // The form stays, with its Month field.
+    expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
+    expect(screen.getByLabelText("Month")).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the file's own result where many rules beside it begin later", async () => {
+    // Three late ones among twelve, each beside others that don't begin later.
+    const names = Array.from({ length: 12 }, (_, index) => `rule_${index + 1}`);
+    const requests = await runFile("us:statutes/26/22", names, ["rule_1"], ["rule_2", "rule_6", "rule_9"], refusal);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue("us:statutes/26/22#rule_1")).toBe(0);
+    expect([...requests.at(-1)!.variables].sort()).toEqual(names.filter((name) => !["rule_2", "rule_6", "rule_9"].includes(name)).sort());
+  });
+
+  it("gives Wallonia's inheritance tax of today beside the rates that begin in 2028", async () => {
+    const current = ["article_48_tax", "article_48_current_tax", "direct_spouse_or_legal_cohabitant_tax", "sibling_tax", "uncle_aunt_nephew_niece_tax", "other_tax"];
+    const late = ["article_48_2028_tax", "2028_direct_spouse_or_legal_cohabitant_tax", "2028_sibling_tax", "2028_uncle_aunt_nephew_niece_tax", "2028_other_tax"];
+    const root = "be-wal:statutes/inheritance_tax/rate_scale", names = [current[0]!, ...late, ...current.slice(1)];
+    const requests = await runFile(root, names, [current[2]!], late, refusal);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${root}#${current[0]}`)).toBe(0);
+    expect([...requests.at(-1)!.variables].sort()).toEqual([...current].sort());
+  });
+});
+
+describe("asking in parts where a refusal names only the month", () => {
+  const root = "us:statutes/26/22", refusal = beginsLater["names the month"];
+  const names = Array.from({ length: 60 }, (_, index) => `rule_${index + 1}`), late = names.filter((_, index) => index % 8 === 1);
+  /** The requests between the file's own and the last one. */
+  const parts = (requests: CalculateRequest[]) => requests.slice(2, -1);
+
+  it("stops after 16 parts, with the file's own result", async () => {
+    const requests = await runFile(root, names, ["rule_1"], late, refusal);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${root}#rule_1`)).toBe(0);
+    expect(parts(requests)).toHaveLength(16);
+    expect(requests.at(-1)!.variables).toContain("rule_1");
+    expect(requests.at(-1)!.variables.length).toBeGreaterThan(1);
+    expect(late.filter((name) => requests.at(-1)!.variables.includes(name))).toEqual([]);
+  });
+
+  it("starts no part after 30 seconds", async () => {
+    const now = Date.now;
+    let waited = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => now() + waited);
+    // Every answer takes eight seconds. The fourth part starts after 24, and
+    // nothing has gone through by then: no last request either.
+    const requests = await runFile(root, names, ["rule_1"], late, refusal, root, () => { waited += 8_000; return undefined; });
+    await screen.findByRole("button", { name: "Dismiss results" });
+    vi.mocked(Date.now).mockRestore();
+    expect(requests).toHaveLength(6);
+    expect(shownValue(`${root}#rule_1`)).toBe(0);
+  });
+
+  it("keeps the file's own result when no request is left in this minute", async () => {
+    const requests = await runFile(root, names, ["rule_1"], late, refusal, root, (count) => count > 5 ? Response.json({ error: "rate_limited" }, { status: 429 }) : undefined);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${root}#rule_1`)).toBe(0);
+    expect(requests).toHaveLength(6);
+    expect(screen.queryByText(/Too many runs/)).not.toBeInTheDocument();
+  });
+
+  it("keeps it when the last request is the one too many", async () => {
+    const requests = await runFile(root, names.slice(0, 4), ["rule_1"], ["rule_4"], refusal, root, (count) => count > 3 ? Response.json({ error: "rate_limited" }, { status: 429 }) : undefined);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(`${root}#rule_1`)).toBe(0);
+    expect(requests.map(({ variables }) => variables)).toEqual([names.slice(0, 4), [], ["rule_2", "rule_3"], ["rule_1", "rule_2", "rule_3"]]);
+    expect(screen.queryByText(/Too many runs/)).not.toBeInTheDocument();
+  });
+
+  it("asks for both halves of a part that failed for another reason", async () => {
+    // The engine doesn't answer once, for a part without any late rule.
+    const requests = await runFile(root, names.slice(0, 5), ["rule_1"], ["rule_5"], refusal, root, (count) => count === 3 ? Response.json({ error: "calculate_failed" }, { status: 502 }) : undefined);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    const asked = requests.map(({ variables }) => variables);
+    expect(asked[2]).toEqual(["rule_2", "rule_3"]);
+    expect(asked).toContainEqual(["rule_3"]);
+    expect([...asked.at(-1)!].sort()).toEqual(names.slice(0, 4));
+  });
+});
+
+it("never takes a part for the root check, also when it is the very rule that the page was opened on", async () => {
+  // The UK's Personal Independence Payment: the opened amount needs a rate that begins later, two of its helpers don't.
+  const root = "uk:policies/govuk/personal-independence-payment";
+  const names = ["personal_independence_payment_annual_amount", "personal_independence_payment_weekly_total", "pip_daily_living_weekly_amount", "pip_mobility_weekly_amount", "receives_enhanced_daily_living_component"];
+  const requests = await runFile(root, names, names, [names[0]!, names[1]!, names[3]!], () => ({ error: "withheld_output", message: "We don't have all the amounts that this request needs for January 2026." }), `${root}#${names[0]}`);
+  await screen.findByRole("button", { name: "Dismiss results" });
+  expect(requests.map(({ variables }) => variables)).toContainEqual([names[0]]);
+  expect([...requests.at(-1)!.variables].sort()).toEqual([names[2], names[4]].sort());
+  expect(screen.queryByText(/We don't have all the amounts/)).not.toBeInTheDocument();
+});
+
+it("goes on without an amount that begins after the month, as without any rule that stops a run", async () => {
+  // Colorado's credit: only the income limits need the amount.
+  const refusal = () => ({ error: "withheld_output", message: "We don't have all the amounts that this request needs for January 2026." });
+  const names = ["credit_allowed", "credit_refundable", "applicable_limit", "base", "limit_after_inflation", "limit_after_rounding"];
+  const requests = await runFile("us-co:statutes/39/39-22-119", names, names, names.slice(4), refusal);
+  await screen.findByRole("button", { name: "Dismiss results" });
+  expect(shownValue("us-co:statutes/39/39-22-119#credit_allowed")).toBe(0);
+  expect(requests.at(-1)!.variables).toEqual(names.slice(0, 4));
+  cleanup();
+  // Where nothing can be given without it, the advice is the month's.
+  await runFile("us-co:statutes/39/39-22-119", names, names, names, refusal);
+  expect((await screen.findAllByText(/^We don't have all the amounts that this request needs for January 2026\. Set the Month field/)).length).toBeGreaterThan(0);
+  cleanup();
+  // The same where the page is opened on one rule, and the form stays.
+  const opened = await runFile("us-co:statutes/39/39-22-119", names, names, names, refusal, "us-co:statutes/39/39-22-119#credit_allowed");
+  expect((await screen.findAllByText(/^We don't have all the amounts that this request needs for January 2026\. Set the Month field/)).length).toBeGreaterThan(0);
+  expect(opened.slice(-2).map(({ variables }) => variables)).toEqual([[], ["credit_allowed"]]);
+  expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
+});
+
+it.each([
+  "This rests on a part of a section whose other parts aren't finished yet.",
+  "We don't have the 2027 amounts yet.",
+  "We don't have the amounts from October 1, 2026 yet.",
+])("asks nothing more after another refusal: %s", async (message) => {
+  const requests = await runFile(fixture.root, ["credit", "phase_in"], ["credit"], ["phase_in"], () => ({ error: "withheld_output", message }));
+  expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+  expect(requests).toHaveLength(1);
+});
+
 const computedCredit = (credit: number) => Response.json({ outputs: { credit }, trace: [], allocated_instances: { Payment: {} } });
 const untraceableName = (name: string) => Response.json({ error: "runtime_error", message: `unknown derived output: ${name}` }, { status: 422 });
 
@@ -464,7 +654,7 @@ it("runs nothing while the Month field holds part of a month, from Relationships
   Object.defineProperty(field, "validity", { configurable: true, value: { badInput: false } });
   fireEvent.input(field, { target: { value: "" } });
   await waitFor(() => expect(new URL(window.location.href).searchParams.has("period")).toBe(false));
-  expect(screen.getByText("blank runs the runtime's default month")).toBeInTheDocument();
+  expect(screen.getByText("blank runs January 2026")).toBeInTheDocument();
   expect(screen.queryByText("Type a whole month as YYYY-MM in the Month field to run.")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
 });
@@ -646,6 +836,22 @@ it("opens a view=run link on Run when the run check answers after the graph", as
   expect(runTab()).toHaveAttribute("aria-current", "page");
   expect(screen.queryByText("Checking whether this scope can run…")).not.toBeInTheDocument();
   expect(new URL(window.location.href).searchParams.get("view")).toBe("run");
+});
+
+it("shows how to count an entry under its question, in the file it's written for", async () => {
+  const file = "us:statutes/26/1401", name = "self_employment_income", help = "Usually 92.35% of your profit, or 0 if that comes to less than $400.";
+  const open = async (root: string) => {
+    composedGraph = JSON.parse(JSON.stringify(graph).replaceAll(fixture.root, root).replaceAll("payment_amount", name)) as ProgramGraph;
+    vi.mocked(fetchRootInputs).mockResolvedValueOnce([{ name, dtype: "decimal", default: 0, entity: "TaxUnit" }]);
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, inputs: [{ name, dtype: "decimal", default: 0, entity: "TaxUnit" }] });
+    window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(root)}&view=run`);
+    stubCalculate(() => computed());
+    render(<GraphViewerApp />);
+    return (await screen.findByText("Self Employment Income", { selector: "label span" })).closest("label")!;
+  };
+  expect(await open(file)).toHaveTextContent(help);
+  cleanup();
+  expect(await open("us:statutes/26/1402")).not.toHaveTextContent(help);
 });
 
 it("leaves a view=run link for Graph once the run check refuses the scope", async () => {
@@ -2254,7 +2460,7 @@ it.each([
   { sample: true, first: null, second: [], shown: { run: "", relationships: "", canvas: {} } },
   { sample: 7.25, first: [], second: [amountSlot(4)], shown: { run: "", relationships: "", canvas: {} } },
   { sample: 7.25, first: [amountSlot(3)], second: [amountSlot(4)], shown: { run: "", relationships: "", canvas: {} } },
-  ...[[amountSlot(1), personSlot(2)], [personSlot(2), amountSlot(1)]].map((slots) => ({ sample: 7.25, first: slots, second: slots, shown: { run: "", relationships: "", canvas: {} } })),
+  ...[[amountSlot(3), personSlot(2)], [personSlot(2), amountSlot(3)]].map((slots) => ({ sample: 7.25, first: slots, second: slots, shown: { run: "", relationships: "", canvas: {} } })),
   { sample: 7.25, first: [amountSlot(3)], second: [amountSlot(3)], shown: { run: "3", relationships: "3", canvas: { payment_amount: 3 } } },
   { sample: 7.25, first: null, second: [amountSlot(4)], shown: { run: "4", relationships: "4", canvas: { payment_amount: 4 } } },
 ])("shows in Run, Relationships and the canvas only a confirmed default ($first, then $second; sample $sample)", async ({ sample, first, second, shown }) => {
@@ -2290,7 +2496,7 @@ it("lets an answer to an unconfirmed Relationships field be taken back", async (
 it("lets an answer picked from an unconfirmed field's choices be taken back", async () => {
   composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit", sample: 1 }] };
   const choices = [{ value: 1, label: "One" }, { value: 2, label: "Two" }];
-  vi.mocked(fetchRootInputs).mockResolvedValueOnce([{ ...amountSlot(1), dtype: "integer", choices }]);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce([{ ...amountSlot(3), dtype: "integer", choices }]);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([{ ...amountSlot(2), dtype: "integer", choices }]));
   render(<GraphViewerApp />);
   const field = within(await screen.findByRole("region", { name: "Immediate dependencies" })).getByRole("combobox");
@@ -2315,7 +2521,7 @@ it("compares the choices of an input named constructor by its own entries", asyn
 
 it("withholds a TaxUnit default when an agreeing catalog also names a different Person default", async () => {
   composedGraph = withSample(7.25);
-  const slots = [amountSlot(1), { ...amountSlot(2), entity: "Person" }];
+  const slots = [amountSlot(3), { ...amountSlot(2), entity: "Person" }];
   vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(slots));
   stubCalculate(computed);
@@ -2327,14 +2533,14 @@ it("withholds a TaxUnit default when an agreeing catalog also names a different 
 
 it.each(["fails", "outlives the active scope"] as const)("uses an earlier successful empty re-read when the newer read %s", async (outcome) => {
   composedGraph = withSample(7.25);
-  const slots = [amountSlot(1)];
+  const slots = [amountSlot(3)];
   vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(slots));
   let refuse = false;
   stubCalculate(() => (refuse ? refusedRelation() : computed()));
   render(<GraphViewerApp />);
   await runComposedInspector();
-  expect(answerPlaceholder()).toBe("default — 1");
+  expect(answerPlaceholder()).toBe("default — 3");
 
   refuse = true;
   const earlier = Promise.withResolvers<RootCatalog>();
@@ -2370,28 +2576,28 @@ it.each(["fails", "outlives the active scope"] as const)("uses an earlier succes
 });
 
 it("labels a sample equal to a withdrawn runtime default as Sample", async () => {
-  composedGraph = withSample(1);
-  const slots = [amountSlot(1)];
+  composedGraph = withSample(3);
+  const slots = [amountSlot(3)];
   vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
   vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(slots));
   let refuse = false;
   stubCalculate(() => (refuse ? refusedRelation() : computed()));
   render(<GraphViewerApp />);
   await runComposedInspector();
-  expect(defaultRow()).toBe("1");
-  expect(answerPlaceholder()).toBe("default — 1");
+  expect(defaultRow()).toBe("3");
+  expect(answerPlaceholder()).toBe("default — 3");
 
   refuse = true;
   await reReadAnswering([amountSlot(2)]);
   expect(answerPlaceholder()).toBe("answer…");
   expect(defaultRow()).toBeUndefined();
-  expect(sampleRow()).toBe("1");
+  expect(sampleRow()).toBe("3");
 });
 
 const companionSlot: RootInputSlot = { name: "payment_amount", dtype: "text", default: "x", entity: "Person" };
 const reReads = [
-  { change: "changes a shared default", applied: [amountSlot(1), companionSlot], checked: [amountSlot(2), companionSlot] },
-  { change: "lists no inputs", applied: [amountSlot(1)], checked: [] },
+  { change: "changes a shared default", applied: [amountSlot(3), companionSlot], checked: [amountSlot(2), companionSlot] },
+  { change: "lists no inputs", applied: [amountSlot(3)], checked: [] },
 ];
 
 it.each(reReads)("withdraws the shown default when a later catalog $change", async ({ applied, checked }) => {
@@ -2405,13 +2611,13 @@ it.each(reReads)("withdraws the shown default when a later catalog $change", asy
   fireEvent.click(within(views).getByRole("button", { name: "Relationships" }));
   fireEvent.click(await screen.findByRole("button", { name: "Run scenario" }));
   fireEvent.click(within(views).getByRole("button", { name: "Graph" }));
-  await waitFor(() => expect(answerPlaceholder()).toBe("default — 1"));
-  expect(defaultRow()).toBe("1");
+  await waitFor(() => expect(answerPlaceholder()).toBe("default — 3"));
+  expect(defaultRow()).toBe("3");
   // A re-read that agrees leaves the default named.
   refuse = true;
   await reReadAnswering(applied);
-  expect(answerPlaceholder()).toBe("default — 1");
-  expect(defaultRow()).toBe("1");
+  expect(answerPlaceholder()).toBe("default — 3");
+  expect(defaultRow()).toBe("3");
   // A disagreement clears the hint and the row falls back to its sample.
   await reReadAnswering(checked);
   expect(answerPlaceholder()).toBe("answer…");
@@ -2700,6 +2906,202 @@ describe("an input the package starts at a placeholder", () => {
   });
 });
 
+describe("a number that a file's run starts at 1", () => {
+  const hint = "enter a number";
+  const slot = (more: Partial<RootInputSlot> = {}): RootInputSlot => ({ name: "payment_amount", dtype: "integer", default: 1, entity: "TaxUnit", ...more });
+  const openForm = async (slots: RootInputSlot[], entity: string, relations: RootCatalog["relations"] = [], focus: string = fixture.root, answer: Parameters<typeof stubCalculate>[0] = computed, base: ProgramGraph = graph, read: Promise<RootInputSlot[]> = Promise.resolve(slots)) => {
+    composedGraph = { ...base, inputs: [{ ...base.inputs[0]!, entity }] };
+    window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(focus)}&view=run`);
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ inputs: slots, relationMembership: relations.length ? "explicit" : "convention", relations });
+    vi.mocked(fetchRootInputs).mockReturnValueOnce(read);
+    const requests = stubCalculate(answer);
+    render(<GraphViewerApp />);
+    await screen.findByRole("button", { name: "Run scenario" });
+    return requests as { facts?: unknown; persons?: unknown }[];
+  };
+  const press = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+  const field = () => screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Payment Amount/ });
+  const waits = async (text: string, requests: unknown[]) => {
+    await press("Run scenario");
+    expect((await screen.findAllByText(`Answer this before you run: ${text} (${hint}).`)).length).toBeGreaterThan(0);
+    expect(requests).toHaveLength(0);
+  };
+
+  it.each(["integer", "decimal"] as const)("starts blank, and no run goes out until it is answered, with 0 too (%s)", async (dtype) => {
+    const requests = await openForm([slot({ dtype })], "TaxUnit");
+    expect(field()).toHaveValue(null);
+    expect(field()).toHaveAttribute("placeholder", "needed");
+    await waits("Payment Amount", requests);
+    fireEvent.change(field(), { target: { value: "0" } });
+    expect(screen.queryByText(/^Answer this before you run/)).not.toBeInTheDocument();
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    for (const request of requests) expect(request.facts).toEqual({ payment_amount: 0 });
+  });
+
+  it("sends a 1 that somebody entered, and asks again once it is taken out", async () => {
+    const requests = await openForm([slot()], "TaxUnit");
+    fireEvent.change(field(), { target: { value: "1" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    expect(requests[0]!.facts).toEqual({ payment_amount: 1 });
+    // The answer stays for the next run.
+    await press("Edit inputs");
+    expect(field()).toHaveValue(1);
+    requests.length = 0;
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    await press("Edit inputs");
+    fireEvent.change(field(), { target: { value: "" } });
+    requests.length = 0;
+    await waits("Payment Amount", requests);
+  });
+
+  it("puts the line into the run bar, before the button, and says it again after a second click", async () => {
+    const requests = await openForm([slot()], "TaxUnit");
+    const run = screen.getByRole("button", { name: "Run scenario" }), bar = run.closest<HTMLElement>(".run-actions")!;
+    expect(within(bar).queryByRole("alert")).not.toBeInTheDocument();
+    await waits("Payment Amount", requests);
+    const line = within(bar).getByRole("alert");
+    expect(line).toHaveTextContent(`Answer this before you run: Payment Amount (${hint}).`);
+    expect(line.nextElementSibling).toBe(run);
+    // A new element, so a screen reader says it once more.
+    await waits("Payment Amount", requests);
+    expect(within(bar).getByRole("alert")).not.toBe(line);
+    // An entry that is typed and taken out again brings back no alert: nobody clicked.
+    fireEvent.change(field(), { target: { value: "2" } });
+    fireEvent.change(field(), { target: { value: "" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await waits("Payment Amount", requests);
+    fireEvent.change(field(), { target: { value: "2" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("puts every other error of a run there too", async () => {
+    await openForm([slot({ default: 0 })], "TaxUnit", [], fixture.root, () => noVersion("credit"));
+    await press("Run scenario");
+    const bar = screen.getByRole("button", { name: "Run scenario" }).closest<HTMLElement>(".run-actions")!;
+    expect(await within(bar).findByRole("alert")).toHaveTextContent(/has no formula version at 2026-11-01/);
+  });
+
+  it("asks on a link to one step of the file too", async () => {
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.output);
+    await waits("Payment Amount", requests);
+  });
+
+  it("doesn't wait for a number that the form doesn't ask, nor for a choice that shows its default", async () => {
+    const choices = [{ value: 1, label: "One payment" }, { value: 2, label: "Two payments" }];
+    const requests = await openForm([slot({ choices }), slot({ name: "read_nowhere" })], "TaxUnit");
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+  });
+
+  it.each(["division by zero", "parameter `payment_standard` has no value for key `0` at 2026-01-01"])("says which number to change where a 0 stops the run, and keeps the form open (%s)", async (message) => {
+    let stopped = true;
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, () => stopped ? Response.json({ error: "runtime_error", message }, { status: 422 }) : computed());
+    fireEvent.change(field(), { target: { value: "0" } });
+    await press("Run scenario");
+    expect((await screen.findAllByText("This can't be calculated with 0 for Payment Amount. Enter another number and run again.")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Run unavailable.")).not.toBeInTheDocument();
+    expect(field()).toHaveValue(0);
+    stopped = false;
+    requests.length = 0;
+    fireEvent.change(field(), { target: { value: "3" } });
+    expect(screen.queryByText(/^This can't be calculated with 0/)).not.toBeInTheDocument();
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    expect(requests[0]!.facts).toEqual({ payment_amount: 3 });
+    expect(screen.queryByText(/^This can't be calculated with 0/)).not.toBeInTheDocument();
+  });
+
+  it.each([["credit", true], ["phase_in", false]])("where a 0 stops only %s, names the number only if that is the result asked for", async (stops, names) => {
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, ({ variables }) =>
+      variables.length === 0 || variables.includes(stops) ? Response.json({ error: "runtime_error", message: "division by zero" }, { status: 422 })
+        : Response.json({ outputs: Object.fromEntries(variables.map((name) => [name, 7])), trace: [] }), withTraceOnlyRule);
+    fireEvent.change(field(), { target: { value: "0" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests.length).toBeGreaterThan(1));
+    await screen.findByRole("button", { name: names ? "Run scenario" : "Edit inputs" });
+    expect(screen.queryAllByText(/^This can't be calculated with 0 for Payment Amount/).length > 0).toBe(names);
+  });
+
+  it.each([true, false])("shows a line that comes late only beside the entries it is about (edited meanwhile: %s)", async (edited) => {
+    composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit" }] };
+    window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&selection=${encodeURIComponent(fixture.input)}&view=run`);
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ inputs: [slot()], relationMembership: "convention", relations: [] });
+    vi.mocked(fetchRootInputs).mockResolvedValueOnce([slot()]);
+    let answer: (response: Response) => void = () => {}, late = false;
+    const stopped = () => Response.json({ error: "runtime_error", message: "division by zero" }, { status: 422 });
+    const requests = stubCalculate(() => (late ? new Promise<Response>((resolve) => { answer = resolve; }) : computed()));
+    render(<GraphViewerApp />);
+    await screen.findByRole("button", { name: "Run scenario" });
+    fireEvent.change(field(), { target: { value: "3" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Workspace views" })).getByRole("button", { name: "Graph" }));
+    // The graph's own field stays open while a run is under way.
+    const type = (value: string) => fireEvent.change(inspector()!.querySelector("input[type=number]")!, { target: { value } });
+    await waitFor(() => expect(answerPlaceholder()).toBeDefined());
+    await waitFor(() => expect(document.querySelector(".results-rerun")).toBeInTheDocument());
+    type("0");
+    late = true;
+    requests.length = 0;
+    fireEvent.click(document.querySelector(".results-rerun")!);
+    await waitFor(() => expect(requests).toHaveLength(1));
+    if (edited) type("3");
+    late = false;
+    vi.stubGlobal("fetch", async () => stopped());
+    await act(async () => answer(stopped()));
+    await settle();
+    expect(screen.queryAllByText(/^This can't be calculated with 0 for Payment Amount/).length > 0).toBe(!edited);
+  });
+
+  it("keeps the line when the same fields are read once more", async () => {
+    let answer: (slots: RootInputSlot[]) => void = () => {};
+    const read = new Promise<RootInputSlot[]>((resolve) => { answer = resolve; });
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, computed, graph, read);
+    await waits("Payment Amount", requests);
+    expect(vi.mocked(fetchRootInputs).mock.results.at(-1)?.value).toBe(read);
+    await act(async () => answer([slot()]));
+    await settle();
+    expect(screen.getAllByText(/^Answer this before you run/).length).toBeGreaterThan(0);
+  });
+
+  it("doesn't blame a number that isn't 0", async () => {
+    await openForm([slot()], "TaxUnit", [], fixture.root, () => Response.json({ error: "runtime_error", message: "division by zero" }, { status: 422 }));
+    fireEvent.change(field(), { target: { value: "2" } });
+    await press("Run scenario");
+    expect(await screen.findByText("Run unavailable.")).toBeInTheDocument();
+  });
+
+  it("asks each person for their own", async () => {
+    const requests = await openForm([slot({ entity: "Person" })], "Person");
+    await waits("Payment Amount", requests);
+    await press(/Add person/);
+    expect(screen.queryByText(/^Answer this before you run/)).not.toBeInTheDocument();
+    await waits("Payment Amount of Person 1, Payment Amount of Person 2", requests);
+    for (const [person, value] of [["Person 1", "2"], ["Person 2", "0"]] as const) {
+      await press(person);
+      fireEvent.change(field(), { target: { value } });
+    }
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+  });
+
+  it("asks each item for its own, and nothing where there is none", async () => {
+    const relation = describeRelation({ name: "payment_of_tax_unit", kind: "data_relation", data_relation: { arity: 2, arguments: ["TaxUnit", "Payment"] } }, fixture.root)!;
+    const requests = await openForm([slot({ entity: "Payment" })], "Payment", [relation]);
+    await press("＋ Add payment");
+    await waits("Payment Amount of Payment 1", requests);
+    await press("Remove Payment 1");
+    expect(screen.queryByText(/^Answer this before you run/)).not.toBeInTheDocument();
+    await press("Run scenario");
+    await waitFor(() => expect(requests).not.toHaveLength(0));
+  });
+});
+
 describe("a program graph without the final benefit rule", () => {
   const line = "This graph stops before the final benefit.";
   const openSnap = async (benefitRule: string | undefined, view: string) => {
@@ -2879,6 +3281,97 @@ const amountChoices = (value: number, choices: number[]): RootInputSlot => ({ ..
 const booleanSlot = (value: boolean): RootInputSlot => ({ ...amountSlot(0), dtype: "bool", default: value });
 const openInputOnRun = () => window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&selection=${encodeURIComponent(fixture.input)}&view=run`);
 const taxUnitGraph = (sample: unknown): ProgramGraph => ({ ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit", sample: sample as number }] });
+
+const temporaryFlag: RootInputSlot = {
+  ...booleanSlot(false), default_when_unmentioned: true,
+  default_when_unmentioned_from: 2025, default_when_unmentioned_until: 2028,
+};
+
+async function openBooleanRun(slot: RootInputSlot, period = "", answer: Parameters<typeof stubCalculate>[0] = computed) {
+  composedGraph = taxUnitGraph(undefined);
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=run${period ? `&period=${period}` : ""}`);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce([slot]);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([slot]));
+  const requests = stubCalculate(answer);
+  render(<GraphViewerApp />);
+  await runButton();
+  const field = () => screen.getByRole<HTMLSelectElement>("combobox", { name: /^Payment Amount/i });
+  const month = (value: string) => fireEvent.change(screen.getByLabelText("Month"), { target: { value } });
+  const pick = (value: boolean) => fireEvent.change(field(), {
+    target: { value: within(field()).getByRole<HTMLOptionElement>("option", { name: String(value) }).value },
+  });
+  return { field, month, pick, requests };
+}
+
+it("changes an untouched Boolean both ways with the month and sends no fact", async () => {
+  const { field, month, requests } = await openBooleanRun(temporaryFlag, "2024-12");
+  expect(field()).toHaveDisplayValue("false");
+  month("2025-01");
+  expect(field()).toHaveDisplayValue("true");
+  month("2029-01");
+  expect(field()).toHaveDisplayValue("false");
+  month("2028-12");
+  expect(field()).toHaveDisplayValue("true");
+  fireEvent.click(await runButton());
+  await screen.findByRole("region", { name: "Result explanation" });
+  expect(requests[0]).toMatchObject({ period: "2028-12" });
+  expect(requests[0]).toHaveProperty("facts", {});
+});
+
+it.each([false, true])("sends a stated %s inside the window and keeps it across both month changes", async (stated) => {
+  const { field, month, pick, requests } = await openBooleanRun(temporaryFlag, "2026-03");
+  expect(optionsOf(field())).toEqual(["true", "false"]);
+  pick(false);
+  if (stated) pick(true); // Back to the shown default is still an answer.
+  for (const period of ["2026-03", "2029-01", "2028-12"]) {
+    month(period);
+    expect(field()).toHaveDisplayValue(String(stated));
+    fireEvent.click(await runButton());
+    const explanation = await screen.findByRole("region", { name: "Result explanation" });
+    expect(requests.at(-1)).toMatchObject({ period, facts: { payment_amount: stated } });
+    if (period !== "2028-12") fireEvent.click(within(explanation).getByRole("button", { name: "Edit inputs" }));
+  }
+});
+
+it("uses the runtime's own month for a blank or cleared one, whatever today is, without sending a period", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2031-01-01T00:15:00Z"));
+    const { field, month, requests } = await openBooleanRun({
+      ...temporaryFlag, default_when_unmentioned_from: 2026, default_when_unmentioned_until: 2026,
+    });
+    expect(field()).toHaveDisplayValue("true");
+    month("2030-12");
+    expect(field()).toHaveDisplayValue("false");
+    month("");
+    expect(field()).toHaveDisplayValue("true");
+    fireEvent.click(await runButton());
+    await screen.findByRole("region", { name: "Result explanation" });
+    expect(requests[0]).not.toHaveProperty("period");
+    expect(requests[0]).toHaveProperty("facts", {});
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([false, true])("shows the file's own refusal for a blank no_default Boolean and sends %s", async (answer) => {
+  const message = "Supply payment_amount for this tax unit.";
+  let attempts = 0;
+  const { field, pick, requests } = await openBooleanRun(
+    { name: "payment_amount", dtype: "bool", entity: "TaxUnit", no_default: true }, "",
+    () => ++attempts === 1 ? Response.json({ error: "missing_input", message }, { status: 422 }) : computed(),
+  );
+  expect(optionsOf(field())).toEqual(["—", "false", "true"]);
+  expect(field()).toHaveDisplayValue("—");
+  fireEvent.click(await runButton());
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(requests[0]).toHaveProperty("facts", {});
+  pick(answer);
+  expect(field()).toHaveDisplayValue(String(answer));
+  fireEvent.click(await runButton());
+  await screen.findByRole("region", { name: "Result explanation" });
+  expect(requests[1]).toMatchObject({ facts: { payment_amount: answer } });
+});
 
 it.each([
   ["a Boolean", { ...amountSlot(0), dtype: "bool", default: true } as RootInputSlot, ["default — true", "false"], "true"],

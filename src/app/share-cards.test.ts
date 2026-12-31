@@ -15,10 +15,9 @@ vi.mock("geist/font/sans", () => ({
   GeistSans: { variable: "--font-geist-sans", className: "" },
 }));
 
-import { DEFAULT_SHARE_IMAGE, SITE_NAME } from "@/lib/share";
+import { DEFAULT_SHARE_IMAGE, SITE_NAME, pageMetadata } from "@/lib/share";
 import { expectCompleteShareCard } from "@/test/share-card";
 import { metadata as layout } from "./layout";
-import { metadata as overview } from "./overview/page";
 import { metadata as iariw } from "./events/iariw-2026/page";
 import { metadata as receipt } from "./receipt/page";
 import { metadata as receiptPaper } from "./receipt/paper/page";
@@ -36,7 +35,6 @@ const SRC = join(process.cwd(), "src");
 /** Static share cards, checked below. Keys are paths under src/. */
 const STATIC_CARDS: Record<string, Metadata> = {
   "app/layout.tsx": layout,
-  "app/overview/page.tsx": overview,
   "app/events/iariw-2026/page.tsx": iariw,
   "app/receipt/page.tsx": receipt,
   "app/receipt/paper/page.tsx": receiptPaper,
@@ -49,7 +47,29 @@ const GENERATED_CARDS: Record<string, string> = {
   "app/axiom/[[...segments]]/page.tsx": "app/axiom/[[...segments]]/share-card.test.ts",
   "app/axiom/v2/[...segments]/page.tsx": "app/axiom/v2/[...segments]/share-card.test.ts",
   "app/blog/[slug]/page.tsx": "app/blog/[slug]/blog-post.test.tsx",
+  "app/careers/[role]/page.tsx": "app/careers/[role]/share-card.test.ts",
 };
+
+/** pageMetadata builds the share card of every page that sets only a
+ *  title and a description. Its output is checked below. */
+const HELPER = "lib/share.ts";
+
+/** Route modules whose static metadata leaves the share card to the root
+ *  layout on purpose. Paths are under src/. */
+const SITE_CARD_ON_PURPOSE = [
+  // Private event page, kept out of share previews.
+  "app/aspen/layout.tsx",
+  // Unpublished drafts and internal previews, none of them indexed.
+  "app/blog/preview/[uuid]/page.tsx",
+  "app/preview/layout.tsx",
+  // The reader's door page and the internal operations pages.
+  "app/axiom/v2/page.tsx",
+  "app/ops/journey/page.tsx",
+  "app/ops/known-differences/other-programs/page.tsx",
+  "app/ops/page.tsx",
+  "app/ops/planning/page.tsx",
+  "app/ops/planning/scenarios/page.tsx",
+];
 
 /** Non-test TypeScript sources under `dir`, as paths under src/. */
 function sources(dir = SRC): string[] {
@@ -101,7 +121,45 @@ describe("share cards", () => {
       "Next replaces the root layout's openGraph wholesale when a module sets its own. " +
         "Register the module here: static metadata in STATIC_CARDS, generateMetadata " +
         "in GENERATED_CARDS with a test that calls expectCompleteShareCard.",
-    ).toEqual([...Object.keys(STATIC_CARDS), ...Object.keys(GENERATED_CARDS)].sort());
+    ).toEqual(
+      [HELPER, ...Object.keys(STATIC_CARDS), ...Object.keys(GENERATED_CARDS)].sort(),
+    );
+  });
+
+  it("builds a complete card that carries the page's own title", () => {
+    const page = pageMetadata({
+      title: "Careers — Axiom Foundation",
+      description: "Open roles at the Axiom Foundation.",
+    });
+    expectCompleteShareCard(page.openGraph);
+    expect(page.openGraph.url).toBe("./");
+    expect(page.openGraph.images).toEqual([DEFAULT_SHARE_IMAGE]);
+    expect(page.openGraph.title).toBe(page.title);
+    expect(page.openGraph.description).toBe(page.description);
+  });
+
+  // A page that sets only a title keeps the root layout's card, so a link
+  // to it previews as "Axiom Foundation" whatever page it is.
+  it("gives every page with a static title its own share title", () => {
+    const own = new Set([...Object.keys(STATIC_CARDS), ...SITE_CARD_ON_PURPOSE]);
+    const missing = sources(join(SRC, "app"))
+      .filter((file) => /\/(page|layout)\.tsx?$/.test(`/${file}`))
+      .filter((file) => !own.has(file))
+      .filter((file) => {
+        const text = readFileSync(join(SRC, file), "utf8");
+        return (
+          /export const metadata\b/.test(text) && !text.includes("...pageMetadata(")
+        );
+      });
+    expect(
+      missing,
+      "Build the page's metadata with pageMetadata from @/lib/share, so its " +
+        "share preview names the page. If it should keep the site-wide card, " +
+        "list it in SITE_CARD_ON_PURPOSE with the reason.",
+    ).toEqual([]);
+    for (const file of SITE_CARD_ON_PURPOSE) {
+      expect(existsSync(join(SRC, file)), `${file} no longer exists`).toBe(true);
+    }
   });
 
   // Only route modules are scanned: elsewhere a `twitter` key is as

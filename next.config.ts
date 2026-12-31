@@ -17,6 +17,20 @@ const nextConfig: NextConfig = {
       { hostname: "maxghenis.com" },
     ],
   },
+  // Ashby links people to the site as /careers?ashby_jid=<posting id>; the
+  // role page then moves them to its readable address.
+  async redirects() {
+    return [
+      {
+        source: "/careers",
+        has: [
+          { type: "query", key: "ashby_jid", value: "(?<jid>[0-9a-f-]{36})" },
+        ],
+        destination: "/careers/:jid",
+        permanent: false,
+      },
+    ];
+  },
   // Mirrors the /proposal rewrites in vercel.json. Vercel's platform
   // rewrites serve production; this copy makes `next dev` proxy to the
   // same upstream instead of a different deployment.

@@ -7,7 +7,7 @@ import { inputsFeeding } from "./feeding-inputs";
 import { ConventionNote, RelationRoles } from "./relation-roles";
 import { RelationTuples } from "./relation-tuples";
 import { flattenRoles, instanceKindsOf, kindStem, MAX_KIND_INSTANCES, reconcileRoles, rolesForRun, type InstanceAnswers, type RelationDecl, type RoleMembership } from "@/lib/axiom/runtime/relation-roles";
-import { isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule } from "@/lib/axiom/runtime/run-period";
+import { missingAtRunPeriod, parseRunPeriod, runPeriodCoverageRule, RUNTIME_DEFAULT_MONTH } from "@/lib/axiom/runtime/run-period";
 import { ResultExplanation, hasReportableValue, cardValue, EvidenceConflict, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
@@ -70,7 +70,8 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ABOUT_ENTRIES, ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ENTRY_HELP } from "@/lib/axiom/runtime/entries";
 import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
 import { WithheldNotes } from "@/components/axiom/withheld-notes";
@@ -168,7 +169,9 @@ export function GraphViewerApp({
     [scopeInstanceKinds, instanceItems],
   );
   const [running, setRunning] = useState(false);
-  const [runError, setRunError] = useState<string | null>(null);
+  const [lastRunError, setRunError] = useState<string | null>(null);
+  // The run that a line belongs to, and the entries it went by.
+  const [raised, setRaised] = useState({ run: 0, entries: "" });
   // Post-run edits mark the sheet stale until the NEXT explicit run
   // (edits never fire the engine by themselves).
   const [resultsStale, setResultsStale] = useState(false);
@@ -427,7 +430,7 @@ export function GraphViewerApp({
   // The runtime's input registry: every settable input, its dtype
   // and default — the single source of truth for answer controls.
   // `options` and labels come from explicit enum metadata.
-  const [baseInputMeta, setBaseInputMeta] = useState<InputMeta>({ dtypes: {}, defaults: {} });
+  const [inputSource, setInputSource] = useState<InputMeta | RootInputSource>({ dtypes: {}, defaults: {} });
   const [catalogInputSlots, setCatalogInputSlots] = useState<{ focus: string; slots: RootInputSlot[]; knownErrors?: KnownError[] } | null>(null);
   // Whose graph is on screen: a package key, `compose:<focus>`, or null.
   const shownGraph = useRef<string | null>(null);
@@ -736,9 +739,15 @@ export function GraphViewerApp({
   );
   // The header row's slot for the workspace's view tabs.
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  const runYear = rootInputYear(runPeriod);
+  const baseInputMeta = useMemo(() => {
+    if (!("slots" in inputSource)) return inputSource;
+    const applied = withRuntimeInputs(inputSource.census, inputSource.slots, runYear);
+    return { ...applied, unconfirmed: { ...applied.unconfirmed, ...inputSource.unconfirmed } };
+  }, [inputSource, runYear]);
   const inputMeta = useMemo(() => catalogInputSlots?.focus === composeFocus
-    ? withRunCatalog(baseInputMeta, catalogInputSlots.slots)
-    : baseInputMeta, [baseInputMeta, catalogInputSlots, composeFocus]);
+    ? withRunCatalog(baseInputMeta, catalogInputSlots.slots, runYear)
+    : baseInputMeta, [baseInputMeta, catalogInputSlots, composeFocus, runYear]);
   // Compose can open on an own output when the graph lists no terminals.
   const defaultComposeRule = useMemo(() => composeFocus && graph && !rulesTie
     ? summitOutput ?? composeRootOutput(graph)
@@ -1352,8 +1361,12 @@ export function GraphViewerApp({
         : []),
     ];
   }, [inputOutline, selectedLevers, runBrowseSearch, composeFocus]);
-  // What a program's run waits for, by name, with what belongs there.
-  const placeholders = composeFocus ? undefined : inputMeta.placeholders;
+  // What a run waits for, by name, with what belongs there. A file's run waits
+  // only for what its form asks.
+  const placeholders = useMemo(() => {
+    const asked = new Set(inputCatalog.map(({ name }) => name));
+    return Object.fromEntries(Object.entries(inputMeta.placeholders ?? {}).filter(([name]) => !composeFocus || asked.has(name)));
+  }, [composeFocus, inputCatalog, inputMeta.placeholders]);
   // What a program asks beside its inputs, by name. A run doesn't wait for it.
   const questions = composeFocus ? undefined : inputMeta.questions;
   const unansweredFacts = Object.keys(questions ?? {}).length > 0 ? `${UNANSWERED_FACTS} or needs your answer` : UNANSWERED_FACTS;
@@ -1373,10 +1386,11 @@ export function GraphViewerApp({
       category: inputMeta.presentation?.[input.name]?.category,
       order: inputMeta.presentation?.[input.name]?.order,
       hint: ownValue(hints, input.name) as string | undefined,
+      help: composeFocus ? ownValue(ENTRY_HELP[fileLegalIdOf(composeFocus)], input.name) as string | undefined : undefined,
       sample: input.sample,
       entity: input.entity,
     }));
-  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, placeholders, questions]);
+  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, placeholders, questions, composeFocus]);
 
   const allScenarioFields = scenarioFields;
   useEffect(() => { setExplanationTrail([]); }, [composeFocus, selectedPackageKey]);
@@ -1410,7 +1424,7 @@ export function GraphViewerApp({
     setResultsStale(false);
     ranScenarioKey.current = null;
     readAnew.current = false;
-    setBaseInputMeta({ dtypes: {}, defaults: {} });
+    setInputSource({ dtypes: {}, defaults: {} });
     setLensTrail([]);
     savedSelection.current = null;
     restoreFoldedRef.current = null;
@@ -1429,8 +1443,26 @@ export function GraphViewerApp({
     );
   }, [allScenarioFields]);
 
-  // A program can start an input at a placeholder: no run goes out on it.
-  const unansweredPlaceholder = unansweredPlaceholderMessage(placeholders, scenario);
+  // An input can start at a placeholder: no run goes out on it. On a file, each
+  // added person and each item of a kind, such as a payment, answers for itself.
+  const awaitedAnswers = Object.entries(placeholders).flatMap(([name, hint]) => {
+    const entity = composeFocus ? inputCatalog.find((input) => input.name === name)?.entity : null;
+    const own = { name, hint, answer: scenario[name] };
+    const each = (keys: string[]) => keys.map((key) => ({ name, hint, of: humanize(key), answer: memberScenario[key]?.[name] }));
+    if (entity && scopeInstanceKinds.includes(entity)) return each(scopeInstanceKeys[entity] ?? []);
+    return entity === "Person" && extraMembers.length > 0 ? [{ ...own, of: "Person 1" }, ...each(extraMembers)] : [own];
+  });
+  const unansweredPlaceholder = unansweredPlaceholderMessage(awaitedAnswers);
+  // The lines about the entries stand only beside the entries they were raised
+  // for, however late an answer or the list of fields comes. Once those have
+  // changed, only another run brings the line back.
+  const entriesKey = scenarioKey({
+    ...scenario,
+    ...flattenMemberAnswers([...extraMembers, ...Object.values(scopeInstanceKeys).flat()], memberScenario),
+  });
+  const pastRunError = lastRunError !== null && ABOUT_ENTRIES.test(lastRunError) && raised.entries !== entriesKey;
+  useEffect(() => { if (pastRunError) setRunError(null); }, [pastRunError]);
+  const runError = pastRunError ? null : lastRunError;
 
   const runScenario = async () => {
     if (!effectiveProgram || running) return;
@@ -1442,6 +1474,7 @@ export function GraphViewerApp({
     if (runResult) setResultCleared(true);
     setRunResult(null);
     setRunError(null);
+    setRaised(({ run }) => ({ run: run + 1, entries: entriesKey }));
     setResultsStale(false);
     ranScenarioKey.current = null;
     // A Month field mid-entry names no month yet: a run now would compute
@@ -1528,9 +1561,12 @@ export function GraphViewerApp({
           composeFocus ? runPeriod : null,
         );
       // The last traced request's refusal for a rule with no version at
-      // the run's month (recovery sheds the rule it names), and whether
-      // any request so far refused that way.
-      const refusal: { coverage: string | null; seen: boolean } = { coverage: null, seen: false };
+      // the run's month (recovery sheds the rule it names), and whether the
+      // last request was refused for the month at all; whether any request so
+      // far was, or was without naming a rule; and which numbers to change,
+      // once a 0 has stopped a request.
+      const refusal: { coverage: string | null; late: boolean; seen: boolean; unnamed: boolean; atZero: string | null } = { coverage: null, late: false, seen: false, unnamed: false, atZero: null };
+      const tooManyRuns = "Too many runs in the last minute — wait a moment and run again.";
       // The root's own outputs. The request's root drops a focus's "#rule"
       // fragment, so for a focus on one rule `variables: []` asks for every
       // derived rule the file owns, helpers included: the rule's bare name
@@ -1539,7 +1575,8 @@ export function GraphViewerApp({
       const focusRule = composeFocus?.includes("#") ? byId.get(composeFocus) : undefined;
       const rootVariables = focusRule?.kind === "derived" ? [focusRule.legalId.split("#").pop() ?? focusRule.legalId] : [];
       // A request for exactly these names computes exactly the root,
-      // whichever step sends it: it is the root check.
+      // whichever step sends it: its answer is the root check's. So is its
+      // refusal, unless the step asks for a part of the names (see attempt).
       const asksForRoot = (variables: string[]) =>
         variables.length === rootVariables.length && variables.every((name, index) => name === rootVariables[index]);
       // The root check's answer once it computed. After a month refusal
@@ -1551,9 +1588,12 @@ export function GraphViewerApp({
       const askedFor = new WeakMap<Response, string[]>();
       // Inputs without a default that a program's requests stopped at.
       const missingInputs = new Set<string>();
-      const attempt = async (variables: string[]) => {
+      // The refusal of a `part` of the names never ends the run as the root
+      // check's does, also where the part is exactly the root.
+      const attempt = async (variables: string[], part = false) => {
         stopIfLeft();
         refusal.coverage = null;
+        refusal.late = false;
         const root = asksForRoot(variables);
         if (root && rootAnswer && refusal.seen) {
           const reused = rootAnswer.clone();
@@ -1601,12 +1641,11 @@ export function GraphViewerApp({
           }
           throw new Error(payload.message ?? "The runtime is unavailable right now. Try again shortly.");
         }
-        // Rate limited: more requests only dig deeper — stop the whole
-        // run (including chunk probing) with an honest message.
+        // Rate limited: more requests only dig deeper — stop the whole run
+        // (including chunk probing) with an honest message. Two late steps
+        // of recovery end with the root's own answer instead, if it's there.
         if (response.status === 429) {
-          throw new Error(
-            "Too many runs in the last minute — wait a moment and run again.",
-          );
+          throw new Error(tooManyRuns);
         }
         if (response.status === 422) {
           // No request follows any of these: whether to ask again is the
@@ -1625,6 +1664,7 @@ export function GraphViewerApp({
             } catch {
               // Anonymous refusal — the styled state still shows.
             }
+            if (payload.error === "runtime_error") refusal.atZero ??= stoppedAtZeroMessage(awaitedAnswers, payload.message);
             // EXCEPT runtime_error: usually one poisoned trace name
             // ("unknown derived output: …"), which chunk recovery can
             // shed — return non-ok instead of blocking the whole run.
@@ -1636,12 +1676,19 @@ export function GraphViewerApp({
             // root check speaks for the root: its refusal is a run error the
             // user fixes with the Month field (Run and the field stay), not
             // a blocked scope.
-            if (payload.error === "runtime_error" && isRunPeriodCoverageRefusal(payload.message)) {
-              if (!root) {
+            const missing = missingAtRunPeriod(payload.error, payload.message);
+            refusal.late = missing !== null;
+            if (missing) refusal.unnamed ||= payload.error === "withheld_output";
+            if (missing && (part || !root)) {
+              // An amount that isn't there yet stops a request as any other
+              // failure does: recovery goes on without what reads it.
+              if (missing === "rules") {
                 refusal.coverage = payload.message ?? null;
                 refusal.seen = true;
-                return response;
               }
+              return response;
+            }
+            if (missing) {
               throw new Error(
                 `${(payload.message ?? "").replace(/\.$/, "")}. Set the Month field to a month the rule covers and run again.`,
               );
@@ -1737,6 +1784,8 @@ export function GraphViewerApp({
             if (!composeFocus && payload.error === "missing_input") {
               throw new Error(missingInputMessage(payload.inputs ?? []));
             }
+            // Another number helps, so the form stays open.
+            if (refusal.atZero) throw new Error(refusal.atZero);
             const blocked = new Error(
               payload.message ??
                 "the engine declined this computation without a message.",
@@ -1757,10 +1806,10 @@ export function GraphViewerApp({
       const runRootOutputs = async () => untraced(await attempt(rootVariables));
       // The outputs-only request: the root file's default outputs, no trace.
       // For a rule focus a month refusal there can be a helper's: the root
-      // check decides.
+      // check decides, and says to set another month if it's the root's too.
       const runOutputsOnly = async () => {
         const bare = await attempt([]);
-        if (!bare.ok && refusal.coverage) return runRootOutputs();
+        if (!bare.ok && refusal.late) return runRootOutputs();
         return untraced(bare);
       };
       // One bad name fails the WHOLE trace. Try everything; on
@@ -1778,6 +1827,9 @@ export function GraphViewerApp({
         outputsOnly = await runOutputsOnly();
         probes = 5;
       }
+      // The names that the root check computed, where a refusal names no rule:
+      // probing leaves them out, and so can't lose them to a neighbour's refusal.
+      let own: string[] = [];
       if (!response && refusal.coverage) {
         // A traced rule has no version at the run's month. Only the root
         // check says whether the root computes at it (it throws the run
@@ -1785,6 +1837,11 @@ export function GraphViewerApp({
         // within the probe budget, before probing chunks.
         let named = runPeriodCoverageRule(refusal.coverage);
         outputsOnly = await runRootOutputs();
+        if (!named) {
+          const { outputs } = (await outputsOnly.clone().json()) as RunPayload;
+          const computed = Object.keys(outputs).map((key) => key.split("#").pop());
+          own = names.filter((name) => computed.includes(name));
+        }
         while (!response && named && probes < 9) {
           const rule = named.split("#").pop() ?? named;
           if (!names.includes(rule)) break;
@@ -1795,12 +1852,13 @@ export function GraphViewerApp({
           named = response ? null : runPeriodCoverageRule(refusal.coverage);
         }
       }
-      if (!response && names.length > 0) {
+      const others = names.filter((name) => !own.includes(name));
+      if (!response && others.length > 0) {
         const good: string[] = [];
         const probe = async (chunk: string[], depth: number) => {
           if (chunk.length === 0 || probes >= 9) return;
           probes += 1;
-          const result = await attempt(chunk);
+          const result = await attempt(chunk, true);
           if (result.ok) {
             good.push(...chunk);
             return;
@@ -1811,13 +1869,39 @@ export function GraphViewerApp({
           await probe(chunk.slice(0, mid), depth + 1);
           await probe(chunk.slice(mid), depth + 1);
         };
-        const size = Math.ceil(names.length / 4);
-        for (let i = 0; i < names.length; i += size) {
-          await probe(names.slice(i, i + size), 0);
+        const size = Math.ceil(others.length / 4);
+        if (!refusal.unnamed) for (let i = 0; i < others.length; i += size) {
+          await probe(others.slice(i, i + size), 0);
         }
-        // Only chunks that traced cleanly earn a traced request. With none,
-        // the untraced answer below stands, asked once.
-        if (good.length > 0) response = await tryVariables(good);
+        // Without a rule's name: halve each refused part, one after the other,
+        // down to the one name that the refusal is about. At most 16 parts, so
+        // that a second run in the same minute has its requests, and none
+        // starts after 30 seconds. `late`: refused for the month.
+        const refused = refusal.unnamed ? [{ part: others, late: true }] : [], until = Date.now() + 30_000;
+        const passes = async (part: string[]) => {
+          if (probes >= 16 || Date.now() > until) return false;
+          probes += 1;
+          const { ok } = await attempt(part, true);
+          if (ok) good.push(...part);
+          else refused.push({ part, late: refusal.late });
+          return ok;
+        };
+        try {
+          for (const { part, late } of refused) {
+            const mid = Math.ceil(part.length / 2), first = part.slice(0, mid), rest = part.slice(mid);
+            if (rest.length === 0) continue;
+            // The month refuses the rest if it refused the whole and not the
+            // first half. After any other failure the rest is asked for, too.
+            if ((await passes(first)) && late) refused.push({ part: rest, late });
+            else await passes(rest);
+          }
+          // Only chunks that traced cleanly earn a traced request. With none,
+          // the untraced answer below stands, asked once.
+          if (good.length > 0) response = await tryVariables([...own, ...good]);
+        } catch (err) {
+          // No requests left in this minute: the root's own answer stands.
+          if (!outputsOnly || !(err instanceof Error) || err.message !== tooManyRuns) throw err;
+        }
       }
       // A probe refused for the month too: no trace stands for the run
       // until the root itself computes at it.
@@ -1837,6 +1921,9 @@ export function GraphViewerApp({
         }
       }
       if (contradictsItself(null, data)) throw new Error(ANSWER_CONTRADICTS);
+      // Recovery can keep other rules where a 0 stops the one that Run answers.
+      const answers = [...Object.keys(data.outputs), ...data.trace.map(({ variable }) => variable)].map((name) => name.split("#").pop());
+      if (refusal.atZero && !answers.includes(answerRuleId?.split("#").pop())) throw new Error(refusal.atZero);
       stopIfLeft();
       // Scenario key → engine instance id: people by household order, and
       // per-request instances (payments) as the runtime echoed them.
@@ -2021,7 +2108,7 @@ export function GraphViewerApp({
       // couldn't be read again doesn't replace the list on screen.
       if (fresh && Object.keys(result.dtypes).length === 0) return;
       meta = result;
-      if (shownGraph.current === null || shownGraph.current === owner) setBaseInputMeta(result);
+      if (shownGraph.current === null || shownGraph.current === owner) setInputSource(result);
     });
     fetchProgramGraph(program, { fresh })
       .then((nextGraph) => {
@@ -2029,7 +2116,7 @@ export function GraphViewerApp({
         graphJustLoaded.current = true;
         // The package on screen keeps its registry while retry metadata is
         // pending. A resolved response replaces it, even with empty maps.
-        if (shownGraph.current !== owner) setBaseInputMeta(meta ?? { dtypes: {}, defaults: {} });
+        if (shownGraph.current !== owner) setInputSource(meta ?? { dtypes: {}, defaults: {} });
         shownGraph.current = owner;
         setGraph(nextGraph);
         setRetryAttempt(0);
@@ -2094,6 +2181,14 @@ export function GraphViewerApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [program, reloadNonce]);
 
+  // Keep the slots so a new year can settle both reads without fetching again.
+  const applyRootInputs = (slots: RootInputSlot[], checked: RootInputSlot[] | undefined) => {
+    setInputSource((current) => {
+      const census = "slots" in current ? current.census : current;
+      return withdrawMovedDefaults({ census, slots, unconfirmed: {} }, slots, checked);
+    });
+  };
+
   // The inputs read failed, so the scope applies the first readiness read
   // that lists inputs: Graph and Run then type an input alike. From there it
   // is like any applied read: a later one only withdraws its defaults.
@@ -2101,7 +2196,7 @@ export function GraphViewerApp({
     const { firstListed, checked } = reads;
     if (!reads.inputsFailed || reads.applied !== undefined || firstListed === undefined) return;
     reads.applied = firstListed;
-    setBaseInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, firstListed), firstListed, checked));
+    applyRootInputs(firstListed, checked);
   };
 
   // Compose mode: fetch the on-demand graph for the focus legal id. The
@@ -2124,7 +2219,7 @@ export function GraphViewerApp({
         // No package registry backs a composed view; the graph's own
         // input census (name + sample) is the best available registry
         // for the run panel's controls.
-        setBaseInputMeta(censusInputMeta(composed.graph.inputs));
+        setInputSource(censusInputMeta(composed.graph.inputs));
         // Runtime metadata supplies input types, choices and presentation.
         // The independent readiness read starts earlier and either can finish first.
         fetchRootInputs(fileLegalIdOf(composeFocus))
@@ -2132,7 +2227,7 @@ export function GraphViewerApp({
             if (cancelled) return;
             reads.applied = slots;
             const checked = reads.checked;
-            setBaseInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, slots), slots, checked));
+            applyRootInputs(slots, checked);
           })
           .catch(() => {
             // The independent readiness probe controls Run.
@@ -2190,7 +2285,7 @@ export function GraphViewerApp({
           if (catalog.inputs.length > 0) reads.firstListed ??= catalog.inputs;
           const applied = reads.applied;
           if (applied !== undefined) {
-            setBaseInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
+            setInputSource((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
           } else {
             applyCatalogInstead(reads);
           }
@@ -2890,9 +2985,11 @@ export function GraphViewerApp({
                 onInput={(event) => readRunPeriodField(event.currentTarget)}
                 onBlur={(event) => readRunPeriodField(event.currentTarget)}
               />
-              <span id="run-period-hint" className="run-period-hint">{runPeriodTextIncomplete ? "type a whole month as YYYY-MM to run" : runPeriod ? "the month this run computes" : "blank runs the runtime's default month"}</span>
+              <span id="run-period-hint" className="run-period-hint">{runPeriodTextIncomplete ? "type a whole month as YYYY-MM to run" : runPeriod ? "the month this run computes" : `blank runs ${monthInWords(RUNTIME_DEFAULT_MONTH)}`}</span>
             </div>
           )}
+          {/* In the bar, so it's in view after the click. Each run says it anew. */}
+          {runError && <p key={raised.run} className="run-error" role="alert">{runErrorNote}</p>}
           <button
             type="button"
             className="run-button"
@@ -2902,7 +2999,6 @@ export function GraphViewerApp({
             {running ? "Running…" : "Run scenario"}
           </button>
         </div>
-        {runError && <p className="run-error">{runErrorNote}</p>}
       </>
     );
   })();
@@ -4266,6 +4362,13 @@ type InputMeta = RuntimeInputMeta & {
   presentation?: Record<string, { category?: string; order?: number; label?: string }>;
 };
 
+type RootInputSource = {
+  census: InputMeta;
+  slots: RootInputSlot[];
+  /** Catalog disagreements stay withdrawn across changes of month. */
+  unconfirmed: Record<string, true>;
+};
+
 /** Own keys only: an input may be named `constructor`. */
 function ownValue(record: Record<string, unknown> | undefined, key: string): unknown {
   return record && Object.hasOwn(record, key) ? record[key] : undefined;
@@ -4274,8 +4377,8 @@ function ownValue(record: Record<string, unknown> | undefined, key: string): unk
 /** Whether a name's registry value may not be called its default: there is
  *  none, it is a sample, two reads disagree on it, or several entities share
  *  the name. */
-function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed" | "defaultEntities">, name: string): boolean {
-  return ownValue(meta.unconfirmed, name) === true || meta.defaultEntities?.get(name) === null;
+function isUnconfirmed(meta: Pick<InputMeta, "unconfirmed" | "defaultEntities" | "placeholders">, name: string): boolean {
+  return ownValue(meta.unconfirmed, name) === true || meta.defaultEntities?.get(name) === null || ownValue(meta.placeholders, name) !== undefined;
 }
 
 /** A composed view's registry before the runtime catalog loads. */
@@ -4295,18 +4398,46 @@ export function censusInputMeta(
   return { dtypes, defaults, unconfirmed };
 }
 
-/** Settle the catalog defaults the same way for applying and comparing them. */
-function settledRootDefault(slot: RootInputSlot): RootInputSlot["default"] {
+/** The year a file's run computes. A blank month is the runtime's own one. */
+function rootInputYear(period: string | null): number {
+  return Number((period ?? RUNTIME_DEFAULT_MONTH).slice(0, 4));
+}
+
+/** "2026-01" as "January 2026", the same in every time zone. */
+function monthInWords(month: string): string {
+  return new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+/** Without a year, return the ordinary default for catalog comparisons. */
+function settledRootDefault(slot: RootInputSlot, year?: number): RootInputSlot["default"] {
   if (slot.required || slot.no_default || slot.default == null) return undefined;
-  if (slot.dtype === "bool") return Boolean(slot.default);
+  // A conditional 0 depends on other answers in ways the catalog doesn't describe.
+  if (slot.dtype === "bool") {
+    const { default_when_unmentioned_from: first, default_when_unmentioned_until: last } = slot;
+    if (slot.default_when_unmentioned === true && year !== undefined &&
+      (first == null || year >= first) && (last == null || year <= last)) return true;
+    return Boolean(slot.default);
+  }
   if (slot.dtype === "integer" || slot.dtype === "decimal") return Number(slot.default) || 0;
   return slot.default;
+}
+
+/** A disagreement may only show up after the visitor changes the year. */
+function sameRootDefault(a: RootInputSlot, b: RootInputSlot): boolean {
+  const ordinary = settledRootDefault(a);
+  if (ordinary !== settledRootDefault(b)) return false;
+  if (a.dtype !== "bool" || ordinary !== false) return true;
+  if (a.default_when_unmentioned !== true) return b.default_when_unmentioned !== true;
+  return b.default_when_unmentioned === true &&
+    a.default_when_unmentioned_from === b.default_when_unmentioned_from &&
+    a.default_when_unmentioned_until === b.default_when_unmentioned_until;
 }
 
 /** The registry once the runtime catalog's slots replace census samples. */
 export function withRuntimeInputs(
   current: InputMeta,
   slots: RootInputSlot[],
+  year = rootInputYear(null),
 ): InputMeta {
   const defaultEntities = new Map<string, string | null>();
   const seen = new Map<string, RootInputSlot>();
@@ -4318,6 +4449,7 @@ export function withRuntimeInputs(
     options: { ...current.options },
     optionLabels: { ...current.optionLabels },
     presentation: { ...current.presentation },
+    placeholders: {} as Record<string, string>,
   };
   for (const slot of slots) {
     merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
@@ -4327,10 +4459,10 @@ export function withRuntimeInputs(
     // As in fetchInputMeta: an unchanged repeat of a name leaves it clear.
     const earlier = seen.get(slot.name);
     const clear = !earlier || (defaultEntities.get(slot.name) === slot.entity &&
-      earlier.dtype === slot.dtype && settledRootDefault(earlier) === settledRootDefault(slot));
+      earlier.dtype === slot.dtype && sameRootDefault(earlier, slot));
     defaultEntities.set(slot.name, clear ? slot.entity : null);
     seen.set(slot.name, slot);
-    merged.defaults[slot.name] = settledRootDefault(slot);
+    merged.defaults[slot.name] = settledRootDefault(slot, year);
     if (merged.defaults[slot.name] === undefined) merged.unconfirmed[slot.name] = true;
     else delete merged.unconfirmed[slot.name];
     if (slot.dtype === "bool") {
@@ -4344,6 +4476,10 @@ export function withRuntimeInputs(
       if (slot.choices?.length) {
         merged.options[slot.name] = slot.choices.map(choice => choice.value);
         merged.optionLabels[slot.name] = Object.fromEntries(slot.choices.map(choice => [choice.value, choice.label]));
+      } else if (merged.defaults[slot.name] === 1) {
+        // The runtime starts counts, divisors and some rates at 1. Nobody has
+        // said so, and nobody would notice: the run waits for the number.
+        merged.placeholders[slot.name] = "Enter a number";
       }
     }
   }
@@ -4355,8 +4491,8 @@ export function withRuntimeInputs(
  * keeps its applied default. A default the two reads disagree on stays
  * unconfirmed.
  */
-function withRunCatalog(applied: InputMeta, slots: RootInputSlot[]): InputMeta {
-  const checked = withRuntimeInputs(applied, slots);
+function withRunCatalog(applied: InputMeta, slots: RootInputSlot[], year: number): InputMeta {
+  const checked = withRuntimeInputs(applied, slots, year);
   // No first read, so nothing to disagree with.
   if (!applied.defaultEntities) return checked;
   for (const { name } of slots) {
@@ -4387,11 +4523,11 @@ function rootSlotsByName(slots: RootInputSlot[]): Map<string, RootInputSlot[]> {
  * node sample, blank number fields lose the hint or value, selects start
  * at "—", and canvas cards name no value.
  */
-export function withdrawMovedDefaults(
-  current: InputMeta,
+export function withdrawMovedDefaults<T extends Pick<InputMeta, "unconfirmed">>(
+  current: T,
   applied: RootInputSlot[],
   checked: RootInputSlot[] | undefined,
-): InputMeta {
+): T {
   if (checked === undefined) return current;
   const before = rootSlotsByName(applied);
   const after = rootSlotsByName(checked);
@@ -4403,7 +4539,7 @@ export function withdrawMovedDefaults(
     return appliedSlots.some((slot, index) => {
       const latest = checkedSlots[index];
       return slot.entity !== latest.entity || slot.dtype !== latest.dtype ||
-        settledRootDefault(slot) !== settledRootDefault(latest);
+        !sameRootDefault(slot, latest);
     });
   });
   if (moved.length === 0) return current;

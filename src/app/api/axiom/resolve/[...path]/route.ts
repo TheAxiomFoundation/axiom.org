@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { orUnavailable } from "@/lib/data-unavailable";
 import { citationHref } from "@/lib/axiom/public-path";
 import { resolveCitationPath } from "@/lib/axiom/resolver";
 import { withBrowserOutagePage } from "@/lib/api/browser-outage";
@@ -10,7 +11,13 @@ interface RouteContext {
 async function handleGet(_request: Request, context: RouteContext) {
   const { path } = await context.params;
   const inputPath = path.map(decodeSegment).join("/");
-  const resolved = await resolveCitationPath(inputPath);
+  const resolved = await resolveCitationPath(inputPath).catch(orUnavailable);
+  if (resolved === "unavailable") {
+    return NextResponse.json(
+      { error: "Provision data is temporarily unavailable." },
+      { status: 503, headers: { "cache-control": "no-store" } }
+    );
+  }
 
   if (!resolved.rule?.citation_path) {
     return NextResponse.json(

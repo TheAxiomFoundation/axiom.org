@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRunPeriodCoverageRefusal, parseRunPeriod, runPeriodCoverageRule } from "./run-period";
+import { isRunPeriodCoverageRefusal, missingAtRunPeriod, parseRunPeriod, runPeriodCoverageRule } from "./run-period";
 
 // The remote /run-compiled runner formats the engine error with `{e:?}`,
 // and axiom-api relays its HTTP body inside the message.
@@ -44,6 +44,34 @@ describe("isRunPeriodCoverageRefusal", () => {
       expect(isRunPeriodCoverageRefusal(message as string | null | undefined)).toBe(false);
     },
   );
+});
+
+describe("missingAtRunPeriod", () => {
+  it.each([
+    ["runtime_error", "derived `full_new_state_pension_weekly_rate` has no formula version at 2026-01-01", "rules"],
+    ["withheld_output", "We don't have all the rules that this request needs for January 2026.", "rules"],
+    ["withheld_output", "We don't have all the amounts that this request needs for January 2026.", "amounts"],
+    ["withheld_output", "We don't have all the rules that this request needs for 2026.", "rules"],
+    ["withheld_output", "We don't have all the amounts that this request needs for 2026.", "amounts"],
+  ])("reads %s: %s", (code, message, missing) => {
+    expect(missingAtRunPeriod(code, message)).toBe(missing);
+  });
+
+  it.each([
+    ["withheld_output", "We don't have the 2027 amounts yet."],
+    ["withheld_output", "We don't have the amounts from October 1, 2026 yet."],
+    ["withheld_output", "This rests on a part of a section whose other parts aren't finished yet."],
+    ["withheld_output", "Output credit waits for the date of the notice."],
+    ["withheld_output", "Output credit is held. We don't have all the rules that this request needs for January 2026."],
+    ["withheld_output", null],
+    ["withheld_output", undefined],
+    ["runtime_error", "We don't have all the rules that this request needs for January 2026."],
+    ["runtime_error", "parameter `income_limit_rounding_increment` has no value for key `0` at 2026-01-01"],
+    ["compile_failed", "We don't have all the rules that this request needs for January 2026."],
+    [undefined, "We don't have all the rules that this request needs for January 2026."],
+  ])("leaves %s: %s as it is", (code, message) => {
+    expect(missingAtRunPeriod(code, message)).toBeNull();
+  });
 });
 
 describe("runPeriodCoverageRule", () => {

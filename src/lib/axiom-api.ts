@@ -1,3 +1,4 @@
+import { isNotOneRow } from "@/lib/data-unavailable";
 import { supabaseCorpus, type Rule } from "@/lib/supabase";
 import { AXIOM_APP_URL } from "@/lib/urls";
 import { browseRootLevels } from "@/lib/axiom/browse-root-levels";
@@ -411,6 +412,16 @@ function sortRowsByOrdinalThenCitation(rows: Rule[]): Rule[] {
   });
 }
 
+/** A read that failed doesn't say that there is no such document. */
+function documentsUnavailable(cause: unknown): AxiomApiError {
+  // Postgres refused the value itself: asking again can't help.
+  if (typeof cause === "object" && cause && "code" in cause && cause.code === "22P02") {
+    return new AxiomApiError(400, "Invalid document id.");
+  }
+  console.error("Axiom documents did not load:", cause);
+  return new AxiomApiError(503, "Axiom documents are temporarily unavailable.");
+}
+
 async function resolveParentId(parentCitationPath: string): Promise<string> {
   const normalized = normalizeCitationPath(parentCitationPath);
   const { data, error } = await supabaseCorpus
@@ -419,11 +430,12 @@ async function resolveParentId(parentCitationPath: string): Promise<string> {
     .eq("citation_path", normalized)
     .single();
 
-  if (error || !data) {
+  if (isNotOneRow(error)) {
     throw new AxiomApiError(404, "Parent citation path not found.", {
       parent_citation_path: normalized,
     });
   }
+  if (error || !data) throw documentsUnavailable(error);
 
   return data.id;
 }
@@ -482,9 +494,7 @@ export async function listAxiomDocuments(
       .order("ordinal")
       .range(0, pagePaths.length - 1);
 
-    if (error) {
-      throw new AxiomApiError(500, "Failed to fetch Axiom documents.", error);
-    }
+    if (error || !data) throw documentsUnavailable(error);
 
     const rows = sortRowsByOrdinalThenCitation((data || []) as unknown as Rule[]);
     return {
@@ -595,9 +605,7 @@ export async function listAxiomDocuments(
       .order("citation_path")
       .range(0, AXIOM_API_MAX_LIMIT);
 
-    if (error) {
-      throw new AxiomApiError(500, "Failed to fetch Axiom documents.", error);
-    }
+    if (error || !data) throw documentsUnavailable(error);
 
     const sortedRows = sortRowsByOrdinalThenCitation((data || []) as unknown as Rule[]);
     const rows = sortedRows.slice(options.offset, options.offset + options.limit);
@@ -632,9 +640,7 @@ export async function listAxiomDocuments(
     options.offset + options.limit
   );
 
-  if (error) {
-    throw new AxiomApiError(500, "Failed to fetch Axiom documents.", error);
-  }
+  if (error || !data) throw documentsUnavailable(error);
 
   const fetchedRows = (data || []) as unknown as Rule[];
   const hasMore = fetchedRows.length > options.limit;
@@ -681,9 +687,7 @@ async function hydrateDocumentTree(
     .order("ordinal")
     .range(0, options.childLimit - 1);
 
-  if (error) {
-    throw new AxiomApiError(500, "Failed to fetch Axiom subsections.", error);
-  }
+  if (error || !data) throw documentsUnavailable(error);
 
   const children = (data || []) as unknown as Rule[];
   const childOptions = { ...options, depth: options.depth - 1 };
@@ -712,7 +716,8 @@ export async function getAxiomDocumentByCitationPath(
     .eq("citation_path", normalized)
     .single();
 
-  if (error || !data) return null;
+  if (isNotOneRow(error)) return null;
+  if (error || !data) throw documentsUnavailable(error);
 
   return hydrateDocumentTree(data as unknown as Rule, options);
 }
