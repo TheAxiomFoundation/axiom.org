@@ -8,6 +8,11 @@
  * route, which refuses anything else.
  */
 
+/** The month that the runtime calculates for a file when a request names none,
+ *  as its API description says. It's fixed, and not today's month. Whoever
+ *  changes it there changes it here. */
+export const RUNTIME_DEFAULT_MONTH = "2026-01";
+
 /** A calendar month "YYYY-MM", the value shape of `<input type="month">`
  *  and of the runtime's monthly periods. */
 export const RUN_PERIOD_RE = /^(19|20|21)\d{2}-(0[1-9]|1[0-2])$/;

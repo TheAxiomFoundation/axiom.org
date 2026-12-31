@@ -78,7 +78,7 @@ const PROGRAM: {
 
 export default function IariwWorkshopPage() {
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8">
+    <div className="home-deck deck-page relative z-1 pt-32 pb-24 px-8">
       <div className="max-w-[960px] mx-auto">
         <Reveal className="mb-14 max-w-[760px]">
           <span className="kicker mb-6 inline-flex">

@@ -1,0 +1,4 @@
+The SVG files in this folder come from @lobehub/icons-static-svg 1.107.0
+(MIT License, https://github.com/lobehub/lobe-icons), the icon set
+PolicyBench uses for the same marks. Each mark is a trademark of its owner
+and appears here only to name the maker of a model on the PolicyBench board.

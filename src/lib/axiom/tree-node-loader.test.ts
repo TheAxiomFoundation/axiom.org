@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadTreeNodes } from "./tree-node-loader";
-import { NavigationIndexMissingError } from "./navigation-index/read";
+import { DataUnavailableError } from "@/lib/data-unavailable";
+import {
+  NavigationIndexMissingError,
+  NavigationIndexUnavailableError,
+} from "./navigation-index/read";
 import type { NavigationNodeRow } from "./navigation-index/types";
 
 const mockGetNavigationDocTypes = vi.fn();
@@ -231,10 +235,47 @@ describe("loadTreeNodes", () => {
     expect(result.nodes.map((node) => node.segment)).toEqual(["statute"]);
   });
 
+  describe("when the repository listing did not load", () => {
+    const load = (ruleSegments: string[]) =>
+      loadTreeNodes({
+        dbJurisdictionId: "us-co",
+        ruleSegments,
+        hasCitationPaths: true,
+        encodedOnly: false,
+        page: 0,
+      });
+    beforeEach(() => {
+      mockListEncodedFiles.mockRejectedValue(new DataUnavailableError());
+      mockGetNavigationIndexNode.mockResolvedValue(null);
+      mockGetNavigationIndexChildren.mockResolvedValue({ rows: [], total: 0, hasMore: false });
+    });
+
+    it("lists what the index holds, and says that rule marks may be missing", async () => {
+      mockGetNavigationDocTypes.mockResolvedValue({ docTypes: ["regulation"] });
+      const root = await load([]);
+      expect(root.nodes.map((node) => node.segment)).toEqual(["regulation"]);
+      expect(root.encodingsUnavailable).toBe(true);
+
+      mockListEncodedFiles.mockResolvedValue([]);
+      expect(await load([])).not.toHaveProperty("encodingsUnavailable");
+    });
+
+    it.each([
+      ["an empty jurisdiction", []],
+      ["a missing document type", ["statute"]],
+      ["a missing title", ["statute", "99"]],
+    ])("is unavailable, not empty or missing, for %s", async (_, segments) => {
+      const missing = new NavigationIndexMissingError("none");
+      mockGetNavigationDocTypes.mockRejectedValue(missing);
+      await expect(load(segments)).rejects.toThrow(NavigationIndexUnavailableError);
+
+      mockListEncodedFiles.mockResolvedValue([]);
+      if (segments.length === 0) expect((await load(segments)).nodes).toEqual([]);
+      else await expect(load(segments)).rejects.toThrow(NavigationIndexMissingError);
+    });
+  });
+
   it("propagates index-unavailable errors at the root", async () => {
-    const { NavigationIndexUnavailableError } = await import(
-      "./navigation-index/read"
-    );
     mockGetNavigationDocTypes.mockRejectedValue(
       new NavigationIndexUnavailableError()
     );
@@ -1173,7 +1214,14 @@ describe("loadTreeNodes", () => {
     expect(result.nodes.map((node) => node.segment)).toEqual(["4.401"]);
   });
 
-  it("keeps deep navigation available when the optional current provision lookup fails", async () => {
+  it.each([
+    ["fails, and says so", new Error("permission denied"), true],
+    [
+      "finds two rows, which is no failure",
+      new NavigationIndexUnavailableError(undefined, { cause: { code: "PGRST116" } }),
+      undefined,
+    ],
+  ])("keeps deep navigation available when the optional current provision lookup %s", async (_, error, unavailable) => {
     const child = navRow({
       path: "us-co/regulation/10-ccr-2506-1/4.401",
       parent_path: "us-co/regulation/10-ccr-2506-1",
@@ -1187,9 +1235,7 @@ describe("loadTreeNodes", () => {
       total: 1,
     });
     mockGetNavigationIndexNode.mockResolvedValue(current);
-    mockGetProvisionForNavigationNode.mockRejectedValue(
-      new Error("permission denied")
-    );
+    mockGetProvisionForNavigationNode.mockRejectedValue(error);
 
     const result = await loadTreeNodes({
       dbJurisdictionId: "us-co",
@@ -1200,6 +1246,7 @@ describe("loadTreeNodes", () => {
     });
 
     expect(result.currentRule).toBeNull();
+    expect(result.currentRuleUnavailable).toBe(unavailable);
     expect(result.nodes.map((node) => node.segment)).toEqual(["4.401"]);
   });
 

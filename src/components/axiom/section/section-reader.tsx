@@ -11,6 +11,7 @@ import { buildInlineReferences } from "@/lib/axiom/inline-references";
 import { RuleBody } from "@/components/axiom/rule-body";
 import { SectionToc } from "./section-toc";
 import { FocusScroll } from "./focus-scroll";
+import { RulesUnavailable } from "@/components/unavailable/rules-unavailable";
 import { EncodingRail } from "./encoding-rail";
 import { CitationPreviewLayer } from "./citation-preview";
 import { SubsectionActions } from "./subsection-actions";
@@ -701,6 +702,7 @@ export function SectionReader({
             </h1>
           )}
           <EncodingStatusLine data={data} />
+          {data.rulesUnavailable && <RulesUnavailable />}
           <div className="mt-2 flex flex-wrap gap-4 text-[12px] text-[var(--color-ink-muted)]">
             {effective && <span>Effective {effective}</span>}
             {data.root.source_url && (

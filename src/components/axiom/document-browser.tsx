@@ -27,6 +27,7 @@ import {
 } from "@/lib/tree-data";
 import type { DisplayContext } from "@/lib/tree-data";
 import { useRule } from "@/hooks/use-rules";
+import { UnavailableScreen } from "@/components/unavailable/unavailable-screen";
 import { trackAxiomEvent } from "@/lib/analytics";
 
 /**
@@ -148,6 +149,7 @@ function RuleTreeView({
     rule: currentRuleDetail,
     children: currentRuleChildren,
     loading: currentRuleLoading,
+    error: currentRuleError,
   } = useRule(currentRule?.id ?? null);
 
   const [displayCtx, setDisplayCtx] = useState<DisplayContext | null>(null);
@@ -328,7 +330,14 @@ function RuleTreeView({
       )}
 
       {currentRule && !currentRuleIsNavigationContainer && (
-        currentRuleLoading || !currentRuleDoc || !currentRuleDetail ? (
+        currentRuleError ? (
+          // Its text or its subsections did not load: never show a part.
+          <UnavailableScreen
+            variant="panel"
+            subject={currentRule.citation_path}
+            onRetry={() => window.location.reload()}
+          />
+        ) : currentRuleLoading || !currentRuleDoc || !currentRuleDetail ? (
           <div className="mb-6 mt-4 flex items-center justify-center py-12 text-[var(--color-ink-muted)] border border-[var(--color-rule)] rounded-md bg-[var(--color-paper-elevated)]">
             Loading...
           </div>

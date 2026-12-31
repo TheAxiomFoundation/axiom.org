@@ -37,6 +37,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+import { DataUnavailableError } from "@/lib/data-unavailable";
 import EncodedRulesIndexPage from "./page";
 import EncodedRuleViewerPage from "./[...path]/page";
 
@@ -49,6 +50,24 @@ describe("EncodedRulesIndexPage", () => {
     expect(
       screen.getByText(/No encodings found/i)
     ).toBeInTheDocument();
+  });
+
+  it("throws when the listing did not load, so the last good page stays", async () => {
+    mockListRuleSpecJurisdictions.mockRejectedValue(new DataUnavailableError());
+    await expect(EncodedRulesIndexPage()).rejects.toThrow(DataUnavailableError);
+
+    mockListRuleSpecJurisdictions.mockResolvedValue(["us"]);
+    mockListEncodedFiles.mockRejectedValue(new DataUnavailableError());
+    await expect(EncodedRulesIndexPage()).rejects.toThrow(DataUnavailableError);
+  });
+
+  it("builds the unavailable screen, not an empty list, when there is no earlier page", async () => {
+    vi.stubEnv("NEXT_PHASE", "phase-production-build");
+    mockListRuleSpecJurisdictions.mockRejectedValue(new DataUnavailableError());
+    render(await EncodedRulesIndexPage());
+    vi.unstubAllEnvs();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByText(/No encodings found/i)).not.toBeInTheDocument();
   });
 
   it("groups files by jurisdiction, sorts groups by descending count, and links each row", async () => {

@@ -22,6 +22,13 @@ describe("Footer", () => {
     expect(screen.getByText("Documentation")).toBeInTheDocument();
     expect(screen.getByText("About")).toBeInTheDocument();
     expect(screen.getByText("Team")).toBeInTheDocument();
+    expect(screen.getByText("Careers").closest("a")).toHaveAttribute("href", "/careers");
+    // Roadmap sits with the product links, after Demos. It holds what is
+    // available today, so that page has no link of its own.
+    const product = screen.getByText("Demos").closest("ul")!;
+    const labels = [...product.querySelectorAll("a")].map((a) => a.textContent);
+    expect(labels.slice(labels.indexOf("Demos"), labels.indexOf("Demos") + 2)).toEqual(["Demos", "Roadmap"]);
+    expect(screen.queryByText("What's available")).toBeNull();
     expect(screen.getByText("Privacy")).toBeInTheDocument();
     expect(screen.getByText("Contact")).toBeInTheDocument();
     expect(screen.getByText("Get updates")).toBeInTheDocument();
@@ -101,8 +108,8 @@ describe("Footer", () => {
 
     render(<Footer renderLink={TestLink} />);
     const customLinks = screen.getAllByTestId("custom-link");
-    // Demos, Coverage, Validation, Citations, Docs, About, Team, Blog,
-    // Privacy, Contact
-    expect(customLinks.length).toBe(10);
+    // Demos, Roadmap, Coverage, Validation, Citations, Docs, About,
+    // Work with us, Team, Careers, Blog, Privacy, Contact
+    expect(customLinks.length).toBe(13);
   });
 });

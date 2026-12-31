@@ -1,7 +1,12 @@
 // What the page says over each beat: one title (the kicker is kept as
-// data, not shown). The titles describe the process in general terms and
-// put the checks first; they quote no registry numbers, so they carry no
-// snapshot date, and they claim no human review and no blanket "verified".
+// data, not shown). Each title is a sentence that says who does what, so
+// the eight read as a process where a phone lists them with no pictures.
+// They quote no registry numbers, so they carry no snapshot date, and they
+// claim no human review and no blanket "verified". The fifth says a rule
+// names its source: some rules' sources are an agency page or a step of
+// our own, so no title says every rule cites a provision.
+// The fourth says we encode "the law": not every rule has a comparison
+// behind it, so no title puts "each rule" next to the checks.
 
 // The timeline, in beats. Progress P runs 0..TOTAL across the scenes;
 // each scene's own motion runs over its span, and the last OVERLAP of it
@@ -30,14 +35,14 @@ export const captionAt = (P: number) => {
 };
 
 export const CAPTIONS: Array<{ kicker: string; title: string }> = [
-  { kicker: "1 / 8 · Off the shelf", title: "It starts with the law as written." },
-  { kicker: "2 / 8 · The law, as published", title: "The legal text is the specification, encoded line by line." },
-  { kicker: "3 / 8 · The corpus", title: "Every provision has an address." },
-  { kicker: "4 / 8 · Encode and check", title: "Automated encoding, deterministic checks, transparent validation." },
+  { kicker: "1 / 8 · Off the shelf", title: "We start with the law as published." },
+  { kicker: "2 / 8 · The law, as published", title: "We keep the official text, word for word." },
+  { kicker: "3 / 8 · The corpus", title: "We give every provision its own address." },
+  { kicker: "4 / 8 · Encode and check", title: "We encode the law with AI, then run deterministic checks and transparent validation." },
   { kicker: "5 / 8 · Cited code", title: "Every rule names its source." },
-  { kicker: "6 / 8 · The graph", title: "The rules run as one graph." },
-  { kicker: "7 / 8 · At scale", title: "The same process and the same checks, law by law." },
-  { kicker: "8 / 8 · Every system", title: "One set of rules powers every kind of tool, built by anyone." },
+  { kicker: "6 / 8 · The graph", title: "A program\u2019s rules run together as one graph." },
+  { kicker: "7 / 8 · At scale", title: "We repeat the process, program by program and state by state." },
+  { kicker: "8 / 8 · Every system", title: "One set of rules serves every kind of tool." },
 ];
 
 // the whole story in words, for the canvas that draws it

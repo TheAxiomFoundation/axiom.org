@@ -3,11 +3,14 @@ import { Reveal } from "@/components/landing/reveal";
 import { SITE_URL } from "@/lib/urls";
 import { AsOf } from "@/components/as-of";
 import { LEDGER_AS_OF, MANIFESTS_AS_OF, WAIVER_JOIN_AS_OF } from "@/lib/verification-evidence";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Receipts — Axiom Foundation",
-  description:
-    "Everything Axiom publishes carries the evidence to re-verify it, offline, without asking us. Trust anchors live in the verifier's own committed code, never in configuration we could swap.",
+  ...pageMetadata({
+    title: "Receipts — Axiom Foundation",
+    description:
+      "Everything Axiom publishes carries the evidence to re-verify it, offline, without asking us. Trust anchors live in the verifier's own committed code, never in configuration we could swap.",
+  }),
   alternates: { canonical: `${SITE_URL}/receipts` },
 };
 
@@ -63,7 +66,7 @@ const receipts = [
 
 export default function ReceiptsPage() {
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8">
+    <div className="home-deck deck-page relative z-1 pt-32 pb-24 px-8">
       <div className="mx-auto max-w-[960px]">
         <Reveal className="mb-14 max-w-[760px]">
           <span className="kicker mb-6 inline-flex">

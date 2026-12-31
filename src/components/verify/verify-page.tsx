@@ -48,10 +48,10 @@ function Command({ children }: { children: string }) {
 
 export function VerifyPage() {
   return (
-    <div className="relative z-1 py-32 px-8">
+    <div className="home-deck deck-page relative z-1 py-32 px-8">
       <div className="max-w-[1080px] mx-auto">
         <header className="mb-20 max-w-[820px]">
-          <p className="font-mono text-xs uppercase tracking-[0.18em] text-[var(--color-accent)] mb-4">
+          <p className="kicker mb-6 inline-flex">
             Verification
           </p>
           <h1 className="heading-page normal-case mb-6">

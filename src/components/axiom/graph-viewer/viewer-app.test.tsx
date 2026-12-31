@@ -654,7 +654,7 @@ it("runs nothing while the Month field holds part of a month, from Relationships
   Object.defineProperty(field, "validity", { configurable: true, value: { badInput: false } });
   fireEvent.input(field, { target: { value: "" } });
   await waitFor(() => expect(new URL(window.location.href).searchParams.has("period")).toBe(false));
-  expect(screen.getByText("blank runs the runtime's default month")).toBeInTheDocument();
+  expect(screen.getByText("blank runs January 2026")).toBeInTheDocument();
   expect(screen.queryByText("Type a whole month as YYYY-MM in the Month field to run.")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
 });
@@ -3027,6 +3027,41 @@ describe("a number that a file's run starts at 1", () => {
     expect(screen.queryAllByText(/^This can't be calculated with 0 for Payment Amount/).length > 0).toBe(names);
   });
 
+  it.each([["credit", true], ["phase_in", false]])("where the API's words stop only %s, says them only if that is the result asked for", async (stops, says) => {
+    const words = "The need table has no entry for 12 in January 2026. Its keys range from 1 to 10.";
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, ({ variables }) =>
+      variables.length === 0 || variables.includes(stops) ? Response.json({ error: "withheld_output", message: words }, { status: 422 })
+        : Response.json({ outputs: Object.fromEntries(variables.map((name) => [name, 7])), trace: [] }), withTraceOnlyRule);
+    fireEvent.change(field(), { target: { value: "12" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests.length).toBeGreaterThan(1));
+    await screen.findByRole("button", { name: says ? "Run scenario" : "Edit inputs" });
+    expect(screen.queryAllByText(words).length > 0).toBe(says);
+    expect(screen.queryByText("Run unavailable.")).not.toBeInTheDocument();
+  });
+
+  it("asks for the result alone where only its neighbour in a large file stops", async () => {
+    const words = "The need table has no entry for 12 in January 2026. Its keys range from 1 to 10.";
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, ({ variables }) =>
+      variables.length === 0 || variables.includes("phase_in") ? Response.json({ error: "withheld_output", message: words }, { status: 422 })
+        : Response.json({ outputs: Object.fromEntries(variables.map((name) => [name, 7])), trace: [] }), withUntraceables(11));
+    fireEvent.change(field(), { target: { value: "12" } });
+    await press("Run scenario");
+    await screen.findByRole("button", { name: "Edit inputs" });
+    expect(screen.queryByText(words)).not.toBeInTheDocument();
+    expect(requests.some(({ variables }) => variables.join() === "credit")).toBe(true);
+    expect(requests.at(-1)!.variables).toContain("credit");
+  });
+
+  it("asks no more after a refusal of the whole request", async () => {
+    const words = "We can't say yet who gets SSI or how much: our rules for it aren't complete.";
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, () => Response.json({ error: "withheld_output", message: words }, { status: 422 }), withTraceOnlyRule);
+    fireEvent.change(field(), { target: { value: "2" } });
+    await press("Run scenario");
+    expect((await screen.findAllByText(words)).length).toBeGreaterThan(0);
+    expect(requests).toHaveLength(1);
+  });
+
   it.each([true, false])("shows a line that comes late only beside the entries it is about (edited meanwhile: %s)", async (edited) => {
     composedGraph = { ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit" }] };
     window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&selection=${encodeURIComponent(fixture.input)}&view=run`);
@@ -3281,6 +3316,97 @@ const amountChoices = (value: number, choices: number[]): RootInputSlot => ({ ..
 const booleanSlot = (value: boolean): RootInputSlot => ({ ...amountSlot(0), dtype: "bool", default: value });
 const openInputOnRun = () => window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&selection=${encodeURIComponent(fixture.input)}&view=run`);
 const taxUnitGraph = (sample: unknown): ProgramGraph => ({ ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit", sample: sample as number }] });
+
+const temporaryFlag: RootInputSlot = {
+  ...booleanSlot(false), default_when_unmentioned: true,
+  default_when_unmentioned_from: 2025, default_when_unmentioned_until: 2028,
+};
+
+async function openBooleanRun(slot: RootInputSlot, period = "", answer: Parameters<typeof stubCalculate>[0] = computed) {
+  composedGraph = taxUnitGraph(undefined);
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=run${period ? `&period=${period}` : ""}`);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce([slot]);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([slot]));
+  const requests = stubCalculate(answer);
+  render(<GraphViewerApp />);
+  await runButton();
+  const field = () => screen.getByRole<HTMLSelectElement>("combobox", { name: /^Payment Amount/i });
+  const month = (value: string) => fireEvent.change(screen.getByLabelText("Month"), { target: { value } });
+  const pick = (value: boolean) => fireEvent.change(field(), {
+    target: { value: within(field()).getByRole<HTMLOptionElement>("option", { name: String(value) }).value },
+  });
+  return { field, month, pick, requests };
+}
+
+it("changes an untouched Boolean both ways with the month and sends no fact", async () => {
+  const { field, month, requests } = await openBooleanRun(temporaryFlag, "2024-12");
+  expect(field()).toHaveDisplayValue("false");
+  month("2025-01");
+  expect(field()).toHaveDisplayValue("true");
+  month("2029-01");
+  expect(field()).toHaveDisplayValue("false");
+  month("2028-12");
+  expect(field()).toHaveDisplayValue("true");
+  fireEvent.click(await runButton());
+  await screen.findByRole("region", { name: "Result explanation" });
+  expect(requests[0]).toMatchObject({ period: "2028-12" });
+  expect(requests[0]).toHaveProperty("facts", {});
+});
+
+it.each([false, true])("sends a stated %s inside the window and keeps it across both month changes", async (stated) => {
+  const { field, month, pick, requests } = await openBooleanRun(temporaryFlag, "2026-03");
+  expect(optionsOf(field())).toEqual(["true", "false"]);
+  pick(false);
+  if (stated) pick(true); // Back to the shown default is still an answer.
+  for (const period of ["2026-03", "2029-01", "2028-12"]) {
+    month(period);
+    expect(field()).toHaveDisplayValue(String(stated));
+    fireEvent.click(await runButton());
+    const explanation = await screen.findByRole("region", { name: "Result explanation" });
+    expect(requests.at(-1)).toMatchObject({ period, facts: { payment_amount: stated } });
+    if (period !== "2028-12") fireEvent.click(within(explanation).getByRole("button", { name: "Edit inputs" }));
+  }
+});
+
+it("uses the runtime's own month for a blank or cleared one, whatever today is, without sending a period", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2031-01-01T00:15:00Z"));
+    const { field, month, requests } = await openBooleanRun({
+      ...temporaryFlag, default_when_unmentioned_from: 2026, default_when_unmentioned_until: 2026,
+    });
+    expect(field()).toHaveDisplayValue("true");
+    month("2030-12");
+    expect(field()).toHaveDisplayValue("false");
+    month("");
+    expect(field()).toHaveDisplayValue("true");
+    fireEvent.click(await runButton());
+    await screen.findByRole("region", { name: "Result explanation" });
+    expect(requests[0]).not.toHaveProperty("period");
+    expect(requests[0]).toHaveProperty("facts", {});
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([false, true])("shows the file's own refusal for a blank no_default Boolean and sends %s", async (answer) => {
+  const message = "Supply payment_amount for this tax unit.";
+  let attempts = 0;
+  const { field, pick, requests } = await openBooleanRun(
+    { name: "payment_amount", dtype: "bool", entity: "TaxUnit", no_default: true }, "",
+    () => ++attempts === 1 ? Response.json({ error: "missing_input", message }, { status: 422 }) : computed(),
+  );
+  expect(optionsOf(field())).toEqual(["—", "false", "true"]);
+  expect(field()).toHaveDisplayValue("—");
+  fireEvent.click(await runButton());
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(requests[0]).toHaveProperty("facts", {});
+  pick(answer);
+  expect(field()).toHaveDisplayValue(String(answer));
+  fireEvent.click(await runButton());
+  await screen.findByRole("region", { name: "Result explanation" });
+  expect(requests[1]).toMatchObject({ facts: { payment_amount: answer } });
+});
 
 it.each([
   ["a Boolean", { ...amountSlot(0), dtype: "bool", default: true } as RootInputSlot, ["default — true", "false"], "true"],

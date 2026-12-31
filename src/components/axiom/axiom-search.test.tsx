@@ -544,6 +544,23 @@ describe("AxiomSearch", () => {
     });
   });
 
+  it("shows the matches it has, and the calm sentence, when a part did not load", async () => {
+    mockFetch.mockResolvedValue(
+      okResponse({ ...responseJson({ corpus: [hit({})] }), incomplete: true })
+    );
+
+    render(<AxiomSearch />);
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "anything" },
+    });
+    flush(250);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("Please try again in a few minutes.");
+    });
+    expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
+  });
+
   it("shows an error message when the search endpoint rejects", async () => {
     mockFetch.mockRejectedValue(new Error("boom"));
 

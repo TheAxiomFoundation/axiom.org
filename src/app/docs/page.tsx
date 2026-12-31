@@ -2,11 +2,14 @@ import type { Metadata } from "next";
 import { ArchitectureStrip } from "@/components/docs/architecture-strip";
 import { CoreExecutionPath } from "@/components/docs/core-execution-path";
 import { Reveal } from "@/components/landing/reveal";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Documentation — Axiom Foundation",
-  description:
-    "Axiom architecture: the implemented core and encoder execution path, planned admission and publication, and repository ownership.",
+  ...pageMetadata({
+    title: "Documentation — Axiom Foundation",
+    description:
+      "Axiom architecture: the implemented core and encoder execution path, planned admission and publication, and repository ownership.",
+  }),
 };
 
 const repoMap = [
@@ -42,7 +45,7 @@ const repoMap = [
 
 export default function DocsPage() {
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8">
+    <div className="home-deck deck-page relative z-1 pt-32 pb-24 px-8">
       <div className="mx-auto max-w-[960px]">
         {/* Header */}
         <Reveal className="mb-14 max-w-[760px]">

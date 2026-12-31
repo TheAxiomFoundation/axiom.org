@@ -1,10 +1,13 @@
 import Image from "next/image";
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Team — Axiom Foundation",
-  description:
-    "The founding team of the Axiom Foundation — we've spent years making policy rules computable, in government, in research, and in open source.",
+  ...pageMetadata({
+    title: "Team — Axiom Foundation",
+    description:
+      "The founding team of the Axiom Foundation — we've spent years making policy rules computable, in government, in research, and in open source.",
+  }),
 };
 
 // TODO(⛳): confirm LinkedIn URLs with each subject before ship.
@@ -37,7 +40,7 @@ const MEMBERS = [
   },
   {
     name: "Pavel Makarchuk",
-    title: "Product Lead",
+    title: "Director of Product",
     image: "/team/pavel-makarchuk.webp",
     linkedin: "https://www.linkedin.com/in/pavel-makarchuk",
     bio: [
@@ -49,7 +52,7 @@ const MEMBERS = [
 
 export default function TeamPage() {
   return (
-    <div className="relative z-1 py-32 px-8">
+    <div className="home-deck deck-page deck-page--article relative z-1 py-32 px-8">
       <div className="max-w-[800px] mx-auto">
         <header className="mb-16">
           <h1 className="heading-page mb-6">Founding team</h1>
