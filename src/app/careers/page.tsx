@@ -9,11 +9,14 @@ import { Reveal } from "@/components/landing/reveal";
 import { surfaceIcons } from "@/components/surface-icons";
 import { getRoles, roleFacts } from "@/lib/ashby";
 import { UPDATES_URL } from "@/lib/launch";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Careers — Axiom Foundation",
-  description:
-    "Open roles at the Axiom Foundation in New York City, how we work and how we hire.",
+  ...pageMetadata({
+    title: "Careers — Axiom Foundation",
+    description:
+      "Open roles at the Axiom Foundation in New York City, how we work and how we hire.",
+  }),
 };
 
 // Copy on this page comes from the team's "Axiom JD: standard language" doc.

@@ -16,11 +16,14 @@ import {
   SUPPORT,
 } from "@/components/work-with-us/content";
 import { surfaces, tierLabel } from "@/lib/verify-data";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Work with us — Axiom Foundation",
-  description:
-    "How governments, builders, AI developers, researchers and funders work with the Axiom Foundation to put open, cited rules to work.",
+  ...pageMetadata({
+    title: "Work with us — Axiom Foundation",
+    description:
+      "How governments, builders, AI developers, researchers and funders work with the Axiom Foundation to put open, cited rules to work.",
+  }),
   alternates: { canonical: "/work-with-us" },
 };
 
