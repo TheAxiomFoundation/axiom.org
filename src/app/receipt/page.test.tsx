@@ -64,7 +64,7 @@ describe("receipt package share card", () => {
       siteName: "Axiom Foundation",
       title: "receipt — verifiable custody of agent-produced records",
       description:
-        "Check offline whether a signed, witnessed journal accounts for the files in one Git commit. You choose which keys you trust.",
+        "Check offline whether a signed, time-stamped journal matches the files that your policy covers in one Git commit. You choose which keys you trust.",
       url: `${SITE_URL}/receipt`,
     });
     expect(metadata.openGraph).not.toHaveProperty("images");

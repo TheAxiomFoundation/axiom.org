@@ -5,7 +5,7 @@ import { SITE_URL } from "@/lib/urls";
 import { SITE_NAME } from "@/lib/share";
 
 const description =
-  "Check offline whether a signed, witnessed journal accounts for the files in one Git commit. You choose which keys you trust.";
+  "Check offline whether a signed, time-stamped journal matches the files that your policy covers in one Git commit. You choose which keys you trust.";
 
 export const metadata: Metadata = {
   title: "receipt — verifiable custody of agent-produced records",
@@ -41,11 +41,11 @@ const provides = [
   },
   {
     mod: "receipt.corpus",
-    what: "Compares the journal with one committed tree. Every content file needs a current entry, every current entry needs its file, and their digests have to match.",
+    what: "Compares the journal with one committed tree. Your policy names the folders and file endings that count. Each such file needs a current entry, each current entry needs its file, and their digests have to match. Other files count only if the journal lists them by name.",
   },
   {
     mod: "receipt.append_gate",
-    what: "Checks a change to an append-only ledger. Earlier entries and releases have to stay as they were, and every new row has to be valid.",
+    what: "Checks a change to an append-only ledger of observations, in one fixed row format. Earlier rows and releases have to stay as they were, and every new row has to be valid in that format.",
   },
   {
     mod: "receipt.sign",
@@ -77,12 +77,13 @@ export default function ReceiptPage() {
             Verifiable custody of agent-produced records
           </h1>
           <p className="font-body text-[1.2rem] leading-relaxed text-[var(--color-ink-secondary)] text-pretty">
-            Agents produce records faster than any human can witness them —
-            encoded law, signed rule corpora, release histories. The receipt
-            package writes receipts for those records, and{" "}
-            <code>receipt verify</code> is what happens when someone asks to
-            see them: a clone, commodity tools, one offline, fail-closed
-            verdict.
+            Agents produce records faster than any person can check them:
+            encoded law, signed rule files, release histories. A publisher
+            lists the published files and their SHA-256 values in a journal,
+            then signs and time-stamps each release of it.{" "}
+            <code>receipt verify</code> reads a clone, needs no network, and
+            tells you whether the files in one commit still match that
+            journal. If one check fails, the verdict is FAIL.
           </p>
         </Reveal>
 
@@ -141,11 +142,10 @@ export default function ReceiptPage() {
         <Reveal as="section" className="mb-16">
           <h2 className="heading-section m-0 mb-6">Try to slip one past it</h2>
           <p className="m-0 mb-6 max-w-[720px] font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
-            When an encoding is wrong, the discipline is to fix the pipeline
-            and re-encode — never edit the published file by hand. Pick a
-            change below and see which check refuses it. It is a verdict about
-            the tree the named commit carries,
-            never about whatever a working directory happens to hold.
+            Pick a case below and read the verdict. Some cases pass, and one
+            passes until the auditor names a commit that they recorded
+            earlier. The verdict is about the files in the commit it names,
+            never about what a working directory happens to hold.
           </p>
           <VerifyDemo />
         </Reveal>
@@ -183,8 +183,10 @@ export default function ReceiptPage() {
           <h2 className="heading-section mb-3">The design principle</h2>
           <p className="font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
             You choose whom to trust. Keep your own copy of the policy&apos;s
-            SHA-256 and of the last commit that you verified. Without them, the
-            publisher could choose what gets checked.
+            SHA-256 and of the last commit that you verified. Without the
+            SHA-256, the publisher could choose what gets checked. Without the
+            commit, a publisher who holds the signing key could rebuild earlier
+            releases, and the check would still pass.
           </p>
         </Reveal>
 
@@ -193,6 +195,9 @@ export default function ReceiptPage() {
           <p className="font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
             We built receipt for our own signed records, and we publish it
             because others who ship records made by agents need the same check.
+            Our encoder already uses its signature checks, but our law corpus
+            doesn&apos;t use the package yet, so you can&apos;t run{" "}
+            <code>receipt verify</code> on our own law texts and rule files.
           </p>
           <p className="mt-4 font-mono text-[0.72rem] uppercase tracking-wider text-[var(--color-ink-muted)]">
             Axiom&apos;s own records:{" "}
