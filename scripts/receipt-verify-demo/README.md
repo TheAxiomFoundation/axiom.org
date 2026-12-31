@@ -9,7 +9,7 @@ signed corpus.
 ## Regenerating after a receipt release
 
 ```bash
-version=0.6.0
+version=0.7.0
 
 uv venv --clear /tmp/receipt-venv
 uv pip install --python /tmp/receipt-venv/bin/python "receipt==$version"
@@ -40,12 +40,14 @@ inside a fresh git repository.
   wholesale regeneration — plus the pristine clone, left alone, and a second
   corpus published from its own genesis under the same producer key and the same
   two authorities that never declares a required gate. It runs `receipt verify`
-  over each at three levels of auditor pinning: nothing, `--base-ref` alone, and
+  with `--policy /tmp/receipt-demo/auditor/policy.json` and
+  `--expect-policy-sha256 "$POLICY_SHA256"` using the digest of the fixture's
+  policy. The three history settings are no revision pins, `--base-ref` alone, and
   `--base-ref` with `--expect-commit`, and writes one capture file per run. Six
   scenarios at three levels is eighteen runs, the ones the demo shows; it
   captures three more of the pristine clone that it does not —
-  `04-pristine-spec-pinned` (`--expect-spec-sha256`), `05-pristine-fully-pinned`
-  (spec, commit and tree pinned, with `--verify-objects`) and `06-pristine-json`
+  `04-pristine-tree-pinned` (`--expect-tree`), `05-pristine-fully-pinned`
+  (policy, commit and tree pinned, with `--verify-objects`) and `06-pristine-json`
   (`--json`) — for 21 in all, the count `reproduce.py` requires.
 - **`reproduce.py`** re-runs every captured invocation through the installed
   `receipt` console script in a real subprocess and requires byte-identical

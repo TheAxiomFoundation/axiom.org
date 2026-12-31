@@ -15,7 +15,7 @@ const PDF_HREF = `/receipt/paper/web/index.pdf?v=${PAPER_VERSION}`;
 
 const TITLE = "receipt: verifiable custody of agent-produced records";
 const DESCRIPTION =
-  "Working paper: what an offline check of agent-produced records establishes, why the design pins trust anchors in the verifier's own code, and the four evidence classes behind the package's extraction from production systems.";
+  "What an offline check of signed records can establish, and what it can't.";
 
 export const metadata: Metadata = {
   title: `${TITLE} — working paper`,
@@ -64,11 +64,7 @@ export default function ReceiptPaperPage() {
             Verifiable custody of agent-produced records
           </h1>
           <p className="font-body text-[1.05rem] leading-relaxed text-[var(--color-ink-secondary)] text-pretty">
-            What an offline check of agent-produced records establishes,
-            why the design pins trust anchors in the verifier&rsquo;s own
-            committed code, and the four evidence classes behind the
-            package&rsquo;s extraction from production systems. The embed
-            below is the current manuscript snapshot.
+            {DESCRIPTION} The paper was written for an earlier version of the package.
           </p>
           <p className="mt-4 font-mono text-[0.68rem] uppercase tracking-[0.14em] text-[var(--color-ink-muted)]">
             Revision 14 &middot; 2026-09-10 &middot; Max Ghenis, the Axiom

@@ -36,7 +36,7 @@ if RECEIPT is None:
 
 # capture.py writes one file per run, 01-21: the eighteen the demo shows — six
 # scenarios at three levels of auditor pinning — plus three runs of the pristine
-# clone it does not show, `04-pristine-spec-pinned`, `05-pristine-fully-pinned`
+# clone it does not show, `04-pristine-tree-pinned`, `05-pristine-fully-pinned`
 # and `06-pristine-json`. Raise this alongside any run added there.
 EXPECTED = 21
 
@@ -53,7 +53,7 @@ for capture in sorted(CAPTURES.glob("*.txt")):
     environment = os.environ.copy()
     environment["PYTHONIOENCODING"] = "utf-8"
     done = subprocess.run(
-        [RECEIPT, *argv[3:]], capture_output=True, text=True, env=environment
+        [RECEIPT, *argv[3:]], check=False, capture_output=True, text=True, env=environment
     )
     problems = []
     if done.returncode != int(code):

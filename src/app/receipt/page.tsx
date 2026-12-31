@@ -4,10 +4,12 @@ import { VerifyDemo } from "./verify-demo";
 import { SITE_URL } from "@/lib/urls";
 import { SITE_NAME } from "@/lib/share";
 
+const description =
+  "Check offline whether a signed, time-stamped journal matches the files that your policy covers in one Git commit. You choose which keys you trust.";
+
 export const metadata: Metadata = {
   title: "receipt — verifiable custody of agent-produced records",
-  description:
-    "Anyone can verify, offline, that an agent-produced record was never changed, backdated, or deleted. One command over a clone; trust anchors live in the verifier's own code.",
+  description,
   alternates: { canonical: `${SITE_URL}/receipt` },
   // Without a page-level block, shares take the root layout's generic
   // title and description; give the package its own.
@@ -17,8 +19,7 @@ export const metadata: Metadata = {
     type: "website",
     siteName: SITE_NAME,
     title: "receipt — verifiable custody of agent-produced records",
-    description:
-      "Anyone can verify, offline, that an agent-produced record was never changed, backdated, or deleted. One command over a clone; trust anchors live in the verifier's own code.",
+    description,
     url: `${SITE_URL}/receipt`,
   },
 };
@@ -29,59 +30,30 @@ export const metadata: Metadata = {
 // README (the claims are its claims); no version numbers in the page's own
 // copy, so nothing drifts between releases — the one version it shows is the
 // demo's, and that comes out of the captured run itself.
-//
-// The list follows the package docstring's own three groups: modules that
-// arrived by extraction behind a byte-equivalence gate, the two the docstring
-// calls "also shipped" (composition over those, adding no cryptography and no
-// anchors of their own), and machinery still pending extraction.
-const provides: {
-  mod: string;
-  what: string;
-  status?: "pending" | "composed";
-}[] = [
+const provides = [
+  {
+    mod: "receipt verify",
+    what: "The auditor's command. It checks one commit, offline, and fails if a check doesn't pass. Give it an earlier commit too, and it checks that the releases there are still present and unchanged.",
+  },
   {
     mod: "receipt.release_chain",
-    what: "Append-only hash-chained manifests over record sets: enumerated genesis, content-addressed links, immutable-prefix verification.",
-  },
-  {
-    mod: "receipt.canonical",
-    what: "ECMAScript-compatible canonical JSON: one byte stream per record, so producer and verifier hash and sign identical bytes.",
-  },
-  {
-    mod: "receipt.append_gate",
-    what: "Append-only enforcement for governed record trees: a candidate state must extend committed history exactly, verified against trust anchors in the consumer's own code.",
-  },
-  {
-    mod: "receipt.tsa",
-    what: "RFC 3161 dual-witness time verification against trust bundles committed in the consumer's repo, with explicit unavailable-witness outcomes.",
-  },
-  {
-    mod: "receipt.sign",
-    what: "Ed25519 producer signatures verified against fingerprints pinned in the consumer's own committed code; N-of-M keyrings with legacy generations — retired keys verify immutable history only.",
-  },
-  {
-    mod: "receipt.attest",
-    what: "Workflow-provenance verification with self-anchoring enforcement epochs and a full-history sweep over every protected-tree commit.",
+    what: "Checks linked release manifests: signed journals, producer signatures and RFC 3161 timestamps, against the keys and roots in your policy.",
   },
   {
     mod: "receipt.corpus",
-    status: "composed",
-    what: "Closed-world binding of a record tree to its witnessed journal: every content file present is bound, and every bound file is present.",
+    what: "Compares the journal with one committed tree. Your policy names the folders and file endings that count. Each such file needs a current entry, each current entry needs its file, and their digests have to match. Other files count only if the journal lists them by name.",
   },
   {
-    mod: "receipt.verify",
-    status: "composed",
-    what: "The spanning command behind receipt verify: history, custody, binding and declaration over the tree one commit names, stopping at the first refusal.",
+    mod: "receipt.append_gate",
+    what: "Checks a change to an append-only ledger of observations, in one fixed row format. Earlier rows and releases have to stay as they were, and every new row has to be valid in that format.",
   },
   {
-    mod: "receipt.ratchet",
-    status: "pending",
-    what: "Shrink-only exception registries recomputed from live state; an excused failure that starts passing is an error until removed.",
+    mod: "receipt.sign",
+    what: "Signs with Ed25519 and checks signatures. The caller says whether a retired key still counts for old records.",
   },
   {
-    mod: "receipt.chronology",
-    status: "pending",
-    what: "Record-vs-event ordering tiers: does witnessed time prove the record existed before the event it predicts or observes?",
+    mod: "receipt.canonical",
+    what: "Writes each supported JSON value in exactly one way, so that signer and verifier hash the same bytes.",
   },
 ];
 
@@ -105,20 +77,33 @@ export default function ReceiptPage() {
             Verifiable custody of agent-produced records
           </h1>
           <p className="font-body text-[1.2rem] leading-relaxed text-[var(--color-ink-secondary)] text-pretty">
-            Agents produce records faster than any human can witness them —
-            encoded law, signed rule corpora, release histories. The receipt
-            package writes receipts for those records, and{" "}
-            <code>receipt verify</code> is what happens when someone asks to
-            see them: a clone, commodity tools, one offline, fail-closed
-            verdict.
+            Agents produce records faster than any person can check them:
+            encoded law, signed rule files, release histories. A publisher
+            lists the published files and their SHA-256 values in a journal,
+            then signs and time-stamps each release of it.{" "}
+            <code>receipt verify</code> reads a clone, needs no network, and
+            tells you whether the files in one commit still match that
+            journal. If one check fails, the verdict is FAIL.
           </p>
         </Reveal>
 
         {/* Install — the whole adoption story is two commands */}
         <Reveal as="section" className="mb-16">
           <pre className="m-0 rounded-md border border-[var(--color-rule)] bg-[var(--color-paper-elevated)] p-5 font-mono text-[0.9rem] leading-relaxed text-[var(--color-ink)] overflow-x-auto">
-            {"pip install receipt\nreceipt verify --spec verification/spec.py --commit HEAD"}
+            {'pip install receipt\nreceipt verify --root . --commit HEAD --policy policy.json \\\n  --expect-policy-sha256 "$POLICY_SHA256"'}
           </pre>
+          <p className="mt-3 font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
+            The policy says which keys, files and checks count. Review it
+            yourself and keep its SHA-256. The command then refuses any other
+            version.{" "}
+            <a
+              href="https://github.com/TheAxiomFoundation/receipt#using-it"
+              className="text-[var(--color-accent)] hover:underline"
+            >
+              The README
+            </a>{" "}
+            links to an example showing every required field.
+          </p>
           <p className="mt-3 font-mono text-[0.72rem] uppercase tracking-wider text-[var(--color-ink-muted)]">
             on PyPI as{" "}
             <a
@@ -157,11 +142,10 @@ export default function ReceiptPage() {
         <Reveal as="section" className="mb-16">
           <h2 className="heading-section m-0 mb-6">Try to slip one past it</h2>
           <p className="m-0 mb-6 max-w-[720px] font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
-            When an encoding is wrong, the discipline is to fix the pipeline
-            and re-encode — never edit the published file by hand. The record
-            shows which path a change took: pick one below and read the
-            verdict. It is a verdict about the tree the named commit carries,
-            never about whatever a working directory happens to hold.
+            Pick a case below and read the verdict. Some cases pass, and one
+            passes until the auditor names a commit that they recorded
+            earlier. The verdict is about the files in the commit it names,
+            never about what a working directory happens to hold.
           </p>
           <VerifyDemo />
         </Reveal>
@@ -176,13 +160,6 @@ export default function ReceiptPage() {
               >
                 <p className="m-0 font-mono text-[0.85rem] text-[var(--color-ink)]">
                   {item.mod}
-                  {item.status && (
-                    <span className="ml-2 font-mono text-[0.62rem] uppercase tracking-wider text-[var(--color-ink-muted)]">
-                      {item.status === "pending"
-                        ? "pending extraction"
-                        : "composed, not extracted"}
-                    </span>
-                  )}
                 </p>
                 <p className="m-0 font-body text-[0.92rem] leading-relaxed text-[var(--color-ink-secondary)]">
                   {item.what}
@@ -193,36 +170,37 @@ export default function ReceiptPage() {
         </Reveal>
 
         <Reveal as="section" className="mb-16 max-w-[760px]">
+          <h2 className="heading-section mb-3">What a pass doesn&apos;t tell you</h2>
+          <ul className="list-disc pl-5 font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
+            <li>Whether the rules express the law correctly.</li>
+            <li>Whether the checks that the journal declares really passed.</li>
+            <li>Whether this is the latest release, or whether everyone was shown the same history.</li>
+            <li>How a release was built. Use your build system&apos;s own attestation for that.</li>
+          </ul>
+        </Reveal>
+
+        <Reveal as="section" className="mb-16 max-w-[760px]">
           <h2 className="heading-section mb-3">The design principle</h2>
           <p className="font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
-            Trust anchors live in the consumer&apos;s committed code, never in
-            runtime configuration a producer could swap. The package ships
-            machinery; consumers pin roots. Retiring or rotating a key is a
-            reviewed change to the consumer&apos;s repository — not a setting.
+            You choose whom to trust. Keep your own copy of the policy&apos;s
+            SHA-256 and of the last commit that you verified. Without the
+            SHA-256, the publisher could choose what gets checked. Without the
+            commit, a publisher who holds the signing key could rebuild earlier
+            releases, and the check would still pass.
           </p>
         </Reveal>
 
         <Reveal as="section" className="max-w-[760px]">
           <h2 className="heading-section mb-3">Where it comes from</h2>
           <p className="font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
-            The machinery arrives by extraction from three production systems
-            that each built it independently — a signed statute corpus,
-            pre-registered forecast records, and an observation-ledger release
-            chain —
-            behind a byte-equivalence gate: the extracted verifier must
-            reproduce the source verifier&apos;s verdict, pass and fail alike,
-            on the live production chain before any system consumes the
-            package. What <code>receipt verify</code> adds on top is
-            composition, not a fourth extraction: it spans those modules and
-            reports their verdicts, contributing no cryptography and no trust
-            anchors of its own. The observation ledger runs on it in
-            production today, with differential harnesses re-proving
-            equivalence on every package change; adoption by the Axiom corpus
-            is underway. We built it because we needed it. We publish it
-            because everyone shipping agent-produced records will.
+            We built receipt for our own signed records, and we publish it
+            because others who ship records made by agents need the same check.
+            Our encoder already uses its signature checks, but our law corpus
+            doesn&apos;t use the package yet, so you can&apos;t run{" "}
+            <code>receipt verify</code> on our own law texts and rule files.
           </p>
           <p className="mt-4 font-mono text-[0.72rem] uppercase tracking-wider text-[var(--color-ink-muted)]">
-            Axiom&apos;s own records carry them:{" "}
+            Axiom&apos;s own records:{" "}
             <a href="/receipts" className="text-[var(--color-accent)] hover:underline">
               axiom.org/receipts
             </a>

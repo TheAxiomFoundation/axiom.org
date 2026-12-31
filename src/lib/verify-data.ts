@@ -117,7 +117,7 @@ export const surfaces: Surface[] = [
     name: "Hosted API",
     tier: "preview",
     claim:
-      "Mint a trial key with no signup and run a determination in one request.",
+      "Get a trial key with one request, without signing up.",
     check:
       "curl -s -X POST https://api.axiom.org/v1/keys/trial \\\n  -H 'content-type: application/json' -d '{\"label\":\"first key\"}'",
     expect: "A key, an expiry, and a compute-unit quota. Only its hash is stored.",

@@ -188,3 +188,14 @@ describe("Verify page", () => {
     );
   });
 });
+
+it("says that only the first check needs an account", () => {
+  const { container } = render(<Page />);
+  expect(container.querySelector("#check > p")).toHaveTextContent(
+    "Only the first check needs an account: GitHub's gh asks you to sign in. The hosted API gives you a trial key without one."
+  );
+  expect(surfaces.map(s => /^gh /m.test(s.check))).toEqual(surfaces.map((_, i) => i === 0));
+  expect(screen.getByText(
+    "Get a trial key with one request, without signing up."
+  )).toBeInTheDocument();
+});
