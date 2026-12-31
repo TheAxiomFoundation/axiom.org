@@ -108,6 +108,7 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
   reopen: () => void;
 }) {
   const restoring = useRef(fromHistory);
+  const openedAt = useRef(window.location.pathname);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("map");
   const [graphMounted, setGraphMounted] = useState(false);
   useEffect(() => { if (workspaceView === "map") setGraphMounted(true); }, [workspaceView]);
@@ -812,6 +813,8 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
   }, [fromHistory]);
   useEffect(() => {
     const restore = () => {
+      // Back can also lead to another page of the site.
+      if (window.location.pathname !== openedAt.current) return;
       const target = initialParam("compose");
       if (target !== composeFocus) return reopen();
       if (!composeFocus) {
@@ -3082,7 +3085,10 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
       onPick={enterComposeMode}
       country={country}
       countries={countries.map((id) => ({ id, label: countryLabel(id) }))}
-      onCountryChange={setCountry}
+      onCountryChange={(next) => {
+        restoring.current = false;
+        setCountry(next);
+      }}
     />
     {openingWorkspace && <div className="workspace-opening"><GraphLoading /></div>}
     <main className="app-shell no-sidebar" data-opening={Boolean(openingWorkspace)} aria-hidden={openingWorkspace ? true : undefined} inert={Boolean(openingWorkspace)} hidden={launcher === "open"}>

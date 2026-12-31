@@ -89,10 +89,25 @@ let canvasHeld = false;
 let overviewFile: string | null = null;
 let overviewRecent: RecentRule | undefined;
 vi.mock("./corpus-library", () => ({
-  CorpusLibrary: ({ active, onPick }: { active: boolean; onPick: (target: string, recent?: RecentRule) => void }) => {
+  CorpusLibrary: ({ active, onPick, country, countries, onCountryChange }: {
+    active: boolean; onPick: (target: string, recent?: RecentRule) => void;
+    country: string; countries: Array<{ id: string; label: string }>; onCountryChange: (country: string) => void;
+  }) => {
     const file = overviewFile;
     if (!active || !file) return null;
-    return <button onClick={() => onPick(file, overviewRecent)}>Open provision</button>;
+    return (
+      <>
+        <button onClick={() => onPick(file, overviewRecent)}>Open provision</button>
+        {countries.length > 1 && (
+          <label>
+            Country
+            <select value={country} onChange={(event) => onCountryChange(event.target.value)}>
+              {countries.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </label>
+        )}
+      </>
+    );
   },
 }));
 vi.mock("@/lib/axiom/corpus-live", () => ({ loadCorpusModules: vi.fn(async () => ({ modules: [], source: "snapshot" })) }));
@@ -3889,6 +3904,32 @@ it("Back shows the overview and Forward opens its file", async () => {
   expect(window.history.state).toEqual({ visit: 1 });
   await traverse(() => window.history.forward());
   await waitFor(() => expect(h1()).toHaveTextContent("Credit"));
+});
+
+it.each(["Back", "Forward"])("names the country chosen in the overview after %s", async (press) => {
+  overviewFile = fixture.root;
+  const entries = press === "Back" ? ["/app", creditAddress] : [creditAddress, "/app"];
+  window.history.replaceState({}, "", entries[0]);
+  window.history.pushState({}, "", entries[1]);
+  if (press === "Forward") await goBack();
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run" });
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", "one"), pkg("nz", "three")]);
+  await (press === "Back" ? goBack() : traverse(() => window.history.forward()));
+  fireEvent.change(await screen.findByRole("combobox", { name: "Country" }), { target: { value: "nz" } });
+  await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/app?country=nz"));
+});
+
+it("doesn't open the overview when Back leads to another page of the site", async () => {
+  overviewFile = fixture.root;
+  window.history.replaceState({}, "", "/receipt");
+  window.history.pushState({}, "", creditAddress);
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run" });
+  await goBack();
+  expect(window.location.pathname).toBe("/receipt");
+  expect(h1()).toHaveTextContent("Credit");
+  expect(screen.queryByRole("button", { name: "Open provision" })).not.toBeInTheDocument();
 });
 
 it("keeps the previous file open when the next file finishes loading after Back", async () => {
