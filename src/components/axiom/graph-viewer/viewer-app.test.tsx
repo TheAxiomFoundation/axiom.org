@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fc from "fast-check";
+import * as entries from "@/lib/axiom/runtime/entries";
 import { PAUSED_FILES } from "@/lib/axiom/runtime/paused-files";
 import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
@@ -867,6 +868,72 @@ it("shows how to count an entry under its question, in the file it's written for
   expect(await open(file)).toHaveTextContent(help);
   cleanup();
   expect(await open("us:statutes/26/1402")).not.toHaveTextContent(help);
+});
+
+describe("Colorado care costs", () => {
+  const file = "us-co:regulations/10-ccr-2506-1/4.407.4";
+  const paid = "dependent_care_expenses_paid", reimbursed = "dependent_care_reimbursed_or_paid_by_other_program";
+  const slots = [paid, reimbursed, "monthly_rent"].map(name => ({ name, dtype: "decimal", default: 0, entity: "Household" }));
+  const open = async (graphFile: string) => {
+    const inputs = slots.map(({ name, entity }) => ({ name, entity, sample: 0, fileLegalId: graphFile, legalId: `${graphFile}#input.${name}` }));
+    composedGraph = { ...graph, inputs, rules: [{ ...graph.rules[0]!, inputDeps: inputs.map(input => input.legalId) }] };
+    stubCalculate(computed);
+    render(<GraphViewerApp />);
+    const form = within(await screen.findByRole("region", { name: "Household inputs" }));
+    return (name: string) => form.getByText(humanizeRuleName(name), { selector: "label span" }).closest("label")!;
+  };
+  const openProgram = async (sources: (string | undefined)[], graphFile = file) => {
+    const program = pkg("us-co", "co-snap");
+    const entities = sources.map((source, index) => ({
+      entity: index ? "Person" : "Household",
+      inputs: slots.map(({ name, dtype }) => ({ name, dtype, default: 0, legal_id: source && `${source}#input.${name}` })),
+    }));
+    const api = await vi.importActual<typeof import("./api")>("./api");
+    vi.stubGlobal("fetch", async () => Response.json({ data: { package: { entities } } }));
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce(await api.fetchInputMeta(program));
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([program]);
+    window.history.replaceState({}, "", "/app?program=us-co%2Fco-snap&view=run");
+    return open(graphFile);
+  };
+
+  it("shows both sentences on the program using the package's sources and leaves rent alone", async () => {
+    const label = await openProgram([file], fixture.root);
+    expect(label(paid)).toHaveTextContent(entries.ENTRY_HELP[file]![paid]!);
+    expect(label(reimbursed)).toHaveTextContent(entries.ENTRY_HELP[file]![reimbursed]!);
+    expect(label("monthly_rent").querySelector("small")).toBeNull();
+  });
+
+  it("shows both sentences on the file's own Run form", async () => {
+    vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, inputs: slots });
+    window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(file)}&view=run`);
+    const label = await open(file);
+    expect(label(paid)).toHaveTextContent(entries.ENTRY_HELP[file]![paid]!);
+    expect(label(reimbursed)).toHaveTextContent(entries.ENTRY_HELP[file]![reimbursed]!);
+  });
+
+  it("hides different sentences for a shared name and keeps identical ones", async () => {
+    const other = "us-co:test/other", lookup = entries.entryHelp;
+    const spy = vi.spyOn(entries, "entryHelp").mockImplementation((source, name) =>
+      source !== other ? lookup(source, name) : name === paid ? "Count only this week's costs." : lookup(file, name));
+    try {
+      const label = await openProgram([file, other]);
+      expect(label(paid).querySelector("small")).toBeNull();
+      expect(label(reimbursed)).toHaveTextContent(entries.ENTRY_HELP[file]![reimbursed]!);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each([
+    { reason: "no legal_id", sources: [undefined] },
+    { reason: "a missing legal_id on a repeat", sources: [file, undefined] },
+    { reason: "a file without help first", sources: [fixture.root, file] },
+    { reason: "a file without help between two matches", sources: [file, fixture.root, file] },
+  ])("leaves the question alone with $reason", async ({ sources }) => {
+    const label = await openProgram(sources);
+    expect(label(paid).querySelector("small")).toBeNull();
+  });
 });
 
 it("leaves a view=run link for Graph once the run check refuses the scope", async () => {

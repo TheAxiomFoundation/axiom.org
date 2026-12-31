@@ -30,7 +30,22 @@ export const ENTRY_HELP: Readonly<Record<string, Readonly<Record<string, string>
     wages:
       "Count wages from each employer only up to the year's limit, $184,500 in 2026. If the business got a new owner, what the old one paid may count toward the same limit. Leave out pay that's only under another country's social security system because of an agreement with the US.",
   },
+  "us-co:regulations/10-ccr-2506-1/4.407.4": {
+    dependent_care_expenses_paid:
+      "Enter what the household is billed or has to pay for the month, even if it hasn't paid yet, for the care of a child or a dependent with a disability by somebody outside the household. Add the cost of getting to and from the care, with mileage at the IRS business rate. Leave out optional activities. Care for a member who is 60 or older or gets SSI or Social Security disability payments counts as a medical cost instead.",
+    dependent_care_reimbursed_or_paid_by_other_program:
+      "Enter what somebody else pays or pays back of the amount above, such as the JOBS program, Transitional Child Care or insurance. If there's none, enter 0.",
+  },
+  "us-ga:policies/dfcs/snap/3615": {
+    monthly_dependent_care_costs_paid_under_title_iv_of_social_security_act:
+      "Enter only what CAPS or Transitional Child Care pays of the amount above. If that amount is already your own share, enter 0.",
+  },
 };
+
+export function entryHelp(file: string, name: string): string | undefined {
+  const fields = ENTRY_HELP[file];
+  return fields && Object.hasOwn(fields, name) ? fields[name] : undefined;
+}
 
 type Request = Parameters<typeof runCalculateRoot>[0];
 type Answer = Parameters<typeof contradictsItself>[1];
