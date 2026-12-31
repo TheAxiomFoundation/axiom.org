@@ -37,6 +37,9 @@ export interface Role {
   employmentTypeCode: string | null;
   /** When Ashby published the posting (ISO 8601). */
   publishedAt: string | null;
+  /** When applications close (ISO 8601, Eastern time), read from the
+   *  posting's own "applications close …" sentence. Null when it has none. */
+  closesAt: string | null;
   remote: boolean;
   address: {
     locality: string | null;
@@ -64,6 +67,7 @@ export interface AshbyJob {
   employmentType?: string;
   isListed?: boolean;
   descriptionHtml?: string;
+  descriptionPlain?: string;
   applyUrl: string;
   publishedAt?: string;
   isRemote?: boolean;
@@ -111,6 +115,69 @@ function payRange(job: AshbyJob): Role["pay"] {
   return { currency: salary.currencyCode, min, max, unit };
 }
 
+const MONTHS = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
+
+/** "applications close Thursday, January 14, 2027, at 11:59 p.m. ET" */
+const CLOSING_SENTENCE = new RegExp(
+  "applications?\\s+close[sd]?\\s+(?:on\\s+)?(?:[a-z]+,\\s+)?" +
+    `(${MONTHS.join("|")})\\s+(\\d{1,2}),\\s+(\\d{4})` +
+    "(?:,?\\s+at\\s+(\\d{1,2})(?::(\\d{2}))?\\s*([ap])\\.?m\\.?)?",
+  "i"
+);
+
+const EASTERN_HOUR = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  hour: "numeric",
+  hourCycle: "h23",
+});
+
+/**
+ * The closing time a posting states, as an ISO 8601 timestamp in Eastern
+ * time. Ashby's feed has no closing date of its own, so the posting's
+ * sentence is the one place it is written; a date with no time closes at
+ * 11:59 p.m. Null when the posting has no such sentence or the date is not
+ * a real one.
+ */
+export function closingTime(text: string): string | null {
+  const found = CLOSING_SENTENCE.exec(text.replace(/\s+/g, " "));
+  if (!found) return null;
+  const [, monthName, day, year, clockHour, clockMinute, meridiem] = found;
+  const month = MONTHS.indexOf(monthName.toLowerCase()) + 1;
+  const hour = clockHour
+    ? (Number(clockHour) % 12) + (meridiem.toLowerCase() === "p" ? 12 : 0)
+    : 23;
+  const minute = clockHour ? Number(clockMinute ?? 0) : 59;
+  const two = (n: number) => String(n).padStart(2, "0");
+  const local = `${year}-${two(month)}-${two(Number(day))}T${two(hour)}:${two(minute)}:00`;
+  // Eastern time is five hours behind UTC in winter and four in summer.
+  for (const offset of ["-05:00", "-04:00"]) {
+    const instant = new Date(`${local}${offset}`);
+    if (Number.isNaN(instant.getTime())) return null;
+    const there = new Date(instant.getTime());
+    if (
+      Number(EASTERN_HOUR.format(there)) === hour &&
+      there.toLocaleDateString("en-CA", { timeZone: "America/New_York" }) ===
+        local.slice(0, 10)
+    ) {
+      return `${local}${offset}`;
+    }
+  }
+  return null;
+}
+
 export function slugify(title: string): string {
   return title
     .toLowerCase()
@@ -147,6 +214,9 @@ export function toRole(job: AshbyJob): Role {
     applyUrl: job.applyUrl,
     employmentTypeCode: job.employmentType ?? null,
     publishedAt: job.publishedAt ?? null,
+    closesAt: closingTime(
+      job.descriptionPlain ?? (job.descriptionHtml ?? "").replace(/<[^>]*>/g, " ")
+    ),
     remote: job.isRemote === true,
     address: postal
       ? {
@@ -194,6 +264,9 @@ const SCHEMA_EMPLOYMENT_TYPES: Record<string, string> = {
   Temporary: "TEMPORARY",
 };
 
+/** The Ashby department that holds the "future roles" posting. */
+const GENERAL_INTEREST_TEAM = "General";
+
 /** Google asks for a two-letter country code and also takes a name. */
 const COUNTRY_CODES: Record<string, string> = { "United States": "US" };
 
@@ -204,11 +277,13 @@ const COUNTRY_CODES: Record<string, string> = { "United States": "US" };
  * https://developers.google.com/search/docs/appearance/structured-data/job-posting
  *
  * Null for a role Google's guidelines would reject or that should stay out
- * of search: one shared by direct link only, one with no posting date, and
- * one that names no place while not being remote.
+ * of search: one shared by direct link only, one with no posting date, one
+ * that names no place while not being remote, and a general-interest
+ * posting, which is an invitation to write in and not a specific job.
  */
 export function jobPostingJsonLd(role: Role): Record<string, unknown> | null {
   if (!role.listed || !role.publishedAt) return null;
+  if (role.team === GENERAL_INTEREST_TEAM) return null;
   const place = role.address ?? {
     locality: role.location,
     region: null,
@@ -227,6 +302,7 @@ export function jobPostingJsonLd(role: Role): Record<string, unknown> | null {
     title: role.title,
     description: role.html,
     datePosted: role.publishedAt,
+    ...(role.closesAt ? { validThrough: role.closesAt } : {}),
     url: `${SITE_URL}/careers/${role.slug}`,
     // The application form is on the role page itself.
     directApply: true,

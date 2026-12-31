@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   cleanDescription,
+  closingTime,
   getRoles,
   jobPostingJsonLd,
   roleFacts,
@@ -44,6 +45,8 @@ describe("ashby", () => {
       ...job,
       publishedAt: "2026-12-30T02:35:55.660+00:00",
       descriptionHtml: "<h2>The role</h2><p>Work with agencies.</p>",
+      descriptionPlain:
+        "The role\n\nWork with agencies.\n\nTo apply: applications close Thursday, January 14, 2027, at 11:59 p.m. ET, and include a video.",
       address: {
         postalAddress: {
           addressLocality: "New York City",
@@ -72,6 +75,7 @@ describe("ashby", () => {
         title: "Forward Deployed Engineer, Government",
         description: "<h2>The role</h2><p>Work with agencies.</p>",
         datePosted: "2026-12-30T02:35:55.660+00:00",
+        validThrough: "2027-01-14T23:59:00-05:00",
         url: "https://axiom.org/careers/forward-deployed-engineer-government",
         directApply: true,
         identifier: {
@@ -106,6 +110,31 @@ describe("ashby", () => {
           },
         },
       });
+    });
+
+    it("reads the closing time from the posting's own sentence, in Eastern time", () => {
+      expect(
+        closingTime("applications close Thursday, January 14, 2027, at 11:59 p.m. ET"),
+      ).toBe("2027-01-14T23:59:00-05:00");
+      // Summer: Eastern time is four hours behind UTC.
+      expect(closingTime("Applications close July 9, 2027, at 5 pm ET")).toBe(
+        "2027-07-09T17:00:00-04:00",
+      );
+      // A date alone closes at the end of that day.
+      expect(closingTime("Applications close on March 1, 2027.")).toBe(
+        "2027-03-01T23:59:00-05:00",
+      );
+      expect(closingTime("We review applications as they come in.")).toBeNull();
+      expect(closingTime("Applications close February 31, 2027.")).toBeNull();
+    });
+
+    it("gives no closing time to a posting that states none", () => {
+      const { descriptionPlain: _plain, ...open } = posted;
+      expect(jobPostingJsonLd(toRole(open))).not.toHaveProperty("validThrough");
+    });
+
+    it("writes none for the general-interest posting", () => {
+      expect(jobPostingJsonLd(toRole({ ...posted, department: "General" }))).toBeNull();
     });
 
     it("leaves pay out when Ashby is set to hide it", () => {
