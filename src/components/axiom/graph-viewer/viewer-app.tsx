@@ -70,7 +70,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ABOUT_ENTRIES, ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ABOUT_ENTRIES, ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtOneRule, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
 import { ENTRY_HELP } from "@/lib/axiom/runtime/entries";
 import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
@@ -89,14 +89,27 @@ const RUN_PERIOD_INCOMPLETE = "Type a whole month as YYYY-MM in the Month field 
 /** The errors that void a whole answer. The visitor can reload the program. */
 const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, ANSWER_CONTRADICTS]);
 
-export function GraphViewerApp({
-  onBackToOverview,
-}: {
+type ViewerProps = {
   /** The landing field mounts the viewer in place over the zoomed
    *  field — its Back-to-overview replays the host's own history
    *  journey instead of navigating. Omitted on standalone routes. */
   onBackToOverview?: () => void;
-} = {}) {
+};
+
+export function GraphViewerApp(props: ViewerProps = {}) {
+  // A different scope starts like a fresh link. Unmounting the old viewer
+  // also retires its pending reads, answers and results.
+  const [visit, setVisit] = useState(0);
+  const reopen = useCallback(() => setVisit((previous) => previous + 1), []);
+  return <ViewerScope key={visit} {...props} fromHistory={visit > 0} reopen={reopen} />;
+}
+
+function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
+  fromHistory: boolean;
+  reopen: () => void;
+}) {
+  const restoring = useRef(fromHistory);
+  const openedAt = useRef(window.location.pathname);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("map");
   const [graphMounted, setGraphMounted] = useState(false);
   useEffect(() => { if (workspaceView === "map") setGraphMounted(true); }, [workspaceView]);
@@ -189,7 +202,8 @@ export function GraphViewerApp({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    if ((url.searchParams.get("period") ?? null) === runPeriod) return;
+    if (restoring.current && parseRunPeriod(url.searchParams.get("period")) === runPeriod) return;
+    if (url.searchParams.get("period") === runPeriod) return;
     if (runPeriod) url.searchParams.set("period", runPeriod);
     else url.searchParams.delete("period");
     window.history.replaceState(window.history.state, "", url.toString());
@@ -622,7 +636,9 @@ export function GraphViewerApp({
   );
   // The workspace URL also records automatic selections. Keep the explicit
   // choices on the history entry so going back can distinguish the two.
-  const [entrySelections, setEntrySelections] = useState(linkEntrySelections);
+  const [entrySelections, setEntrySelections] = useState<LegalId[]>(() =>
+    fromHistory ? window.history.state?.axiomEntrySelections ?? linkEntrySelections() : linkEntrySelections(),
+  );
   // Among tied rules the summit is only the first one listed, so a tied
   // file has no default rule: the rule on screen is the last one opened,
   // its card open or closed. An input's or a parameter's card doesn't
@@ -796,10 +812,23 @@ export function GraphViewerApp({
   const entrySelectionsRef = useRef(entrySelections);
   entrySelectionsRef.current = entrySelections;
   useEffect(() => {
-    if (!composeFocus) return;
-    window.history.replaceState({ ...window.history.state, axiomEntrySelections: entrySelections }, "");
+    if (!fromHistory && initialParam("compose")) {
+      window.history.replaceState({ ...window.history.state, axiomEntrySelections: entrySelectionsRef.current }, "");
+    }
+  }, [fromHistory]);
+  useEffect(() => {
     const restore = () => {
-      if (initialParam("compose") !== composeFocus) return;
+      // Back can also lead to another page of the site.
+      if (window.location.pathname !== openedAt.current) return;
+      const target = initialParam("compose");
+      if (target !== composeFocus) return reopen();
+      if (!composeFocus) {
+        const key = initialParam("program");
+        const active = requestedProgramKey ?? (program && launcher === "closed" ? programKey(program) : null);
+        const overviewChanged = !key && (initialParam("focus") || launcher === "closed" || initialCountry() !== country);
+        if (key !== active || overviewChanged) reopen();
+        return;
+      }
       const restored: LegalId[] = window.history.state?.axiomEntrySelections ?? linkEntrySelections();
       if (restored.length === entrySelections.length && restored.every((id, i) => id === entrySelections[i])) return;
       pendingFocusRef.current = initialParam("selection") ?? initialParam("focus");
@@ -811,7 +840,7 @@ export function GraphViewerApp({
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [composeFocus, entrySelections, openComposedGraph]);
+  }, [composeFocus, entrySelections, openComposedGraph, reopen, requestedProgramKey, program, launcher, country]);
   const ruleChoices = useMemo(
     () => (composeFocus && graph && rulesTie && !addressedNode(graph, [...entrySelections, composeFocus]) ? tiedIds : []),
     [composeFocus, graph, entrySelections, rulesTie, tiedIds],
@@ -928,6 +957,7 @@ export function GraphViewerApp({
   // canonical ?compose= deep link (replaceState — the viewer never
   // grows its own history entries).
   const enterComposeMode = (target: string, recent?: RecentRule) => {
+    restoring.current = false;
     setWorkspaceView("map");
     setGraphMounted(false);
     // A backdrop program may have parked an opening flight while the
@@ -945,7 +975,8 @@ export function GraphViewerApp({
     setComposedFiles([]);
     setComposedTruncated(false);
     setReadyGraphKey(null);
-    setEntrySelections(recent ? [recent.selection] : []);
+    const selections = recent ? [recent.selection] : [];
+    setEntrySelections(selections);
     setComposeFocus(target);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -958,7 +989,7 @@ export function GraphViewerApp({
         url.searchParams.set("selection", recent.selection);
         url.searchParams.set("view", "map");
       }
-      window.history.replaceState({}, "", url.toString());
+      window.history.replaceState({ axiomEntrySelections: selections }, "", url.toString());
     }
     dismissLauncher();
   };
@@ -969,6 +1000,7 @@ export function GraphViewerApp({
   // lands on the launcher too. (The graph state resets; the backdrop
   // program re-defaults exactly like a cold arrival.)
   const exitToLauncher = () => {
+    restoring.current = false;
     setWorkspaceView("map");
     setGraphMounted(false);
     pendingOpeningRef.current = null;
@@ -1565,7 +1597,7 @@ export function GraphViewerApp({
       // last request was refused for the month at all; whether any request so
       // far was, or was without naming a rule; and which numbers to change,
       // once a 0 has stopped a request.
-      const refusal: { coverage: string | null; late: boolean; seen: boolean; unnamed: boolean; atZero: string | null } = { coverage: null, late: false, seen: false, unnamed: false, atZero: null };
+      const refusal: { coverage: string | null; late: boolean; seen: boolean; unnamed: boolean; stopped: string | null } = { coverage: null, late: false, seen: false, unnamed: false, stopped: null };
       const tooManyRuns = "Too many runs in the last minute — wait a moment and run again.";
       // The root's own outputs. The request's root drops a focus's "#rule"
       // fragment, so for a focus on one rule `variables: []` asks for every
@@ -1664,7 +1696,8 @@ export function GraphViewerApp({
             } catch {
               // Anonymous refusal — the styled state still shows.
             }
-            if (payload.error === "runtime_error") refusal.atZero ??= stoppedAtZeroMessage(awaitedAnswers, payload.message);
+            const oneRule = stoppedAtOneRule(payload.error, payload.message);
+            if (payload.error === "runtime_error" || oneRule) refusal.stopped ??= stoppedAtZeroMessage(awaitedAnswers, payload.message) ?? oneRule;
             // EXCEPT runtime_error: usually one poisoned trace name
             // ("unknown derived output: …"), which chunk recovery can
             // shed — return non-ok instead of blocking the whole run.
@@ -1695,7 +1728,7 @@ export function GraphViewerApp({
             }
             // A refusal the user can fix by editing the household or its
             // roles is a run error, not a blocked scope: Run stays.
-            if (classifyRunRefusal(payload.error) === "user_fixable") {
+            if (!oneRule && classifyRunRefusal(payload.error) === "user_fixable") {
               // The server's relation set moved since the grid loaded:
               // re-read the catalog so the grid shows the relations a run
               // must answer (answers for relations still declared are kept).
@@ -1785,7 +1818,7 @@ export function GraphViewerApp({
               throw new Error(missingInputMessage(payload.inputs ?? []));
             }
             // Another number helps, so the form stays open.
-            if (refusal.atZero) throw new Error(refusal.atZero);
+            if (refusal.stopped) throw new Error(refusal.stopped);
             const blocked = new Error(
               payload.message ??
                 "the engine declined this computation without a message.",
@@ -1895,6 +1928,10 @@ export function GraphViewerApp({
             if ((await passes(first)) && late) refused.push({ part: rest, late });
             else await passes(rest);
           }
+          // In a large file the smallest chunk holds several names, so the one
+          // that Run answers can fall with its neighbour: it's asked for alone.
+          const asked = answerRuleId?.split("#").pop();
+          if (refusal.stopped && !refusal.unnamed && size > 2 && asked && others.includes(asked) && !good.includes(asked) && (await attempt([asked], true)).ok) good.unshift(asked);
           // Only chunks that traced cleanly earn a traced request. With none,
           // the untraced answer below stands, asked once.
           if (good.length > 0) response = await tryVariables([...own, ...good]);
@@ -1921,9 +1958,9 @@ export function GraphViewerApp({
         }
       }
       if (contradictsItself(null, data)) throw new Error(ANSWER_CONTRADICTS);
-      // Recovery can keep other rules where a 0 stops the one that Run answers.
+      // Recovery can keep other rules where the one that Run answers is stopped.
       const answers = [...Object.keys(data.outputs), ...data.trace.map(({ variable }) => variable)].map((name) => name.split("#").pop());
-      if (refusal.atZero && !answers.includes(answerRuleId?.split("#").pop())) throw new Error(refusal.atZero);
+      if (refusal.stopped && !answers.includes(answerRuleId?.split("#").pop())) throw new Error(refusal.stopped);
       stopIfLeft();
       // Scenario key → engine instance id: people by household order, and
       // per-request instances (payments) as the runtime echoed them.
@@ -2000,7 +2037,7 @@ export function GraphViewerApp({
   );
 
   useEffect(() => {
-    syncCountryToUrl(country);
+    if (!restoring.current) syncCountryToUrl(country);
   }, [country]);
 
   // Escape closes the topmost surface — keyboard users must never be
@@ -2028,7 +2065,7 @@ export function GraphViewerApp({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    if (program && launcherRef.current === "closed") {
+    if (program && launcherRef.current === "closed" && !restoring.current) {
       // Only a CHOSEN program earns the URL — the backdrop default
       // behind the launcher must not become a deep link.
       url.searchParams.set("program", programKey(program));
@@ -3062,7 +3099,10 @@ export function GraphViewerApp({
       onPick={enterComposeMode}
       country={country}
       countries={countries.map((id) => ({ id, label: countryLabel(id) }))}
-      onCountryChange={setCountry}
+      onCountryChange={(next) => {
+        restoring.current = false;
+        setCountry(next);
+      }}
     />
     {openingWorkspace && <div className="workspace-opening"><GraphLoading /></div>}
     <main className="app-shell no-sidebar" data-opening={Boolean(openingWorkspace)} aria-hidden={openingWorkspace ? true : undefined} inert={Boolean(openingWorkspace)} hidden={launcher === "open"}>
@@ -3100,7 +3140,10 @@ export function GraphViewerApp({
                 className="list-state-select"
                 data-testid="country-switch"
                 value={country}
-                onChange={(event) => setCountry(event.target.value)}
+                onChange={(event) => {
+                  restoring.current = false;
+                  setCountry(event.target.value);
+                }}
                 aria-label="Switch country"
               >
                 {countries.map((option) => (
@@ -3118,7 +3161,10 @@ export function GraphViewerApp({
                     const next = programs.find(
                       (item) => programKey(item) === event.target.value,
                     );
-                    if (next) setProgram(programRefFromSummary(next));
+                    if (next) {
+                      restoring.current = false;
+                      setProgram(programRefFromSummary(next));
+                    }
                   }}
                   aria-label="Switch program"
                 >

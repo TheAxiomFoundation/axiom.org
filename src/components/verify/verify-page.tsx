@@ -92,8 +92,9 @@ export function VerifyPage() {
             Check it yourself
           </h2>
           <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] max-w-[780px] leading-relaxed mb-10">
-            None of these require an account, an API key, or anything from us
-            beyond a public download.
+            Only the first check needs an account: GitHub&apos;s{" "}
+            <code>gh</code> asks you to sign in. The hosted API gives you a
+            trial key without one.
           </p>
 
           <div className="space-y-6">

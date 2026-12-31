@@ -30,14 +30,23 @@ export function neighborhood(graph: ProgramGraph, id: string) {
   return { rule, dependencies, consumers };
 }
 
+// Both readers belong to the scope in which they mounted. A different
+// file or program gets its own workspace and its own saved trail.
+function listenWithinScope(restore: (params: URLSearchParams) => void) {
+  const scope = new URLSearchParams(window.location.search);
+  const onPop = () => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("compose") !== scope.get("compose") || params.get("program") !== scope.get("program")) return;
+    restore(params);
+  };
+  window.addEventListener("popstate", onPop);
+  return () => window.removeEventListener("popstate", onPop);
+}
+
 function SourceReader({ rule, id, consumers }: { rule?: RuleNode; id: string; consumers: RuleNode[] }) {
   const target = readableLawTarget({ legalId: id, ruleSource: rule?.source ?? null, citation: rule?.source ?? null, curatedCitation: rule?.source ?? null, isQuestion: !rule, consumers });
   const [reference, setReference] = useState<string | null>(() => new URLSearchParams(window.location.search).get("source"));
-  useEffect(() => {
-    const restore = () => setReference(new URLSearchParams(window.location.search).get("source"));
-    window.addEventListener("popstate", restore);
-    return () => window.removeEventListener("popstate", restore);
-  }, []);
+  useEffect(() => listenWithinScope((params) => setReference(params.get("source"))), []);
   const referenceHref = (path: string) => {
     const url = new URL(window.location.href);
     url.searchParams.set("source", path);
@@ -243,9 +252,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
       if (JSON.stringify(target.trail) !== JSON.stringify(current.trail)) navigationRef.current.onExplanationTrailChange?.(target.trail);
     };
     restore(true);
-    const onPop = () => restore(false);
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    return listenWithinScope(() => restore(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries]);
   const changeView = (mode: WorkspaceView) => {

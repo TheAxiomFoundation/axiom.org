@@ -49,8 +49,9 @@ const ATTACKS: { id: AttackId; label: string }[] = [
 ];
 
 describe("receipt verify demo", () => {
-  it("opens on the passing clone, with 0.6.0's header and verdict", () => {
+  it("opens on the passing clone with the policy, header and verdict", () => {
     render(<VerifyDemo />);
+    expect(screen.getByText("policy.json")).toBeInTheDocument();
 
     expect(
       screen.getByText("ESTABLISHED OFFLINE, FROM THIS CLONE ALONE"),
@@ -58,7 +59,7 @@ describe("receipt verify demo", () => {
     expect(
       screen.getByText("VERDICT: PASS — custody and corpus binding"),
     ).toBeInTheDocument();
-    // 0.6.0's header names the subject of the verdict, not just the root.
+    // The header names the subject of the verdict, not just the root.
     expect(
       screen.getByText(/^commit [0-9a-f]{40} \(tree [0-9a-f]{40}\)$/),
     ).toBeInTheDocument();
@@ -70,7 +71,7 @@ describe("receipt verify demo", () => {
     ).toBeInTheDocument();
   });
 
-  it("names all four passes in the singular receipt 0.6.0 uses", () => {
+  it("names all four passes in the singular receipt uses", () => {
     render(<VerifyDemo />);
 
     expect(screen.getByText(/\[ok +\] custody/)).toBeInTheDocument();
@@ -169,7 +170,7 @@ describe("receipt verify demo", () => {
     expect(screen.getByText("not reached")).toBeInTheDocument();
   });
 
-  it("refuses an undeclared gate by naming the gate the spec requires", () => {
+  it("refuses an undeclared gate by naming the gate the policy requires", () => {
     render(<VerifyDemo />);
     attack("drop a gate declaration");
 
@@ -253,7 +254,7 @@ describe("the transcript colouring", () => {
         const at = `${where} line ${i + 1}: ${JSON.stringify(line)}`;
         const tone = toned[i];
 
-        // `receipt 0.6.0 — receipt test corpus`. The run's own header body is
+        // `receipt 0.7.0 — receipt test corpus`. The run's own header body is
         // indented, so it falls to the `/^ {2}/` rule, the ninth and last of
         // the shape rules, eight branches below this one.
         if (/^receipt \d/.test(line)) {
@@ -577,13 +578,13 @@ describe("the clone pane", () => {
     expect(
       screen.getByText("the auditor's own repo — out of the producer's reach"),
     ).toBeInTheDocument();
-    // Abbreviated, but abbreviated from the real anchors: a key or a spec the
+    // Abbreviated, but abbreviated from the real anchors: a key or a policy the
     // page invented would not match the corpus the transcripts were run over.
     expect(
       screen.getByText(`producer SPKI ${CORPUS.producerSpki.slice(0, 16)}…`),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(`sha256 ${CORPUS.specSha256.slice(0, 16)}…`),
+      screen.getByText(`sha256 ${CORPUS.policySha256.slice(0, 16)}…`),
     ).toBeInTheDocument();
   });
 });
@@ -595,7 +596,7 @@ describe("the auditor's pins", () => {
   const STEPS: { id: Pin; action: string }[] = [
     { id: "none", action: "add --base-ref from the auditor's records" },
     { id: "baseRef", action: "pin --expect-commit as well" },
-    { id: "pinned", action: "clear the auditor's pins" },
+    { id: "pinned", action: "clear the auditor's revision pins" },
   ];
 
   it("runs every attack at every level of pinning, to its own exit and stream", () => {

@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import ReceiptsPage from "./page";
+import ReceiptsPage, { metadata } from "./page";
 
 describe("receipts evidence page", () => {
   it("renders the receipts headline and the package cross-link", () => {
@@ -48,4 +48,14 @@ describe("receipts evidence page", () => {
     expect(screen.getByText(/records its evidence mode, computed or attested/)).toBeInTheDocument();
     expect(screen.queryByText(/human signature|human-signed|signed by a/i)).not.toBeInTheDocument();
   });
+});
+
+it("explains what readers can check in Axiom's records", () => {
+  render(<ReceiptsPage />);
+  const intro = "Here is how you can check Axiom's records yourself, and what each check covers.";
+  expect(metadata.description).toBe(intro);
+  expect(screen.getByText(intro)).toBeInTheDocument();
+  expect(screen.getByText(/checks signed, time-stamped release records against the files in a Git commit/)).toBeInTheDocument();
+  expect(screen.getByText(/What an offline check of signed records can establish, and what it can't/)).toBeInTheDocument();
+  expect(screen.getByText(/nearly all modules carry companion tests/)).toBeInTheDocument();
 });

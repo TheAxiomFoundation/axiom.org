@@ -484,6 +484,19 @@ it("shows the selected parameter's declared constant even without a run", () => 
   replace.mockRestore();
  });
 
+it("leaves the current file's trail alone when Back names another file", () => {
+  window.history.replaceState({}, "", "/app?compose=first");
+  const onSelect = vi.fn();
+  render(<RuleWorkspace graph={graph} rootTarget="first" selectedId="result" onSelect={onSelect} view="map" onViewChange={vi.fn()} scopeLabel="Test" truncated={false} runReady scenario={null} hasRun={false} stale={false} valueOf={() => undefined} />);
+  const trail = JSON.stringify(window.sessionStorage);
+  act(() => {
+    window.history.replaceState({}, "", "/app?compose=second&selection=shared");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(JSON.stringify(window.sessionStorage)).toBe(trail);
+});
+
 describe("rule workspace header", () => {
  it("puts the view tabs in the app header's slot and marks only the current view", () => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
