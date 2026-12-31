@@ -3,11 +3,14 @@ import Link from "@/components/link";
 import { ArrowRightIcon } from "@/components/icons";
 import { FormatComparison } from "@/components/format/format-comparison";
 import { axiomAppHref } from "@/lib/urls";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "How RuleSpec compares — Axiom Foundation",
-  description:
-    "RuleSpec, DMN, OpenFisca, and Catala on the same statute — and what each one leaves out.",
+  ...pageMetadata({
+    title: "How RuleSpec compares — Axiom Foundation",
+    description:
+      "RuleSpec, DMN, OpenFisca, and Catala on the same statute — and what each one leaves out.",
+  }),
 };
 
 export default function FormatPage() {

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "@/components/link";
 import { notFound, redirect } from "next/navigation";
 import { ApplicationForm } from "@/components/careers/application-form";
-import { ASHBY_BOARD_URL, getRoles, roleFacts } from "@/lib/ashby";
+import { JsonLd } from "@/components/json-ld";
+import { ASHBY_BOARD_URL, getRoles, jobPostingJsonLd, roleFacts } from "@/lib/ashby";
 import { DEFAULT_SHARE_IMAGE, SITE_NAME } from "@/lib/share";
 
 type Props = {
@@ -40,8 +41,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function RolePage({ params, searchParams }: Props) {
   const { role: param } = await params;
   const { role, down } = await findRole(param);
-  // Ashby did not answer: its own board is the best place to send people.
-  if (down) redirect(ASHBY_BOARD_URL);
+  // Ashby did not answer. Its hosted board is switched off (the roles live
+  // only here), so send people to /careers, which says the roles didn't load.
+  if (down) redirect("/careers#open-roles");
   if (!role) notFound();
   // Ashby's links carry the posting id; the readable address is canonical.
   // Keep utm_source, which the form records as the candidate's source.
@@ -55,8 +57,11 @@ export default async function RolePage({ params, searchParams }: Props) {
     );
   }
 
+  const jobPosting = jobPostingJsonLd(role);
+
   return (
     <div className="home-deck careers-role relative z-1 pt-32 pb-24 px-8 max-sm:px-5">
+      {jobPosting && <JsonLd data={jobPosting} />}
       <article className="max-w-[720px] mx-auto">
         <header className="mb-12">
           <p className="m-0 mb-6 font-mono text-[0.72rem] tracking-[0.14em] uppercase">
@@ -87,18 +92,19 @@ export default async function RolePage({ params, searchParams }: Props) {
         >
           <h2
             id="apply-heading"
-            className="m-0 mb-4 font-display text-[1.5rem] font-light tracking-[0.02em] text-[var(--color-ink)]"
+            className="careers-role-heading m-0 mb-4"
           >
             Apply
           </h2>
           <p className="m-0 mb-8 font-body text-[1rem] text-[var(--color-ink-secondary)] leading-relaxed">
             We take applications through Ashby, our hiring system. If the form
-            doesn&apos;t load here, you can{" "}
+            doesn&apos;t load here, or you have a question about this role or
+            our hiring process, email{" "}
             <a
-              href={role.applyUrl}
+              href="mailto:hiring@axiom.org"
               className="text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] underline underline-offset-[3px]"
             >
-              apply on Ashby&apos;s site
+              hiring@axiom.org
             </a>
             .
           </p>

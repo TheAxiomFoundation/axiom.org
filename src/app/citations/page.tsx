@@ -7,11 +7,14 @@ import {
   formatCitationDate,
   groupedCitations,
 } from "@/lib/citations";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Citations — Axiom Foundation",
-  description:
-    "Who cites Axiom: the articles, papers, reports, and products that discuss or build on the corpus, the RuleSpec encodings, and the engine.",
+  ...pageMetadata({
+    title: "Citations — Axiom Foundation",
+    description:
+      "Who cites Axiom: the articles, papers, reports, and products that discuss or build on the corpus, the RuleSpec encodings, and the engine.",
+  }),
 };
 
 export default function CitationsPage() {

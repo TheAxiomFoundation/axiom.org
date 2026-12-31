@@ -1740,20 +1740,36 @@ a:hover > .cta-link .cta-link-arrow {
 .blog-prose p {
   margin: 0 0 1.4em;
 }
+/* Headings take the site's serif. The role pages' "Apply" heading sits
+   outside the Ashby HTML and shares the h2 look. An editor can wrap a
+   heading in <strong> (Ashby does), which would otherwise set it bold. */
+.blog-prose h2,
+.blog-prose h3,
+.careers-role-heading {
+  font-family: var(--f-serif);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
 .blog-prose h2,
 .blog-prose h3 {
-  font-family: var(--f-display, inherit);
-  font-weight: 300;
-  letter-spacing: 0.02em;
-  color: var(--color-ink);
   margin: 2.2em 0 0.7em;
-  line-height: 1.25;
 }
-.blog-prose h2 {
-  font-size: 1.5rem;
+.blog-prose h2 strong,
+.blog-prose h3 strong {
+  font-weight: inherit;
+}
+.blog-prose h2,
+.careers-role-heading {
+  font-size: 1.9rem;
+  line-height: 1.15;
 }
 .blog-prose h3 {
-  font-size: 1.2rem;
+  font-size: 1.45rem;
+  line-height: 1.2;
+  margin-top: 1.8em;
 }
 .blog-prose a,
 .blog-cover figcaption a {
@@ -2787,18 +2803,20 @@ html:has([data-aspen-page]) {
   max-width: none;
 }
 /* Six sections to jump to. */
+/* Seven tiles: one row on a wide screen. Below that the first tile, open
+   roles, takes two columns, so the other six fill the rows evenly. */
 .careers-tiles {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 14px;
   margin-top: 4rem;
 }
 .careers-tile {
-  padding: 20px 20px 22px;
+  padding: 18px 16px 20px;
 }
 .careers-tile-title {
   font-family: var(--f-serif);
-  font-size: 1.2rem;
+  font-size: 1.1rem;
   line-height: 1.2;
   letter-spacing: -0.01em;
   color: var(--color-ink);
@@ -2886,6 +2904,116 @@ html:has([data-aspen-page]) {
 .wwu-grid > div > .wwu-steps {
   margin-top: 0.75rem;
 }
+/* Where to send a question: a card under the hiring steps, outlined in the
+   accent so it stands apart from them. The address is the link's own text,
+   so a visitor without a mail program can copy it. */
+.careers-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  margin-top: 2.5rem;
+  padding: 1.5rem 1.6rem;
+  border: 1.5px solid var(--color-accent);
+  border-radius: 16px;
+  background: var(--deck-card);
+}
+.careers-ask-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  font-family: var(--f-mono);
+  font-size: 0.82rem;
+  letter-spacing: 0.18em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+.careers-ask-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--color-accent);
+}
+.careers-ask-line {
+  margin: 0.6rem 0 0;
+  font-family: var(--f-serif);
+  font-size: 1.3rem;
+  line-height: 1.25;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
+.careers-ask-address {
+  font-family: var(--f-body);
+  font-size: 1.2rem;
+  font-weight: 500;
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
+}
+.careers-ask-address:hover {
+  color: var(--color-accent-hover);
+}
+/* The founding team: heading and text on the left, the launch photo on the
+   right. On a narrow screen the photo sits between the heading and the text. */
+.careers-team {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "head photo"
+    "text photo";
+  grid-template-rows: auto 1fr;
+  column-gap: 5rem;
+  align-items: start;
+}
+.careers-team-head {
+  grid-area: head;
+}
+.careers-team-photo {
+  grid-area: photo;
+}
+.careers-team-text {
+  grid-area: text;
+  margin-top: 1.5rem;
+}
+.careers-team-photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  object-position: 50% 40%;
+  border: 1px solid var(--color-rule);
+  border-radius: 14px;
+}
+.careers-team-photo figcaption {
+  margin-top: 0.7rem;
+  font-family: var(--f-body);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--color-ink-muted);
+  text-wrap: pretty;
+}
+.careers-team-more {
+  margin: 1.5rem 0 0;
+}
+@media (max-width: 960px) {
+  .careers-team {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "head"
+      "photo"
+      "text";
+    grid-template-rows: auto;
+    row-gap: 1.75rem;
+  }
+  .careers-team-text {
+    margin-top: 0;
+  }
+}
 /* Open roles: one large card each. */
 .careers-roles {
   display: grid;
@@ -2930,10 +3058,21 @@ html:has([data-aspen-page]) {
   line-height: 1.5;
   color: var(--color-ink-secondary);
 }
-@media (max-width: 1100px) {
+@media (max-width: 1200px) {
   .careers-tiles {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+  .careers-tile {
+    padding: 20px 20px 22px;
+  }
+  .careers-tile:first-child {
+    grid-column: span 2;
+  }
+  .careers-tile-title {
+    font-size: 1.2rem;
+  }
+}
+@media (max-width: 1100px) {
   .careers-cards--4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2944,10 +3083,18 @@ html:has([data-aspen-page]) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 640px) {
+@media (max-width: 900px) {
   .careers-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+@media (max-width: 560px) {
+  /* Side by side, a one-line title and a two-line one start level. */
+  .careers-tile {
+    align-content: flex-start;
+  }
+}
+@media (max-width: 640px) {
   .careers-cards--2,
   .careers-cards--4 {
     grid-template-columns: minmax(0, 1fr);
@@ -4026,26 +4173,30 @@ html:has([data-aspen-page]) {
   color: var(--color-ink-secondary);
   text-wrap: pretty;
 }
-.careers-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+/* The programs as a plain list in two columns, read down each column. */
+.careers-programs {
+  columns: 2;
+  column-gap: 2.5rem;
   margin: 1.1rem 0 1.75rem;
   padding: 0;
   list-style: none;
 }
-.careers-chips li {
-  padding: 0.4rem 0.9rem;
-  border: 1px solid color-mix(in srgb, var(--color-accent) 55%, transparent);
-  border-radius: 999px;
-  background: var(--deck-accent-soft);
+.careers-programs li {
+  break-inside: avoid;
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--deck-line);
   font-family: var(--f-body);
-  font-size: 1rem;
-  line-height: 1.3;
+  font-size: 1.05rem;
+  line-height: 1.4;
   color: var(--color-ink);
 }
-.careers-chips li::first-letter {
+.careers-programs li::first-letter {
   text-transform: uppercase;
+}
+@media (max-width: 520px) {
+  .careers-programs {
+    columns: 1;
+  }
 }
 .careers-ways {
   display: grid;

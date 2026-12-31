@@ -1,6 +1,7 @@
 /* v8 ignore start -- thin Next route wrapper */
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { orUnavailable } from "@/lib/data-unavailable";
 import { searchAxiom } from "@/lib/axiom/search";
 import { withBrowserOutagePage } from "@/lib/api/browser-outage";
 
@@ -16,10 +17,18 @@ async function handleGet(request: NextRequest) {
     jurisdiction,
     docType,
     limit: Number.isFinite(limit) ? limit : undefined,
-  });
+  }).catch(orUnavailable);
+  if (results === "unavailable") {
+    return NextResponse.json(
+      { error: "Search is temporarily unavailable." },
+      { status: 503, headers: { "cache-control": "no-store" } }
+    );
+  }
 
   return NextResponse.json(results, {
-    headers: { "cache-control": "public, max-age=60" },
+    headers: {
+      "cache-control": results.incomplete ? "no-store" : "public, max-age=60",
+    },
   });
 }
 

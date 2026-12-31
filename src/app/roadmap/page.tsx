@@ -17,11 +17,14 @@ import {
   SURFACE_MILESTONES,
   YEARS,
 } from "@/components/roadmap/roadmap-content";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Roadmap — Axiom Foundation",
-  description:
-    "What the Axiom Foundation plans to release for US tax and benefit programs through 2029, what you can use today, and what is in build and planned.",
+  ...pageMetadata({
+    title: "Roadmap — Axiom Foundation",
+    description:
+      "What the Axiom Foundation plans to release for US tax and benefit programs through 2029, what you can use today, and what is in build and planned.",
+  }),
   alternates: { canonical: "/roadmap" },
 };
 

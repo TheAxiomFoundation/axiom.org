@@ -7,11 +7,14 @@ import { CtaArrow } from "@/components/landing/cta-link";
 import { USERS } from "@/components/landing/journey-live/layout";
 import { Reveal } from "@/components/landing/reveal";
 import { UPDATES_URL } from "@/lib/launch";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "About — Axiom Foundation",
-  description:
-    "The Axiom Foundation publishes open, machine-readable encodings of the world's rules, starting with tax and benefit policy — cited, time-aware, and executable.",
+  ...pageMetadata({
+    title: "About — Axiom Foundation",
+    description:
+      "The Axiom Foundation publishes open, machine-readable encodings of the world's rules, starting with tax and benefit policy — cited, time-aware, and executable.",
+  }),
 };
 
 const BUILD: {

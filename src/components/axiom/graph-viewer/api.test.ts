@@ -140,7 +140,11 @@ describe("the rule behind the final benefit", () => {
 
 describe("root input readiness", () => {
   it("reads inputs without executing a household", async () => {
-    const inputs = [{ name: "income", dtype: "decimal", default: 0, entity: "Household" }];
+    const inputs = [
+      { name: "income", dtype: "decimal", default: 0, entity: "Household" },
+      { name: "temporary", dtype: "bool", default: false, entity: "Household", default_when_unmentioned: true, default_when_unmentioned_from: 2025, default_when_unmentioned_until: 2028 },
+      { name: "ongoing", dtype: "bool", default: false, entity: "Household", default_when_unmentioned: true, default_when_unmentioned_from: 2025 },
+    ];
     const fetcher = vi.fn().mockResolvedValue(Response.json({ data: { inputs } }));
     vi.stubGlobal("fetch", fetcher);
     await expect(fetchRootInputs("us:statutes/26/21")).resolves.toEqual(inputs);

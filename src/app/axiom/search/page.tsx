@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import { AxiomSearch } from "@/components/axiom/axiom-search";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Search — Axiom",
-  description:
-    "Search programs, encoded RuleSpecs, and source law across every Axiom jurisdiction.",
+  ...pageMetadata({
+    title: "Search — Axiom",
+    description:
+      "Search programs, encoded RuleSpecs, and source law across every Axiom jurisdiction.",
+  }),
 };
 
 export default async function AxiomSearchPage({

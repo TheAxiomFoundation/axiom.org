@@ -174,7 +174,7 @@ describe('Landing sections', () => {
     journey?.querySelectorAll('[data-quote]').forEach((q) => q.remove())
     const text = journey?.textContent ?? ''
     // the encode step names its deterministic checks
-    expect(text).toMatch(/automated encoding, deterministic checks, transparent validation/i)
+    expect(text).toMatch(/we encode the law with AI, then run deterministic checks and transparent validation/i)
     expect(text).not.toMatch(/\b(certified|signed|sealed)\b/i)
   })
 

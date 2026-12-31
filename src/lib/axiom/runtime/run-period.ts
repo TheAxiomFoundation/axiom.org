@@ -8,6 +8,11 @@
  * route, which refuses anything else.
  */
 
+/** The month that the runtime calculates for a file when a request names none,
+ *  as its API description says. It's fixed, and not today's month. Whoever
+ *  changes it there changes it here. */
+export const RUNTIME_DEFAULT_MONTH = "2026-01";
+
 /** A calendar month "YYYY-MM", the value shape of `<input type="month">`
  *  and of the runtime's monthly periods. */
 export const RUN_PERIOD_RE = /^(19|20|21)\d{2}-(0[1-9]|1[0-2])$/;
@@ -34,6 +39,20 @@ const COVERAGE_DEBUG_RE = /MissingDerivedFormulaVersion \{ derived: \\*"([^"\\]+
 export function isRunPeriodCoverageRefusal(message: string | null | undefined): boolean {
   const text = message ?? "";
   return /has no formula version at /.test(text) || COVERAGE_DEBUG_RE.test(text);
+}
+
+/** The API's own words where a rule, or an amount of a table, begins only after
+ *  the month: "We don't have all the rules that this request needs for January
+ *  2026." They come with the code `withheld_output`, and so do refusals that no
+ *  other month and no smaller request helps: the words decide, not the code. */
+const BEGINS_LATER_RE = /^We don't have all the (rules|amounts) that this request needs for /;
+
+/** What a refusal says there is none of yet at the month the run asked for, or
+ *  null when it is about something else. */
+export function missingAtRunPeriod(code: string | undefined, message: string | null | undefined): "rules" | "amounts" | null {
+  if (code === "runtime_error") return isRunPeriodCoverageRefusal(message) ? "rules" : null;
+  if (code !== "withheld_output") return null;
+  return (BEGINS_LATER_RE.exec(message ?? "")?.[1] as "rules" | "amounts" | undefined) ?? null;
 }
 
 /** The rule a coverage refusal names, or null when it names none: a traced

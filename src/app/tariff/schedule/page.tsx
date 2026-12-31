@@ -2,8 +2,15 @@ import type { Metadata } from "next";
 import { ScheduleBrowser } from "@/components/tariff/schedule-browser";
 import { TariffStatusBlock } from "@/components/tariff/status-block";
 import { coverageFamilies } from "@/lib/tariff-schedule";
+import { pageMetadata } from "@/lib/share";
 
-export const metadata: Metadata = { title: "Tariff schedule and coverage browser — Axiom Foundation", description: "Search cited U.S. tariff schedule rates and inspect the current, incomplete encoding coverage." };
+export const metadata: Metadata = {
+  ...pageMetadata({
+    title: "Tariff schedule and coverage browser — Axiom Foundation",
+    description:
+      "Search cited U.S. tariff schedule rates and inspect the current, incomplete encoding coverage.",
+  }),
+};
 export default function TariffSchedulePage() {
   return <main className="home-deck deck-page relative z-1 px-5 pb-24 pt-32 sm:px-8"><div className="mx-auto max-w-[1080px]">
     <header className="mb-10 max-w-[800px]"><p className="kicker mb-5 inline-flex">Tariff data</p><h1 className="heading-page mb-5">Tariff schedule and coverage browser</h1><p className="font-body text-lg leading-relaxed text-[var(--color-ink-secondary)]">Search 13,790 rated Harmonized Tariff Schedule lines, inspect statutory general and column 2 rate text, and see which encoded action-family incidence lists include each line.</p></header>

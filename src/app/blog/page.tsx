@@ -2,11 +2,14 @@ import Link from "@/components/link";
 import type { Metadata } from "next";
 import { Reveal } from "@/components/landing/reveal";
 import { getBlogPosts } from "@/lib/ghost";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Blog — Axiom Foundation",
-  description:
-    "News and writing from the Axiom Foundation — encoding the world's rules as open, executable, cited infrastructure.",
+  ...pageMetadata({
+    title: "Blog — Axiom Foundation",
+    description:
+      "News and writing from the Axiom Foundation — encoding the world's rules as open, executable, cited infrastructure.",
+  }),
 };
 
 const dateFormat = new Intl.DateTimeFormat("en-US", {
