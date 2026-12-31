@@ -1,5 +1,15 @@
+import type { Metadata } from "next";
 import { googleFormEmbedSrc } from "@/components/contact/contact-form-embed";
 import { CONTACT_FORM_URL } from "@/lib/launch";
+import { pageMetadata } from "@/lib/share";
+
+export const metadata: Metadata = {
+  ...pageMetadata({
+    title: "Privacy policy — Axiom Foundation",
+    description:
+      "What information axiom.org collects and how the Axiom Foundation uses it.",
+  }),
+};
 
 /** True once the contact page embeds a Google Form. */
 const HAS_CONTACT_FORM = googleFormEmbedSrc(CONTACT_FORM_URL) !== null;

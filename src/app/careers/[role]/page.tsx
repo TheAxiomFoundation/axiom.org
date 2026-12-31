@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "@/components/link";
 import { notFound, redirect } from "next/navigation";
 import { ApplicationForm } from "@/components/careers/application-form";
-import { ASHBY_BOARD_URL, getRoles, roleFacts } from "@/lib/ashby";
+import { JsonLd } from "@/components/json-ld";
+import { ASHBY_BOARD_URL, getRoles, jobPostingJsonLd, roleFacts } from "@/lib/ashby";
 import { DEFAULT_SHARE_IMAGE, SITE_NAME } from "@/lib/share";
 
 type Props = {
@@ -56,8 +57,11 @@ export default async function RolePage({ params, searchParams }: Props) {
     );
   }
 
+  const jobPosting = jobPostingJsonLd(role);
+
   return (
     <div className="home-deck careers-role relative z-1 pt-32 pb-24 px-8 max-sm:px-5">
+      {jobPosting && <JsonLd data={jobPosting} />}
       <article className="max-w-[720px] mx-auto">
         <header className="mb-12">
           <p className="m-0 mb-6 font-mono text-[0.72rem] tracking-[0.14em] uppercase">
@@ -88,7 +92,7 @@ export default async function RolePage({ params, searchParams }: Props) {
         >
           <h2
             id="apply-heading"
-            className="m-0 mb-4 font-display text-[1.5rem] font-light tracking-[0.02em] text-[var(--color-ink)]"
+            className="careers-role-heading m-0 mb-4"
           >
             Apply
           </h2>

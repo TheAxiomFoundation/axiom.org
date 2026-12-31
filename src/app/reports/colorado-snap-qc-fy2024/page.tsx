@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import { SITE_URL } from "@/lib/urls";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Colorado SNAP and the FY 2024 Quality Control data - Axiom Foundation",
-  description:
-    "Encoded SNAP rules run against all 856 Colorado cases in USDA's FY 2024 Quality Control file, and what the error cases show about where payment-error dollars come from.",
+  ...pageMetadata({
+    title: "Colorado SNAP and the FY 2024 Quality Control data - Axiom Foundation",
+    description:
+      "Encoded SNAP rules run against all 856 Colorado cases in USDA's FY 2024 Quality Control file, and what the error cases show about where payment-error dollars come from.",
+  }),
   alternates: {
     canonical: `${SITE_URL}/reports/colorado-snap-qc-fy2024`,
   },

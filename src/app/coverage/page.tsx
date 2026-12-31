@@ -7,11 +7,14 @@ import {
   getCoverageData,
   type CoverageData,
 } from "@/lib/axiom/coverage-page";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Coverage — Axiom Foundation",
-  description:
-    "What Axiom holds today: legal documents by type and jurisdiction, provision counts, and RuleSpec encoding files — refreshed from the live corpus.",
+  ...pageMetadata({
+    title: "Coverage — Axiom Foundation",
+    description:
+      "What Axiom holds today: legal documents by type and jurisdiction, provision counts, and RuleSpec encoding files — refreshed from the live corpus.",
+  }),
 };
 
 // Static page revalidated from the live corpus; counts change only

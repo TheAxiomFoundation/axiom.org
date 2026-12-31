@@ -6,6 +6,7 @@ import {
   OffTheGalleryNote,
 } from "@/components/demos/demo-gallery";
 import { Reveal } from "@/components/landing/reveal";
+import { pageMetadata } from "@/lib/share";
 
 // The build fails if the page starts to read the request again. Not
 // "force-static", which would build the gallery into the page before ?d= is
@@ -13,9 +14,11 @@ import { Reveal } from "@/components/landing/reveal";
 export const dynamic = "error";
 
 export const metadata: Metadata = {
-  title: "Live demos — Axiom Foundation",
-  description:
-    "Applications running on the Axiom encodings: statutes computed in your browser, an AI chat demo with tool access to the rules engine, and policy tools built on the open layer.",
+  ...pageMetadata({
+    title: "Live demos — Axiom Foundation",
+    description:
+      "Applications running on the Axiom encodings: statutes computed in your browser, an AI chat demo with tool access to the rules engine, and policy tools built on the open layer.",
+  }),
 };
 
 /**
