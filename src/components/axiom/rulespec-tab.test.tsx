@@ -457,6 +457,24 @@ rules:
     ).toBeNull();
   });
 
+  it.each([
+    ["the encoding", true, async () => new Response(JSON.stringify({ tree: [] }))],
+    ["the repository listing", false, async () => new Response("down", { status: 502 })],
+  ])("doesn't say 'Not yet encoded' when %s did not load", async (_, unavailable, answer) => {
+    vi.stubGlobal("fetch", vi.fn(answer));
+    render(
+      <RuleSpecTab
+        encoding={null}
+        loading={false}
+        unavailable={unavailable}
+        jurisdiction="us"
+        citationPath="us/statute/26/9998"
+      />
+    );
+    expect(await screen.findByTestId("rules-unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Not yet encoded")).not.toBeInTheDocument();
+  });
+
   it("shows a repealed-specific empty state when no encoding or descendants exist", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,

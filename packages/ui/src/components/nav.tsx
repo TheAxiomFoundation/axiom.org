@@ -70,7 +70,6 @@ const DEFAULT_LINKS: NavLink[] = [
         label: "Build government systems on the law",
         items: [
           { href: "/demos?d=workflow", label: "Check a workflow" },
-          { href: "/demos?d=guidance", label: "Reconcile primary sources" },
         ],
       },
       {

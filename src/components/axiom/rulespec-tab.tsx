@@ -20,6 +20,7 @@ import {
   findEncodedDescendants,
   type EncodedFile,
 } from "@/lib/axiom/rulespec/repo-listing";
+import { RulesUnavailable } from "@/components/unavailable/rules-unavailable";
 import { ExpandableCode } from "./expandable-code";
 
 /**
@@ -47,9 +48,12 @@ export function RuleSpecTab({
   textAnchors,
   graphLinkForRule,
   builderLinkForRule,
+  unavailable = false,
 }: {
   encoding: RuleEncodingData | null;
   loading: boolean;
+  /** The encoding could not be read, so nothing says that there is none. */
+  unavailable?: boolean;
   jurisdiction: string;
   /** Citation path for the rule being viewed. When ``encoding`` is
    *  null, used to look up related RuleSpec files below this citation
@@ -81,7 +85,7 @@ export function RuleSpecTab({
   builderLinkForRule?: (ruleName: string) => string | null;
 }) {
   const tests = useRuleSpecTests(encoding, jurisdiction);
-  const descendants = useEncodedDescendants(
+  const { descendants, failed: descendantsFailed } = useEncodedDescendants(
     encoding ? null : citationPath ?? null
   );
   const doc = useMemo(
@@ -117,6 +121,10 @@ export function RuleSpecTab({
         Loading encoding data...
       </div>
     );
+  }
+
+  if (!encoding && (unavailable || descendantsFailed)) {
+    return <RulesUnavailable />;
   }
 
   if (!encoding) {
@@ -785,10 +793,15 @@ function useRuleSpecTests(
  * Skipped when the rule itself has an encoding. These are related
  * repository files, not necessarily materialized source-tree children.
  */
-function useEncodedDescendants(citationPath: string | null): EncodedFile[] {
+function useEncodedDescendants(citationPath: string | null): {
+  descendants: EncodedFile[];
+  failed: boolean;
+} {
   const [descendants, setDescendants] = useState<EncodedFile[]>([]);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     setDescendants([]);
+    setFailed(false);
     if (!citationPath) return;
     let cancelled = false;
     /* v8 ignore start -- network fetch */
@@ -797,13 +810,15 @@ function useEncodedDescendants(citationPath: string | null): EncodedFile[] {
         if (cancelled) return;
         setDescendants(found);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
     /* v8 ignore stop */
     return () => {
       cancelled = true;
     };
   }, [citationPath]);
-  return descendants;
+  return { descendants, failed };
 }
 
 function RelatedEncodingList({

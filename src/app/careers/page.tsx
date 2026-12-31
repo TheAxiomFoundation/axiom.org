@@ -1,18 +1,22 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import Image from "next/image";
 import Link from "@/components/link";
 import { ArrowRightIcon } from "@/components/icons";
 import { CtaArrow } from "@/components/landing/cta-link";
 import { POLICYBENCH } from "@/components/landing/policybench-board";
 import { Reveal } from "@/components/landing/reveal";
 import { surfaceIcons } from "@/components/surface-icons";
-import { ASHBY_BOARD_URL, getRoles, roleFacts } from "@/lib/ashby";
+import { getRoles, roleFacts } from "@/lib/ashby";
 import { UPDATES_URL } from "@/lib/launch";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Careers — Axiom Foundation",
-  description:
-    "Open roles at the Axiom Foundation in New York City, how we work and how we hire.",
+  ...pageMetadata({
+    title: "Careers — Axiom Foundation",
+    description:
+      "Open roles at the Axiom Foundation in New York City, how we work and how we hire.",
+  }),
 };
 
 // Copy on this page comes from the team's "Axiom JD: standard language" doc.
@@ -262,6 +266,17 @@ const icons: Record<string, ReactNode> = {
       <path d="M10.5 18.5h3M18.5 18.5h3M10.5 22.5h3" />
     </svg>
   ),
+  // three people, side by side
+  "founding-team": (
+    <svg {...ICON}>
+      <circle cx="16" cy="9.5" r="3.6" />
+      <path d="M9.5 26c0-3.9 2.9-7 6.5-7s6.5 3.1 6.5 7" />
+      <circle cx="6.5" cy="13" r="2.6" />
+      <path d="M2 24.5c0-2.9 2-5.2 4.5-5.2" />
+      <circle cx="25.5" cy="13" r="2.6" />
+      <path d="M30 24.5c0-2.9-2-5.2-4.5-5.2" />
+    </svg>
+  ),
   // people
   "how-we-work": (
     <svg {...ICON}>
@@ -327,11 +342,12 @@ function Icon({ name, size = "md" }: { name: string; size?: "md" | "lg" }) {
   return <span className={`wwu-icon wwu-icon--${size}`}>{icons[name]}</span>;
 }
 
-/** The sections the tiles under the opening jump to. */
+/** The sections the tiles under the opening jump to, in page order. */
 const JUMPS = [
   { id: "open-roles", label: "Open roles" },
   { id: "why-now", label: "Why this work, now" },
   { id: "year-ahead", label: "The year ahead" },
+  { id: "founding-team", label: "Founding team" },
   { id: "how-we-work", label: "How we work" },
   { id: "compensation", label: "Compensation and benefits" },
   { id: "how-we-hire", label: "How we hire" },
@@ -372,6 +388,69 @@ function Band({
           {lead}
         </Reveal>
         <Reveal delay={0.06}>{children}</Reveal>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Who a new hire would join: the founders in one photo from the launch, the
+ * line the About and Team pages open with, and a link to their bios. The
+ * photo sits beside the text on a wide screen and between the heading and
+ * the text on a phone.
+ */
+function FoundingTeam() {
+  return (
+    <section
+      aria-labelledby="founding-team-heading"
+      id="founding-team"
+      className="wwu-band relative z-1"
+    >
+      <div className="wwu-wrap careers-team">
+        <Reveal className="wwu-head careers-team-head">
+          <Icon name="founding-team" size="lg" />
+          <h2 id="founding-team-heading" className="heading-section wwu-title careers-title">
+            Founding team
+          </h2>
+        </Reveal>
+        <Reveal delay={0.06} className="careers-team-photo">
+          <figure className="m-0">
+            <Image
+              src="/team/founding-team-launch.jpg"
+              alt="The three founders stand side by side in front of gold balloons that spell Axiom."
+              width={2000}
+              height={1108}
+              sizes="(max-width: 960px) 100vw, 560px"
+            />
+            <figcaption>
+              From left: Max Ghenis, Ariel Kennan and Pavel Makarchuk at our
+              launch in Brooklyn, July 2026. Photo by Martin Romero.
+            </figcaption>
+          </figure>
+        </Reveal>
+        <Reveal delay={0.06} className="careers-team-text">
+          <p className="careers-prose m-0">
+            We&apos;re Max Ghenis, Ariel Kennan and Pavel Makarchuk, the
+            founding team of the Axiom Foundation. We&apos;ve spent years
+            making policy rules computable, in government, in research and in
+            open source.
+          </p>
+          <p className="careers-prose">
+            We&apos;re based in New York City, and we launched the Axiom
+            Foundation in July 2026. Now we&apos;re making our first hires,
+            with initial funding in place and a{" "}
+            <Link href="/roadmap" className={LINK}>
+              roadmap for 2027
+            </Link>
+            .
+          </p>
+          <p className="careers-team-more">
+            <Link href="/team" className="cta-link">
+              Meet the team
+              <CtaArrow />
+            </Link>
+          </p>
+        </Reveal>
       </div>
     </section>
   );
@@ -423,7 +502,7 @@ function YearAhead() {
       </AheadRow>
       <AheadRow icon="programs" title={programs.title}>
         <p className="careers-ahead-lead">{programs.lead}</p>
-        <ul className="careers-chips">
+        <ul className="careers-programs">
           {programs.programs.map((program) => (
             <li key={program}>{program}</li>
           ))}
@@ -465,9 +544,10 @@ async function OpenRoles() {
   if (roles === null) {
     return (
       <p className="wwu-body m-0">
-        We couldn&apos;t load our open roles just now. You can see them on{" "}
-        <a href={ASHBY_BOARD_URL} className={LINK}>
-          our Ashby job board
+        We couldn&apos;t load our open roles just now. Please try again in a
+        few minutes, or email{" "}
+        <a href="mailto:hiring@axiom.org" className={LINK}>
+          hiring@axiom.org
         </a>
         .
       </p>
@@ -539,14 +619,9 @@ export default function CareersPage() {
                 same right answer wherever they ask.
               </p>
               <p className="wwu-body">
-                We release our engine and encoder open source and dedicate the encodings to the
-                public domain, and our users can run them locally, via our API, or
-                through AI systems by MCP. Our New York City-based{" "}
-                <Link href="/team" className={LINK}>
-                  founding team
-                </Link>{" "}
-                is making its first hires, with initial funding in place and a
-                roadmap for 2027.
+                We release our engine and encoder open source and dedicate the
+                encodings to the public domain. Our users can run them locally,
+                via our API, or through AI systems by MCP.
               </p>
               <div className="wwu-actions">
                 <a href="#open-roles" className="btn-primary">
@@ -595,11 +670,13 @@ export default function CareersPage() {
         <YearAhead />
       </Band>
 
-      <Band id="how-we-work" label="How we work">
+      <FoundingTeam />
+
+      <Band id="how-we-work" label="How we work" tint>
         <Cards items={HOW_WE_WORK} />
       </Band>
 
-      <Band id="where-we-work" label="Location and working norms" tint split>
+      <Band id="where-we-work" label="Location and working norms" split>
         <p className="careers-prose m-0">
           Our roles are based in New York City. We work together in person
           Monday to Thursday at our office in Manhattan. Core collaboration
@@ -614,6 +691,7 @@ export default function CareersPage() {
       <Band
         id="compensation"
         label="Compensation and benefits"
+        tint
         lead={
           <p className="wwu-body">
             Each posting lists the salary range for the role. We benchmark pay
@@ -624,7 +702,7 @@ export default function CareersPage() {
         <Cards items={BENEFITS} />
       </Band>
 
-      <Band id="employment" label="Employment structure" tint split>
+      <Band id="employment" label="Employment structure" split>
         <p className="careers-prose m-0">
           The Axiom Foundation is a fiscally sponsored project of the PSL
           Foundation, which serves as employer of record pending our own
@@ -634,7 +712,7 @@ export default function CareersPage() {
         </p>
       </Band>
 
-      <Band id="how-we-hire" label="How we hire" split>
+      <Band id="how-we-hire" label="How we hire" tint split>
         <ol className="wwu-steps m-0 list-none p-0">
           {HOW_WE_HIRE.map((step, index) => (
             <li key={step.title}>
@@ -648,12 +726,25 @@ export default function CareersPage() {
             </li>
           ))}
         </ol>
+        <aside className="careers-ask" aria-labelledby="careers-ask-label">
+          <div>
+            <p id="careers-ask-label" className="careers-ask-label">
+              <span className="careers-ask-dot" aria-hidden="true" />
+              Questions?
+            </p>
+            <p className="careers-ask-line">
+              Email us about a role or our hiring process.
+            </p>
+          </div>
+          <a href="mailto:hiring@axiom.org" className="careers-ask-address">
+            hiring@axiom.org
+          </a>
+        </aside>
       </Band>
 
       <Band
         id="ai-in-applications"
         label="AI in the application"
-        tint
         lead={
           <p className="wwu-body">
             We use AI every day, and we expect you will too. Here&apos;s how to
@@ -667,6 +758,7 @@ export default function CareersPage() {
       <Band
         id="equal-opportunity"
         label="Equal opportunity and accommodations"
+        tint
         split
       >
         <p className="careers-prose m-0">
@@ -699,7 +791,7 @@ export default function CareersPage() {
         </p>
       </Band>
 
-      <Band id="scams" label="A note on scams" tint split>
+      <Band id="scams" label="A note on scams" split>
         <p className="careers-prose m-0">
           Our recruiters write only from @axiom.org addresses. We&apos;ll
           never ask you for money, payment details or banking information at

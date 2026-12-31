@@ -23,7 +23,7 @@ export function LibrarySearchResults({ query, local, availableTargets = [], onPi
         if (!response.ok) throw new Error("Search failed");
         const result = await response.json() as AxiomSearchResults;
         if (controller.signal.aborted) return;
-        cache.set(key,result);
+        if(!result.incomplete) cache.set(key,result);
         if(cache.size>40) cache.delete(cache.keys().next().value!);
         setResponse({key,data:result}); setFailed(null);
       } catch { if(!controller.signal.aborted) setFailed(key); }

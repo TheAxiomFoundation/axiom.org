@@ -17,6 +17,7 @@ import type {
 } from "@/lib/axiom/search";
 import type { SearchHit } from "@/lib/supabase";
 import { trackAxiomEvent } from "@/lib/analytics";
+import { OUTAGE_NOTE_TEXT } from "@/components/unavailable/outage-note";
 
 interface CommandPaletteProps {
   open: boolean;
@@ -93,6 +94,7 @@ export function CommandPalette({
   const [searchResults, setSearchResults] =
     useState<AxiomSearchResults>(EMPTY_SEARCH_RESULTS);
   const [searching, setSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -105,6 +107,7 @@ export function CommandPalette({
       setSearchResults(EMPTY_SEARCH_RESULTS);
       setCursor(0);
       setSearching(false);
+      setSearchFailed(false);
       requestAnimationFrame(() => inputRef.current?.focus());
     }
   }, [open]);
@@ -122,6 +125,7 @@ export function CommandPalette({
   // Debounced full-text search.
   useEffect(() => {
     if (!open) return;
+    setSearchFailed(false);
     const trimmed = query.trim();
     if (trimmed.length < SEARCH_MIN_LEN) {
       setSearchResults(EMPTY_SEARCH_RESULTS);
@@ -141,9 +145,11 @@ export function CommandPalette({
         const hits = (await response.json()) as AxiomSearchResults;
         if (token !== inflight.current) return;
         setSearchResults(hits);
+        setSearchFailed(hits.incomplete === true);
       } catch {
         if (token !== inflight.current) return;
         setSearchResults(EMPTY_SEARCH_RESULTS);
+        setSearchFailed(true);
       } finally {
         if (token === inflight.current) setSearching(false);
       }
@@ -370,6 +376,7 @@ export function CommandPalette({
   const showEmpty =
     rows.length === 0 &&
     !searching &&
+    !searchFailed &&
     trimmed.length >= SEARCH_MIN_LEN;
 
   return (
@@ -436,6 +443,15 @@ export function CommandPalette({
           className="max-h-[60vh] overflow-y-auto"
         >
           {trimmed.length === 0 && <EmptyState />}
+
+          {searchFailed && (
+            <p
+              role="status"
+              className="px-5 py-4 text-center text-sm text-[var(--color-ink-muted)]"
+            >
+              {OUTAGE_NOTE_TEXT}
+            </p>
+          )}
 
           {showEmpty && (
             <div className="px-5 py-10 text-center text-sm text-[var(--color-ink-muted)]">

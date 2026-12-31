@@ -1,4 +1,7 @@
 import type { MetadataRoute } from "next";
+import { getRoles } from "@/lib/ashby";
+import { DataUnavailableError } from "@/lib/data-unavailable";
+import { getBlogPosts } from "@/lib/ghost";
 import { supabaseCorpus } from "@/lib/supabase";
 import { AXIOM_SITEMAP_CHUNKS } from "@/lib/sitemap-config";
 import { AXIOM_APP_URL, SITE_URL } from "@/lib/urls";
@@ -73,6 +76,16 @@ const STATIC_ENTRIES: MetadataRoute.Sitemap = [
     changeFrequency: "monthly",
   },
   {
+    url: `${SITE_URL}/blog`,
+    priority: 0.6,
+    changeFrequency: "weekly",
+  },
+  {
+    url: `${SITE_URL}/coverage`,
+    priority: 0.6,
+    changeFrequency: "weekly",
+  },
+  {
     url: `${SITE_URL}/slides`,
     priority: 0.4,
     changeFrequency: "monthly",
@@ -117,7 +130,49 @@ const STATIC_ENTRIES: MetadataRoute.Sitemap = [
     priority: 0.6,
     changeFrequency: "weekly",
   },
+  {
+    url: `${SITE_URL}/privacy`,
+    priority: 0.2,
+    changeFrequency: "yearly",
+  },
 ];
+
+/** A timestamp as a Date, or undefined when it is missing or unreadable. */
+function dateOf(iso: string | null): Date | undefined {
+  if (!iso) return undefined;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+/**
+ * The marketing pages, the open roles and the blog posts: everything in
+ * the first sitemap that is not a provision.
+ *
+ * Roles come from Ashby and posts from Ghost, each read through its own
+ * cached reader. When either does not answer, its pages are left out of
+ * this response and the rest of the sitemap is still served: one outage
+ * there should not take the pages and provisions listed beside them out
+ * of the sitemap too. A role that Ashby shares by direct link only stays
+ * out, as its page is marked noindex.
+ */
+async function siteEntries(): Promise<MetadataRoute.Sitemap> {
+  const [roles, posts] = await Promise.all([getRoles(), getBlogPosts()]);
+  const roleEntries: MetadataRoute.Sitemap = (roles ?? [])
+    .filter((role) => role.listed)
+    .map((role) => ({
+      url: `${SITE_URL}/careers/${role.slug}`,
+      lastModified: dateOf(role.publishedAt),
+      changeFrequency: "weekly" as const,
+      priority: 0.6,
+    }));
+  const postEntries: MetadataRoute.Sitemap = posts.map((post) => ({
+    url: `${SITE_URL}/blog/${post.slug}`,
+    lastModified: dateOf(post.publishedAt),
+    changeFrequency: "monthly" as const,
+    priority: 0.5,
+  }));
+  return [...STATIC_ENTRIES, ...roleEntries, ...postEntries];
+}
 
 export default async function sitemap({
   id,
@@ -136,11 +191,15 @@ export default async function sitemap({
     .order("citation_path", { ascending: true })
     .range(offset, offset + CHUNK_SIZE - 1);
 
-  if (error) {
-    return safeChunk === 0 ? STATIC_ENTRIES : [];
+  // An error status makes a crawler ask again and keep what it has. A short
+  // or empty sitemap would tell it that the addresses are gone.
+  if (error || !data) {
+    throw new DataUnavailableError("The sitemap's provisions did not load.", {
+      cause: error,
+    });
   }
-  if (!data || data.length === 0) {
-    return safeChunk === 0 ? STATIC_ENTRIES : [];
+  if (data.length === 0) {
+    return safeChunk === 0 ? siteEntries() : [];
   }
 
   const ruleEntries: MetadataRoute.Sitemap = data
@@ -156,5 +215,7 @@ export default async function sitemap({
       priority: row.has_rulespec ? 0.8 : 0.6,
     }));
 
-  return safeChunk === 0 ? [...STATIC_ENTRIES, ...ruleEntries] : ruleEntries;
+  return safeChunk === 0
+    ? [...(await siteEntries()), ...ruleEntries]
+    : ruleEntries;
 }

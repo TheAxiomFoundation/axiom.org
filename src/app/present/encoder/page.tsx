@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
 import { JourneyDeck, type DeckMode } from "@/components/landing/journey-live/journey-deck";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "How a statute gets encoded — Axiom Foundation",
-  description: "The encoder walkthrough as a slide: play it step by step, or scroll through it.",
+  ...pageMetadata({
+    title: "How a statute gets encoded — Axiom Foundation",
+    description:
+      "The encoder walkthrough as a slide: play it step by step, or scroll through it.",
+  }),
   robots: { index: false },
 };
 

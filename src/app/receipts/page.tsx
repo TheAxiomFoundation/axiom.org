@@ -3,11 +3,14 @@ import { Reveal } from "@/components/landing/reveal";
 import { SITE_URL } from "@/lib/urls";
 import { AsOf } from "@/components/as-of";
 import { LEDGER_AS_OF, MANIFESTS_AS_OF, WAIVER_JOIN_AS_OF } from "@/lib/verification-evidence";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Receipts — Axiom Foundation",
-  description:
-    "Here is how you can check Axiom's records yourself, and what each check covers.",
+  ...pageMetadata({
+    title: "Receipts — Axiom Foundation",
+    description:
+      "Here is how you can check Axiom's records yourself, and what each check covers.",
+  }),
   alternates: { canonical: `${SITE_URL}/receipts` },
 };
 

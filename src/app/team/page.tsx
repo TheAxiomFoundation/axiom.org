@@ -1,10 +1,13 @@
 import Image from "next/image";
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Team — Axiom Foundation",
-  description:
-    "The founding team of the Axiom Foundation — we've spent years making policy rules computable, in government, in research, and in open source.",
+  ...pageMetadata({
+    title: "Team — Axiom Foundation",
+    description:
+      "The founding team of the Axiom Foundation — we've spent years making policy rules computable, in government, in research, and in open source.",
+  }),
 };
 
 // TODO(⛳): confirm LinkedIn URLs with each subject before ship.
