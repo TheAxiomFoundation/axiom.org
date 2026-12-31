@@ -32,13 +32,13 @@ export const ENTRY_HELP: Readonly<Record<string, Readonly<Record<string, string>
   },
   "us-co:regulations/10-ccr-2506-1/4.407.4": {
     dependent_care_expenses_paid:
-      "Enter what the household is billed or has to pay for the month, even if it hasn't paid yet, for the care of a child or a dependent with a disability by somebody outside the household. Add the cost of getting to and from the care, with mileage at the IRS business rate. Leave out optional activities. Care for a member who is 60 or older or gets SSI or Social Security disability payments counts as a medical cost instead.",
+      "Enter what the household is billed or has to pay for the month, even if it hasn't paid yet, for the care of a child or a dependent with a disability by somebody outside the household. Multiply a weekly bill by 4.3 and a bill for every two weeks by 2.15. Add the cost of getting to and from the care, with mileage at the IRS business rate, and only those activity or other fees that the care requires. Attendant care for a member who is 60 or older, or gets SSI or Social Security disability payments, counts as a medical cost instead.",
     dependent_care_reimbursed_or_paid_by_other_program:
-      "Enter what somebody else pays or pays back of the amount above, such as the JOBS program, Transitional Child Care or insurance. If there's none, enter 0.",
+      "Enter what anybody outside the household pays or pays back of the amount above, such as a government child care program, the JOBS program, Transitional Child Care or insurance. If the amount above already leaves those payments out, or there are none, enter 0.",
   },
   "us-ga:policies/dfcs/snap/3615": {
     monthly_dependent_care_costs_paid_under_title_iv_of_social_security_act:
-      "Enter only what CAPS or Transitional Child Care pays of the amount above. If that amount is already your own share, enter 0.",
+      "Enter what CAPS, Transitional Child Care or another program under Title IV of the Social Security Act pays of the amount above. If the amount above already leaves those payments out, or there are none, enter 0. Leave out of the amount above what anybody else pays or pays back.",
   },
 };
 
