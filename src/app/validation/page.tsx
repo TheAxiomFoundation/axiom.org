@@ -14,11 +14,14 @@ import {
   SOUTHMOD_FACTS,
   UNCONNECTED_AS_OF,
 } from "@/lib/verification-evidence";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Validation — Axiom Foundation",
-  description:
-    "How the Axiom Foundation compares its encodings with other calculators and USDA's SNAP quality-control data, and how much of the law those comparisons cover.",
+  ...pageMetadata({
+    title: "Validation — Axiom Foundation",
+    description:
+      "How the Axiom Foundation compares its encodings with other calculators and USDA's SNAP quality-control data, and how much of the law those comparisons cover.",
+  }),
 };
 
 interface Oracle {

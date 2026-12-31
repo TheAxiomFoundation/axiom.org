@@ -4,11 +4,14 @@ import { Reveal } from "@/components/landing/reveal";
 import { ContactForm } from "@/components/contact/contact-form";
 import { ContactFormEmbed, googleFormEmbedSrc } from "@/components/contact/contact-form-embed";
 import { CONTACT_FORM_URL, UPDATES_URL } from "@/lib/launch";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Contact — Axiom Foundation",
-  description:
-    "Get in touch with the Axiom Foundation — partnerships, contributions, funding, or anything about open, computable law.",
+  ...pageMetadata({
+    title: "Contact — Axiom Foundation",
+    description:
+      "Get in touch with the Axiom Foundation — partnerships, contributions, funding, or anything about open, computable law.",
+  }),
 };
 
 const CHANNELS = [
