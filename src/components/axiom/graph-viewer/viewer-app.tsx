@@ -69,7 +69,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ABOUT_ENTRIES, ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ABOUT_ENTRIES, ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtOneRule, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
 import { ENTRY_HELP } from "@/lib/axiom/runtime/entries";
 import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
@@ -1560,7 +1560,7 @@ export function GraphViewerApp({
       // last request was refused for the month at all; whether any request so
       // far was, or was without naming a rule; and which numbers to change,
       // once a 0 has stopped a request.
-      const refusal: { coverage: string | null; late: boolean; seen: boolean; unnamed: boolean; atZero: string | null } = { coverage: null, late: false, seen: false, unnamed: false, atZero: null };
+      const refusal: { coverage: string | null; late: boolean; seen: boolean; unnamed: boolean; stopped: string | null } = { coverage: null, late: false, seen: false, unnamed: false, stopped: null };
       const tooManyRuns = "Too many runs in the last minute — wait a moment and run again.";
       // The root's own outputs. The request's root drops a focus's "#rule"
       // fragment, so for a focus on one rule `variables: []` asks for every
@@ -1659,7 +1659,8 @@ export function GraphViewerApp({
             } catch {
               // Anonymous refusal — the styled state still shows.
             }
-            if (payload.error === "runtime_error") refusal.atZero ??= stoppedAtZeroMessage(awaitedAnswers, payload.message);
+            const oneRule = stoppedAtOneRule(payload.error, payload.message);
+            if (payload.error === "runtime_error" || oneRule) refusal.stopped ??= stoppedAtZeroMessage(awaitedAnswers, payload.message) ?? oneRule;
             // EXCEPT runtime_error: usually one poisoned trace name
             // ("unknown derived output: …"), which chunk recovery can
             // shed — return non-ok instead of blocking the whole run.
@@ -1690,7 +1691,7 @@ export function GraphViewerApp({
             }
             // A refusal the user can fix by editing the household or its
             // roles is a run error, not a blocked scope: Run stays.
-            if (classifyRunRefusal(payload.error) === "user_fixable") {
+            if (!oneRule && classifyRunRefusal(payload.error) === "user_fixable") {
               // The server's relation set moved since the grid loaded:
               // re-read the catalog so the grid shows the relations a run
               // must answer (answers for relations still declared are kept).
@@ -1780,7 +1781,7 @@ export function GraphViewerApp({
               throw new Error(missingInputMessage(payload.inputs ?? []));
             }
             // Another number helps, so the form stays open.
-            if (refusal.atZero) throw new Error(refusal.atZero);
+            if (refusal.stopped) throw new Error(refusal.stopped);
             const blocked = new Error(
               payload.message ??
                 "the engine declined this computation without a message.",
@@ -1890,6 +1891,10 @@ export function GraphViewerApp({
             if ((await passes(first)) && late) refused.push({ part: rest, late });
             else await passes(rest);
           }
+          // In a large file the smallest chunk holds several names, so the one
+          // that Run answers can fall with its neighbour: it's asked for alone.
+          const asked = answerRuleId?.split("#").pop();
+          if (refusal.stopped && !refusal.unnamed && size > 2 && asked && others.includes(asked) && !good.includes(asked) && (await attempt([asked], true)).ok) good.unshift(asked);
           // Only chunks that traced cleanly earn a traced request. With none,
           // the untraced answer below stands, asked once.
           if (good.length > 0) response = await tryVariables([...own, ...good]);
@@ -1916,9 +1921,9 @@ export function GraphViewerApp({
         }
       }
       if (contradictsItself(null, data)) throw new Error(ANSWER_CONTRADICTS);
-      // Recovery can keep other rules where a 0 stops the one that Run answers.
+      // Recovery can keep other rules where the one that Run answers is stopped.
       const answers = [...Object.keys(data.outputs), ...data.trace.map(({ variable }) => variable)].map((name) => name.split("#").pop());
-      if (refusal.atZero && !answers.includes(answerRuleId?.split("#").pop())) throw new Error(refusal.atZero);
+      if (refusal.stopped && !answers.includes(answerRuleId?.split("#").pop())) throw new Error(refusal.stopped);
       stopIfLeft();
       // Scenario key → engine instance id: people by household order, and
       // per-request instances (payments) as the runtime echoed them.
