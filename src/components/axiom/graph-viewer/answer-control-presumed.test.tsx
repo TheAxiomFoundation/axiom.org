@@ -117,6 +117,50 @@ it("names no default while the value is only a census sample", () => {
 
 const slot = (name: string, value: unknown, dtype = "decimal", entity = "Person") => ({ name, dtype, default: value, entity }) as Parameters<typeof withRuntimeInputs>[1][number];
 
+const windowFlag = { ...slot("flag", false, "bool"), default_when_unmentioned: true } as const;
+const first = { default_when_unmentioned_from: 2025 };
+const last = { default_when_unmentioned_until: 2028 };
+
+it.each([
+  { year: 2024, shown: false },
+  { year: 2025, shown: true },
+  { year: 2028, shown: true },
+  { year: 2029, shown: false },
+])("includes both ends of the window for a blank Boolean in $year", ({ year, shown }) => {
+  const meta = withRuntimeInputs(censusInputMeta([]), [{ ...windowFlag, ...first, ...last }], year);
+  render(<AnswerControl name="flag" value={undefined} meta={meta} plainDefaults onChange={vi.fn()} />);
+  expect(options()).toEqual([String(shown), String(!shown)]);
+  expect(screen.getByRole("combobox")).toHaveDisplayValue(String(shown));
+});
+
+it("leaves either end open, including catalogs predating default_when_unmentioned_until", () => {
+  const read = (year: number) => withRuntimeInputs(censusInputMeta([]), [
+    { ...windowFlag, name: "from", ...first },
+    { ...windowFlag, name: "until", ...last },
+    { ...windowFlag, name: "always" },
+  ], year).defaults;
+  expect(read(2024)).toEqual({ from: false, until: true, always: true });
+  expect(read(2025)).toEqual({ from: true, until: true, always: true });
+  expect(read(2028)).toEqual({ from: true, until: true, always: true });
+  expect(read(2029)).toEqual({ from: true, until: false, always: true });
+});
+
+it("keeps the ordinary number when the conditional default is zero", () => {
+  const meta = withRuntimeInputs(censusInputMeta([]), [
+    { ...slot("rate", 3), default_when_unmentioned: 0, ...first, ...last },
+  ], 2026);
+  render(<AnswerControl name="rate" value={undefined} meta={meta} plainDefaults onChange={vi.fn()} />);
+  expect(screen.getByRole("spinbutton")).toHaveValue(3);
+});
+
+it("withdraws a Boolean when the catalogs disagree about its last year", () => {
+  const applied = [{ ...windowFlag, ...first, ...last }];
+  const other = { ...windowFlag, ...first, default_when_unmentioned_until: 2027 };
+  const loaded = withRuntimeInputs(censusInputMeta([]), applied, 2028);
+  expect(withdrawMovedDefaults(loaded, applied, [other]).unconfirmed).toEqual({ flag: true });
+  expect(withRuntimeInputs(censusInputMeta([]), [...applied, other], 2028).defaultEntities?.get("flag")).toBeNull();
+});
+
 it("names no default for a number the runtime starts at 1, and asks for it", () => {
   const read = (...slots: Parameters<typeof withRuntimeInputs>[1]) => withRuntimeInputs(censusInputMeta([{ name: "rate", sample: 7.25 }]), slots);
   const hint = "Enter a number";
