@@ -1740,20 +1740,36 @@ a:hover > .cta-link .cta-link-arrow {
 .blog-prose p {
   margin: 0 0 1.4em;
 }
+/* Headings take the site's serif. The role pages' "Apply" heading sits
+   outside the Ashby HTML and shares the h2 look. An editor can wrap a
+   heading in <strong> (Ashby does), which would otherwise set it bold. */
+.blog-prose h2,
+.blog-prose h3,
+.careers-role-heading {
+  font-family: var(--f-serif);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--color-ink);
+  text-wrap: balance;
+}
 .blog-prose h2,
 .blog-prose h3 {
-  font-family: var(--f-display, inherit);
-  font-weight: 300;
-  letter-spacing: 0.02em;
-  color: var(--color-ink);
   margin: 2.2em 0 0.7em;
-  line-height: 1.25;
 }
-.blog-prose h2 {
-  font-size: 1.5rem;
+.blog-prose h2 strong,
+.blog-prose h3 strong {
+  font-weight: inherit;
+}
+.blog-prose h2,
+.careers-role-heading {
+  font-size: 1.9rem;
+  line-height: 1.15;
 }
 .blog-prose h3 {
-  font-size: 1.2rem;
+  font-size: 1.45rem;
+  line-height: 1.2;
+  margin-top: 1.8em;
 }
 .blog-prose a,
 .blog-cover figcaption a {

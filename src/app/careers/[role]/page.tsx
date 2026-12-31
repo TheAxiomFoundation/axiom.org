@@ -88,7 +88,7 @@ export default async function RolePage({ params, searchParams }: Props) {
         >
           <h2
             id="apply-heading"
-            className="m-0 mb-4 font-display text-[1.5rem] font-light tracking-[0.02em] text-[var(--color-ink)]"
+            className="careers-role-heading m-0 mb-4"
           >
             Apply
           </h2>
