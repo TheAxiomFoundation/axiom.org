@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanDescription, getRoles, roleFacts, slugify, toRole } from "./ashby";
+import {
+  cleanDescription,
+  getRoles,
+  jobPostingJsonLd,
+  roleFacts,
+  slugify,
+  toRole,
+} from "./ashby";
 
 const job = {
   id: "eae5807f-8e53-45ca-a7af-2cbecab0569c",
@@ -30,6 +37,100 @@ describe("ashby", () => {
     expect(
       toRole({ ...job, shouldDisplayCompensationOnJobPostings: false }).salary
     ).toBeNull();
+  });
+
+  describe("job-listing data", () => {
+    const posted = {
+      ...job,
+      publishedAt: "2026-12-30T02:35:55.660+00:00",
+      descriptionHtml: "<h2>The role</h2><p>Work with agencies.</p>",
+      address: {
+        postalAddress: {
+          addressLocality: "New York City",
+          addressRegion: "New York",
+          addressCountry: "United States",
+        },
+      },
+      compensation: {
+        compensationTierSummary: "$1K – $2K",
+        summaryComponents: [
+          {
+            compensationType: "Salary",
+            interval: "1 YEAR",
+            currencyCode: "USD",
+            minValue: 1000,
+            maxValue: 2000,
+          },
+        ],
+      },
+    };
+
+    it("describes a role the way Google's job search reads it", () => {
+      expect(jobPostingJsonLd(toRole(posted))).toEqual({
+        "@context": "https://schema.org",
+        "@type": "JobPosting",
+        title: "Forward Deployed Engineer, Government",
+        description: "<h2>The role</h2><p>Work with agencies.</p>",
+        datePosted: "2026-12-30T02:35:55.660+00:00",
+        url: "https://axiom.org/careers/forward-deployed-engineer-government",
+        directApply: true,
+        identifier: {
+          "@type": "PropertyValue",
+          name: "Axiom Foundation",
+          value: "eae5807f-8e53-45ca-a7af-2cbecab0569c",
+        },
+        hiringOrganization: {
+          "@type": "Organization",
+          name: "Axiom Foundation",
+          sameAs: "https://axiom.org",
+          logo: "https://axiom.org/axiom-icon-512.png",
+        },
+        employmentType: "FULL_TIME",
+        jobLocation: {
+          "@type": "Place",
+          address: {
+            "@type": "PostalAddress",
+            addressLocality: "New York City",
+            addressRegion: "New York",
+            addressCountry: "US",
+          },
+        },
+        baseSalary: {
+          "@type": "MonetaryAmount",
+          currency: "USD",
+          value: {
+            "@type": "QuantitativeValue",
+            minValue: 1000,
+            maxValue: 2000,
+            unitText: "YEAR",
+          },
+        },
+      });
+    });
+
+    it("leaves pay out when Ashby is set to hide it", () => {
+      const hidden = { ...posted, shouldDisplayCompensationOnJobPostings: false };
+      expect(jobPostingJsonLd(toRole(hidden))).not.toHaveProperty("baseSalary");
+    });
+
+    it("falls back to the posting's location line when Ashby gives no address", () => {
+      const { address: _address, ...plain } = posted;
+      expect(jobPostingJsonLd(toRole(plain))).toMatchObject({
+        jobLocation: { address: { addressLocality: "New York City" } },
+      });
+    });
+
+    it("marks a remote role as one", () => {
+      expect(jobPostingJsonLd(toRole({ ...posted, isRemote: true }))).toMatchObject({
+        jobLocationType: "TELECOMMUTE",
+        applicantLocationRequirements: { "@type": "Country", name: "US" },
+      });
+    });
+
+    it("writes none for a role shared by direct link only, or with no posting date", () => {
+      expect(jobPostingJsonLd(toRole({ ...posted, isListed: false }))).toBeNull();
+      expect(jobPostingJsonLd(toRole(job))).toBeNull();
+    });
   });
 
   it("tells an empty board from an unreachable one", async () => {
