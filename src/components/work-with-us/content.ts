@@ -27,7 +27,7 @@ export const GOVERNMENT = {
   kicker: "For governments",
   title: "Stop paying to re\u2011implement the same rules",
   intro:
-    "Every level of government rebuilds the same rules separately. States re-implement SNAP, Medicaid, and TANF inside vendor systems, and oversight reads prose while the operative logic sits in code nobody in government can open. The Axiom Foundation publishes the rules once, cited and dated, so delivery systems, vendors, auditors, and the people who write the laws all work from the same open source of truth.",
+    "Every level of government rebuilds the same rules separately. States re-implement SNAP, Medicaid, and TANF inside closed systems, and oversight reads prose while the operative logic sits in code few people in government can open. The Axiom Foundation publishes the rules once, cited and dated, so delivery systems, vendors, navigators, auditors, and legislators all work from the same open source of truth.",
   stagesLabel: "Start small, and expand as the evidence builds",
   stages: [
     {
