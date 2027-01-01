@@ -1081,7 +1081,7 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
     member_age: 40,
     employee_wages_received: 1200,
     snap_gross_monthly_earned_income: 1200,
-    household_shelter_costs_incurred: 900,
+    household_shelter_costs_incurred: 901,
   };
   // Every input the runtime can ingest, with its control type — the
   // registry is the truth; the graph supplies canvas identity.
