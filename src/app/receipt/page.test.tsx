@@ -32,6 +32,19 @@ describe("receipt package page", () => {
     );
   });
 
+  it("puts the clone, tools and source of the policy digest beside the command", () => {
+    render(<ReceiptPage />);
+    const install = screen.getByText(/^pip install receipt/).closest("section")!;
+    expect(install).toHaveTextContent("POSIX system with Python 3.11+, Git 2.36+ and OpenSSL 3.0+");
+    expect(install).toHaveTextContent("openssl on PATH");
+    expect(install).toHaveTextContent("--verify-objects check needs Git 2.50+ built with SHA1_DC");
+    expect(install).toHaveTextContent("root of a full Git clone");
+    expect(install).toHaveTextContent("refuses shallow clones");
+    expect(install).toHaveTextContent("Review policy.json independently and save its SHA-256 outside the clone");
+    expect(install).toHaveTextContent("set POLICY_SHA256 to that saved value (64 lowercase hex digits)");
+    expect(install).toHaveTextContent("refuses a mismatch before parsing");
+  });
+
   it("lists the command and five modules in order without labels", () => {
     const { container } = render(<ReceiptPage />);
     const section = screen.getByRole("heading", { name: "What it provides" }).closest("section")!;
@@ -64,7 +77,7 @@ describe("receipt package share card", () => {
       siteName: "Axiom Foundation",
       title: "receipt — verifiable custody of agent-produced records",
       description:
-        "Check offline whether a signed, time-stamped journal matches the files that your policy covers in one Git commit. You choose which keys you trust.",
+        "Check offline whether the files your policy covers in one Git commit match a journal backed by signed, time-stamped release manifests. You choose which keys you trust.",
       url: `${SITE_URL}/receipt`,
     });
     expect(metadata.openGraph).not.toHaveProperty("images");
@@ -85,12 +98,15 @@ it("uses a pinned JSON policy in the install example and every recorded command"
   }
 });
 
-it("lists the four questions a pass leaves open", () => {
+it("lists the questions a pass leaves open", () => {
   render(<ReceiptPage />);
   const section = screen.getByRole("heading", { name: "What a pass doesn't tell you" }).closest("section")!;
   expect(Array.from(section.querySelectorAll("li"), li => li.textContent)).toEqual([
     "Whether the rules express the law correctly.",
-    "Whether the checks that the journal declares really passed.",
+    "Whether the declared checks ran or passed. Receipt never reruns them. Even a required check can be marked waived with a waiver set digest or not-run with a reason.",
+    "Whether history was ever rewritten. Without --base-ref, Receipt skips the history check. With both commits pinned, it compares release files only at those two commits. Each file in the earlier release and manifest directories must still have the same path, bytes and Git mode.",
+    "Whether your working directory matches the verified commit. Local edits and line ending conversions can change the files you see.",
+    "Whether the anchor set is one you trust. Set anchor_set_sha256 in your pinned policy to a digest you trust, or supply it with --expect-anchor-set alongside --expect-policy-sha256.",
     "Whether this is the latest release, or whether everyone was shown the same history.",
     "How a release was built. Use your build system's own attestation for that.",
   ]);

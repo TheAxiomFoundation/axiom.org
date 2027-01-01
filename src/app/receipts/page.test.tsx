@@ -55,7 +55,7 @@ it("explains what readers can check in Axiom's records", () => {
   const intro = "Here is how you can check Axiom's records yourself, and what each check covers.";
   expect(metadata.description).toBe(intro);
   expect(screen.getByText(intro)).toBeInTheDocument();
-  expect(screen.getByText(/checks signed, time-stamped release records against the files in a Git commit/)).toBeInTheDocument();
-  expect(screen.getByText(/What an offline check of signed records can establish, and what it can't/)).toBeInTheDocument();
+  expect(screen.getByText(/checks signed, time-stamped release records against the files your policy covers in one Git commit/)).toBeInTheDocument();
+  expect(screen.getByText(/What an offline check of signed records can establish, and what it can't\. The paper was written for an earlier version of the package\./)).toBeInTheDocument();
   expect(screen.getByText(/nearly all modules carry companion tests/)).toBeInTheDocument();
 });

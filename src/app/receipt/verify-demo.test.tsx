@@ -51,7 +51,9 @@ const ATTACKS: { id: AttackId; label: string }[] = [
 describe("receipt verify demo", () => {
   it("opens on the passing clone with the policy, header and verdict", () => {
     render(<VerifyDemo />);
-    expect(screen.getByText("policy.json")).toBeInTheDocument();
+    expect(
+      screen.getByText(`policy.json (sha256 ${CORPUS.policySha256.slice(0, 16)}…)`),
+    ).toBeInTheDocument();
 
     expect(
       screen.getByText("ESTABLISHED OFFLINE, FROM THIS CLONE ALONE"),
@@ -526,7 +528,7 @@ describe("the clone pane", () => {
         "  beta-root.pem",
       ];
     };
-    // The auditor's block (a heading and four pins) follows a blank row;
+    // The auditor's block (a heading and four lines) follows a blank row;
     // every line of it is dim.
     const auditorRows = 5;
 
@@ -572,20 +574,27 @@ describe("the clone pane", () => {
     }
   });
 
-  it("prints the auditor's pins out of the corpus the runs are of", () => {
+  it("distinguishes the policy and its roots from the unpinned anchor set", () => {
     render(<VerifyDemo />);
 
     expect(
-      screen.getByText("the auditor's own repo — out of the producer's reach"),
+      screen.getByText("the auditor's copy outside the clone"),
     ).toBeInTheDocument();
     // Abbreviated, but abbreviated from the real anchors: a key or a policy the
     // page invented would not match the corpus the transcripts were run over.
     expect(
       screen.getByText(`producer SPKI ${CORPUS.producerSpki.slice(0, 16)}…`),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(`sha256 ${CORPUS.policySha256.slice(0, 16)}…`),
-    ).toBeInTheDocument();
+    expect(screen.getByText("RFC 3161 roots (alpha, beta)")).toBeInTheDocument();
+    expect(screen.getByText("anchor set digest not pinned")).toBeInTheDocument();
+    for (const { where, run } of RUNS) {
+      expect(run.command, where).toContain(`--expect-policy-sha256 ${CORPUS.policySha256}`);
+      expect(run.command, where).not.toContain("--expect-anchor-set");
+      if (run.exitCode === 0) {
+        expect(run.text, where).toContain("2 RFC 3161 authorities configured by that spec (alpha, beta)");
+        expect(run.text, where).toContain("It does NOT establish that the anchor set is one the auditor trusts.");
+      }
+    }
   });
 });
 
@@ -631,17 +640,22 @@ describe("the auditor's pins", () => {
           screen.getByText(run.text.split("\n")[0]),
           where,
         ).toBeInTheDocument();
-        // receipt writes a passing verdict to stdout and a refusal to stderr;
-        // the caption says which happened, so it has to say the captured one.
+        // An argument refusal has no verdict. The caption must distinguish
+        // that case and name the stream the capture actually recorded.
+        const outcome = step.id === "baseRef" ? "arguments refused before verification" : "verdict";
         expect(
-          screen.getByText(
-            new RegExp(
-              `^exit ${run.exitCode} .*this one went to ${run.stream}$`,
-            ),
-          ),
+          screen.getByText(`exit ${run.exitCode} · ${outcome} on ${run.stream}`),
           where,
         ).toBeInTheDocument();
 
+        expect(run.command, where).toContain("--commit HEAD");
+        if (step.id === "baseRef") {
+          expect(run.command, where).toContain("--base-ref");
+          expect(run.command, where).not.toContain("--expect-commit");
+          expect(run.exitCode, where).toBe(2);
+          expect(run.text, where).toContain("--base-ref requires --expect-commit");
+          expect(screen.getByText(/--commit HEAD.*full ID of HEAD with --expect-commit/), where).toBeInTheDocument();
+        }
         if (step.id === "pinned") {
           expect(run.command, where).toContain("--base-ref");
           // A pinned run also carries the commit it was pinned to, and that is
@@ -650,6 +664,13 @@ describe("the auditor's pins", () => {
           expect(run.command, where).toContain(
             `--expect-commit ${CLONES[id].commit}`,
           );
+          expect(screen.getByText(/ancestor of HEAD.*path, bytes and Git mode/), where).toBeInTheDocument();
+          if (id === "rewitness" || id === "swapkey") {
+            expect(run.text, where).toContain("[FAIL] history");
+          } else {
+            expect(run.text, where).toContain("[ok  ] history");
+            expect(run.text, where).toContain("byte- and mode-identical");
+          }
         }
 
         walked += 1;
