@@ -43,7 +43,7 @@ const ATTACKS: { id: AttackId; label: string; did: string }[] = [
   {
     id: "swapkey",
     label: "swap the signing key",
-    did: "The producer's published public key is replaced with one whose private half the attacker holds. The spec pinning the real key is in the auditor's repo, not this one.",
+    did: "The producer's published public key is replaced with one whose private half the attacker holds. The policy pinning the real key is in the auditor's repo, not this one.",
   },
   {
     id: "rewitness",
@@ -53,12 +53,12 @@ const ATTACKS: { id: AttackId; label: string; did: string }[] = [
   {
     id: "dropgate",
     label: "drop a gate declaration",
-    did: "A corpus published without ever declaring rulespec/compile — the gate the auditor's spec requires. Custody and binding are impeccable.",
+    did: "A corpus published without ever declaring rulespec/compile — the gate the auditor's policy requires. Custody and binding are impeccable.",
   },
 ];
 
 // How much the auditor pinned before running. `--base-ref` alone is refused on
-// the arguments in 0.6.0, after parsing them: a history to bind against means
+// the arguments after parsing them: a history to bind against means
 // nothing until the revision under test is itself pinned.
 const PINS: { id: Pin; next?: Pin; action?: string }[] = [
   {
@@ -67,11 +67,11 @@ const PINS: { id: Pin; next?: Pin; action?: string }[] = [
     action: "add --base-ref from the auditor's records",
   },
   { id: "baseRef", next: "pinned", action: "pin --expect-commit as well" },
-  { id: "pinned", next: "none", action: "clear the auditor's pins" },
+  { id: "pinned", next: "none", action: "clear the auditor's revision pins" },
 ];
 
 const PIN_NOTE: Record<Pin, string> = {
-  none: "First contact: nothing but this clone and the auditor's own spec.",
+  none: "First contact: nothing but this clone and the auditor's own policy.",
   baseRef:
     "The auditor names a head it recorded earlier — but has not said which revision it is verifying.",
   pinned:
@@ -133,13 +133,13 @@ function clone(attack: AttackId): Line[] {
 /** The auditor's side: the pins a producer cannot reach. */
 const AUDITOR: Line[] = [
   { text: "the auditor's own repo — out of the producer's reach", tone: "dim" },
-  { text: "  spec.py", tone: "dim" },
+  { text: "  policy.json", tone: "dim" },
   {
     text: `    producer SPKI ${CORPUS.producerSpki.slice(0, 16)}…`,
     tone: "dim",
   },
   { text: "    two RFC 3161 anchor roots, pinned", tone: "dim" },
-  { text: `    sha256 ${CORPUS.specSha256.slice(0, 16)}…`, tone: "dim" },
+  { text: `    sha256 ${CORPUS.policySha256.slice(0, 16)}…`, tone: "dim" },
 ];
 
 /** Colour one transcript by the line shapes receipt itself prints. */

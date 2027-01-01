@@ -117,7 +117,7 @@ export const surfaces: Surface[] = [
     name: "Hosted API",
     tier: "preview",
     claim:
-      "Mint a trial key with no signup and run a determination in one request.",
+      "Get a trial key with one request, without signing up.",
     check:
       "curl -s -X POST https://api.axiom.org/v1/keys/trial \\\n  -H 'content-type: application/json' -d '{\"label\":\"first key\"}'",
     expect: "A key, an expiry, and a compute-unit quota. Only its hash is stored.",
@@ -298,7 +298,7 @@ export const enforcement = [
   "Evidence is mandatory. A disposition needs a stated mechanism plus arithmetic that reconciles or an upstream citation. Classifications must reconcile numerically, not assert.",
   "The arithmetic is checked. Expressions are evaluated in CI and must equal the claimed value within tolerance.",
   "Citations cannot dangle. Non-URL sources are repo paths and must exist.",
-  "Dispositions expire with their sources. When a mismatch moves or disappears, its disposition stops applying rather than silently relabelling a new residual.",
+  "Dispositions expire with their sources. When a mismatch moves or disappears, its disposition stops applying rather than silently relabeling a new residual.",
   "The ratchet only turns one way. Covered may rise; unexplained and Axiom-attributed may only fall. CI refuses regressions. Changing the rule for what counts as covered can reset the floor: the latest reset, on October 10, 2026, took the US floor from 36 to 15.",
   {
     detail: `Coverage is tracked separately. CI fails an executable output unless it is mapped to an oracle concept, ruled not comparable, or listed in a public pending file (${formatCount(PENDING_OUTPUTS.count)} US outputs in ${PENDING_OUTPUTS.month}), and fails an output it classes as comparable that companion tests leave out. That check reads the test files without running them; the step that runs companion tests skips modules on the public waiver list below.`,

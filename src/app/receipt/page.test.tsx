@@ -4,21 +4,16 @@ import { describe, expect, it } from "vitest";
 import { SITE_URL } from "@/lib/urls";
 import ReceiptPage, { metadata } from "./page";
 
-// The module list mirrors the package's own docstring: the six extracted
-// modules render plainly, the two the docstring calls "also shipped" — new
-// composition over them rather than a fourth extraction — are labeled as
-// composed, and the machinery it calls "pending extraction" is labeled as
-// such. If an id here goes stale against the package, fix the page, not the
-// test.
-const EXTRACTED_MODULES = [
+import { TRANSCRIPTS } from "./verify-transcripts";
+
+const PROVIDED = [
+  "receipt verify",
   "receipt.release_chain",
-  "receipt.canonical",
+  "receipt.corpus",
   "receipt.append_gate",
-  "receipt.tsa",
   "receipt.sign",
-  "receipt.attest",
+  "receipt.canonical",
 ];
-const COMPOSED_MODULES = ["receipt.corpus", "receipt.verify"];
 
 describe("receipt package page", () => {
   it("renders the package headline and the two-command install story", () => {
@@ -29,26 +24,21 @@ describe("receipt package page", () => {
         name: /verifiable custody of agent-produced records/i,
       })
     ).toBeInTheDocument();
-    // The command form is 0.6.0's: the spec is named, and so is the revision
-    // the verdict is about.
-    expect(
-      screen.getByText(
-        /pip install receipt receipt verify --spec verification\/spec.py --commit HEAD/
-      )
-    ).toBeInTheDocument();
+    expect(screen.getByText(/^pip install receipt/).textContent).toBe(
+      'pip install receipt\nreceipt verify --root . --commit HEAD --policy policy.json \\\n  --expect-policy-sha256 "$POLICY_SHA256"'
+    );
+    expect(screen.getByRole("link", { name: "The README" })).toHaveAttribute(
+      "href", "https://github.com/TheAxiomFoundation/receipt#using-it"
+    );
   });
 
-  it("lists the shipped modules and labels composed and pending machinery", () => {
-    render(<ReceiptPage />);
-
-    for (const mod of [...EXTRACTED_MODULES, ...COMPOSED_MODULES]) {
-      expect(screen.getByText(mod)).toBeInTheDocument();
+  it("lists the command and five modules in order without labels", () => {
+    const { container } = render(<ReceiptPage />);
+    const section = screen.getByRole("heading", { name: "What it provides" }).closest("section")!;
+    expect(Array.from(section.querySelectorAll("p:first-child"), p => p.textContent)).toEqual(PROVIDED);
+    for (const mod of ["chain", "tsa", "attest", "ratchet", "chronology"]) {
+      expect(container).not.toHaveTextContent(`receipt.${mod}`);
     }
-    expect(screen.queryByText("receipt.chain")).not.toBeInTheDocument();
-    expect(screen.getByText("receipt.ratchet")).toBeInTheDocument();
-    expect(screen.getByText("receipt.chronology")).toBeInTheDocument();
-    expect(screen.getAllByText(/pending extraction/i)).toHaveLength(2);
-    expect(screen.getAllByText(/composed, not extracted/i)).toHaveLength(2);
   });
 
   it("links the package's public surfaces", () => {
@@ -74,10 +64,34 @@ describe("receipt package share card", () => {
       siteName: "Axiom Foundation",
       title: "receipt — verifiable custody of agent-produced records",
       description:
-        "Anyone can verify, offline, that an agent-produced record was never changed, backdated, or deleted. One command over a clone; trust anchors live in the verifier's own code.",
+        "Check offline whether a signed, time-stamped journal matches the files that your policy covers in one Git commit. You choose which keys you trust.",
       url: `${SITE_URL}/receipt`,
     });
     expect(metadata.openGraph).not.toHaveProperty("images");
     expect(metadata).not.toHaveProperty("twitter");
+    expect(metadata.description).toBe(metadata.openGraph?.description);
   });
+});
+
+it("uses a pinned JSON policy in the install example and every recorded command", () => {
+  render(<ReceiptPage />);
+  const commands = Object.values(TRANSCRIPTS).flatMap(pins =>
+    Object.values(pins).map(run => run.command)
+  );
+  for (const command of [screen.getByText(/^pip install receipt/).textContent, ...commands]) {
+    expect(command).not.toMatch(/--spec|spec\.py/);
+    expect(command).toMatch(/--policy \S*policy\.json/);
+    expect(command).toContain("--expect-policy-sha256");
+  }
+});
+
+it("lists the four questions a pass leaves open", () => {
+  render(<ReceiptPage />);
+  const section = screen.getByRole("heading", { name: "What a pass doesn't tell you" }).closest("section")!;
+  expect(Array.from(section.querySelectorAll("li"), li => li.textContent)).toEqual([
+    "Whether the rules express the law correctly.",
+    "Whether the checks that the journal declares really passed.",
+    "Whether this is the latest release, or whether everyone was shown the same history.",
+    "How a release was built. Use your build system's own attestation for that.",
+  ]);
 });

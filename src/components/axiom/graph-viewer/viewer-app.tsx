@@ -7,7 +7,7 @@ import { inputsFeeding } from "./feeding-inputs";
 import { ConventionNote, RelationRoles } from "./relation-roles";
 import { RelationTuples } from "./relation-tuples";
 import { flattenRoles, instanceKindsOf, kindStem, MAX_KIND_INSTANCES, reconcileRoles, rolesForRun, type InstanceAnswers, type RelationDecl, type RoleMembership } from "@/lib/axiom/runtime/relation-roles";
-import { missingAtRunPeriod, parseRunPeriod, runPeriodCoverageRule } from "@/lib/axiom/runtime/run-period";
+import { missingAtRunPeriod, monthInWords, parseRunPeriod, runPeriodCoverageRule, RUNTIME_DEFAULT_MONTH } from "@/lib/axiom/runtime/run-period";
 import { ResultExplanation, hasReportableValue, cardValue, EvidenceConflict, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
@@ -69,8 +69,8 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ABOUT_ENTRIES, ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
-import { ENTRY_HELP } from "@/lib/axiom/runtime/entries";
+import { ABOUT_ENTRIES, ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtOneRule, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { entryHelp } from "@/lib/axiom/runtime/entries";
 import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
 import { WithheldNotes } from "@/components/axiom/withheld-notes";
@@ -88,14 +88,27 @@ const RUN_PERIOD_INCOMPLETE = "Type a whole month as YYYY-MM in the Month field 
 /** The errors that void a whole answer. The visitor can reload the program. */
 const VOID_ANSWERS: ReadonlySet<string> = new Set([PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, ANSWER_CONTRADICTS]);
 
-export function GraphViewerApp({
-  onBackToOverview,
-}: {
+type ViewerProps = {
   /** The landing field mounts the viewer in place over the zoomed
    *  field — its Back-to-overview replays the host's own history
    *  journey instead of navigating. Omitted on standalone routes. */
   onBackToOverview?: () => void;
-} = {}) {
+};
+
+export function GraphViewerApp(props: ViewerProps = {}) {
+  // A different scope starts like a fresh link. Unmounting the old viewer
+  // also retires its pending reads, answers and results.
+  const [visit, setVisit] = useState(0);
+  const reopen = useCallback(() => setVisit((previous) => previous + 1), []);
+  return <ViewerScope key={visit} {...props} fromHistory={visit > 0} reopen={reopen} />;
+}
+
+function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
+  fromHistory: boolean;
+  reopen: () => void;
+}) {
+  const restoring = useRef(fromHistory);
+  const openedAt = useRef(window.location.pathname);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("map");
   const [graphMounted, setGraphMounted] = useState(false);
   useEffect(() => { if (workspaceView === "map") setGraphMounted(true); }, [workspaceView]);
@@ -186,7 +199,8 @@ export function GraphViewerApp({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    if ((url.searchParams.get("period") ?? null) === runPeriod) return;
+    if (restoring.current && parseRunPeriod(url.searchParams.get("period")) === runPeriod) return;
+    if (url.searchParams.get("period") === runPeriod) return;
     if (runPeriod) url.searchParams.set("period", runPeriod);
     else url.searchParams.delete("period");
     window.history.replaceState(window.history.state, "", url.toString());
@@ -427,7 +441,7 @@ export function GraphViewerApp({
   // The runtime's input registry: every settable input, its dtype
   // and default — the single source of truth for answer controls.
   // `options` and labels come from explicit enum metadata.
-  const [baseInputMeta, setBaseInputMeta] = useState<InputMeta>({ dtypes: {}, defaults: {} });
+  const [inputSource, setInputSource] = useState<InputMeta | RootInputSource>({ dtypes: {}, defaults: {} });
   const [catalogInputSlots, setCatalogInputSlots] = useState<{ focus: string; slots: RootInputSlot[]; knownErrors?: KnownError[] } | null>(null);
   // Whose graph is on screen: a package key, `compose:<focus>`, or null.
   const shownGraph = useRef<string | null>(null);
@@ -619,7 +633,9 @@ export function GraphViewerApp({
   );
   // The workspace URL also records automatic selections. Keep the explicit
   // choices on the history entry so going back can distinguish the two.
-  const [entrySelections, setEntrySelections] = useState(linkEntrySelections);
+  const [entrySelections, setEntrySelections] = useState<LegalId[]>(() =>
+    fromHistory ? window.history.state?.axiomEntrySelections ?? linkEntrySelections() : linkEntrySelections(),
+  );
   // Among tied rules the summit is only the first one listed, so a tied
   // file has no default rule: the rule on screen is the last one opened,
   // its card open or closed. An input's or a parameter's card doesn't
@@ -734,9 +750,15 @@ export function GraphViewerApp({
   const [graphControlsSlot, setGraphControlsSlot] = useState<HTMLElement | null>(
     null,
   );
+  const runYear = rootInputYear(runPeriod);
+  const baseInputMeta = useMemo(() => {
+    if (!("slots" in inputSource)) return inputSource;
+    const applied = withRuntimeInputs(inputSource.census, inputSource.slots, runYear);
+    return { ...applied, unconfirmed: { ...applied.unconfirmed, ...inputSource.unconfirmed } };
+  }, [inputSource, runYear]);
   const inputMeta = useMemo(() => catalogInputSlots?.focus === composeFocus
-    ? withRunCatalog(baseInputMeta, catalogInputSlots.slots)
-    : baseInputMeta, [baseInputMeta, catalogInputSlots, composeFocus]);
+    ? withRunCatalog(baseInputMeta, catalogInputSlots.slots, runYear)
+    : baseInputMeta, [baseInputMeta, catalogInputSlots, composeFocus, runYear]);
   // Compose can open on an own output when the graph lists no terminals.
   const defaultComposeRule = useMemo(() => composeFocus && graph && !rulesTie
     ? summitOutput ?? composeRootOutput(graph)
@@ -785,10 +807,23 @@ export function GraphViewerApp({
   const entrySelectionsRef = useRef(entrySelections);
   entrySelectionsRef.current = entrySelections;
   useEffect(() => {
-    if (!composeFocus) return;
-    window.history.replaceState({ ...window.history.state, axiomEntrySelections: entrySelections }, "");
+    if (!fromHistory && initialParam("compose")) {
+      window.history.replaceState({ ...window.history.state, axiomEntrySelections: entrySelectionsRef.current }, "");
+    }
+  }, [fromHistory]);
+  useEffect(() => {
     const restore = () => {
-      if (initialParam("compose") !== composeFocus) return;
+      // Back can also lead to another page of the site.
+      if (window.location.pathname !== openedAt.current) return;
+      const target = initialParam("compose");
+      if (target !== composeFocus) return reopen();
+      if (!composeFocus) {
+        const key = initialParam("program");
+        const active = requestedProgramKey ?? (program && launcher === "closed" ? programKey(program) : null);
+        const overviewChanged = !key && (initialParam("focus") || launcher === "closed" || initialCountry() !== country);
+        if (key !== active || overviewChanged) reopen();
+        return;
+      }
       const restored: LegalId[] = window.history.state?.axiomEntrySelections ?? linkEntrySelections();
       if (restored.length === entrySelections.length && restored.every((id, i) => id === entrySelections[i])) return;
       pendingFocusRef.current = initialParam("selection") ?? initialParam("focus");
@@ -800,7 +835,7 @@ export function GraphViewerApp({
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [composeFocus, entrySelections, openComposedGraph]);
+  }, [composeFocus, entrySelections, openComposedGraph, reopen, requestedProgramKey, program, launcher, country]);
   const ruleChoices = useMemo(
     () => (composeFocus && graph && rulesTie && !addressedNode(graph, [...entrySelections, composeFocus]) ? tiedIds : []),
     [composeFocus, graph, entrySelections, rulesTie, tiedIds],
@@ -917,6 +952,7 @@ export function GraphViewerApp({
   // canonical ?compose= deep link (replaceState — the viewer never
   // grows its own history entries).
   const enterComposeMode = (target: string, recent?: RecentRule) => {
+    restoring.current = false;
     setWorkspaceView("map");
     setGraphMounted(false);
     // A backdrop program may have parked an opening flight while the
@@ -934,7 +970,8 @@ export function GraphViewerApp({
     setComposedFiles([]);
     setComposedTruncated(false);
     setReadyGraphKey(null);
-    setEntrySelections(recent ? [recent.selection] : []);
+    const selections = recent ? [recent.selection] : [];
+    setEntrySelections(selections);
     setComposeFocus(target);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -947,7 +984,7 @@ export function GraphViewerApp({
         url.searchParams.set("selection", recent.selection);
         url.searchParams.set("view", "map");
       }
-      window.history.replaceState({}, "", url.toString());
+      window.history.replaceState({ axiomEntrySelections: selections }, "", url.toString());
     }
     dismissLauncher();
   };
@@ -958,6 +995,7 @@ export function GraphViewerApp({
   // lands on the launcher too. (The graph state resets; the backdrop
   // program re-defaults exactly like a cold arrival.)
   const exitToLauncher = () => {
+    restoring.current = false;
     setWorkspaceView("map");
     setGraphMounted(false);
     pendingOpeningRef.current = null;
@@ -1375,11 +1413,11 @@ export function GraphViewerApp({
       category: inputMeta.presentation?.[input.name]?.category,
       order: inputMeta.presentation?.[input.name]?.order,
       hint: ownValue(hints, input.name) as string | undefined,
-      help: composeFocus ? ownValue(ENTRY_HELP[fileLegalIdOf(composeFocus)], input.name) as string | undefined : undefined,
+      help: composeFocus ? entryHelp(fileLegalIdOf(composeFocus), input.name) : inputMeta.help?.get(input.name),
       sample: input.sample,
       entity: input.entity,
     }));
-  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, placeholders, questions, composeFocus]);
+  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, inputMeta.help, placeholders, questions, composeFocus]);
 
   const allScenarioFields = scenarioFields;
   useEffect(() => { setExplanationTrail([]); }, [composeFocus, selectedPackageKey]);
@@ -1413,7 +1451,7 @@ export function GraphViewerApp({
     setResultsStale(false);
     ranScenarioKey.current = null;
     readAnew.current = false;
-    setBaseInputMeta({ dtypes: {}, defaults: {} });
+    setInputSource({ dtypes: {}, defaults: {} });
     setLensTrail([]);
     savedSelection.current = null;
     restoreFoldedRef.current = null;
@@ -1552,9 +1590,9 @@ export function GraphViewerApp({
       // The last traced request's refusal for a rule with no version at
       // the run's month (recovery sheds the rule it names), and whether the
       // last request was refused for the month at all; whether any request so
-      // far was, or was without naming a rule; and which numbers to change,
-      // once a 0 has stopped a request.
-      const refusal: { coverage: string | null; late: boolean; seen: boolean; unnamed: boolean; atZero: string | null } = { coverage: null, late: false, seen: false, unnamed: false, atZero: null };
+      // far was, or was without naming a rule, and the advice for an entry
+      // that stops a rule, including a zero denominator or missing table row.
+      const refusal: { coverage: string | null; late: boolean; seen: boolean; unnamed: boolean; stopped: string | null } = { coverage: null, late: false, seen: false, unnamed: false, stopped: null };
       let sent = 0;
       const endsRecovery = new Set<unknown>();
       const tooManyRuns = "Too many runs in the last minute — wait a moment and run again.";
@@ -1666,7 +1704,8 @@ export function GraphViewerApp({
             } catch {
               // Anonymous refusal — the styled state still shows.
             }
-            if (payload.error === "runtime_error") refusal.atZero ??= stoppedAtZeroMessage(awaitedAnswers, payload.message);
+            const oneRule = stoppedAtOneRule(payload.error, payload.message);
+            if (payload.error === "runtime_error" || oneRule) refusal.stopped ??= stoppedAtZeroMessage(awaitedAnswers, payload.message) ?? oneRule;
             // EXCEPT runtime_error: usually one poisoned trace name
             // ("unknown derived output: …"), which chunk recovery can
             // shed — return non-ok instead of blocking the whole run.
@@ -1697,7 +1736,7 @@ export function GraphViewerApp({
             }
             // A refusal the user can fix by editing the household or its
             // roles is a run error, not a blocked scope: Run stays.
-            if (classifyRunRefusal(payload.error) === "user_fixable") {
+            if (!oneRule && classifyRunRefusal(payload.error) === "user_fixable") {
               // The server's relation set moved since the grid loaded:
               // re-read the catalog so the grid shows the relations a run
               // must answer (answers for relations still declared are kept).
@@ -1792,7 +1831,7 @@ export function GraphViewerApp({
               throw new Error(missingInputMessage(payload.inputs ?? []));
             }
             // Another number helps, so the form stays open.
-            if (refusal.atZero) throw new Error(refusal.atZero);
+            if (refusal.stopped) throw new Error(refusal.stopped);
             const blocked = new Error(
               payload.message ??
                 "the engine declined this computation without a message.",
@@ -1905,6 +1944,10 @@ export function GraphViewerApp({
             if ((await passes(first)) && late) refused.push({ part: rest, late });
             else await passes(rest);
           }
+          // In a large file the smallest chunk holds several names, so the one
+          // that Run answers can fall with its neighbour: it's asked for alone.
+          const asked = answerRuleId?.split("#").pop();
+          if (refusal.stopped && !refusal.unnamed && size > 2 && asked && others.includes(asked) && !good.includes(asked) && (await attempt([asked], true)).ok) good.unshift(asked);
           // Only chunks that traced cleanly earn a traced request. With none,
           // the untraced answer below stands, asked once.
           if (good.length > 0) {
@@ -1936,19 +1979,24 @@ export function GraphViewerApp({
       lastRunRequest.current = requestBody(askedFor.get(response) ?? []);
       let data = kept ?? ((await response.json()) as RunPayload);
       // At most 1 initial + 16 probes + 1 final + 2 outputs requests.
+      // The extra single-rule check only runs on the shorter (9 probe) path.
       if (!kept && sent < 20 && overflowNames.length > 0) {
+        let extra: Response | undefined;
         try {
-          const extra = await attempt(overflowNames);
+          extra = await attempt(overflowNames);
           if (extra.ok) data = mergeRunBatches(data, (await extra.json()) as RunPayload);
         } catch (err) {
           // Rate limited or refused: the primary batch stands alone, unless
           // the refusal voids the whole answer.
           if (err instanceof Error && VOID_ANSWERS.has(err.message)) throw err;
+          // A failed body read is best effort too. A refusal thrown by
+          // attempt follows the same rules as a refusal of a smaller part.
+          if (composeFocus && ((!extra && !endsRecovery.has(err)) || !reportsAnswer(data))) throw err;
         }
       }
       if (contradictsItself(null, data)) throw new Error(ANSWER_CONTRADICTS);
-      // Recovery can keep other rules where a 0 stops the one that Run answers.
-      if (refusal.atZero && !reportsAnswer(data)) throw new Error(refusal.atZero);
+      // Recovery can keep other rules where the one that Run answers is stopped.
+      if (refusal.stopped && !reportsAnswer(data)) throw new Error(refusal.stopped);
       stopIfLeft();
       // Scenario key → engine instance id: people by household order, and
       // per-request instances (payments) as the runtime echoed them.
@@ -2025,7 +2073,7 @@ export function GraphViewerApp({
   );
 
   useEffect(() => {
-    syncCountryToUrl(country);
+    if (!restoring.current) syncCountryToUrl(country);
   }, [country]);
 
   // Escape closes the topmost surface — keyboard users must never be
@@ -2053,7 +2101,7 @@ export function GraphViewerApp({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    if (program && launcherRef.current === "closed") {
+    if (program && launcherRef.current === "closed" && !restoring.current) {
       // Only a CHOSEN program earns the URL — the backdrop default
       // behind the launcher must not become a deep link.
       url.searchParams.set("program", programKey(program));
@@ -2133,7 +2181,7 @@ export function GraphViewerApp({
       // couldn't be read again doesn't replace the list on screen.
       if (fresh && Object.keys(result.dtypes).length === 0) return;
       meta = result;
-      if (shownGraph.current === null || shownGraph.current === owner) setBaseInputMeta(result);
+      if (shownGraph.current === null || shownGraph.current === owner) setInputSource(result);
     });
     fetchProgramGraph(program, { fresh })
       .then((nextGraph) => {
@@ -2141,7 +2189,7 @@ export function GraphViewerApp({
         graphJustLoaded.current = true;
         // The package on screen keeps its registry while retry metadata is
         // pending. A resolved response replaces it, even with empty maps.
-        if (shownGraph.current !== owner) setBaseInputMeta(meta ?? { dtypes: {}, defaults: {} });
+        if (shownGraph.current !== owner) setInputSource(meta ?? { dtypes: {}, defaults: {} });
         shownGraph.current = owner;
         setGraph(nextGraph);
         setRetryAttempt(0);
@@ -2206,6 +2254,14 @@ export function GraphViewerApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [program, reloadNonce]);
 
+  // Keep the slots so a new year can settle both reads without fetching again.
+  const applyRootInputs = (slots: RootInputSlot[], checked: RootInputSlot[] | undefined) => {
+    setInputSource((current) => {
+      const census = "slots" in current ? current.census : current;
+      return withdrawMovedDefaults({ census, slots, unconfirmed: {} }, slots, checked);
+    });
+  };
+
   // The inputs read failed, so the scope applies the first readiness read
   // that lists inputs: Graph and Run then type an input alike. From there it
   // is like any applied read: a later one only withdraws its defaults.
@@ -2213,7 +2269,7 @@ export function GraphViewerApp({
     const { firstListed, checked } = reads;
     if (!reads.inputsFailed || reads.applied !== undefined || firstListed === undefined) return;
     reads.applied = firstListed;
-    setBaseInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, firstListed), firstListed, checked));
+    applyRootInputs(firstListed, checked);
   };
 
   // Compose mode: fetch the on-demand graph for the focus legal id. The
@@ -2236,7 +2292,7 @@ export function GraphViewerApp({
         // No package registry backs a composed view; the graph's own
         // input census (name + sample) is the best available registry
         // for the run panel's controls.
-        setBaseInputMeta(censusInputMeta(composed.graph.inputs));
+        setInputSource(censusInputMeta(composed.graph.inputs));
         // Runtime metadata supplies input types, choices and presentation.
         // The independent readiness read starts earlier and either can finish first.
         fetchRootInputs(fileLegalIdOf(composeFocus))
@@ -2244,7 +2300,7 @@ export function GraphViewerApp({
             if (cancelled) return;
             reads.applied = slots;
             const checked = reads.checked;
-            setBaseInputMeta((current) => withdrawMovedDefaults(withRuntimeInputs(current, slots), slots, checked));
+            applyRootInputs(slots, checked);
           })
           .catch(() => {
             // The independent readiness probe controls Run.
@@ -2302,7 +2358,7 @@ export function GraphViewerApp({
           if (catalog.inputs.length > 0) reads.firstListed ??= catalog.inputs;
           const applied = reads.applied;
           if (applied !== undefined) {
-            setBaseInputMeta((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
+            setInputSource((current) => withdrawMovedDefaults(current, applied, catalog.inputs));
           } else {
             applyCatalogInstead(reads);
           }
@@ -2898,6 +2954,7 @@ export function GraphViewerApp({
   // the sidebar panel render the same staged UI.
   const answeredCount = Object.keys(scenario).length + Object.values(memberScenario).reduce((count, answers) => count + Object.keys(answers).length, 0);
   const scenarioFlowUI = (() => {
+    const programPeriod = !composeFocus && packageGraphReady ? parseRunPeriod(baseInputMeta.defaultPeriod) : null;
     return (
       <>
         <HouseholdComposer
@@ -2981,7 +3038,10 @@ export function GraphViewerApp({
         />
         {inputCatalog.length === 0 && (graph?.inputs.length ?? 0) > 0 && <button type="button" className="status-retry" onClick={() => setReloadNonce(n => n + 1)}>Retry loading inputs</button>}
         <div className="run-actions">
-          <p className="run-assumptions">{answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · {unansweredFacts}</p>
+          <p className="run-assumptions">
+            {programPeriod && <span>Runs {monthInWords(programPeriod)}. </span>}
+            {answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · {unansweredFacts}
+          </p>
           {composeFocus && (
             <div className="run-period">
               <label htmlFor="run-period-input" className="run-period-label">Month</label>
@@ -3005,7 +3065,7 @@ export function GraphViewerApp({
                 onInput={(event) => readRunPeriodField(event.currentTarget)}
                 onBlur={(event) => readRunPeriodField(event.currentTarget)}
               />
-              <span id="run-period-hint" className="run-period-hint">{runPeriodTextIncomplete ? "type a whole month as YYYY-MM to run" : runPeriod ? "the month this run computes" : "blank runs the runtime's default month"}</span>
+              <span id="run-period-hint" className="run-period-hint">{runPeriodTextIncomplete ? "type a whole month as YYYY-MM to run" : runPeriod ? "the month this run computes" : `blank runs ${monthInWords(RUNTIME_DEFAULT_MONTH)}`}</span>
             </div>
           )}
           {/* In the bar, so it's in view after the click. Each run says it anew. */}
@@ -3073,7 +3133,10 @@ export function GraphViewerApp({
       onPick={enterComposeMode}
       country={country}
       countries={countries.map((id) => ({ id, label: countryLabel(id) }))}
-      onCountryChange={setCountry}
+      onCountryChange={(next) => {
+        restoring.current = false;
+        setCountry(next);
+      }}
     />
     {openingWorkspace && <div className="workspace-opening"><GraphLoading /></div>}
     <main className="app-shell no-sidebar" data-opening={Boolean(openingWorkspace)} aria-hidden={openingWorkspace ? true : undefined} inert={Boolean(openingWorkspace)} hidden={launcher === "open"}>
@@ -3108,7 +3171,10 @@ export function GraphViewerApp({
                 className="list-state-select"
                 data-testid="country-switch"
                 value={country}
-                onChange={(event) => setCountry(event.target.value)}
+                onChange={(event) => {
+                  restoring.current = false;
+                  setCountry(event.target.value);
+                }}
                 aria-label="Switch country"
               >
                 {countries.map((option) => (
@@ -3126,7 +3192,10 @@ export function GraphViewerApp({
                     const next = programs.find(
                       (item) => programKey(item) === event.target.value,
                     );
-                    if (next) setProgram(programRefFromSummary(next));
+                    if (next) {
+                      restoring.current = false;
+                      setProgram(programRefFromSummary(next));
+                    }
                   }}
                   aria-label="Switch program"
                 >
@@ -4365,6 +4434,13 @@ type InputMeta = RuntimeInputMeta & {
   presentation?: Record<string, { category?: string; order?: number; label?: string }>;
 };
 
+type RootInputSource = {
+  census: InputMeta;
+  slots: RootInputSlot[];
+  /** Catalog disagreements stay withdrawn across changes of month. */
+  unconfirmed: Record<string, true>;
+};
+
 /** Own keys only: an input may be named `constructor`. */
 function ownValue(record: Record<string, unknown> | undefined, key: string): unknown {
   return record && Object.hasOwn(record, key) ? record[key] : undefined;
@@ -4394,18 +4470,41 @@ export function censusInputMeta(
   return { dtypes, defaults, unconfirmed };
 }
 
-/** Settle the catalog defaults the same way for applying and comparing them. */
-function settledRootDefault(slot: RootInputSlot): RootInputSlot["default"] {
+/** The year a file's run computes. A blank month is the runtime's own one. */
+function rootInputYear(period: string | null): number {
+  return Number((period ?? RUNTIME_DEFAULT_MONTH).slice(0, 4));
+}
+
+/** Without a year, return the ordinary default for catalog comparisons. */
+function settledRootDefault(slot: RootInputSlot, year?: number): RootInputSlot["default"] {
   if (slot.required || slot.no_default || slot.default == null) return undefined;
-  if (slot.dtype === "bool") return Boolean(slot.default);
+  // A conditional 0 depends on other answers in ways the catalog doesn't describe.
+  if (slot.dtype === "bool") {
+    const { default_when_unmentioned_from: first, default_when_unmentioned_until: last } = slot;
+    if (slot.default_when_unmentioned === true && year !== undefined &&
+      (first == null || year >= first) && (last == null || year <= last)) return true;
+    return Boolean(slot.default);
+  }
   if (slot.dtype === "integer" || slot.dtype === "decimal") return Number(slot.default) || 0;
   return slot.default;
+}
+
+/** A disagreement may only show up after the visitor changes the year. */
+function sameRootDefault(a: RootInputSlot, b: RootInputSlot): boolean {
+  const ordinary = settledRootDefault(a);
+  if (ordinary !== settledRootDefault(b)) return false;
+  if (a.dtype !== "bool" || ordinary !== false) return true;
+  if (a.default_when_unmentioned !== true) return b.default_when_unmentioned !== true;
+  return b.default_when_unmentioned === true &&
+    a.default_when_unmentioned_from === b.default_when_unmentioned_from &&
+    a.default_when_unmentioned_until === b.default_when_unmentioned_until;
 }
 
 /** The registry once the runtime catalog's slots replace census samples. */
 export function withRuntimeInputs(
   current: InputMeta,
   slots: RootInputSlot[],
+  year = rootInputYear(null),
 ): InputMeta {
   const defaultEntities = new Map<string, string | null>();
   const seen = new Map<string, RootInputSlot>();
@@ -4427,10 +4526,10 @@ export function withRuntimeInputs(
     // As in fetchInputMeta: an unchanged repeat of a name leaves it clear.
     const earlier = seen.get(slot.name);
     const clear = !earlier || (defaultEntities.get(slot.name) === slot.entity &&
-      earlier.dtype === slot.dtype && settledRootDefault(earlier) === settledRootDefault(slot));
+      earlier.dtype === slot.dtype && sameRootDefault(earlier, slot));
     defaultEntities.set(slot.name, clear ? slot.entity : null);
     seen.set(slot.name, slot);
-    merged.defaults[slot.name] = settledRootDefault(slot);
+    merged.defaults[slot.name] = settledRootDefault(slot, year);
     if (merged.defaults[slot.name] === undefined) merged.unconfirmed[slot.name] = true;
     else delete merged.unconfirmed[slot.name];
     if (slot.dtype === "bool") {
@@ -4444,7 +4543,7 @@ export function withRuntimeInputs(
       if (slot.choices?.length) {
         merged.options[slot.name] = slot.choices.map(choice => choice.value);
         merged.optionLabels[slot.name] = Object.fromEntries(slot.choices.map(choice => [choice.value, choice.label]));
-      } else if (settledRootDefault(slot) === 1) {
+      } else if (merged.defaults[slot.name] === 1) {
         // The runtime starts counts, divisors and some rates at 1. Nobody has
         // said so, and nobody would notice: the run waits for the number.
         merged.placeholders[slot.name] = "Enter a number";
@@ -4459,8 +4558,8 @@ export function withRuntimeInputs(
  * keeps its applied default. A default the two reads disagree on stays
  * unconfirmed.
  */
-function withRunCatalog(applied: InputMeta, slots: RootInputSlot[]): InputMeta {
-  const checked = withRuntimeInputs(applied, slots);
+function withRunCatalog(applied: InputMeta, slots: RootInputSlot[], year: number): InputMeta {
+  const checked = withRuntimeInputs(applied, slots, year);
   // No first read, so nothing to disagree with.
   if (!applied.defaultEntities) return checked;
   for (const { name } of slots) {
@@ -4491,11 +4590,11 @@ function rootSlotsByName(slots: RootInputSlot[]): Map<string, RootInputSlot[]> {
  * node sample, blank number fields lose the hint or value, selects start
  * at "—", and canvas cards name no value.
  */
-export function withdrawMovedDefaults(
-  current: InputMeta,
+export function withdrawMovedDefaults<T extends Pick<InputMeta, "unconfirmed">>(
+  current: T,
   applied: RootInputSlot[],
   checked: RootInputSlot[] | undefined,
-): InputMeta {
+): T {
   if (checked === undefined) return current;
   const before = rootSlotsByName(applied);
   const after = rootSlotsByName(checked);
@@ -4507,7 +4606,7 @@ export function withdrawMovedDefaults(
     return appliedSlots.some((slot, index) => {
       const latest = checkedSlots[index];
       return slot.entity !== latest.entity || slot.dtype !== latest.dtype ||
-        settledRootDefault(slot) !== settledRootDefault(latest);
+        !sameRootDefault(slot, latest);
     });
   });
   if (moved.length === 0) return current;

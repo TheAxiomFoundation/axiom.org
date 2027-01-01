@@ -5,12 +5,8 @@ import {
   supabaseEncodings,
   type RuleEncodingData,
 } from "@/lib/supabase";
-import {
-  findEncodedDescendants,
-  fetchEncodedFile,
-  type EncodedFile,
-} from "@/lib/axiom/rulespec/repo-listing";
-import { inListValue } from "@/lib/axiom/citation-path";
+import { DataUnavailableError, sentRows } from "@/lib/data-unavailable";
+import { inListValue, orValue } from "@/lib/axiom/citation-path";
 import { ruleCitationRows } from "@/lib/axiom/rulespec/source-citations";
 import { parseRuleSpec } from "@/lib/axiom/rulespec/doc";
 import {
@@ -32,10 +28,20 @@ import {
  * The repos are subsection-granular where it matters
  * (``statutes/7/2017/a.yaml``, ``statutes/26/32/c/2.yaml``), so a
  * section's encoding is the merge of every file at or under its
- * citation path. The legacy path (encoding_runs content → GitHub
- * raw walk-up + descendant fetches) survives only as a fallback for
- * sections the mirror hasn't synced.
+ * citation path. The legacy path (encoding_runs content) survives only
+ * for sections the mirror has no file for. Most provisions have no rules,
+ * so the page first asks whether the index holds nothing for one
+ * (`indexHoldsNothing`), and otherwise reads it path by path. GitHub is
+ * asked only for a provision that names its own rule file.
+ *
+ * A read that failed throws a DataUnavailableError. The page then shows
+ * the law and says that its rules didn't load, rather than some of them
+ * or none.
  */
+
+/** How the id of a section root starts that stands in for rows below it
+ *  (section-page.ts). No row has such an id. */
+export const SYNTHETIC_ROOT_PREFIX = "synthetic:";
 
 export interface SectionEncoding {
   encoding: RuleEncodingData | null;
@@ -97,6 +103,10 @@ export type CitedByOverflowUnit = "rules" | "modules";
 const MAX_SECTION_FILES = 60;
 export { MAX_CITED_RULES };
 const QUERY_TIMEOUT_MS = 4000;
+/** The question before the look-up (`indexHoldsNothing`) costs a page at
+ *  most this long, and its filter is at most this many characters. */
+const QUESTION_TIMEOUT_MS = 1000;
+const MAX_QUESTION_LENGTH = 4000;
 
 interface SectionFile {
   citationPath: string;
@@ -218,14 +228,12 @@ function renderedRuleName(
 
 /**
  * Merge a section-level doc (optional) with descendant files into
- * one encoding + file-derived anchors. ``primaryMeta`` (a DB run)
- * contributes run metadata when present.
+ * one encoding + file-derived anchors.
  */
 function assembleSection(
   citationPath: string,
   sectionFile: SectionFile | null,
   descendants: SectionFile[],
-  primaryMeta: RuleEncodingData | null,
   ancestor: SectionFile | null = null,
   citedBy: RuleCitationRecord[] = [],
   citedByOverflow = 0,
@@ -364,14 +372,12 @@ function assembleSection(
   if (sectionFile && descendantRuleCount === 0 && citedByRuleCount === 0) {
     return {
       encodingRootPath: citationPath,
-      encoding: {
-        ...(primaryMeta ?? baseEncoding("", "", "", "")),
-        encoding_run_id:
-          primaryMeta?.encoding_run_id || `github:${sectionFile.filePath}`,
-        citation: primaryMeta?.citation || citationPath,
-        file_path: sectionFile.filePath,
-        rulespec_content: sectionFile.content,
-      },
+      encoding: baseEncoding(
+        `github:${sectionFile.filePath}`,
+        citationPath,
+        sectionFile.filePath,
+        sectionFile.content,
+      ),
       fileAnchors,
       ruleFiles,
       citedByFiles,
@@ -403,7 +409,7 @@ function assembleSection(
   }
   if (ruleRaws.length === 0) {
     return {
-      ...emptyResult(primaryMeta, citationPath),
+      ...emptyResult(null, citationPath),
       citedByFiles,
       citedByOverflow,
       citedByOverflowUnit,
@@ -418,14 +424,12 @@ function assembleSection(
         .join("/");
   return {
     encodingRootPath: citationPath,
-    encoding: {
-      ...(primaryMeta ?? baseEncoding("", "", "", "")),
-      encoding_run_id: `github:merged:${citationPath}`,
-      citation: citationPath,
-      session_id: primaryMeta?.session_id ?? null,
-      file_path: bucketDir,
-      rulespec_content: mergedContent(citationPath, ruleRaws),
-    },
+    encoding: baseEncoding(
+      `github:merged:${citationPath}`,
+      citationPath,
+      bucketDir,
+      mergedContent(citationPath, ruleRaws),
+    ),
     fileAnchors,
     ruleFiles,
     citedByFiles,
@@ -435,45 +439,58 @@ function assembleSection(
 }
 
 /**
+ * What a read of the encodings answered. A read that failed or took too
+ * long throws: it doesn't say that there are no rules.
+ */
+async function answered<T extends { data: unknown; error: unknown }>(
+  query: PromiseLike<T>,
+): Promise<T> {
+  const result = await withTimeout<T | null>(query, QUERY_TIMEOUT_MS, null);
+  if (!sentRows(result)) {
+    throw new DataUnavailableError("The rules did not load.", {
+      cause: result?.error,
+    });
+  }
+  return result;
+}
+
+/** The filter for the files below a path. The look-up and the question
+ *  before it share it, so they never disagree. */
+function isBelow(citationPath: string): string {
+  return `citation_path.like.${orValue(`${citationPath}/*`)}`;
+}
+
+/**
  * One range scan over the mirror: the section's own file plus every
  * descendant, ordered root-first then by path.
  */
-async function listMirrorFiles(
-  citationPath: string,
-): Promise<SectionFile[] | null> {
-  try {
-    const result = await withTimeout(
-      supabaseEncodings
-        .from("rulespec_files")
-        .select("citation_path, file_path, raw_yaml")
-        .or(
-          `citation_path.eq.${citationPath},citation_path.like.${citationPath}/*`,
-        )
-        // Order in the database, before the limit — without this the
-        // limit selects an arbitrary subset on sections with more
-        // files than the cap, and can drop the section root itself.
-        .order("citation_path", { ascending: true })
-        .limit(MAX_SECTION_FILES),
-      QUERY_TIMEOUT_MS,
-      null,
-    );
-    if (!result || result.error) return null;
-    const rows = (result.data ?? []) as Array<{
-      citation_path: string;
-      file_path: string;
-      raw_yaml: string | null;
-    }>;
-    return withoutGatedRows(rows, (row) => row.citation_path)
-      .filter((row) => row.raw_yaml && row.raw_yaml.trim().length > 0)
-      .map((row) => ({
-        citationPath: row.citation_path,
-        filePath: row.file_path,
-        content: row.raw_yaml as string,
-      }))
-      .sort((a, b) => a.citationPath.localeCompare(b.citationPath));
-  } catch {
-    return null;
-  }
+async function listMirrorFiles(citationPath: string): Promise<SectionFile[]> {
+  const result = await answered(
+    supabaseEncodings
+      .from("rulespec_files")
+      .select("citation_path, file_path, raw_yaml")
+      .or(
+        `citation_path.eq.${orValue(citationPath)},${isBelow(citationPath)}`,
+      )
+      // Order in the database, before the limit — without this the
+      // limit selects an arbitrary subset on sections with more
+      // files than the cap, and can drop the section root itself.
+      .order("citation_path", { ascending: true })
+      .limit(MAX_SECTION_FILES),
+  );
+  const rows = (result.data ?? []) as Array<{
+    citation_path: string;
+    file_path: string;
+    raw_yaml: string | null;
+  }>;
+  return withoutGatedRows(rows, (row) => row.citation_path)
+    .filter((row) => row.raw_yaml && row.raw_yaml.trim().length > 0)
+    .map((row) => ({
+      citationPath: row.citation_path,
+      filePath: row.file_path,
+      content: row.raw_yaml as string,
+    }))
+    .sort((a, b) => a.citationPath.localeCompare(b.citationPath));
 }
 
 interface CitedByLookup {
@@ -481,8 +498,6 @@ interface CitedByLookup {
   /** Matching files the legacy mirror lookup did not fetch. */
   overflow: number;
 }
-
-const NO_CITED_BY: CitedByLookup = { files: [], overflow: 0 };
 
 interface RuleCitationLookup {
   rows: RuleCitationRecord[];
@@ -507,8 +522,8 @@ interface RuleCitationQueryResult {
  * Materialized reverse lookup at rule granularity. The exact count is
  * computed before the 120-row limit, so overflow always describes
  * omitted rules rather than modules. A missing table, timeout, or
- * transient error returns an empty fail-open result marked for the
- * whole-file compatibility lookup below.
+ * transient error returns an empty result marked for the whole-file
+ * compatibility lookup below.
  */
 async function listRuleCitations(
   citationPath: string,
@@ -540,7 +555,7 @@ async function listRuleCitations(
       RULE_CITATIONS_UNAVAILABLE,
     );
     if ("needsFallback" in result) return result;
-    if (result.error) return RULE_CITATIONS_UNAVAILABLE;
+    if (!sentRows(result)) return RULE_CITATIONS_UNAVAILABLE;
     const sourceRows = (result.data ?? []) as Array<{
       module_citation_path: string;
       file_path: string;
@@ -588,41 +603,35 @@ async function listRuleCitations(
  * Compatibility lookup used only while ``rule_citations`` is absent or
  * unreadable. It fetches bounded whole files through the existing
  * search-aid array so rolling out the additive migration cannot regress
- * reader pages.
+ * reader pages. When it fails too, nothing says which rules cite the
+ * provision, so it throws.
  */
 async function listCitedByFiles(citationPath: string): Promise<CitedByLookup> {
-  try {
-    const result = await withTimeout(
-      excludeGatedRows(
-        supabaseEncodings
-          .from("rulespec_files")
-          .select("citation_path, file_path, raw_yaml", { count: "exact" }),
-      )
-        .contains("value_citation_paths", [citationPath])
-        .order("citation_path", { ascending: true })
-        .limit(MAX_CITED_BY_MODULES),
-      QUERY_TIMEOUT_MS,
-      null,
-    );
-    if (!result || result.error) return NO_CITED_BY;
-    const rows = (result.data ?? []) as Array<{
-      citation_path: string;
-      file_path: string;
-      raw_yaml: string | null;
-    }>;
-    const files = withoutGatedRows(rows, (row) => row.citation_path)
-      .filter((row) => row.raw_yaml && row.raw_yaml.trim().length > 0)
-      .map((row) => ({
-        citationPath: row.citation_path,
-        filePath: row.file_path,
-        content: row.raw_yaml as string,
-      }))
-      .sort((a, b) => a.citationPath.localeCompare(b.citationPath));
-    const count = typeof result.count === "number" ? result.count : rows.length;
-    return { files, overflow: Math.max(0, count - rows.length) };
-  } catch {
-    return NO_CITED_BY;
-  }
+  const result = await answered(
+    excludeGatedRows(
+      supabaseEncodings
+        .from("rulespec_files")
+        .select("citation_path, file_path, raw_yaml", { count: "exact" }),
+    )
+      .contains("value_citation_paths", [citationPath])
+      .order("citation_path", { ascending: true })
+      .limit(MAX_CITED_BY_MODULES),
+  );
+  const rows = (result.data ?? []) as Array<{
+    citation_path: string;
+    file_path: string;
+    raw_yaml: string | null;
+  }>;
+  const files = withoutGatedRows(rows, (row) => row.citation_path)
+    .filter((row) => row.raw_yaml && row.raw_yaml.trim().length > 0)
+    .map((row) => ({
+      citationPath: row.citation_path,
+      filePath: row.file_path,
+      content: row.raw_yaml as string,
+    }))
+    .sort((a, b) => a.citationPath.localeCompare(b.citationPath));
+  const count = typeof result.count === "number" ? result.count : rows.length;
+  return { files, overflow: Math.max(0, count - rows.length) };
 }
 
 function citationRowsFromFiles(
@@ -682,41 +691,91 @@ async function findAncestorFile(
     ancestors.push(segments.slice(0, depth).join("/"));
   }
   if (ancestors.length === 0) return null;
-  try {
-    const result = await withTimeout(
-      supabaseEncodings
-        .from("rulespec_files")
-        .select("citation_path, file_path, raw_yaml")
-        .in("citation_path", ancestors.map(inListValue))
-        .order("citation_path", { ascending: false })
-        .limit(ancestors.length),
-      QUERY_TIMEOUT_MS,
-      null,
-    );
-    if (!result || result.error) return null;
-    const rows = (result.data ?? []) as Array<{
-      citation_path: string;
-      file_path: string;
-      raw_yaml: string | null;
-    }>;
-    const best = withoutGatedRows(rows, (row) => row.citation_path)
-      .filter((row) => row.raw_yaml && row.raw_yaml.trim().length > 0)
-      .sort((a, b) => b.citation_path.length - a.citation_path.length)[0];
-    return best
-      ? {
-          citationPath: best.citation_path,
-          filePath: best.file_path,
-          content: best.raw_yaml as string,
-        }
-      : null;
-  } catch {
-    return null;
-  }
+  const result = await answered(
+    supabaseEncodings
+      .from("rulespec_files")
+      .select("citation_path, file_path, raw_yaml")
+      .in("citation_path", ancestors.map(inListValue))
+      .order("citation_path", { ascending: false })
+      .limit(ancestors.length),
+  );
+  const rows = (result.data ?? []) as Array<{
+    citation_path: string;
+    file_path: string;
+    raw_yaml: string | null;
+  }>;
+  const best = withoutGatedRows(rows, (row) => row.citation_path)
+    .filter((row) => row.raw_yaml && row.raw_yaml.trim().length > 0)
+    .sort((a, b) => b.citation_path.length - a.citation_path.length)[0];
+  return best
+    ? {
+        citationPath: best.citation_path,
+        filePath: best.file_path,
+        content: best.raw_yaml as string,
+      }
+    : null;
 }
 
+/**
+ * Whether the index says that it holds nothing for a provision under any of
+ * its paths: no file at, below or above one of them, and no rule that cites
+ * one. Then every look-up below would come back empty. Only a plain answer
+ * to both reads says so. After anything else (an error, a part of a list, no
+ * answer in time, too many paths to ask at once) the page looks up as if it
+ * had not asked.
+ */
+export async function indexHoldsNothing(citationPaths: string[]): Promise<boolean> {
+  const readable = citationPaths.filter((path) => !isGatedCitationPath(path));
+  if (readable.length === 0) return true;
+  const atOrAbove = new Set(readable);
+  for (const path of readable) {
+    const segments = path.split("/");
+    for (let depth = segments.length - 1; depth >= 3; depth--) {
+      atOrAbove.add(segments.slice(0, depth).join("/"));
+    }
+  }
+  const files = [
+    `citation_path.in.(${[...atOrAbove].map(orValue).join(",")})`,
+    ...readable.map(isBelow),
+  ].join(",");
+  if (encodeURIComponent(files).length > MAX_QUESTION_LENGTH) return false;
+  // Both reads end with the wait for them. One that stayed open would later
+  // count as a time-out, and two of those stop every read for a while.
+  const waiting = new AbortController();
+  const answers = await Promise.all([
+    withTimeout(
+      supabaseEncodings
+        .from("rulespec_files")
+        .select("citation_path")
+        .or(files)
+        .limit(1)
+        .abortSignal(waiting.signal),
+      QUESTION_TIMEOUT_MS,
+      null,
+    ),
+    withTimeout(
+      supabaseEncodings
+        .from("rule_citations")
+        .select("citation_path")
+        .in("citation_path", readable.map(inListValue))
+        .limit(1)
+        .abortSignal(waiting.signal),
+      QUESTION_TIMEOUT_MS,
+      null,
+    ),
+  ]);
+  waiting.abort();
+  return answers.every(
+    (answer) => answer?.status === 200 && sentRows(answer) && answer.data.length === 0,
+  );
+}
+
+/** `indexed: false` (the index holds nothing) goes straight to the stored
+ *  run. `github` lets a miss go on to the rulespec-* repo. */
 export async function getSectionEncoding(
   rootId: string,
   citationPath: string,
+  { indexed = true, github = false }: { indexed?: boolean; github?: boolean } = {},
 ): Promise<SectionEncoding> {
   // A provision in a family the app registers ``app_visibility =
   // "experimental"`` is refused outright — mirror rows, cited-by rows,
@@ -727,6 +786,7 @@ export async function getSectionEncoding(
   if (isGatedCitationPath(citationPath)) {
     return emptyResult(null, citationPath);
   }
+  if (!indexed) return storedEncoding(rootId, citationPath, github);
   const [mirror, indexedCitations] = await Promise.all([
     listMirrorFiles(citationPath),
     listRuleCitations(citationPath),
@@ -740,7 +800,7 @@ export async function getSectionEncoding(
     citedByOverflow = fileLookup.overflow;
     citedByOverflowUnit = "modules";
   }
-  if (mirror && mirror.length > 0) {
+  if (mirror.length > 0) {
     const sectionFile =
       mirror.find((file) => file.citationPath === citationPath) ?? null;
     const descendants = mirror.filter(
@@ -758,7 +818,6 @@ export async function getSectionEncoding(
       citationPath,
       sectionFile,
       descendants,
-      null,
       ancestor,
       citedByOnly,
       citedByOverflow,
@@ -776,24 +835,22 @@ export async function getSectionEncoding(
         citationPath,
         null,
         [],
-        null,
         ancestor,
         citedByOnly,
         citedByOverflow,
         citedByOverflowUnit,
       );
     }
-    return assembleSection(ancestor.citationPath, ancestor, [], null);
+    return assembleSection(ancestor.citationPath, ancestor, []);
   }
 
   // A successful path scan can legitimately be empty when all
   // encodings for the provision are homed in policy buckets.
-  if (mirror && (citedBy.length > 0 || citedByOverflow > 0)) {
+  if (citedBy.length > 0 || citedByOverflow > 0) {
     return assembleSection(
       citationPath,
       null,
       [],
-      null,
       null,
       citedBy,
       citedByOverflow,
@@ -801,47 +858,22 @@ export async function getSectionEncoding(
     );
   }
 
-  // Mirror miss: legacy path — encoding_runs content, plus descendant
-  // files listed from GitHub. The GitHub listing runs only when the
-  // mirror query FAILED (mirror === null). A mirror that answered with no
-  // rows is the authoritative "nothing encoded here" for the live-synced
-  // repos, and that is most corpus pages: listing GitHub for each of them
-  // made every crawled law page a REST call against the site's GitHub
-  // credential (this read runs inside unstable_cache, where Next's fetch
-  // cache is off).
-  const [primary, repoDescendants] = await Promise.all([
-    getRuleEncoding(rootId).catch(() => null),
-    mirror === null
-      ? findEncodedDescendants(citationPath).catch(() => [] as EncodedFile[])
-      : Promise.resolve([] as EncodedFile[]),
-  ]);
-  const limited = repoDescendants.slice(0, MAX_SECTION_FILES);
-  if (limited.length === 0) return emptyResult(primary, citationPath);
+  // Mirror miss. The mirror's answer is the authoritative "nothing encoded
+  // here" for the live-synced repos, and that is most corpus pages, so the
+  // repo listing is never asked. What is left is the legacy path by the
+  // provision's id, which a synthesized root doesn't have.
+  return storedEncoding(rootId, citationPath, github);
+}
 
-  const fetched = (
-    await Promise.all(
-      limited.map(async (file) => {
-        const res = await fetchEncodedFile(file.citationPath).catch(() => null);
-        return res
-          ? {
-              citationPath: file.citationPath,
-              filePath: file.filePath,
-              content: res.content,
-            }
-          : null;
-      }),
-    )
-  ).filter((item): item is SectionFile => Boolean(item));
-  if (fetched.length === 0) return emptyResult(primary, citationPath);
-
-  const sectionFile = primary?.rulespec_content
-    ? {
-        citationPath,
-        filePath: primary.file_path,
-        content: primary.rulespec_content,
-      }
-    : null;
-  return assembleSection(citationPath, sectionFile, fetched, primary);
+async function storedEncoding(
+  rootId: string,
+  citationPath: string,
+  github: boolean,
+): Promise<SectionEncoding> {
+  const primary = rootId.startsWith(SYNTHETIC_ROOT_PREFIX)
+    ? null
+    : await getRuleEncoding(rootId, { github });
+  return emptyResult(primary, citationPath);
 }
 
 function withTimeout<T>(

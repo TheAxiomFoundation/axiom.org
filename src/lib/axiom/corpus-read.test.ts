@@ -35,6 +35,7 @@ import {
   withCorpusReads,
 } from "./corpus-read";
 import { DB_UNREACHABLE, OPS_DB_RETRY_MS, OPS_DB_TIMEOUT_MS, dbSkipped, resetOpsLive } from "./ops-live";
+import { indexHoldsNothing } from "./section-encoding";
 
 function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), {
@@ -176,6 +177,18 @@ describe("corpus read fetch", () => {
     }
   });
 
+  it("ends both reads of the question to the rule index with the wait for them, and counts neither as a timeout", async () => {
+    vi.useFakeTimers();
+    const fetchMock = hangingFetch();
+    vi.stubGlobal("fetch", fetchMock);
+    const asked = withCorpusReads(() => indexHoldsNothing(["us/statute/26/21"]));
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect((await asked).value).toBe(false);
+    expect(fetchMock.mock.calls.map(([, init]) => init?.signal?.aborted)).toEqual([true, true]);
+    await vi.advanceTimersByTimeAsync(OPS_DB_TIMEOUT_MS);
+    expect(dbSkipped()).toBe(false);
+  });
+
   it("does not retry a network error either", async () => {
     const fetchMock = vi.fn(async () => {
       throw new TypeError("fetch failed");
@@ -188,7 +201,7 @@ describe("corpus read fetch", () => {
     expect(dbSkipped()).toBe(true);
   });
 
-  it("calls a gateway error degraded and unreachable, another error status degraded only, and a 404 or 406 an answer", async () => {
+  it("calls a gateway error degraded and unreachable, another error status degraded only, and the 406 of a single row an answer", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ message: "origin" }, 522)));
     expect((await withCorpusReads(() => client.from("current_provisions").select("*"))).degraded).toBe(true);
     expect(dbSkipped()).toBe(true);
@@ -199,16 +212,83 @@ describe("corpus read fetch", () => {
     expect(dbSkipped()).toBe(false);
 
     // A 401 or 403 (a key or grant problem) would otherwise cache empty lists.
-    for (const status of [400, 401, 403, 429]) {
+    for (const status of [400, 401, 403, 406, 429]) {
       vi.stubGlobal("fetch", vi.fn(async () => json({ message: "bad" }, status)));
       expect((await withCorpusReads(() => client.from("current_provisions").select("*"))).degraded).toBe(true);
       expect(dbSkipped()).toBe(false);
     }
 
-    for (const status of [404, 406]) {
-      vi.stubGlobal("fetch", vi.fn(async () => json({ message: "no rows" }, status)));
-      expect((await withCorpusReads(() => client.from("current_provisions").select("*"))).degraded).toBe(false);
-    }
+    vi.stubGlobal("fetch", vi.fn(async () => json({ message: "no rows" }, 406)));
+    expect((await withCorpusReads(() => client.from("current_provisions").select("*").single())).degraded).toBe(false);
+  });
+
+  // PostgREST answers "no row" with 200 or 406. A 404 is a table it doesn't
+  // know, or a gateway; the client reads an empty one as a success.
+  it.each([
+    ["a 404 with an error body", () => json({ code: "PGRST205", message: "schema cache" }, 404)],
+    ["a 404 with an empty body", () => new Response("", { status: 404 })],
+    ["a 404 with an empty list", () => json([], 404)],
+    ["a success with an empty body", () => new Response("", { status: 200 })],
+    ["a success without content", () => new Response(null, { status: 204 })],
+    ["a success with a null", () => json(null)],
+    ["an object in place of a list", () => json({ message: "ok" })],
+    ["a list that is cut off", () => new Response('[{"id":', { status: 200 })],
+    ["a part of a list", () => json([], 206)],
+    ["an empty list beside a total of rows", () => Response.json([], { headers: { "content-range": "*/2" } })],
+  ])("reports %s as a failed read", async (_, answer) => {
+    vi.stubGlobal("fetch", vi.fn(async () => answer()));
+    const { value, degraded } = await withCorpusReads(() =>
+      client.from("current_provisions").select("*").eq("id", "x").maybeSingle()
+    );
+    expect(value.error).not.toBeNull();
+    expect(degraded).toBe(true);
+    expect(dbSkipped()).toBe(false);
+  });
+
+  it("takes one object for the answer where the client asked for one row", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ id: "x" })));
+    const { value, degraded } = await withCorpusReads(() =>
+      client.from("current_provisions").select("*").eq("id", "x").single()
+    );
+    expect(value.data).toEqual({ id: "x" });
+    expect(degraded).toBe(false);
+  });
+
+  it("takes a part of a list for the answer where the client asked for the count", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json([{ id: "x" }], { status: 206, headers: { "content-range": "0-0/7" } })
+      )
+    );
+    const { value, degraded } = await withCorpusReads(() =>
+      client.from("current_provisions").select("id", { count: "exact" }).range(0, 0)
+    );
+    expect(value).toMatchObject({ data: [{ id: "x" }], count: 7 });
+    expect(degraded).toBe(false);
+  });
+
+  it.each([
+    ["rows without a count", [{ id: "x" }], "0-0/*"],
+    ["an empty list without a count", [], "*/*"],
+    ["an empty list of none", [], "*/0"],
+  ])("takes %s for the answer", async (_, rows, range) => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(rows, { headers: { "content-range": range } })));
+    const { value, degraded } = await withCorpusReads(() => client.from("current_provisions").select("id"));
+    expect(value).toMatchObject({ data: rows, error: null });
+    expect(degraded).toBe(false);
+  });
+
+  it("takes a count, which has no body, for an answer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 200, headers: { "content-range": "*/7" } }))
+    );
+    const { value, degraded } = await withCorpusReads(() =>
+      client.from("current_provisions").select("id", { count: "exact", head: true })
+    );
+    expect(value).toMatchObject({ count: 7, error: null });
+    expect(degraded).toBe(false);
   });
 
   it("counts a read that the caller stopped waiting for as failed", async () => {

@@ -17,6 +17,15 @@ import {
 afterEach(() => vi.unstubAllGlobals());
 const foodPlan = "thrifty_food_plan_amount_for_budgetary_unit_size";
 
+it("reads the program's month from the package even when its sample names another month", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({ data: { package: {
+    default_period: "2027-10",
+    sample_request: { household: { period: "2026-01" } },
+  } } }));
+  const meta = await fetchInputMeta({ jurisdiction: "us-ny", programId: "snap" });
+  expect(meta.defaultPeriod).toBe("2027-10");
+});
+
 it("marks a package's inputs without a default, so that none is shown for them", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: { package: { entities: [{ entity: "Person", inputs: [
     { name: "age", dtype: "integer", default: 21 },
@@ -140,7 +149,11 @@ describe("the rule behind the final benefit", () => {
 
 describe("root input readiness", () => {
   it("reads inputs without executing a household", async () => {
-    const inputs = [{ name: "income", dtype: "decimal", default: 0, entity: "Household" }];
+    const inputs = [
+      { name: "income", dtype: "decimal", default: 0, entity: "Household" },
+      { name: "temporary", dtype: "bool", default: false, entity: "Household", default_when_unmentioned: true, default_when_unmentioned_from: 2025, default_when_unmentioned_until: 2028 },
+      { name: "ongoing", dtype: "bool", default: false, entity: "Household", default_when_unmentioned: true, default_when_unmentioned_from: 2025 },
+    ];
     const fetcher = vi.fn().mockResolvedValue(Response.json({ data: { inputs } }));
     vi.stubGlobal("fetch", fetcher);
     await expect(fetchRootInputs("us:statutes/26/21")).resolves.toEqual(inputs);

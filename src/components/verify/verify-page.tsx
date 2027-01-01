@@ -48,10 +48,10 @@ function Command({ children }: { children: string }) {
 
 export function VerifyPage() {
   return (
-    <div className="relative z-1 py-32 px-8">
+    <div className="home-deck deck-page relative z-1 py-32 px-8">
       <div className="max-w-[1080px] mx-auto">
         <header className="mb-20 max-w-[820px]">
-          <p className="font-mono text-xs uppercase tracking-[0.18em] text-[var(--color-accent)] mb-4">
+          <p className="kicker mb-6 inline-flex">
             Verification
           </p>
           <h1 className="heading-page normal-case mb-6">
@@ -92,8 +92,9 @@ export function VerifyPage() {
             Check it yourself
           </h2>
           <p className="font-body text-[1rem] text-[var(--color-ink-secondary)] max-w-[780px] leading-relaxed mb-10">
-            None of these require an account, an API key, or anything from us
-            beyond a public download.
+            Only the first check needs an account: GitHub&apos;s{" "}
+            <code>gh</code> asks you to sign in. The hosted API gives you a
+            trial key without one.
           </p>
 
           <div className="space-y-6">

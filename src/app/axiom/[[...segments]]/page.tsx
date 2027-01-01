@@ -12,6 +12,7 @@ import {
   treeNodesCacheKey,
   type InitialTreeNodesState,
 } from "@/lib/axiom/tree-cache";
+import { withCorpusReads } from "@/lib/axiom/corpus-read";
 import { loadTreeNodes } from "@/lib/axiom/tree-node-loader";
 import { getAxiomStats, type AxiomStats } from "@/lib/supabase";
 import { AxiomClient } from "./axiom-client";
@@ -140,17 +141,20 @@ async function getInitialTreeState(
   const cacheKey = treeNodesCacheKey(slug, ruleSegments, encodedOnly);
 
   const result = await withTimeout(
-    loadTreeNodes({
-      dbJurisdictionId: slug,
-      ruleSegments,
-      hasCitationPaths,
-      encodedOnly,
-      page: 0,
-    }),
+    withCorpusReads(() =>
+      loadTreeNodes({
+        dbJurisdictionId: slug,
+        ruleSegments,
+        hasCitationPaths,
+        encodedOnly,
+        page: 0,
+      })
+    ).then((read) => read.value),
     INITIAL_TREE_STATE_TIMEOUT_MS,
     null
   );
-  if (!result) return null;
+  // Without a complete level the browser asks the tree interface itself.
+  if (!result || result.currentRuleUnavailable) return null;
 
   return {
     cacheKey,

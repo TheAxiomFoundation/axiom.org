@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { GraphClient } from "./graph-client";
+import { pageMetadata } from "@/lib/share";
 
 /**
  * The rule-graph viewer as a first-class app surface: the structural
@@ -11,9 +12,11 @@ import { GraphClient } from "./graph-client";
  */
 
 export const metadata: Metadata = {
-  title: "Rule graph · Axiom",
-  description:
-    "Explore the dependency graph of encoded law — which rules feed which, across statutes, regulations, and policy.",
+  ...pageMetadata({
+    title: "Rule graph · Axiom",
+    description:
+      "Explore the dependency graph of encoded law — which rules feed which, across statutes, regulations, and policy.",
+  }),
   robots: { index: false, follow: true },
 };
 

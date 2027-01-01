@@ -65,3 +65,14 @@ export function enDashCitationSegments(segments: string[]): string[] {
 export function inListValue(path: string): string {
   return /[,()]/.test(path) ? path.replace(/["\\]/g, "\\$&") : path;
 }
+
+/**
+ * A value inside an ``.or()`` string. The client sends that string as it
+ * is, and PostgREST rejects a filter whose value holds a bare comma or
+ * parenthesis (``us/statute/26/32(a)``), so such a value goes in quotes.
+ */
+export function orValue(value: string): string {
+  return /[,()"\\]/.test(value)
+    ? `"${value.replace(/["\\]/g, "\\$&")}"`
+    : value;
+}

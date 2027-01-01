@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fc from "fast-check";
+import * as entries from "@/lib/axiom/runtime/entries";
 import { PAUSED_FILES } from "@/lib/axiom/runtime/paused-files";
 import { describeRelation } from "@/lib/axiom/runtime/relation-roles";
 import type { ProgramGraph } from "./types";
@@ -89,10 +90,25 @@ let canvasHeld = false;
 let overviewFile: string | null = null;
 let overviewRecent: RecentRule | undefined;
 vi.mock("./corpus-library", () => ({
-  CorpusLibrary: ({ active, onPick }: { active: boolean; onPick: (target: string, recent?: RecentRule) => void }) => {
+  CorpusLibrary: ({ active, onPick, country, countries, onCountryChange }: {
+    active: boolean; onPick: (target: string, recent?: RecentRule) => void;
+    country: string; countries: Array<{ id: string; label: string }>; onCountryChange: (country: string) => void;
+  }) => {
     const file = overviewFile;
     if (!active || !file) return null;
-    return <button onClick={() => onPick(file, overviewRecent)}>Open provision</button>;
+    return (
+      <>
+        <button onClick={() => onPick(file, overviewRecent)}>Open provision</button>
+        {countries.length > 1 && (
+          <label>
+            Country
+            <select value={country} onChange={(event) => onCountryChange(event.target.value)}>
+              {countries.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </label>
+        )}
+      </>
+    );
   },
 }));
 vi.mock("@/lib/axiom/corpus-live", () => ({ loadCorpusModules: vi.fn(async () => ({ modules: [], source: "snapshot" })) }));
@@ -190,6 +206,8 @@ it("runs the month named by period= and the month field, and keeps the URL in st
   fireEvent.click(await screen.findByRole("button", { name: "Run" }));
   const month = screen.getByLabelText("Month") as HTMLInputElement;
   expect(month.value).toBe("2027-01");
+  expect(month.closest(".run-actions")).toHaveTextContent("the month this run computes");
+  expect(month.closest(".run-actions")).not.toHaveTextContent(/\bRuns\b/);
   fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
   await waitFor(() => expect(periods).toEqual(["2027-01"]));
   fireEvent.change(screen.getByLabelText("Month"), { target: { value: "2027-03" } });
@@ -407,6 +425,20 @@ describe("asking in parts where a refusal names only the month", () => {
     expect(requests.at(-1)!.variables).toContain("rule_1");
     expect(requests.at(-1)!.variables.length).toBeGreaterThan(1);
     expect(late.filter((name) => requests.at(-1)!.variables.includes(name))).toEqual([]);
+  });
+
+  it("starts no part after 30 seconds when each request takes eight seconds", async () => {
+    const start = Date.now();
+    let waited = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => start + waited);
+    try {
+      const requests = await runFile(root, names, ["rule_1"], late, refusal, root, () => { waited += 8_000; return undefined; });
+      await screen.findByRole("button", { name: "Dismiss results" });
+      expect(requests).toHaveLength(6);
+      expect(shownValue(`${root}#rule_1`)).toBe(0);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it.each([30_000, 30_001])("starts another part through 30 seconds, checked at %i ms", async (delay) => {
@@ -668,7 +700,7 @@ it("runs nothing while the Month field holds part of a month, from Relationships
   Object.defineProperty(field, "validity", { configurable: true, value: { badInput: false } });
   fireEvent.input(field, { target: { value: "" } });
   await waitFor(() => expect(new URL(window.location.href).searchParams.has("period")).toBe(false));
-  expect(screen.getByText("blank runs the runtime's default month")).toBeInTheDocument();
+  expect(screen.getByText("blank runs January 2026")).toBeInTheDocument();
   expect(screen.queryByText("Type a whole month as YYYY-MM in the Month field to run.")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Run scenario" })).toBeEnabled();
 });
@@ -794,6 +826,9 @@ it("ignores a period= value that is not a month", async () => {
   render(<GraphViewerApp />);
   fireEvent.click(await screen.findByRole("button", { name: "Run" }));
   expect((screen.getByLabelText("Month") as HTMLInputElement).value).toBe("");
+  const bar = screen.getByRole("button", { name: "Run scenario" }).closest(".run-actions");
+  expect(bar).toHaveTextContent("blank runs January 2026");
+  expect(bar).not.toHaveTextContent(/\bRuns\b/);
   await waitFor(() => expect(new URL(window.location.href).searchParams.has("period")).toBe(false));
 });
 
@@ -866,6 +901,73 @@ it("shows how to count an entry under its question, in the file it's written for
   expect(await open(file)).toHaveTextContent(help);
   cleanup();
   expect(await open("us:statutes/26/1402")).not.toHaveTextContent(help);
+});
+
+describe("Colorado care costs", () => {
+  const file = "us-co:regulations/10-ccr-2506-1/4.407.4";
+  const paid = "dependent_care_expenses_paid", reimbursed = "dependent_care_reimbursed_or_paid_by_other_program";
+  const slots = [paid, reimbursed, "monthly_rent"].map(name => ({ name, dtype: "decimal", default: 0, entity: "Household" }));
+  const open = async (graphFile: string) => {
+    const inputs = slots.map(({ name, entity }) => ({ name, entity, sample: 0, fileLegalId: graphFile, legalId: `${graphFile}#input.${name}` }));
+    composedGraph = { ...graph, inputs, rules: [{ ...graph.rules[0]!, inputDeps: inputs.map(input => input.legalId) }] };
+    stubCalculate(computed);
+    render(<GraphViewerApp />);
+    const form = within(await screen.findByRole("region", { name: "Household inputs" }));
+    return (name: string) => form.getByText(humanizeRuleName(name), { selector: "label span" }).closest("label")!;
+  };
+  const openProgram = async (sources: (string | undefined)[], graphFile = file) => {
+    const program = pkg("us-co", "co-snap");
+    const entities = sources.map((source, index) => ({
+      entity: index ? "Person" : "Household",
+      inputs: slots.map(({ name, dtype }) => ({ name, dtype, default: 0, legal_id: source && `${source}#input.${name}` })),
+    }));
+    const api = await vi.importActual<typeof import("./api")>("./api");
+    vi.stubGlobal("fetch", async () => Response.json({ data: { package: { entities, default_period: "2027-10" } } }));
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce(await api.fetchInputMeta(program));
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([program]);
+    window.history.replaceState({}, "", "/app?program=us-co%2Fco-snap&view=run");
+    return open(graphFile);
+  };
+
+  it("shows both sentences on the program using the package's sources and leaves rent alone", async () => {
+    const label = await openProgram([file], fixture.root);
+    expect(screen.getByText("Runs October 2027.")).toBeInTheDocument();
+    expect(label(paid)).toHaveTextContent(entries.ENTRY_HELP[file]![paid]!);
+    expect(label(reimbursed)).toHaveTextContent(entries.ENTRY_HELP[file]![reimbursed]!);
+    expect(label("monthly_rent").querySelector("small")).toBeNull();
+  });
+
+  it("shows both sentences on the file's own Run form", async () => {
+    vi.mocked(fetchRootInputs).mockResolvedValueOnce(slots);
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce({ ...conventionCatalog, inputs: slots });
+    window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(file)}&view=run`);
+    const label = await open(file);
+    expect(label(paid)).toHaveTextContent(entries.ENTRY_HELP[file]![paid]!);
+    expect(label(reimbursed)).toHaveTextContent(entries.ENTRY_HELP[file]![reimbursed]!);
+  });
+
+  it("hides different sentences for a shared name and keeps identical ones", async () => {
+    const other = "us-co:test/other", lookup = entries.entryHelp;
+    const spy = vi.spyOn(entries, "entryHelp").mockImplementation((source, name) =>
+      source !== other ? lookup(source, name) : name === paid ? "Count only this week's costs." : lookup(file, name));
+    try {
+      const label = await openProgram([file, other]);
+      expect(label(paid).querySelector("small")).toBeNull();
+      expect(label(reimbursed)).toHaveTextContent(entries.ENTRY_HELP[file]![reimbursed]!);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each([
+    { reason: "no legal_id", sources: [undefined] },
+    { reason: "a missing legal_id on a repeat", sources: [file, undefined] },
+    { reason: "a file without help first", sources: [fixture.root, file] },
+    { reason: "a file without help between two matches", sources: [file, fixture.root, file] },
+  ])("leaves the question alone with $reason", async ({ sources }) => {
+    const label = await openProgram(sources);
+    expect(label(paid).querySelector("small")).toBeNull();
+  });
 });
 
 it("leaves a view=run link for Graph once the run check refuses the scope", async () => {
@@ -2790,6 +2892,35 @@ it("applies the metadata a retry recovers for the package on screen, though its 
   await waitFor(() => expect(defaultRow()).toBe("3"));
 });
 
+it.each<[string | undefined, string]>([
+  ["2026-01", "Runs January 2026. "],
+  ["2027-10", "Runs October 2027. "],
+  [undefined, ""],
+  ["2026-13", ""],
+  ["2025", ""],
+])("names only a valid package month beside Run (default_period %s)", async (defaultPeriod, sentence) => {
+  await openPackage("co-snap", "ny-snap", { ...amountMeta(3), defaultPeriod });
+  openView("Run");
+  const bar = (await runButton()).closest<HTMLElement>(".run-actions")!;
+  const note = within(bar).getByText(/unanswered facts count as zero or false/);
+  expect(note.textContent).toBe(`${sentence}0 inputs answered · unanswered facts count as zero or false, unless the program sets another default`);
+  expect(bar).not.toHaveTextContent(/blank runs|the month this run computes/);
+  expect(within(bar).queryByLabelText("Month")).not.toBeInTheDocument();
+});
+
+it("sends no period for a program even when the URL names another month", async () => {
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-ny", "snap")]);
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), defaultPeriod: "2027-10" });
+  window.history.replaceState({}, "", "/app?program=us-ny%2Fsnap&view=run&period=2026-12");
+  const requests = stubCalculate(computed);
+  render(<GraphViewerApp />);
+  expect(await screen.findByText("Runs October 2027.")).toBeInTheDocument();
+  fireEvent.click(await runButton());
+  await screen.findByText(/^In this run, unanswered facts/);
+  expect(requests[0]).toMatchObject({ jurisdiction: "us-ny", program_id: "snap" });
+  for (const request of requests) expect(request).not.toHaveProperty("period");
+});
+
 /** Opens a package's Run form; `answer` serves its calculations. */
 async function runPackage(answer: (request: CalculateRequest) => Response) {
   await openPackage("co-snap", "ny-snap");
@@ -3041,6 +3172,41 @@ describe("a number that a file's run starts at 1", () => {
     expect(screen.queryAllByText(/^This can't be calculated with 0 for Payment Amount/).length > 0).toBe(names);
   });
 
+  it.each([["credit", true], ["phase_in", false]])("where the API's words stop only %s, says them only if that is the result asked for", async (stops, says) => {
+    const words = "The need table has no entry for 12 in January 2026. Its keys range from 1 to 10.";
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, ({ variables }) =>
+      variables.length === 0 || variables.includes(stops) ? Response.json({ error: "withheld_output", message: words }, { status: 422 })
+        : Response.json({ outputs: Object.fromEntries(variables.map((name) => [name, 7])), trace: [] }), withTraceOnlyRule);
+    fireEvent.change(field(), { target: { value: "12" } });
+    await press("Run scenario");
+    await waitFor(() => expect(requests.length).toBeGreaterThan(1));
+    await screen.findByRole("button", { name: says ? "Run scenario" : "Edit inputs" });
+    expect(screen.queryAllByText(words).length > 0).toBe(says);
+    expect(screen.queryByText("Run unavailable.")).not.toBeInTheDocument();
+  });
+
+  it("asks for the result alone where only its neighbour in a large file stops", async () => {
+    const words = "The need table has no entry for 12 in January 2026. Its keys range from 1 to 10.";
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, ({ variables }) =>
+      variables.length === 0 || variables.includes("phase_in") ? Response.json({ error: "withheld_output", message: words }, { status: 422 })
+        : Response.json({ outputs: Object.fromEntries(variables.map((name) => [name, 7])), trace: [] }), withUntraceables(11));
+    fireEvent.change(field(), { target: { value: "12" } });
+    await press("Run scenario");
+    await screen.findByRole("button", { name: "Edit inputs" });
+    expect(screen.queryByText(words)).not.toBeInTheDocument();
+    expect(requests.some(({ variables }) => variables.join() === "credit")).toBe(true);
+    expect(requests.at(-1)!.variables).toContain("credit");
+  });
+
+  it("asks no more after a refusal of the whole request", async () => {
+    const words = "We can't say yet who gets SSI or how much: our rules for it aren't complete.";
+    const requests = await openForm([slot()], "TaxUnit", [], fixture.root, () => Response.json({ error: "withheld_output", message: words }, { status: 422 }), withTraceOnlyRule);
+    fireEvent.change(field(), { target: { value: "2" } });
+    await press("Run scenario");
+    expect((await screen.findAllByText(words)).length).toBeGreaterThan(0);
+    expect(requests).toHaveLength(1);
+  });
+
   it("keeps the zero-input advice when the recovered result lists only null for the leading rule", async () => {
     await openForm([slot()], "TaxUnit", [], fixture.root, ({ variables }) =>
       variables.includes("credit")
@@ -3049,6 +3215,18 @@ describe("a number that a file's run starts at 1", () => {
     fireEvent.change(field(), { target: { value: "0" } });
     await press("Run scenario");
     expect((await screen.findAllByText("This can't be calculated with 0 for Payment Amount. Enter another number and run again.")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the table's refusal when recovery gives only a null leading result", async () => {
+    const words = "The need table has no entry for 12 in January 2026. Its keys range from 1 to 10.";
+    await openForm([slot()], "TaxUnit", [], fixture.root, ({ variables }) =>
+      variables.includes("credit")
+        ? Response.json({ error: "withheld_output", message: words }, { status: 422 })
+        : Response.json({ outputs: { phase_in: 7, credit: null }, trace: [] }), withTraceOnlyRule);
+    fireEvent.change(field(), { target: { value: "12" } });
+    await press("Run scenario");
+    expect((await screen.findAllByText(words)).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
   });
 
@@ -3306,6 +3484,97 @@ const amountChoices = (value: number, choices: number[]): RootInputSlot => ({ ..
 const booleanSlot = (value: boolean): RootInputSlot => ({ ...amountSlot(0), dtype: "bool", default: value });
 const openInputOnRun = () => window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&selection=${encodeURIComponent(fixture.input)}&view=run`);
 const taxUnitGraph = (sample: unknown): ProgramGraph => ({ ...graph, inputs: [{ ...graph.inputs[0]!, entity: "TaxUnit", sample: sample as number }] });
+
+const temporaryFlag: RootInputSlot = {
+  ...booleanSlot(false), default_when_unmentioned: true,
+  default_when_unmentioned_from: 2025, default_when_unmentioned_until: 2028,
+};
+
+async function openBooleanRun(slot: RootInputSlot, period = "", answer: Parameters<typeof stubCalculate>[0] = computed) {
+  composedGraph = taxUnitGraph(undefined);
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=run${period ? `&period=${period}` : ""}`);
+  vi.mocked(fetchRootInputs).mockResolvedValueOnce([slot]);
+  vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs([slot]));
+  const requests = stubCalculate(answer);
+  render(<GraphViewerApp />);
+  await runButton();
+  const field = () => screen.getByRole<HTMLSelectElement>("combobox", { name: /^Payment Amount/i });
+  const month = (value: string) => fireEvent.change(screen.getByLabelText("Month"), { target: { value } });
+  const pick = (value: boolean) => fireEvent.change(field(), {
+    target: { value: within(field()).getByRole<HTMLOptionElement>("option", { name: String(value) }).value },
+  });
+  return { field, month, pick, requests };
+}
+
+it("changes an untouched Boolean both ways with the month and sends no fact", async () => {
+  const { field, month, requests } = await openBooleanRun(temporaryFlag, "2024-12");
+  expect(field()).toHaveDisplayValue("false");
+  month("2025-01");
+  expect(field()).toHaveDisplayValue("true");
+  month("2029-01");
+  expect(field()).toHaveDisplayValue("false");
+  month("2028-12");
+  expect(field()).toHaveDisplayValue("true");
+  fireEvent.click(await runButton());
+  await screen.findByRole("region", { name: "Result explanation" });
+  expect(requests[0]).toMatchObject({ period: "2028-12" });
+  expect(requests[0]).toHaveProperty("facts", {});
+});
+
+it.each([false, true])("sends a stated %s inside the window and keeps it across both month changes", async (stated) => {
+  const { field, month, pick, requests } = await openBooleanRun(temporaryFlag, "2026-03");
+  expect(optionsOf(field())).toEqual(["true", "false"]);
+  pick(false);
+  if (stated) pick(true); // Back to the shown default is still an answer.
+  for (const period of ["2026-03", "2029-01", "2028-12"]) {
+    month(period);
+    expect(field()).toHaveDisplayValue(String(stated));
+    fireEvent.click(await runButton());
+    const explanation = await screen.findByRole("region", { name: "Result explanation" });
+    expect(requests.at(-1)).toMatchObject({ period, facts: { payment_amount: stated } });
+    if (period !== "2028-12") fireEvent.click(within(explanation).getByRole("button", { name: "Edit inputs" }));
+  }
+});
+
+it("uses the runtime's own month for a blank or cleared one, whatever today is, without sending a period", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2031-01-01T00:15:00Z"));
+    const { field, month, requests } = await openBooleanRun({
+      ...temporaryFlag, default_when_unmentioned_from: 2026, default_when_unmentioned_until: 2026,
+    });
+    expect(field()).toHaveDisplayValue("true");
+    month("2030-12");
+    expect(field()).toHaveDisplayValue("false");
+    month("");
+    expect(field()).toHaveDisplayValue("true");
+    fireEvent.click(await runButton());
+    await screen.findByRole("region", { name: "Result explanation" });
+    expect(requests[0]).not.toHaveProperty("period");
+    expect(requests[0]).toHaveProperty("facts", {});
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([false, true])("shows the file's own refusal for a blank no_default Boolean and sends %s", async (answer) => {
+  const message = "Supply payment_amount for this tax unit.";
+  let attempts = 0;
+  const { field, pick, requests } = await openBooleanRun(
+    { name: "payment_amount", dtype: "bool", entity: "TaxUnit", no_default: true }, "",
+    () => ++attempts === 1 ? Response.json({ error: "missing_input", message }, { status: 422 }) : computed(),
+  );
+  expect(optionsOf(field())).toEqual(["—", "false", "true"]);
+  expect(field()).toHaveDisplayValue("—");
+  fireEvent.click(await runButton());
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(requests[0]).toHaveProperty("facts", {});
+  pick(answer);
+  expect(field()).toHaveDisplayValue(String(answer));
+  fireEvent.click(await runButton());
+  await screen.findByRole("region", { name: "Result explanation" });
+  expect(requests[1]).toMatchObject({ facts: { payment_amount: answer } });
+});
 
 it.each([
   ["a Boolean", { ...amountSlot(0), dtype: "bool", default: true } as RootInputSlot, ["default — true", "false"], "true"],
@@ -3620,8 +3889,9 @@ describe("a program that gives no answer for some results", () => {
     expect(requests[1]).not.toHaveProperty("fresh");
 
     answer = () => Response.json({ outputs: { credit: 4321 }, trace: [], withheld: [waits] });
-    vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), withheld: [waits] });
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), withheld: [waits], defaultPeriod: "2027-10" });
     await press("Reload the program");
+    expect(await screen.findByText("Runs October 2027.")).toBeInTheDocument();
     expect(reads()).toEqual([{ fresh: true }, { fresh: true }]);
     expect(requests).toHaveLength(2);
     expect(dismiss()).not.toBeInTheDocument();
@@ -3739,6 +4009,156 @@ describe("a program that gives no answer for some results", () => {
     expect(screen.queryByRole("button", { name: "Reload the program" })).not.toBeInTheDocument();
     expect(await runButton()).toBeEnabled();
   });
+});
+
+it("Back opens the previous file at its rule and Forward returns to the next file", async () => {
+  openTiedFile();
+  stubCalculate(summitOnly);
+  render(<GraphViewerApp />);
+  await pick(/^Dispute Collection Must Cease/);
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  const address = window.location.href;
+  const state = window.history.state;
+  findRule("Duplicative Dispute");
+  overviewFile = fixture.root;
+  composedGraph = graph;
+  fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open provision" }));
+  await screen.findByRole("navigation", { name: "Workspace views" });
+  const next = window.location.href;
+  const length = window.history.length;
+  const replace = vi.spyOn(window.history, "replaceState");
+  try {
+    composedGraph = regF1006_38;
+    await goBack();
+    await waitFor(() => expect(h1()).toHaveTextContent("Dispute Collection Must Cease"));
+    expect(window.location.href).toBe(address);
+    expect(window.history.state).toEqual(state);
+    composedGraph = graph;
+    await traverse(() => window.history.forward());
+    await waitFor(() => expect(h1()).toHaveTextContent("Credit"));
+    expect(window.location.href).toBe(next);
+    expect(window.history.length).toBe(length);
+    expect(replace).not.toHaveBeenCalled();
+  } finally {
+    replace.mockRestore();
+  }
+});
+
+const creditAddress = `/app?compose=${encodeURIComponent(fixture.root)}`;
+
+it("Back shows the overview and Forward opens its file", async () => {
+  overviewFile = fixture.root;
+  window.history.replaceState({ visit: 1 }, "", "/app");
+  window.history.pushState({}, "", creditAddress);
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run" });
+  await goBack();
+  expect(await screen.findByRole("button", { name: "Open provision" })).toBeInTheDocument();
+  expect(window.history.state).toEqual({ visit: 1 });
+  await traverse(() => window.history.forward());
+  await waitFor(() => expect(h1()).toHaveTextContent("Credit"));
+});
+
+it.each(["Back", "Forward"])("names the country chosen in the overview after %s", async (press) => {
+  overviewFile = fixture.root;
+  const entries = press === "Back" ? ["/app", creditAddress] : [creditAddress, "/app"];
+  window.history.replaceState({}, "", entries[0]);
+  window.history.pushState({}, "", entries[1]);
+  if (press === "Forward") await goBack();
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run" });
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-co", "one"), pkg("nz", "three")]);
+  await (press === "Back" ? goBack() : traverse(() => window.history.forward()));
+  fireEvent.change(await screen.findByRole("combobox", { name: "Country" }), { target: { value: "nz" } });
+  await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/app?country=nz"));
+});
+
+it("doesn't open the overview when Back leads to another page of the site", async () => {
+  overviewFile = fixture.root;
+  window.history.replaceState({}, "", "/receipt");
+  window.history.pushState({}, "", creditAddress);
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run" });
+  await goBack();
+  expect(window.location.pathname).toBe("/receipt");
+  expect(h1()).toHaveTextContent("Credit");
+  expect(screen.queryByRole("button", { name: "Open provision" })).not.toBeInTheDocument();
+});
+
+it("keeps the previous file open when the next file finishes loading after Back", async () => {
+  const { fetchComposedGraph } = await import("./api");
+  window.history.replaceState({}, "", creditAddress);
+  window.history.pushState({}, "", `/app?compose=${encodeURIComponent(regF38)}`);
+  let finish!: () => void;
+  vi.mocked(fetchComposedGraph).mockImplementationOnce(() => new Promise((resolve) => {
+    finish = () => resolve({ graph: regF1006_38, files: [regF38], truncated: false });
+  }));
+  render(<GraphViewerApp />);
+  await goBack();
+  await waitFor(() => expect(h1()).toHaveTextContent("Credit"));
+  await act(async () => finish());
+  expect(h1()).toHaveTextContent("Credit");
+  expect(screen.queryByRole("region", { name: "Choose a rule" })).not.toBeInTheDocument();
+});
+
+it("opens a fresh Run form in each file on Back and Forward", async () => {
+  stubCalculate(() => computedCredit(4321));
+  window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(secondFile)}&view=run`);
+  window.history.pushState({}, "", creditAddress + "&view=run");
+  render(<GraphViewerApp />);
+  fireEvent.click(await screen.findByRole("button", { name: "＋ Add payment" }));
+  fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "1000" } });
+  fireEvent.click(await runButton());
+  await screen.findByRole("button", { name: "Dismiss results" });
+  composedGraph = JSON.parse(JSON.stringify(graph).replaceAll(fixture.root, secondFile));
+  await goBack();
+  const expectFresh = async () => {
+    await screen.findByRole("button", { name: "＋ Add payment" });
+    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Dismiss results" })).not.toBeInTheDocument();
+  };
+  await expectFresh();
+  composedGraph = graph;
+  await traverse(() => window.history.forward());
+  await expectFresh();
+});
+
+it("Back opens the previous file's text in Read", async () => {
+  vi.stubGlobal("fetch", async (url: string) => Response.json(url.includes("/source")
+    ? { heading: "Credit", blocks: [{ anchor: "a", body: "Text of the credit provision", refs: [] }] }
+    : { content: "" }));
+  window.history.replaceState({}, "", creditAddress + "&view=read");
+  window.history.pushState({}, "", `/app?compose=${encodeURIComponent(regF38)}`);
+  composedGraph = regF1006_38;
+  render(<GraphViewerApp />);
+  await choice();
+  composedGraph = graph;
+  await goBack();
+  expect(await screen.findByText("Text of the credit provision")).toBeInTheDocument();
+});
+
+it("Back opens the program named by the address", async () => {
+  window.history.replaceState({}, "", "/app?program=us-co%2Fone");
+  window.history.pushState({}, "", creditAddress);
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run" });
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-ny", "two"), pkg("us-co", "one"), pkg("nz", "three")]);
+  await goBack();
+  expect(await screen.findByTestId("program-switch-select")).toHaveValue("us-co/one");
+});
+
+it("Back opens the tied rule saved on the entry when the address names only its file", async () => {
+  const state = { axiomEntrySelections: [`${regF38}#dispute_collection_must_cease`], visit: 3 };
+  window.history.replaceState(state, "", `/app?compose=${encodeURIComponent(regF38)}`);
+  window.history.pushState({}, "", creditAddress);
+  render(<GraphViewerApp />);
+  await screen.findByRole("button", { name: "Run" });
+  composedGraph = regF1006_38;
+  await goBack();
+  await waitFor(() => expect(h1()).toHaveTextContent("Dispute Collection Must Cease"));
+  expect(window.history.state).toEqual(state);
+  expect(new URLSearchParams(window.location.search).has("selection")).toBe(false);
 });
 
 describe("keeping a file's own answer while asking in parts", () => {
@@ -3957,13 +4377,44 @@ describe("keeping a file's own answer while asking in parts", () => {
     expect(requests.slice(-2).map(r => r.variables)).toEqual([[], many.slice(96)]);
   });
 
+  it.each([
+    ["too_many_answers", TOO_MANY_ANSWERS],
+    ["contradictory_answer", ANSWER_CONTRADICTS],
+    ["invalid_household", "Correct the household."],
+  ])("stops on %s in the second batch even with a leading value", async (error, message) => {
+    const requests = await runFile(root, many, many, [], amounts, focus,
+      n => n === 2 ? Response.json({ error, message }, { status: 422 }) : undefined);
+    await stopped(message);
+    expect(requests.map(r => r.variables)).toEqual([many.slice(0, 96), many.slice(96)]);
+  });
+
+  it.each([true, false])("checks for a leading value on a withheld second batch (answered: %s)", async (answered) => {
+    const requests = await runFile(root, many, many, [], amounts, focus, n => {
+      if (n === 1) return Response.json({ outputs: { rule_0: answered ? 0 : null }, trace: [] });
+      return withheld();
+    });
+    if (answered) {
+      await screen.findByRole("button", { name: "Dismiss results" });
+      expect(shownValue(focus)).toBe(0);
+      expect(screen.queryByText(rent)).not.toBeInTheDocument();
+    } else await stopped(rent);
+    expect(requests).toHaveLength(2);
+  });
+
+  it("keeps the leading value when the second batch has an unreadable body", async () => {
+    const requests = await runFile(root, many, many, [], amounts, focus,
+      n => n === 2 ? new Response("not JSON") : undefined);
+    await screen.findByRole("button", { name: "Dismiss results" });
+    expect(shownValue(focus)).toBe(0);
+    expect(requests).toHaveLength(2);
+  });
+
   it("asks for rules beyond 96 when the first request succeeds", async () => {
     const requests = await runFile(root, many, many, [], amounts, focus);
     await screen.findByRole("button", { name: "Dismiss results" });
     expect(requests.map(r => r.variables)).toEqual([many.slice(0, 96), many.slice(96)]);
   });
 });
-
 
 it("shows a part's refusal before the opened rule has answered", async () => {
   const root = "us:statutes/26/22", names = ["a", "b", "c", "d"];

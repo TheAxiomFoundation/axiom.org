@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { RuleInlineSummary } from "./rule-inline-summary";
@@ -8,8 +8,11 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+const { query } = vi.hoisted(() => ({
+  query: { descendants: [], loading: false, failed: false, attempt: 0, retry: vi.fn() },
+}));
 vi.mock("@/hooks/use-rule-descendants", () => ({
-  useRuleDescendants: () => ({ descendants: [] }),
+  useRuleDescendants: () => query,
 }));
 
 function makeRule(overrides: Partial<Rule> = {}): Rule {
@@ -36,6 +39,21 @@ function makeRule(overrides: Partial<Rule> = {}): Rule {
 }
 
 describe("RuleInlineSummary", () => {
+  it("shows the unavailable screen, not the first level alone, when deeper levels did not load", () => {
+    query.failed = true;
+    render(
+      <RuleInlineSummary
+        rule={makeRule()}
+        children={[makeRule({ id: "a", citation_path: "us/regulation/7/273/3/a", body: "First level." })]}
+      />
+    );
+    query.failed = false;
+
+    expect(screen.queryByText("First level.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(query.retry).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps body-labelled subsections together when they are not child rules", () => {
     render(
       <RuleInlineSummary
