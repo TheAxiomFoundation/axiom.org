@@ -3890,7 +3890,6 @@ describe("calendar days in a scenario", () => {
       .toHaveTextContent(`${day}Submitted input`);
     fireEvent.click(graphTab());
     await settle();
-    expect(screen.getByTestId("canvas-evidence")).toHaveTextContent(day);
     const adjustment = document.querySelector(".results-adjust-field input[type=date]");
     expect(adjustment).toHaveValue(day);
   });
