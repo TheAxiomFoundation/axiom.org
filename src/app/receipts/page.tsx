@@ -21,14 +21,14 @@ const receipts = [
   {
     name: "The receipt package",
     what:
-      "An open-source package that checks signed, time-stamped release records against the files in a Git commit, offline, with one command: receipt verify. Anyone can use it.",
+      "An open-source package for publishers who sign and time-stamp their releases. It checks offline whether the files that a policy covers in one Git commit still match those records. We don't publish our own law texts and rule files that way yet.",
     href: "/receipt",
     label: "axiom.org/receipt",
   },
   {
     name: "The working paper",
     what:
-      "What an offline check of signed records can establish, and what it can't. Manuscript, PDF, and the code it describes.",
+      "What an offline check of signed records can establish, and what it can't. The paper was written for an earlier version of the package.",
     href: "/receipt/paper",
     label: "axiom.org/receipt/paper",
   },

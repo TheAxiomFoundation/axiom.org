@@ -38,22 +38,22 @@ const ATTACKS: { id: AttackId; label: string; did: string }[] = [
   {
     id: "reencode",
     label: "re-encode the fix",
-    did: "The same correction, taken through the pipeline instead: a third release, appended to the journal, signed and witnessed.",
+    did: "The producer records the same correction in the journal, signs a third release manifest and gets fresh timestamps.",
   },
   {
     id: "swapkey",
     label: "swap the signing key",
-    did: "The producer's published public key is replaced with one whose private half the attacker holds. The policy pinning the real key is in the auditor's repo, not this one.",
+    did: "Someone replaces the producer's public key in the clone. The auditor's policy, kept outside the clone, pins the original key.",
   },
   {
     id: "rewitness",
     label: "regenerate everything",
-    did: "The producer still holds its signing key, and rebuilds and re-stamps the entire chain over the same content. Nothing about the result is internally wrong.",
+    did: "The producer rebuilds both manifests, signs them with the same key and gets fresh timestamps. The journal and rule files stay the same.",
   },
   {
     id: "dropgate",
     label: "drop a gate declaration",
-    did: "A corpus published without ever declaring rulespec/compile — the gate the auditor's policy requires. Custody and binding are impeccable.",
+    did: "The publisher leaves out the required rulespec/compile declaration. On first contact, custody and binding pass.",
   },
 ];
 
@@ -73,9 +73,9 @@ const PINS: { id: Pin; next?: Pin; action?: string }[] = [
 const PIN_NOTE: Record<Pin, string> = {
   none: "First contact: nothing but this clone and the auditor's own policy.",
   baseRef:
-    "The auditor names a head it recorded earlier — but has not said which revision it is verifying.",
+    "The auditor selects the revision with --commit HEAD. Since they used --base-ref, they must also pin the full ID of HEAD with --expect-commit. Receipt stops before verification.",
   pinned:
-    "Both pinned, so a history pass runs first: every release object that existed at the recorded head must still be there, byte for byte.",
+    "With both commits pinned, Receipt checks history first. The recorded commit must be an ancestor of HEAD. Each release file from that commit must keep its path, bytes and Git mode at HEAD.",
 };
 
 type Tone = "plain" | "ok" | "dim" | "fail" | "changed";
@@ -132,14 +132,17 @@ function clone(attack: AttackId): Line[] {
 
 /** The auditor's side: the pins a producer cannot reach. */
 const AUDITOR: Line[] = [
-  { text: "the auditor's own repo — out of the producer's reach", tone: "dim" },
-  { text: "  policy.json", tone: "dim" },
+  { text: "the auditor's copy outside the clone", tone: "dim" },
+  {
+    text: `  policy.json (sha256 ${CORPUS.policySha256.slice(0, 8)}…)`,
+    tone: "dim",
+  },
   {
     text: `    producer SPKI ${CORPUS.producerSpki.slice(0, 16)}…`,
     tone: "dim",
   },
-  { text: "    two RFC 3161 anchor roots, pinned", tone: "dim" },
-  { text: `    sha256 ${CORPUS.policySha256.slice(0, 16)}…`, tone: "dim" },
+  { text: "    RFC 3161 roots (alpha, beta)", tone: "dim" },
+  { text: "  anchor set digest not pinned", tone: "dim" },
 ];
 
 /** Colour one transcript by the line shapes receipt itself prints. */
@@ -257,7 +260,7 @@ export function VerifyDemo() {
 
         <div>
           <p className="m-0 mb-2 font-mono text-[0.66rem] uppercase tracking-[0.14em] text-[var(--color-ink-muted)]">
-            the verdict
+            the result
           </p>
           <pre
             className="m-0 font-mono text-[0.78rem] leading-relaxed"
@@ -270,7 +273,7 @@ export function VerifyDemo() {
             ))}
           </pre>
           <p className="mt-2 font-mono text-[0.66rem] uppercase tracking-[0.14em] text-[var(--color-ink-muted)]">
-            {`exit ${run.exitCode} \u00b7 receipt writes a refused verdict to stderr and a passing one to stdout; this one went to ${run.stream}`}
+            {`exit ${run.exitCode} \u00b7 ${run.exitCode === 2 ? "arguments refused before verification" : "verdict"} on ${run.stream}`}
           </p>
           {step?.action && (
             <>
@@ -291,8 +294,8 @@ export function VerifyDemo() {
 
       <p className="mt-5 font-mono text-[0.72rem] uppercase tracking-wider text-[var(--color-ink-muted)]">
         every verdict line is receipt {RECEIPT_VERSION}&apos;s own output over
-        the package&apos;s own signed corpus fixture &middot; amber marks what
-        this clone differs in, and every refusal &middot; passes stop at the
+        the package&apos;s own signed corpus fixture &middot; amber marks the
+        main change in this clone, and every refusal &middot; passes stop at the
         first failure
       </p>
     </div>
