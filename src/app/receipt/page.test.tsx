@@ -38,11 +38,10 @@ describe("receipt package page", () => {
     expect(install).toHaveTextContent("root of a full Git clone");
     expect(install).toHaveTextContent("We don't publish our own law texts and rule files that way yet.");
     expect(install).toHaveTextContent("use the recorded runs below");
-    expect(install).toHaveTextContent("Write it yourself, or take the publisher's and check every value");
-    expect(install).toHaveTextContent("run shasum -a 256 policy.json, keep the number outside the clone and set POLICY_SHA256 to it");
+    expect(install).toHaveTextContent("Write it yourself, or take the publisher's and check every value against a source outside the clone");
+    expect(install).toHaveTextContent("run shasum -a 256 policy.json, keep the 64 digits outside the clone and set POLICY_SHA256 to them");
     expect(install).toHaveTextContent("Python 3.11+, Git 2.36+ and OpenSSL 3.0+");
-    expect(install).toHaveTextContent("LibreSSL, which Receipt refuses");
-    expect(install).toHaveTextContent("refuses shallow clones");
+    expect(install).toHaveTextContent("Receipt refuses LibreSSL and shallow clones");
     expect(install).toHaveTextContent("A FAIL can also come from your set-up.");
   });
 
@@ -53,6 +52,18 @@ describe("receipt package page", () => {
     for (const mod of ["chain", "tsa", "attest", "ratchet", "chronology"]) {
       expect(container).not.toHaveTextContent(`receipt.${mod}`);
     }
+  });
+
+  it("names the condition beside each part that has one", () => {
+    render(<ReceiptPage />);
+    const section = screen.getByRole("heading", { name: "What it provides" }).closest("section")!;
+    for (const words of [
+      "give --base-ref the commit that you recorded, and --expect-commit the full ID of the commit under review",
+      "If you name your own anchor directory, always set enforce_production_pins=True.",
+      "Other files count only if the journal lists them by name.",
+      "A pass speaks only for the kind of change that its result line names.",
+      "Set allow_legacy=False for new records, and True only for old records whose age you know from another source.",
+    ]) expect(section).toHaveTextContent(words);
   });
 
   it("links the package's public surfaces", () => {
@@ -104,11 +115,11 @@ it("lists the questions a pass leaves open", () => {
   const section = screen.getByRole("heading", { name: "What a pass doesn't tell you" }).closest("section")!;
   expect(Array.from(section.querySelectorAll("li"), li => li.textContent)).toEqual([
     "Whether the rules express the law correctly.",
-    "Anything about the other files in the commit. Receipt compares the files that your policy covers and those that the journal lists by name.",
-    "Whether the declared checks ran or passed. Receipt doesn't run them again. The verdict marks each one that was waived or didn't run.",
-    "Whether history was ever rewritten. Without --base-ref, Receipt doesn't look. With it, Receipt compares the releases at two commits and nothing in between.",
+    "What the other files in the commit say. Receipt compares only the contents of files that your policy covers or that the journal lists by name.",
+    "Whether the declared checks ran or passed. Receipt doesn't run them again. The output marks each one that the publisher declared as waived or not run. A required check can be among them.",
+    "Whether history was ever rewritten. Without --base-ref, Receipt doesn't compare commits. With it, Receipt compares the releases at two commits and nothing in between.",
     "Whether your working directory matches the verified commit. Local edits and line ending conversions can change the files you see.",
-    "Whether the set of key files as a whole is the one you reviewed. Your policy pins each key and root. To pin the whole set too, add anchor_set_sha256 to the policy.",
+    "Whether the set of key files as a whole is the one you reviewed. Your policy pins each key and root. To pin the whole set too, add anchor_set_sha256 to the policy before you take its SHA-256.",
     "Whether this is the latest release, or whether everyone was shown the same history.",
     "How a release was built. Use your build system's own attestation for that.",
   ]);

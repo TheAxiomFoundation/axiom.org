@@ -34,7 +34,8 @@ const provides: { mod: string; what: ReactNode }[] = [
     mod: "receipt verify",
     what: (
       <>
-        Checks one commit, offline. To check earlier releases too, give{" "}
+        Checks one commit, offline. To check that the releases you saw before
+        are still there unchanged, give{" "}
         <code className="whitespace-nowrap">--base-ref</code> the commit that
         you recorded, and{" "}
         <code className="whitespace-nowrap">--expect-commit</code> the full ID
@@ -56,19 +57,20 @@ const provides: { mod: string; what: ReactNode }[] = [
   },
   {
     mod: "receipt.corpus",
-    what: "Compares the journal with the files in one commit. Your policy names the folders and file endings that count. Each such file needs a current entry, each current entry needs its file, and their SHA-256 values have to match. Files marked as removed have to be gone. Other files count only if the journal lists them by name. The journal also has to hold every attestation and check declaration that your policy requires.",
+    what: "Compares the journal with the files in one commit. Your policy names the folders and file endings that count. Each such file needs a current entry, each current entry needs its file, and their SHA-256 values have to match. Files whose latest entry says removed have to be gone. Other files count only if the journal lists them by name. The journal also has to hold every attestation and check declaration that your policy requires.",
   },
   {
     mod: "receipt.append_gate",
-    what: "Checks a change to an append-only ledger of observations, in one fixed row format. Earlier rows and releases have to stay as they were, and every row has to be valid in that format. A pass speaks only for the kind of change that its result line names.",
+    what: "Checks the rows of an append-only ledger of observations, in one fixed format. Given an earlier commit, it also checks that the rows and releases of that commit stayed as they were. A pass speaks only for the kind of change that its result line names.",
   },
   {
     mod: "receipt.sign",
     what: (
       <>
-        Signs with Ed25519 and checks signatures. Keep{" "}
-        <code className="whitespace-nowrap">allow_legacy=False</code>, except
-        for old records whose age you know from another source.
+        Signs with Ed25519 and checks signatures. Set{" "}
+        <code className="whitespace-nowrap">allow_legacy=False</code> for new
+        records, and <code>True</code> only for old records whose age you know
+        from another source.
       </>
     ),
   },
@@ -104,7 +106,7 @@ export default function ReceiptPage() {
             For each release, they sign and time-stamp a manifest that
             includes the journal&apos;s SHA-256. <code>receipt verify</code>{" "}
             checks the files that your policy covers in one commit against
-            that journal, offline. If one check fails, the verdict is FAIL.
+            that journal, offline. If any step fails, the verdict is FAIL.
           </p>
         </Reveal>
 
@@ -122,10 +124,11 @@ export default function ReceiptPage() {
           <p className="mt-3 font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
             The policy is a JSON file that says which keys, files and checks
             count. Write it yourself, or take the publisher&apos;s and check
-            every value, the key fingerprints above all. Then run{" "}
-            <code>shasum -a 256 policy.json</code>, keep the number outside
-            the clone and set <code>POLICY_SHA256</code> to it. Receipt
-            refuses any other file.{" "}
+            every value against a source outside the clone, the key
+            fingerprints above all. Then run{" "}
+            <code>shasum -a 256 policy.json</code>, keep the 64 digits outside
+            the clone and set <code>POLICY_SHA256</code> to them. Receipt
+            refuses a policy with any other content.{" "}
             <a
               href="https://github.com/TheAxiomFoundation/receipt/blob/v0.7.0/tests/policy.json"
               className="text-[var(--color-accent)] hover:underline"
@@ -136,12 +139,12 @@ export default function ReceiptPage() {
           </p>
           <p className="mt-3 font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
             Receipt runs on Linux and macOS, with Python 3.11+, Git 2.36+ and
-            OpenSSL 3.0+. The <code>openssl</code> that comes with macOS is
-            LibreSSL, which Receipt refuses. Install OpenSSL and put it first
-            on your <code>PATH</code>. Receipt also refuses shallow clones, so
-            set <code>fetch-depth: 0</code> in GitHub Actions. The command
-            exits with 0 only on a PASS. A FAIL can also come from your
-            set-up. The line above it gives the reason.
+            OpenSSL 3.0+. If <code>openssl version</code> says LibreSSL, as on
+            a Mac without another OpenSSL, install OpenSSL and put it first on
+            your <code>PATH</code>. Receipt refuses LibreSSL and shallow
+            clones, so set <code>fetch-depth: 0</code> in GitHub Actions. The
+            command exits with 0 only on a PASS. A FAIL can also come from
+            your set-up. The reason stands above the verdict.
           </p>
           <p className="mt-3 font-mono text-[0.72rem] uppercase tracking-wider text-[var(--color-ink-muted)]">
             on PyPI as{" "}
@@ -213,19 +216,20 @@ export default function ReceiptPage() {
           <ul className="list-disc pl-5 font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
             <li>Whether the rules express the law correctly.</li>
             <li>
-              Anything about the other files in the commit. Receipt compares
-              the files that your policy covers and those that the journal
-              lists by name.
+              What the other files in the commit say. Receipt compares only
+              the contents of files that your policy covers or that the
+              journal lists by name.
             </li>
             <li>
               Whether the declared checks ran or passed. Receipt doesn&apos;t
-              run them again. The verdict marks each one that was waived or
-              didn&apos;t run.
+              run them again. The output marks each one that the publisher
+              declared as waived or not run. A required check can be among
+              them.
             </li>
             <li>
               Whether history was ever rewritten. Without <code>--base-ref</code>,
-              Receipt doesn&apos;t look. With it, Receipt compares the releases
-              at two commits and nothing in between.
+              Receipt doesn&apos;t compare commits. With it, Receipt compares
+              the releases at two commits and nothing in between.
             </li>
             <li>
               Whether your working directory matches the verified commit.
@@ -235,7 +239,8 @@ export default function ReceiptPage() {
             <li>
               Whether the set of key files as a whole is the one you reviewed.
               Your policy pins each key and root. To pin the whole set too, add{" "}
-              <code>anchor_set_sha256</code> to the policy.
+              <code>anchor_set_sha256</code> to the policy before you take its
+              SHA-256.
             </li>
             <li>Whether this is the latest release, or whether everyone was shown the same history.</li>
             <li>How a release was built. Use your build system&apos;s own attestation for that.</li>
