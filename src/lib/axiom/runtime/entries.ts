@@ -36,6 +36,16 @@ export const ENTRY_HELP: Readonly<Record<string, Readonly<Record<string, string>
     dependent_care_reimbursed_or_paid_by_other_program:
       "Enter what anybody outside the household pays or pays back of the amount above, such as a government child care program, the JOBS program, Transitional Child Care or insurance. If the amount above already leaves those payments out, or there are none, enter 0.",
   },
+  "us-co:regulations/10-ccr-2506-1/4.407.5": {
+    child_support_payment_verified:
+      "Answer yes if the household has shown the SNAP office, or can show it, proof of what it's legally required to pay, of the child support it paid most recently and of any change in what it has to pay. A court or administrative order or an enforceable separation agreement shows what's required; canceled checks or wage withholding statements show what was paid.",
+    child_support_payment_history_months:
+      "Enter for how many months the household has paid child support. From 3 months on, the average that you enter counts; before that, the estimate.",
+    average_monthly_child_support_paid:
+      "Enter the monthly average of the child support that the household has paid, adjusted for any expected change in what it's legally required to pay. If regular support has ended, enter only what the household still pays per month toward past-due support. Count only legally required child support paid to or for somebody outside the household. Include payments toward past-due support, and payments under the order to others, such as a landlord or a health insurer. Leave out alimony and voluntary extra payments.",
+    estimated_monthly_child_support_paid:
+      "Enter how much child support the household expects to pay per month. Count only legally required child support paid to or for somebody outside the household. Include payments toward past-due support, and payments under the order to others, such as a landlord or a health insurer. Leave out alimony and voluntary extra payments.",
+  },
   "us-ga:policies/dfcs/snap/3615": {
     monthly_dependent_care_costs_paid_under_title_iv_of_social_security_act:
       "Enter what CAPS, Transitional Child Care or another program under Title IV of the Social Security Act pays of the amount above. If the amount above already leaves those payments out, or there are none, enter 0. Leave out of the amount above what anybody else pays or pays back.",
