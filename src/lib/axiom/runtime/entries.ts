@@ -36,6 +36,14 @@ export const ENTRY_HELP: Readonly<Record<string, Readonly<Record<string, string>
     dependent_care_reimbursed_or_paid_by_other_program:
       "Enter what anybody outside the household pays or pays back of the amount above, such as a government child care program, the JOBS program, Transitional Child Care or insurance. If the amount above already leaves those payments out, or there are none, enter 0.",
   },
+  "us-co:regulations/10-ccr-2506-1/4.407.5": {
+    child_support_payment_verified:
+      "Answer yes only if the household has reported and shown proof of the amount the court ordered, the child support it paid most recently and any change in what it's legally required to pay.",
+    average_monthly_child_support_paid:
+      "Enter the monthly average of the child support that the household has paid, adjusted for any expected change in what it's legally required to pay. If regular support has ended, include only payments toward past-due support. Count only legally required child support paid to or for somebody outside the household, also if the member who pays is under 18. Include payments toward past-due support, and payments under the order to others, such as a landlord, a utility company or a health insurer. Leave out alimony and voluntary extra payments.",
+    estimated_monthly_child_support_paid:
+      "Enter how much child support the household expects to pay per month. The local SNAP office makes the official estimate. Count only legally required child support paid to or for somebody outside the household, also if the member who pays is under 18. Include payments toward past-due support, and payments under the order to others, such as a landlord, a utility company or a health insurer. Leave out alimony and voluntary extra payments.",
+  },
   "us-ga:policies/dfcs/snap/3615": {
     monthly_dependent_care_costs_paid_under_title_iv_of_social_security_act:
       "Enter what CAPS, Transitional Child Care or another program under Title IV of the Social Security Act pays of the amount above. If the amount above already leaves those payments out, or there are none, enter 0. Leave out of the amount above what anybody else pays or pays back.",
