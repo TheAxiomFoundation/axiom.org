@@ -3,7 +3,8 @@
 import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { CANT_CALCULATE, plainRefusal } from "@/lib/axiom/runtime/run-refusals";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, GitBranch, LoaderCircle, Network, Play, Search, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowLeft, ArrowRight, BookOpen, CircleAlert, GitBranch, LoaderCircle, Network, Play, Search, X } from "lucide-react";
 import { axiomAppUrlForCitation, humanizeCitation, humanizeRuleName, humanizeSource, readableLawTarget } from "./citations";
 import type { ProgramGraph, RuleNode } from "./types";
 import { MemberCountBreakdown } from "./member-count-breakdown";
@@ -110,7 +111,7 @@ function SourceReader({ rule, id, consumers }: { rule?: RuleNode; id: string; co
   </section>;
 }
 
-export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, resultCleared = false, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, knownErrors, runUnavailableReason = null, runUnavailableIssue = null, runError = null, programNote = null, graphNote = null }: {
+export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, onViewChange, scopeLabel, truncated, runReady, runChecking = false, runCheckFailed = false, onRetryRunCheck, scenario, graphControls, onOverview, valueOf, hasRun, resultCleared = false, showRunResult = false, stale, renderInput, onRun, running, members = [], run = null, explanationTrail = [], onExplanationTrailChange, roles, knownErrors, runUnavailableReason = null, runUnavailableIssue = null, headerSlot = null, subjectExtras = null, conflictsPanel = null, runError = null, programNote = null, graphNote = null }: {
   graph: ProgramGraph; rootTarget?: string; selectedId: string; onSelect: (id: string) => void;
   view: WorkspaceView; onViewChange: (view: WorkspaceView) => void;
   scopeLabel: string; truncated: boolean; runReady: boolean; scenario: ReactNode;
@@ -132,6 +133,14 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
   runUnavailableReason?: string | null;
   /** The public issue about it, linked after the reason. */
   runUnavailableIssue?: string | null;
+  /** The app header's slot for the view tabs: given, the tabs render
+   *  there, so the header and the tabs are one row. */
+  headerSlot?: HTMLElement | null;
+  /** Extra marks beside the rule's citation (source-conflict badge). */
+  subjectExtras?: ReactNode;
+  /** The selected rule's known source conflicts, shown in Read and
+   *  Relationships (the graph view's inspector carries its own). */
+  conflictsPanel?: ReactNode;
   knownErrors?: KnownError[];
   /** The last run's error, shown beside Run scenario: the graph stage's
    *  copy is hidden outside Graph. */
@@ -283,12 +292,9 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
     : runCheckFailed
       ? <p className="workspace-run-unanswered" role="status">The runtime could not check whether this scope can run.{onRetryRunCheck && <> <button type="button" className="status-retry" onClick={onRetryRunCheck}>Try again</button></>}</p>
       : null;
-  return <div className="rule-workspace">
-    <nav className="workspace-views" aria-label="Workspace views">
-      <button className="workspace-graph-button" aria-current={view === "map" ? "page" : undefined} onClick={() => changeView("map")}><Network size={16} />Graph</button>
-      {([ ["read", "Read", BookOpen], ["structure", "Relationships", GitBranch], ["run", "Run", Play] ] as const).filter(([mode]) => mode !== "run" || canOpenRun).map(([mode, title, Icon]) =>
-        <button key={mode} aria-current={view === mode ? "page" : undefined} onClick={() => changeView(mode)}><Icon size={16} />{title}</button>)}
-      {truncated && <small className="workspace-partial">Partial graph</small>}
+  const views = <nav className="workspace-views" aria-label="Workspace views">
+      {([ ["map", "Graph", Network], ["read", "Read", BookOpen], ["structure", "Relationships", GitBranch], ["run", "Run", Play] ] as const).filter(([mode]) => mode !== "run" || canOpenRun).map(([mode, title, Icon]) =>
+        <button key={mode} className="workspace-view-tab" aria-current={view === mode ? "page" : undefined} onClick={() => changeView(mode)}><Icon size={15} aria-hidden="true" />{title}</button>)}
       <div className="workspace-nav-finder" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); closeSearch(); } }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setNavigatorOpen(false); }}>
         {navigatorOpen ? <>
           <label className="workspace-nav-search-field"><Search size={16} /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a rule…" aria-label="Search this scope" /><button type="button" aria-label="Close rule search" onClick={closeSearch}><X size={16} /></button></label>
@@ -296,13 +302,11 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
             <div className="workspace-search-results">{(query ? results.map((entry) => entry.legalId) : roots).slice(0, 50).map((id) => <button key={id} aria-label={`${label(id)} ${entries.get(id)?.kind}`} onClick={() => { navigate(id); closeSearch(); }}><span>{label(id)}</span><small>{entries.get(id)?.kind}</small></button>)}</div>
             {query && <p>{results.length} matches{results.length > 50 ? " · Showing the first 50; refine your search" : ""}</p>}
           </section>
-        </> : <button ref={searchButtonRef} className="workspace-nav-search" onClick={() => setNavigatorOpen(true)} aria-expanded={false}><Search size={16} /> Find a rule</button>}
+        </> : <button ref={searchButtonRef} className="workspace-nav-search" onClick={() => setNavigatorOpen(true)} aria-expanded={false}><Search size={15} /> Find a rule</button>}
       </div>
-    </nav>
-    {!runReady && refusal && <div className="workspace-run-unavailable" role="status"><Play size={14} aria-hidden /><div>
-      <span><strong>Run unavailable.</strong> {refusal.text}{refusal.details && " You can read the rules here and see how they connect."}{runUnavailableIssue && <> <a href={runUnavailableIssue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></>}</span>
-      {refusal.details && <details><summary>Technical details</summary><p>{refusal.details}</p></details>}
-    </div></div>}
+    </nav>;
+  return <div className="rule-workspace">
+    {headerSlot ? createPortal(views, headerSlot) : views}
     {/* A result that stays on the page keeps its note, also after a refused run. */}
     {(runReady || hasRun) && !!knownErrors?.length && <div className="workspace-known-errors">{[...new Set(knownErrors.map(({ file }) => file))].map((file) => (
       <div key={file} className="workspace-run-unavailable" role="status">
@@ -312,17 +316,19 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
       </div>
     ))}</div>}
     <div className="workspace-subject">
-      <div className="workspace-return-actions">
-        {onOverview && <button type="button" className="workspace-button" data-testid="back-to-overview" onClick={onOverview} title="Back to the corpus overview">Overview</button>}
-      <button className="workspace-button" disabled={!trail.past.length && !onOverview} aria-label={trail.past.at(-1)?.id === RULE_LIST ? "Back to the list of rules" : trail.past.at(-1)?.view !== undefined && trail.past.at(-1)?.view !== view ? "Back to previous view" : trail.past.length ? "Back to previous rule" : onOverview ? "Back to library" : "Back to previous rule"} onClick={back}><ArrowLeft size={16} /> Back</button>
-      </div>
-      <div><h1 tabIndex={-1}>{label(selectedId)}</h1>
-        <p className="workspace-citation">{rule?.source ? humanizeSource(rule.source) : "Source not specified"}</p>
+      <button className="workspace-back" disabled={!trail.past.length && !onOverview} aria-label={trail.past.at(-1)?.id === RULE_LIST ? "Back to the list of rules" : trail.past.at(-1)?.view !== undefined && trail.past.at(-1)?.view !== view ? "Back to previous view" : trail.past.length ? "Back to previous rule" : onOverview ? "Back to library" : "Back to previous rule"} title="Back" onClick={back}><ArrowLeft size={16} /></button>
+      <div className="workspace-subject-text"><h1 tabIndex={-1}>{label(selectedId)}</h1>
+        <div className="workspace-citation"><span>{rule?.source ? humanizeSource(rule.source) : "Source not specified"}</span>
+          {truncated && <small className="workspace-partial" title="This graph is partial; more relationships may exist.">Partial graph</small>}
+          {!runReady && refusal && <details className="workspace-run-unavailable" role="status"><summary><CircleAlert size={13} aria-hidden="true" />Run unavailable</summary><div className="workspace-run-unavailable-reason"><span><strong>Run unavailable.</strong> {refusal.text}{refusal.details && " You can read the rules here and see how they connect."}{runUnavailableIssue && <> <a href={runUnavailableIssue} target="_blank" rel="noreferrer">See the issue on GitHub ↗</a></>}</span>{refusal.details && <details><summary>Technical details</summary><p>{refusal.details}</p></details>}</div></details>}
+          {subjectExtras}
+        </div>
         {view === "run" && showRunResult && runCatalogStatus}
       </div>
       {graphControls}
     </div>
     {view !== "run" && view !== "structure" && hasRun && stale && <p className="workspace-stale" role="status">Inputs have changed since the last run. Run again to update the results.</p>}
+    {view === "read" && conflictsPanel}
     {programNote}
     {graphNote && (view === "map" || view === "structure") && <p className="workspace-footnote" role="note">{graphNote}</p>}
     {view === "read" && <SourceReader key={selectedId} rule={rule} id={selectedId} consumers={consumers} />}
@@ -342,6 +348,7 @@ export function RuleWorkspace({ graph, rootTarget, selectedId, onSelect, view, o
           <button onClick={() => changeView("read")}>Read this rule <ArrowRight size={14} /></button></div>
         <NeighborColumn title="Used by" ids={consumers.map((item) => item.legalId)} entries={entries} label={label} onSelect={navigate} hasRun={hasRun} value={value} activeId={activeDependency} onHighlight={setActiveDependency} empty="No consumers recorded in this scope." />
       </div></RelationshipDiagram>
+      {conflictsPanel}
       <NodeMetadata key={selectedId} id={selectedId} entry={rule ?? graph.inputs.find(item => item.legalId === selectedId) ?? graph.relations.find(item => item.legalId === selectedId) ?? {}} />
       <MemberCountBreakdown graph={graph} selectedId={selectedId} members={members} run={run} stale={stale} renderInput={renderInput} valueOf={valueOf} onSelect={navigate} roles={roles} />
       {truncated && <p className="workspace-footnote">This graph is partial; additional relationships may exist.</p>}
