@@ -17,7 +17,7 @@ const number = (facts: Facts, name: string) => Number(facts[name] ?? 0);
 
 it("says how to count an entry, and nothing about our own files", () => {
   const sentences = Object.values(ENTRY_HELP).flatMap((fields) => Object.values(fields));
-  expect(sentences).toHaveLength(15);
+  expect(sentences).toHaveLength(16);
   for (const sentence of sentences) {
     expect(sentence).toMatch(/^[A-Z].*\.$/);
     expect(sentence).not.toMatch(/error|wrong|too (?:little|low|high|much)|Axiom/i);
@@ -40,7 +40,8 @@ it("gives the Colorado and Georgia care instructions under the exact input names
 
 it("says under Colorado's child support questions what counts and what has to be shown", () => {
   const file = "us-co:regulations/10-ccr-2506-1/4.407.5";
-  expect(entryHelp(file, "child_support_payment_verified")).toContain("the amount the court ordered");
+  expect(entryHelp(file, "child_support_payment_verified")).toContain("A court or administrative order or an enforceable separation agreement");
+  expect(entryHelp(file, "child_support_payment_history_months")).toContain("From 3 months on, the average that you enter counts");
   for (const name of ["average_monthly_child_support_paid", "estimated_monthly_child_support_paid"]) {
     const sentence = entryHelp(file, name);
     expect(sentence).toContain("Count only legally required child support");
