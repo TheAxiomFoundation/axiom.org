@@ -46,6 +46,63 @@ describe("POST /api/axiom/runtime/calculate (run-by-root)", () => {
     isConfiguredMock.mockReturnValue(true);
   });
 
+  it("sends a Colorado first month and its day only to the declared household", async () => {
+    const values = { household_size: 1, employee_wages_received: 0, initial_application_month: true, application_date: "2026-01-16" };
+    getRuntimePackageMock.mockResolvedValue({
+      default_period: "2026-01",
+      sample_request: { household: { period: "2026-01", entities: { Household: { h: {} }, Person: { p: {} } } } },
+      entities: [{ entity: "Household", inputs: [
+        { name: "household_size", dtype: "integer" }, { name: "employee_wages_received", dtype: "decimal" },
+        { name: "initial_application_month", dtype: "bool" }, { name: "application_date", dtype: "date" },
+        { name: "next_day", dtype: "date" }, { name: "start", dtype: "date" }, { name: "end", dtype: "date" },
+        { name: "rent", dtype: "decimal" }, { name: "shared", dtype: "date" },
+      ] }, { entity: "Person", inputs: [{ name: "shared", dtype: "integer" }] }],
+    });
+    runCalculateMock.mockResolvedValue({ outputs: { snap_benefit_amount: 153 } });
+    const response = await POST(post({
+      jurisdiction: "us-co", program_id: "co-snap",
+      values: {
+        ...values, next_day: "2026-02-30", start: "16.01.2026", end: "x".repeat(5000),
+        rent: "2026-01-16", shared: "2026-01-16", undeclared: "2026-01-16",
+      },
+    }));
+    expect(runCalculateMock).toHaveBeenCalledWith({
+      household: { period: "2026-01", entities: { Household: { h: values }, Person: { p: {} } } }, variables: [],
+    });
+    expect(await response.json()).toMatchObject({
+      applied: Object.keys(values), dropped: ["next_day", "start", "end", "rent", "shared", "undeclared"],
+      outputs: { snap_benefit_amount: 153 },
+    });
+  });
+
+  it("checks file and person days against the runtime catalog, including leap years", async () => {
+    const root = "us:statutes/26/32";
+    const inputs = ["born", "filed", "other"].map(name => ({ name, dtype: "date", entity: "Person" }));
+    runtimeProxyGetMock.mockResolvedValueOnce({ status: 200, body: { data: { inputs: [...inputs, { name: "age", dtype: "integer" }] } } });
+    runCalculateRootMock.mockResolvedValue({ kind: "ok", result: { outputs: {}, trace: [] } });
+    const response = await POST(post({
+      root, facts: { born: "2000-02-29", filed: "1900-02-29", age: "2026-01-16", other: "2026-01-16T00:00:00Z" },
+      people: { person_2: { born: "2024-02-29", filed: "2026-2-03", other: "0000-01-01" } },
+    }));
+    expect(runtimeProxyGetMock).toHaveBeenCalledWith(`/runtime/root-inputs?root=${encodeURIComponent(root)}`, expect.objectContaining({ fresh: true }));
+    expect(runCalculateRootMock).toHaveBeenCalledWith({
+      root, facts: { born: "2000-02-29" }, people: { person_2: { born: "2024-02-29" } }, variables: [],
+    });
+    expect(await response.json()).toMatchObject({
+      applied: ["born"], dropped: ["filed", "age", "other", "person_2:filed", "person_2:other"],
+    });
+  });
+
+  it("keeps numbers and yes/no answers alone when a file has no input list", async () => {
+    runtimeProxyGetMock.mockReset().mockResolvedValueOnce({ status: 503, body: {} });
+    runCalculateRootMock.mockResolvedValue({ kind: "ok", result: { outputs: {}, trace: [] } });
+    const facts = { age: 0, filed: false };
+    const response = await POST(post({ root: "us:statutes/26/32", facts: { ...facts, born: "2026-01-16" } }));
+    expect(runtimeProxyGetMock).toHaveBeenCalledTimes(1);
+    expect(runCalculateRootMock).toHaveBeenCalledWith(expect.objectContaining({ facts }));
+    expect(await response.json()).toMatchObject({ applied: ["age", "filed"], dropped: ["born"] });
+  });
+
   it("preserves long encoding input and trace names for every person and reports rejected keys", async () => {
     const name = "last_enacted_appropriation_act_maximum_federal_pell_grant_applicable_to_award_year";
     const variable = "us:statutes/20/1070a/b/5#" + "long_".repeat(40);
@@ -500,6 +557,22 @@ describe("per-request instances (26 USC 22 payments of the tax unit)", () => {
     vi.mocked(compositionScope).mockResolvedValue({ readiness: "roles_required", relations: S22 });
     runtimeProxyGetMock.mockReset();
     runtimeProxyGetMock.mockResolvedValue(catalog());
+  });
+
+  it("uses the same catalog for roles and each payment's date", async () => {
+    runtimeProxyGetMock.mockResolvedValueOnce(catalog(data => ({
+      ...data, inputs: [{ name: "received", entity: "Payment", dtype: "date" }],
+    })));
+    runCalculateRootMock.mockResolvedValue(ok(echo));
+    const response = await POST(post({
+      root: "us:statutes/26/22", facts: {}, relations: roles,
+      instances: { Payment: { payment_1: { received: "2026-01-16" }, payment_2: { received: "2026-02-30" } } },
+    }));
+    expect(runtimeProxyGetMock).toHaveBeenCalledTimes(1);
+    expect(runCalculateRootMock).toHaveBeenCalledWith(expect.objectContaining({
+      instances: { Payment: { payment_1: { received: "2026-01-16" }, payment_2: {} } },
+    }));
+    expect(await response.json()).toMatchObject({ dropped: ["payment_2:received"] });
   });
 
   it("sends every payment and links the chosen ones by key, in declared slot order", async () => {

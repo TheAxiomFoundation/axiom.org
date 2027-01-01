@@ -1,3 +1,4 @@
+import type { FactValue, Facts } from "@/lib/axiom/runtime/facts";
 import { fileLegalIdOf, humanizeRuleName } from "./citations";
 import type { LegalId, ProgramGraph } from "./types";
 import type { CalculateProvenance } from "@/lib/axiom/runtime/api";
@@ -29,11 +30,11 @@ import { eachOnce, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 export function buildRunRequestBody(
   composeFocus: string | null,
   program: { jurisdiction: string; programId: string } | null,
-  scenario: Record<string, number | boolean>,
+  scenario: Facts,
   variables: string[],
-  people?: Record<string, Record<string, number | boolean>>,
+  people?: Record<string, Facts>,
   relations?: Record<string, string[]>,
-  instances?: Record<string, Record<string, Record<string, number | boolean>>>,
+  instances?: Record<string, Record<string, Facts>>,
   period?: string | null,
 ): Record<string, unknown> {
   if (composeFocus) {
@@ -63,7 +64,7 @@ export function buildRunRequestBody(
  * scenario marks the results sheet stale — it never fires a run.
  */
 export function scenarioKey(
-  scenario: Record<string, number | boolean>,
+  scenario: Facts,
   period?: string | null,
 ): string {
   const key = JSON.stringify(
@@ -93,6 +94,8 @@ export function traceRootIds(graph: ProgramGraph): LegalId[] {
 export const TRACE_BATCH_SIZE = 96;
 
 export interface RunPayload {
+  /** Answers the route could not pass to this run. */
+  dropped?: string[];
   outputs: Record<string, number | string | boolean | null>;
   trace: Array<{
     variable: string;
@@ -127,7 +130,7 @@ export function missingInputMessage(names: string[]): string {
 }
 
 /** An answer a run waits for: what belongs there, and whose it is where several have one. */
-export interface AwaitedAnswer { name: string; hint: string; of?: string; answer: number | boolean | undefined }
+export interface AwaitedAnswer { name: string; hint: string; of?: string; answer: FactValue | undefined }
 
 const named = ({ name, of }: AwaitedAnswer) => `${humanizeRuleName(name)}${of ? ` of ${of}` : ""}`;
 
@@ -162,12 +165,14 @@ export function mergeRunBatches(primary: RunPayload, extra: RunPayload): RunPayl
   const traced = new Set(primary.trace.map((entry) => entry.variable));
   const provenance = primary.provenance ?? extra.provenance;
   const defaulted = [...(primary.defaulted_inputs ?? []), ...(extra.defaulted_inputs ?? [])];
+  const dropped = new Set([...(primary.dropped ?? []), ...(extra.dropped ?? [])]);
   // Each batch brings the program's whole list: one that repeats counts once.
   const withheld = eachOnce(primary.withheld, extra.withheld);
   return {
     ...primary,
     ...(withheld.length > 0 && { withheld }),
     ...(defaulted.length > 0 && { defaulted_inputs: defaulted }),
+    ...(dropped.size > 0 && { dropped: [...dropped] }),
     outputs: { ...extra.outputs, ...primary.outputs },
     trace: [...primary.trace, ...extra.trace.filter((entry) => !traced.has(entry.variable))],
     ...(provenance && {

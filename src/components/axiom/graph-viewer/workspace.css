@@ -536,6 +536,7 @@ body:has(.has-workspace) .nav-bar { display: none; }
 /* Each declared group fills the panel; its inputs flow across columns. */
 .household-input-topics { display: grid; gap: 24px; }
 .household-input-topics .household-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 28px; margin: 0; }
+.household-fields input[type="date"], .relationship-inputs input[type="date"] { width: 144px; max-width: 100%; }
 .household-fields legend { padding: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--color-accent); }
 .household-input-topics .household-fields label { padding: 12px 0; align-items: start; }
 .household-input-section + .household-input-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--color-rule); }

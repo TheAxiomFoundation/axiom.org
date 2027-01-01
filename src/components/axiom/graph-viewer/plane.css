@@ -2662,7 +2662,8 @@
 .graph-viewer-root .irg-answer {
   margin-top: 6px;
 }
-.graph-viewer-root .irg-answer input[type="number"] {
+.graph-viewer-root .irg-answer input[type="number"],
+.graph-viewer-root .irg-answer input[type="date"] {
   width: 110px;
   padding: 4px 9px;
   border: 1px solid var(--color-rule);
@@ -2672,7 +2673,8 @@
   font-size: 12px;
   color: var(--color-ink);
 }
-.graph-viewer-root .irg-answer input[type="number"]:focus {
+.graph-viewer-root .irg-answer input[type="number"]:focus,
+.graph-viewer-root .irg-answer input[type="date"]:focus {
   outline: none;
   border-color: var(--color-accent);
 }
@@ -3123,6 +3125,12 @@
   background: var(--color-paper);
   font-size: 12.5px;
 }
+.graph-viewer-root .irg-answer input[type="date"],
+.graph-viewer-root .node-inspector-answer[type="date"],
+.graph-viewer-root .results-adjust-field input[type="date"] {
+  width: 144px;
+  max-width: 100%;
+}
 .graph-viewer-root .results-adjust-field input:focus {
   outline: none;
   border-color: var(--color-accent);
@@ -3239,7 +3247,8 @@
   border-color: var(--color-accent);
   background: var(--color-accent-light, rgba(217, 119, 6, 0.08));
 }
-.graph-viewer-root .irg-answer.is-answered input[type="number"] {
+.graph-viewer-root .irg-answer.is-answered input[type="number"],
+.graph-viewer-root .irg-answer.is-answered input[type="date"] {
   border-color: var(--color-accent);
   font-weight: 600;
   color: var(--color-accent-hover, #b45309);

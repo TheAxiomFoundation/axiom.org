@@ -20,6 +20,7 @@ import {
   runtimeProxyGet,
   isRuntimeApiConfigured,
 } from "@/lib/axiom/runtime/api";
+import { dateInputNames, isCalendarDay, type Facts } from "@/lib/axiom/runtime/facts";
 import { INPUT_NAME_RE, questionsOf } from "@/lib/axiom/runtime/package-questions";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself, eachOnce, withheldBy } from "@/lib/axiom/runtime/withheld";
@@ -29,38 +30,34 @@ import { clientKey, isRateLimited } from "../run/limiter";
 
 export const dynamic = "force-dynamic";
 
-/** Scenario values / facts: keep well-formed number-or-boolean
- *  entries, report the type-rejected keys (silent filtering hid
- *  client bugs). */
-function sanitizeValues(raw: unknown): {
-  sanitized: Record<string, number | boolean>;
+/** Preserve numbers and yes/no answers. Only a declared date can take text. */
+function sanitizeValues(raw: unknown, dates: ReadonlySet<string>): {
+  sanitized: Facts;
   rejected: string[];
 } {
-  const sanitized: Record<string, number | boolean> = {};
+  const sanitized: Facts = {};
   const rejected: string[] = [];
   if (raw && typeof raw === "object") {
-    for (const [key, value] of Object.entries(
-      raw as Record<string, unknown>
-    )) {
-      if (!INPUT_NAME_RE.test(key)) { rejected.push(key); continue; }
-      if (
-        (typeof value !== "number" && typeof value !== "boolean") ||
-        (typeof value === "number" && !Number.isFinite(value))
-      ) {
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (INPUT_NAME_RE.test(key) && (
+        typeof value === "boolean" ||
+        (typeof value === "number" && Number.isFinite(value)) ||
+        (dates.has(key) && isCalendarDay(value))
+      )) {
+        sanitized[key] = value;
+      } else {
         rejected.push(key);
-        continue;
       }
-      sanitized[key] = value;
     }
   }
   return { sanitized, rejected };
 }
 
-/** How many answers a request holds: its own, each person's and each instance's. */
-function answerCount(body: { values?: unknown; facts?: unknown; people?: unknown; instances?: unknown }): number {
+/** The flat answers, each person's and each instance's. */
+function answerSets(body: { values?: unknown; facts?: unknown; people?: unknown; instances?: unknown }): object[] {
   const records = (raw: unknown) => (raw && typeof raw === "object" ? Object.values(raw) : []);
   return [body.values, body.facts, ...records(body.people), ...records(body.instances).flatMap(records)]
-    .reduce((count: number, answers) => count + (answers && typeof answers === "object" ? Object.keys(answers).length : 0), 0);
+    .filter((answers): answers is object => answers !== null && typeof answers === "object");
 }
 
 type Scenario = Record<string, unknown> & {
@@ -151,7 +148,8 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
-  if (answerCount(body) > MAX_ANSWERS) {
+  const answers = answerSets(body);
+  if (answers.reduce((count, record) => count + Object.keys(record).length, 0) > MAX_ANSWERS) {
     return NextResponse.json(
       { error: "too_many_answers", message: `A run takes at most ${MAX_ANSWERS} answers.` },
       { status: 422, headers: { "cache-control": "no-store" } }
@@ -200,16 +198,26 @@ export async function POST(request: Request) {
     }
     const readiness = scope.readiness;
     if (readiness !== "ready" && readiness !== "roles_required") return NextResponse.json({error:readiness}, {status:readiness === "relationships_unsupported" ? 422 : 503, headers:{"cache-control":"no-store"}});
-    const { sanitized: facts, rejected: droppedFacts } = sanitizeValues(
-      body.facts
+    // Only a possible day needs a type lookup. Reuse this same fresh read
+    // for the relationship check below. Without a catalog, no text travels.
+    const readCatalog = () => runtimeProxyGet(
+      `/runtime/root-inputs?root=${encodeURIComponent(root)}`,
+      { timeoutMs: 20_000, fresh: true }
     );
+    const catalogForDates = answers.some(record => Object.values(record).some(isCalendarDay))
+      ? await readCatalog() : null;
+    const inputs = catalogForDates?.status === 200
+      ? (catalogForDates.body as { data?: { inputs?: unknown } } | null)?.data?.inputs : undefined;
+    const dates = dateInputNames(inputs);
+    const sanitize = (values: unknown) => sanitizeValues(values, dates);
+    const { sanitized: facts, rejected: droppedFacts } = sanitize(body.facts);
     // Extra household members: `people.person_N` records sanitized
     // exactly like facts; malformed member ids — and non-object
     // records — are dropped whole. An EMPTY object is kept: by the
     // members contract an added person with no answers is still a
     // person, but only when the caller actually sent an object (a
     // scalar must never fabricate a household member).
-    let people: Record<string, Record<string, number | boolean>> | undefined;
+    let people: Record<string, Facts> | undefined;
     if (body.people && typeof body.people === "object") {
       people = {};
       for (const [member, values] of Object.entries(
@@ -225,7 +233,7 @@ export async function POST(request: Request) {
           continue;
         }
         if (Object.keys(people).length >= MAX_MEMBERS) break;
-        const { sanitized, rejected } = sanitizeValues(values);
+        const { sanitized, rejected } = sanitize(values);
         people[member] = sanitized;
         droppedFacts.push(...rejected.map((name) => `${member}:${name}`));
       }
@@ -242,7 +250,7 @@ export async function POST(request: Request) {
     let instances: InstanceAnswers | undefined;
     let instanceKeys: InstanceKeys = {};
     if (body.instances !== undefined || instanceKindsOf(scope.relations).length > 0) {
-      const allocated = scenarioInstances(scope.relations, body.instances, sanitizeValues);
+      const allocated = scenarioInstances(scope.relations, body.instances, sanitize);
       if (!allocated.ok) {
         const message =
           allocated.error === "unknown_instance_kind"
@@ -281,10 +289,7 @@ export async function POST(request: Request) {
       // running (a cached catalog could itself be stale): a probe the
       // client skipped, a stale root-inputs response or mirror/runtime
       // drift all land here.
-      const catalog = await runtimeProxyGet(
-        `/runtime/root-inputs?root=${encodeURIComponent(root)}`,
-        { timeoutMs: 20_000, fresh: true }
-      );
+      const catalog = catalogForDates ?? await readCatalog();
       if (catalog.status !== 200) {
         return NextResponse.json(
           { error: "unavailable", message: "The runtime's relationship catalog could not be read. Try again." },
@@ -408,7 +413,9 @@ export async function POST(request: Request) {
 
   // The package would work the result out from a placeholder.
   const needed = placeholderInputsOf({ jurisdiction, programId }, detail).map(({ name }) => name);
-  const { sanitized: values, rejected } = sanitizeValues(body.values);
+  const inputs = (detail.entities ?? []).flatMap(({ entity, inputs }) =>
+    (inputs ?? []).map(({ name, dtype }) => ({ entity, name, dtype })));
+  const { sanitized: values, rejected } = sanitizeValues(body.values, dateInputNames(inputs));
   const unanswered = needed.filter((name) => typeof values[name] !== "number");
   if (unanswered.length > 0) {
     return NextResponse.json({ error: "missing_input", inputs: unanswered }, { status: 422 });
@@ -425,7 +432,6 @@ export async function POST(request: Request) {
   // to a question of the package goes the same way, unless it is an input too.
   const applied: string[] = [];
   const { entities } = sample.household;
-  const inputs = (detail.entities ?? []).flatMap(({ entity, inputs }) => (inputs ?? []).map(({ name }) => ({ entity, name })));
   const questions = questionsOf(detail).filter(({ name }) => !inputs.some((input) => input.name === name));
   for (const { entity, name } of [...inputs, ...questions]) {
     const container = entities[entity];

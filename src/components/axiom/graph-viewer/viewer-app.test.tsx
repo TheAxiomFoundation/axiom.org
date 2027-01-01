@@ -3816,6 +3816,157 @@ it("keeps both known errors in place through a phone-width run and names only im
   screen.getAllByText("Known error.").forEach((el, i) => expect(el.closest("p")).toBe(notes[i]));
 });
 
+describe("calendar days in a scenario", () => {
+  const day = "2026-01-16";
+  const date = { name: "application_date", dtype: "date", default: "2026-01-01", entity: "Household" };
+  const slots = [
+    date, { name: "initial_application_month", dtype: "bool", default: false, entity: "Household" },
+    { name: "household_size", dtype: "integer", entity: "Household" },
+    { name: "employee_wages_received", dtype: "decimal", entity: "Household" },
+  ];
+  const withInputs = (fields: RootInputSlot[]) => {
+    const inputs = fields.map(({ name, entity }) => ({
+      name, entity, fileLegalId: fixture.root, legalId: `${fixture.root}#input.${name}`,
+    }));
+    return { ...graph, inputs, rules: [{ ...graph.rules[0]!, inputDeps: inputs.map(input => input.legalId) }] };
+  };
+  const open = async (answer: () => Response, ask?: string) => {
+    composedGraph = snapGraph(slots.map(({ name }) => name));
+    const program = pkg("us-co", "co-snap");
+    const api = await vi.importActual<typeof import("./api")>("./api");
+    vi.stubGlobal("fetch", async () => Response.json({ data: { package: {
+      entities: [{ entity: "Household", inputs: slots }], default_period: "2026-01",
+      sample_request: { household: { entities: { Household: { h: {} } } } },
+      questions: ask ? [{ name: date.name, entity: date.entity, ask }] : [],
+    } } }));
+    vi.mocked(fetchInputMeta).mockResolvedValueOnce(await api.fetchInputMeta(program));
+    vi.mocked(fetchAllPrograms).mockResolvedValueOnce([program]);
+    window.history.replaceState({}, "", "/app?program=us-co%2Fco-snap&view=run");
+    const requests = stubCalculate(answer);
+    render(<GraphViewerApp />);
+    const form = within(await screen.findByRole("region", { name: "Household inputs" }));
+    const field = form.getByLabelText<HTMLInputElement>(/^Application Date/i);
+    expect(field).toHaveAttribute("type", "date");
+    expect(field).toHaveValue("");
+    return { requests, form, field };
+  };
+  const change = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+  const run = () => fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
+
+  it.each([false, true])("leaves an empty day out of the request (cleared: %s)", async cleared => {
+    const { requests, field } = await open(() => snapAnswer(298));
+    if (cleared) {
+      change(field, day);
+      expect(field).toHaveValue(day);
+      change(field, "");
+    }
+    run();
+    await screen.findByRole("region", { name: "Result explanation" });
+    expect(requests[0]).toHaveProperty("values", {});
+  });
+
+  it("asks for Colorado's application date beside the field and records the January 16 run", async () => {
+    const { requests, form, field } = await open(() => snapAnswer(153));
+    const first = form.getByLabelText(/^Initial Application Month/i);
+    const hint = "The first month’s amount depends on the day you applied. Enter the application date.";
+    expect(field.closest("label")).not.toHaveTextContent(hint);
+    change(first, "true");
+    expect(field.closest("label")).toHaveTextContent(hint);
+    change(first, "");
+    expect(field.closest("label")).not.toHaveTextContent(hint);
+    change(first, "true");
+    change(form.getByLabelText(/^Household Size/i), "1");
+    change(form.getByLabelText(/^Employee Wages Received/i), "0");
+    change(field, day);
+    expect(field.closest("label")).not.toHaveTextContent(hint);
+    run();
+    const result = await screen.findByRole("region", { name: "Result explanation" });
+    expect(requests[0]).toMatchObject({
+      jurisdiction: "us-co", program_id: "co-snap",
+      values: { household_size: 1, employee_wages_received: 0, initial_application_month: true, application_date: day },
+    });
+    expect(result.querySelector(".result-summary")).toHaveTextContent("153");
+    expect(within(result).getByText("Application Date", { selector: ".result-input span" }).parentElement)
+      .toHaveTextContent(`${day}Submitted input`);
+    fireEvent.click(graphTab());
+    await settle();
+    expect(screen.getByTestId("canvas-evidence")).toHaveTextContent(day);
+    const adjustment = document.querySelector(".results-adjust-field input[type=date]");
+    expect(adjustment).toHaveValue(day);
+  });
+
+  it("uses the program's own question in place of the local prompt", async () => {
+    const ask = "Your first payment depends on when you applied. Enter that date.";
+    const { form, field } = await open(computed, ask);
+    change(form.getByLabelText(/^Initial Application Month/i), "true");
+    expect(field.closest("label")).toHaveTextContent(ask);
+    expect(screen.queryByText(/The first month’s amount/)).toBeNull();
+  });
+
+  it("keeps the service's reason when it names application_date", async () => {
+    const reason = "Please give application_date to determine the first payment.";
+    const { form } = await open(() => Response.json({
+      outputs: {}, trace: [], withheld: [{ outputs: ["snap_benefit_amount"], reason }],
+    }));
+    change(form.getByLabelText(/^Initial Application Month/i), "true");
+    run();
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText(/The first month’s amount/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit inputs" }));
+    expect(form.getByLabelText(/^Application Date/i).closest("label")).toHaveTextContent(reason);
+  });
+
+  it("doesn't record a result against a day the route left out", async () => {
+    const { field } = await open(() => Response.json({ outputs: { snap_benefit_amount: 298 }, trace: [], dropped: [date.name] }));
+    change(field, day);
+    run();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn’t use the date for Application Date/i);
+    expect(screen.queryByRole("region", { name: "Result explanation" })).toBeNull();
+  });
+
+  it("keeps a second person's day with that person in the request and record", async () => {
+    const fields = [{ ...date, name: "notice_day", entity: "Person" }];
+    composedGraph = withInputs(fields);
+    vi.mocked(fetchRootInputs).mockResolvedValueOnce(fields);
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(fields));
+    window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=run`);
+    const requests = stubCalculate(computed);
+    render(<GraphViewerApp />);
+    fireEvent.click(await screen.findByRole("button", { name: /Add person/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Person 2" }));
+    change(await screen.findByLabelText(/^Notice Day/i, { selector: 'input[type="date"]' }), day);
+    run();
+    const result = await screen.findByRole("region", { name: "Result explanation" });
+    expect(requests[0]).toHaveProperty("facts", {});
+    expect(requests[0]).toHaveProperty("people", { person_2: { notice_day: day } });
+    expect(result).toHaveTextContent(day);
+  });
+
+  it("shares a file's date between Relationships and Run, separately from the run month", async () => {
+    const fields = [{ ...date, name: "notice_day" }];
+    composedGraph = withInputs(fields);
+    vi.mocked(fetchRootInputs).mockResolvedValueOnce(fields);
+    vi.mocked(fetchRootCatalog).mockResolvedValueOnce(catalogWithInputs(fields));
+    window.history.replaceState({}, "", `/app?compose=${encodeURIComponent(fixture.root)}&view=structure&period=2026-01`);
+    const requests = stubCalculate(computed);
+    render(<GraphViewerApp />);
+    await screen.findByRole("button", { name: "Run scenario" });
+    const field = await screen.findByLabelText(/^Notice Day/i, { selector: 'input[type="date"]' });
+    expect(field).toHaveAttribute("type", "date");
+    expect(field).toHaveValue("");
+    change(field, day);
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    const input = await screen.findByLabelText(/^Notice Day/i);
+    expect(input).toHaveAttribute("type", "date");
+    expect(input).toHaveValue(day);
+    expect(screen.getByLabelText("Month")).toHaveValue("2026-01");
+    run();
+    const result = await screen.findByRole("region", { name: "Result explanation" });
+    expect(requests[0]).toMatchObject({ root: fixture.root, period: "2026-01", facts: { notice_day: day } });
+    expect(result).toHaveTextContent(day);
+  });
+});
+
 describe("a question that a program asks beside its inputs", () => {
   const name = "lives_on_a_boat";
   const ask = "Does the household live on a boat?";
