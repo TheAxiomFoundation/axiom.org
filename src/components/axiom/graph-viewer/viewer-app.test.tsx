@@ -207,7 +207,7 @@ it("runs the month named by period= and the month field, and keeps the URL in st
   const month = screen.getByLabelText("Month") as HTMLInputElement;
   expect(month.value).toBe("2027-01");
   expect(month.closest(".run-actions")).toHaveTextContent("the month this run computes");
-  expect(month.closest(".run-actions")).not.toHaveTextContent(/\bRuns\b/);
+  expect(month.closest(".run-actions")).not.toHaveTextContent("This run is for");
   fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
   await waitFor(() => expect(periods).toEqual(["2027-01"]));
   fireEvent.change(screen.getByLabelText("Month"), { target: { value: "2027-03" } });
@@ -800,7 +800,7 @@ it("ignores a period= value that is not a month", async () => {
   expect((screen.getByLabelText("Month") as HTMLInputElement).value).toBe("");
   const bar = screen.getByRole("button", { name: "Run scenario" }).closest(".run-actions");
   expect(bar).toHaveTextContent("blank runs January 2026");
-  expect(bar).not.toHaveTextContent(/\bRuns\b/);
+  expect(bar).not.toHaveTextContent("This run is for");
   await waitFor(() => expect(new URL(window.location.href).searchParams.has("period")).toBe(false));
 });
 
@@ -903,7 +903,7 @@ describe("Colorado care costs", () => {
 
   it("shows both sentences on the program using the package's sources and leaves rent alone", async () => {
     const label = await openProgram([file], fixture.root);
-    expect(screen.getByText("Runs October 2027.")).toBeInTheDocument();
+    expect(screen.getByText("This run is for October 2027.")).toBeInTheDocument();
     expect(label(paid)).toHaveTextContent(entries.ENTRY_HELP[file]![paid]!);
     expect(label(reimbursed)).toHaveTextContent(entries.ENTRY_HELP[file]![reimbursed]!);
     expect(label("monthly_rent").querySelector("small")).toBeNull();
@@ -2865,8 +2865,8 @@ it("applies the metadata a retry recovers for the package on screen, though its 
 });
 
 it.each<[string | undefined, string]>([
-  ["2026-01", "Runs January 2026. "],
-  ["2027-10", "Runs October 2027. "],
+  ["2026-01", "This run is for January 2026. "],
+  ["2027-10", "This run is for October 2027. "],
   [undefined, ""],
   ["2026-13", ""],
   ["2025", ""],
@@ -2880,13 +2880,27 @@ it.each<[string | undefined, string]>([
   expect(within(bar).queryByLabelText("Month")).not.toBeInTheDocument();
 });
 
+it("leaves the program month out until its graph loads", async () => {
+  const pending = Promise.withResolvers<ProgramGraph>();
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-ny", "snap")]);
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), defaultPeriod: "2026-01" });
+  vi.mocked(fetchProgramGraph).mockReturnValueOnce(pending.promise);
+  window.history.replaceState({}, "", "/app?program=us-ny%2Fsnap&view=run");
+  stubCalculate(computed);
+  render(<GraphViewerApp />);
+  await waitFor(() => expect(vi.mocked(fetchProgramGraph).mock.results.at(-1)?.value).toBe(pending.promise));
+  expect(document.body).not.toHaveTextContent("This run is for");
+  await act(async () => pending.resolve(graph));
+  expect(await screen.findByText("This run is for January 2026.")).toBeInTheDocument();
+});
+
 it("sends no period for a program even when the URL names another month", async () => {
   vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-ny", "snap")]);
   vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), defaultPeriod: "2027-10" });
   window.history.replaceState({}, "", "/app?program=us-ny%2Fsnap&view=run&period=2026-12");
   const requests = stubCalculate(computed);
   render(<GraphViewerApp />);
-  expect(await screen.findByText("Runs October 2027.")).toBeInTheDocument();
+  expect(await screen.findByText("This run is for October 2027.")).toBeInTheDocument();
   fireEvent.click(await runButton());
   await screen.findByText(/^In this run, unanswered facts/);
   expect(requests[0]).toMatchObject({ jurisdiction: "us-ny", program_id: "snap" });
@@ -3840,7 +3854,7 @@ describe("a program that gives no answer for some results", () => {
     answer = () => Response.json({ outputs: { credit: 4321 }, trace: [], withheld: [waits] });
     vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), withheld: [waits], defaultPeriod: "2027-10" });
     await press("Reload the program");
-    expect(await screen.findByText("Runs October 2027.")).toBeInTheDocument();
+    expect(await screen.findByText("This run is for October 2027.")).toBeInTheDocument();
     expect(reads()).toEqual([{ fresh: true }, { fresh: true }]);
     expect(requests).toHaveLength(2);
     expect(dismiss()).not.toBeInTheDocument();

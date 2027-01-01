@@ -2995,7 +2995,7 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
         {inputCatalog.length === 0 && (graph?.inputs.length ?? 0) > 0 && <button type="button" className="status-retry" onClick={() => setReloadNonce(n => n + 1)}>Retry loading inputs</button>}
         <div className="run-actions">
           <p className="run-assumptions">
-            {programPeriod && <span>Runs {monthInWords(programPeriod)}. </span>}
+            {programPeriod && <span>This run is for {monthInWords(programPeriod)}. </span>}
             {answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · {unansweredFacts}
           </p>
           {composeFocus && (
