@@ -53,7 +53,7 @@ const ATTACKS: { id: AttackId; label: string; did: string }[] = [
   {
     id: "dropgate",
     label: "drop a gate declaration",
-    did: "The publisher leaves out the required rulespec/compile declaration. Custody and binding pass.",
+    did: "The publisher leaves out the required rulespec/compile declaration. On first contact, custody and binding pass.",
   },
 ];
 
@@ -294,8 +294,8 @@ export function VerifyDemo() {
 
       <p className="mt-5 font-mono text-[0.72rem] uppercase tracking-wider text-[var(--color-ink-muted)]">
         every verdict line is receipt {RECEIPT_VERSION}&apos;s own output over
-        the package&apos;s own signed corpus fixture &middot; amber marks what
-        this clone differs in, and every refusal &middot; passes stop at the
+        the package&apos;s own signed corpus fixture &middot; amber marks the
+        main change in this clone, and every refusal &middot; passes stop at the
         first failure
       </p>
     </div>

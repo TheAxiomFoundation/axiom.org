@@ -57,11 +57,21 @@ const provides: { mod: string; what: ReactNode }[] = [
   },
   {
     mod: "receipt.corpus",
-    what: "Compares the journal with the files in one commit. Your policy names the folders and file endings that count. Each such file needs a current entry, each current entry needs its file, and their SHA-256 values have to match. Files whose latest entry says removed have to be gone. Other files count only if the journal lists them by name. The journal also has to hold every attestation and check declaration that your policy requires.",
+    what: (
+      <>
+        Compares the journal with the files in one commit. Your policy names
+        the folders and file endings that count. Each such file needs a
+        current entry, each current entry needs its file, and their SHA-256
+        values have to match. Files whose latest entry says removed have to
+        be gone. Other files are compared only if the journal lists them by
+        name. <code>verify_declarations</code> checks that every required
+        check is declared.
+      </>
+    ),
   },
   {
     mod: "receipt.append_gate",
-    what: "Checks the rows of an append-only ledger of observations, in one fixed format. Given an earlier commit, it also checks that the rows and releases of that commit stayed as they were. A pass speaks only for the kind of change that its result line names.",
+    what: "Checks the rows of an append-only ledger of observations, in one fixed format. If the rows change and you name an earlier commit, it also checks that the rows and releases of that commit stayed as they were. A pass speaks only for the kind of change that its result line names.",
   },
   {
     mod: "receipt.sign",
@@ -69,8 +79,8 @@ const provides: { mod: string; what: ReactNode }[] = [
       <>
         Signs with Ed25519 and checks signatures. Set{" "}
         <code className="whitespace-nowrap">allow_legacy=False</code> for new
-        records, and <code>True</code> only for old records whose age you know
-        from another source.
+        records. Use <code>True</code> only for old, unchangeable records that
+        another source dates before the key change.
       </>
     ),
   },
@@ -124,7 +134,7 @@ export default function ReceiptPage() {
           <p className="mt-3 font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
             The policy is a JSON file that says which keys, files and checks
             count. Write it yourself, or take the publisher&apos;s and check
-            every value against a source outside the clone, the key
+            every value against an independent source, the key
             fingerprints above all. Then run{" "}
             <code>shasum -a 256 policy.json</code>, keep the 64 digits outside
             the clone and set <code>POLICY_SHA256</code> to them. Receipt
@@ -237,8 +247,9 @@ export default function ReceiptPage() {
               you see.
             </li>
             <li>
-              Whether the set of key files as a whole is the one you reviewed.
-              Your policy pins each key and root. To pin the whole set too, add{" "}
+              Whether the key and root files are, byte for byte, the ones you
+              reviewed. Your policy pins each key and root. To pin the files
+              too, add{" "}
               <code>anchor_set_sha256</code> to the policy before you take its
               SHA-256.
             </li>

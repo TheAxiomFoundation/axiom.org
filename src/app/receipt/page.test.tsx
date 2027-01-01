@@ -38,7 +38,7 @@ describe("receipt package page", () => {
     expect(install).toHaveTextContent("root of a full Git clone");
     expect(install).toHaveTextContent("We don't publish our own law texts and rule files that way yet.");
     expect(install).toHaveTextContent("use the recorded runs below");
-    expect(install).toHaveTextContent("Write it yourself, or take the publisher's and check every value against a source outside the clone");
+    expect(install).toHaveTextContent("Write it yourself, or take the publisher's and check every value against an independent source");
     expect(install).toHaveTextContent("run shasum -a 256 policy.json, keep the 64 digits outside the clone and set POLICY_SHA256 to them");
     expect(install).toHaveTextContent("Python 3.11+, Git 2.36+ and OpenSSL 3.0+");
     expect(install).toHaveTextContent("Receipt refuses LibreSSL and shallow clones");
@@ -54,16 +54,18 @@ describe("receipt package page", () => {
     }
   });
 
-  it("names the condition beside each part that has one", () => {
+  it("names the condition in the row of each part that has one", () => {
     render(<ReceiptPage />);
     const section = screen.getByRole("heading", { name: "What it provides" }).closest("section")!;
-    for (const words of [
-      "give --base-ref the commit that you recorded, and --expect-commit the full ID of the commit under review",
-      "If you name your own anchor directory, always set enforce_production_pins=True.",
-      "Other files count only if the journal lists them by name.",
-      "A pass speaks only for the kind of change that its result line names.",
-      "Set allow_legacy=False for new records, and True only for old records whose age you know from another source.",
-    ]) expect(section).toHaveTextContent(words);
+    const row = (mod: string) => Array.from(section.querySelectorAll("p:first-child")).find((p) => p.textContent === mod)!.parentElement!;
+    for (const [mod, words] of [
+      ["receipt verify", "give --base-ref the commit that you recorded, and --expect-commit the full ID of the commit under review"],
+      ["receipt.release_chain", "If you name your own anchor directory, always set enforce_production_pins=True."],
+      ["receipt.corpus", "Other files are compared only if the journal lists them by name. verify_declarations checks that every required check is declared."],
+      ["receipt.append_gate", "If the rows change and you name an earlier commit, it also checks"],
+      ["receipt.append_gate", "A pass speaks only for the kind of change that its result line names."],
+      ["receipt.sign", "Use True only for old, unchangeable records that another source dates before the key change."],
+    ] as const) expect(row(mod)).toHaveTextContent(words);
   });
 
   it("links the package's public surfaces", () => {
@@ -119,7 +121,7 @@ it("lists the questions a pass leaves open", () => {
     "Whether the declared checks ran or passed. Receipt doesn't run them again. The output marks each one that the publisher declared as waived or not run. A required check can be among them.",
     "Whether history was ever rewritten. Without --base-ref, Receipt doesn't compare commits. With it, Receipt compares the releases at two commits and nothing in between.",
     "Whether your working directory matches the verified commit. Local edits and line ending conversions can change the files you see.",
-    "Whether the set of key files as a whole is the one you reviewed. Your policy pins each key and root. To pin the whole set too, add anchor_set_sha256 to the policy before you take its SHA-256.",
+    "Whether the key and root files are, byte for byte, the ones you reviewed. Your policy pins each key and root. To pin the files too, add anchor_set_sha256 to the policy before you take its SHA-256.",
     "Whether this is the latest release, or whether everyone was shown the same history.",
     "How a release was built. Use your build system's own attestation for that.",
   ]);
