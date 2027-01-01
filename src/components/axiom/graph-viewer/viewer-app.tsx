@@ -462,7 +462,6 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
   // moved), so a re-read that finds Run unavailable clears only that one.
   const correctiveRunErrorRef = useRef<string | null>(null);
 
-  const lastRunRequest = useRef<Record<string, unknown> | null>(null);
   // The results sheet's quick-adjust strip pages through answered
   // inputs — a dozen answers must not balloon the sheet.
   const [adjustPage, setAdjustPage] = useState(0);
@@ -1612,9 +1611,7 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
       // recovery reuses it rather than asking again (a 429 on a repeat
       // would discard it); a run with no month refusal sends what it did.
       let rootAnswer: Response | null = null;
-      // The request each answer came from, so the request on record is the
-      // one whose answer is shown.
-      const askedFor = new WeakMap<Response, string[]>();
+      let outputsOnly: Response | null = null;
       // Inputs without a default that a program's requests stopped at.
       const missingInputs = new Set<string>();
       // The refusal of a `part` of the names never ends the run as the root
@@ -1624,11 +1621,7 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
         refusal.coverage = null;
         refusal.late = false;
         const root = asksForRoot(variables);
-        if (root && rootAnswer && refusal.seen) {
-          const reused = rootAnswer.clone();
-          askedFor.set(reused, variables);
-          return reused;
-        }
+        if (root && rootAnswer && refusal.seen) return rootAnswer.clone();
         const init = {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -1642,7 +1635,7 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
           response = await fetch("/api/axiom/runtime/calculate", init);
         } catch (err) {
           stopIfLeft();
-          if (composeFocus) endsRecovery.add(err);
+          endsRecovery.add(err);
           throw err;
         }
         stopIfLeft();
@@ -1782,11 +1775,17 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
             }`,
           );
         }
-        if (root && response.ok) {
-          rootAnswer = response.clone();
-          askedFor.set(rootAnswer, variables);
+        // The root can wait for probes, and a trace can wait for the root
+        // check. Even a clone of the fetch body shares its timeout.
+        if (composeFocus && response.ok && (root || (!part && refusal.seen && !outputsOnly))) {
+          try {
+            response = new Response(await response.text(), response);
+          } catch (err) {
+            if (part) return response; // A probe uses only the status.
+            throw err;
+          }
+          if (root) rootAnswer = response.clone();
         }
-        askedFor.set(response, variables);
         return response;
       };
       // The runtime resolves variables by bare rule name (legalId
@@ -1864,7 +1863,6 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
       // instead of collapsing to outputs-only.
       let response = await tryVariables(bareNames);
       let names = bareNames;
-      let outputsOnly: Response | null = null;
       let probes = 0;
       if (!response && missingInputs.size > 0) {
         // Does the answer itself lack the fact? If so this stops here and
@@ -1976,7 +1974,6 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
       if (refusal.seen && !outputsOnly) outputsOnly = await runRootOutputs();
       if (!response) response = outputsOnly ?? (await runOutputsOnly());
       stopIfLeft();
-      lastRunRequest.current = requestBody(askedFor.get(response) ?? []);
       let data = kept ?? ((await response.json()) as RunPayload);
       // At most 1 initial + 16 probes + 1 final + 2 outputs requests.
       // The extra single-rule check only runs on the shorter (9 probe) path.
@@ -1989,9 +1986,12 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
           // Rate limited or refused: the primary batch stands alone, unless
           // the refusal voids the whole answer.
           if (err instanceof Error && VOID_ANSWERS.has(err.message)) throw err;
-          // A failed body read is best effort too. A refusal thrown by
-          // attempt follows the same rules as a refusal of a smaller part.
-          if (composeFocus && ((!extra && !endsRecovery.has(err)) || !reportsAnswer(data))) throw err;
+          if (composeFocus) {
+            // Only this final batch can be refused without blocking the file.
+            const blocked = err instanceof Error && err.name === "RunBlockedError";
+            if (!extra && !blocked && !endsRecovery.has(err)) throw err;
+            if (!reportsAnswer(data)) throw err;
+          }
         }
       }
       if (contradictsItself(null, data)) throw new Error(ANSWER_CONTRADICTS);
@@ -3039,7 +3039,7 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
         {inputCatalog.length === 0 && (graph?.inputs.length ?? 0) > 0 && <button type="button" className="status-retry" onClick={() => setReloadNonce(n => n + 1)}>Retry loading inputs</button>}
         <div className="run-actions">
           <p className="run-assumptions">
-            {programPeriod && <span>Runs {monthInWords(programPeriod)}. </span>}
+            {programPeriod && <span>This run is for {monthInWords(programPeriod)}. </span>}
             {answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · {unansweredFacts}
           </p>
           {composeFocus && (

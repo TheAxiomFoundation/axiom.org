@@ -207,7 +207,7 @@ it("runs the month named by period= and the month field, and keeps the URL in st
   const month = screen.getByLabelText("Month") as HTMLInputElement;
   expect(month.value).toBe("2027-01");
   expect(month.closest(".run-actions")).toHaveTextContent("the month this run computes");
-  expect(month.closest(".run-actions")).not.toHaveTextContent(/\bRuns\b/);
+  expect(month.closest(".run-actions")).not.toHaveTextContent("This run is for");
   fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
   await waitFor(() => expect(periods).toEqual(["2027-01"]));
   fireEvent.change(screen.getByLabelText("Month"), { target: { value: "2027-03" } });
@@ -828,7 +828,7 @@ it("ignores a period= value that is not a month", async () => {
   expect((screen.getByLabelText("Month") as HTMLInputElement).value).toBe("");
   const bar = screen.getByRole("button", { name: "Run scenario" }).closest(".run-actions");
   expect(bar).toHaveTextContent("blank runs January 2026");
-  expect(bar).not.toHaveTextContent(/\bRuns\b/);
+  expect(bar).not.toHaveTextContent("This run is for");
   await waitFor(() => expect(new URL(window.location.href).searchParams.has("period")).toBe(false));
 });
 
@@ -931,7 +931,7 @@ describe("Colorado care costs", () => {
 
   it("shows both sentences on the program using the package's sources and leaves rent alone", async () => {
     const label = await openProgram([file], fixture.root);
-    expect(screen.getByText("Runs October 2027.")).toBeInTheDocument();
+    expect(screen.getByText("This run is for October 2027.")).toBeInTheDocument();
     expect(label(paid)).toHaveTextContent(entries.ENTRY_HELP[file]![paid]!);
     expect(label(reimbursed)).toHaveTextContent(entries.ENTRY_HELP[file]![reimbursed]!);
     expect(label("monthly_rent").querySelector("small")).toBeNull();
@@ -2893,8 +2893,8 @@ it("applies the metadata a retry recovers for the package on screen, though its 
 });
 
 it.each<[string | undefined, string]>([
-  ["2026-01", "Runs January 2026. "],
-  ["2027-10", "Runs October 2027. "],
+  ["2026-01", "This run is for January 2026. "],
+  ["2027-10", "This run is for October 2027. "],
   [undefined, ""],
   ["2026-13", ""],
   ["2025", ""],
@@ -2908,13 +2908,27 @@ it.each<[string | undefined, string]>([
   expect(within(bar).queryByLabelText("Month")).not.toBeInTheDocument();
 });
 
+it("leaves the program month out until its graph loads", async () => {
+  const pending = Promise.withResolvers<ProgramGraph>();
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-ny", "snap")]);
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), defaultPeriod: "2026-01" });
+  vi.mocked(fetchProgramGraph).mockReturnValueOnce(pending.promise);
+  window.history.replaceState({}, "", "/app?program=us-ny%2Fsnap&view=run");
+  stubCalculate(computed);
+  render(<GraphViewerApp />);
+  await waitFor(() => expect(vi.mocked(fetchProgramGraph).mock.results.at(-1)?.value).toBe(pending.promise));
+  expect(document.body).not.toHaveTextContent("This run is for");
+  await act(async () => pending.resolve(graph));
+  expect(await screen.findByText("This run is for January 2026.")).toBeInTheDocument();
+});
+
 it("sends no period for a program even when the URL names another month", async () => {
   vi.mocked(fetchAllPrograms).mockResolvedValueOnce([pkg("us-ny", "snap")]);
   vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), defaultPeriod: "2027-10" });
   window.history.replaceState({}, "", "/app?program=us-ny%2Fsnap&view=run&period=2026-12");
   const requests = stubCalculate(computed);
   render(<GraphViewerApp />);
-  expect(await screen.findByText("Runs October 2027.")).toBeInTheDocument();
+  expect(await screen.findByText("This run is for October 2027.")).toBeInTheDocument();
   fireEvent.click(await runButton());
   await screen.findByText(/^In this run, unanswered facts/);
   expect(requests[0]).toMatchObject({ jurisdiction: "us-ny", program_id: "snap" });
@@ -3891,7 +3905,7 @@ describe("a program that gives no answer for some results", () => {
     answer = () => Response.json({ outputs: { credit: 4321 }, trace: [], withheld: [waits] });
     vi.mocked(fetchInputMeta).mockResolvedValueOnce({ ...amountMeta(3), withheld: [waits], defaultPeriod: "2027-10" });
     await press("Reload the program");
-    expect(await screen.findByText("Runs October 2027.")).toBeInTheDocument();
+    expect(await screen.findByText("This run is for October 2027.")).toBeInTheDocument();
     expect(reads()).toEqual([{ fresh: true }, { fresh: true }]);
     expect(requests).toHaveLength(2);
     expect(dismiss()).not.toBeInTheDocument();
@@ -4208,6 +4222,36 @@ describe("keeping a file's own answer while asking in parts", () => {
     });
   });
 
+  it("keeps the answer when its deadline passes and the next request times out", async () => {
+    const limit = new AbortController();
+    const timer = vi.spyOn(AbortSignal, "timeout");
+    try {
+      const requests = await runFile(root, names, ["a"], ["d"], beginsLater["names the rule"], root, n => {
+        if (n === 1) timer.mockReturnValueOnce(limit.signal);
+        if (n === 2) {
+          // A clone can buffer a chunk before anyone reads the answer.
+          const bytes = new TextEncoder().encode(JSON.stringify({ outputs: { a: 0 }, trace: [] }));
+          let offset = 0;
+          return new Response(new ReadableStream<Uint8Array>({
+            start(stream) { limit.signal.addEventListener("abort", () => stream.error(limit.signal.reason)); },
+            pull(stream) {
+              stream.enqueue(bytes.subarray(offset, offset + 1));
+              if (++offset === bytes.length) stream.close();
+            },
+          }, { highWaterMark: 0 }));
+        }
+        if (n === 3) {
+          limit.abort();
+          return timeout();
+        }
+      });
+      await kept();
+      expect(requests.map(r => r.variables)).toEqual([names, [], ["a", "b", "c"]]);
+    } finally {
+      timer.mockRestore();
+    }
+  });
+
   it("keeps the result when the first part loses its connection", async () => {
     const requests = await runFile(root, names, ["a"], ["d"], month, root, n => n === 3 ? offline() : undefined);
     await kept();
@@ -4237,9 +4281,12 @@ describe("keeping a file's own answer while asking in parts", () => {
     ]);
   });
 
-  it("shows the refusal when the opened rule's saved answer is unreadable", async () => {
+  it.each([
+    ["is unreadable", () => new Response("not JSON")],
+    ["has no trace array", () => Response.json({ outputs: { a: 0 }, trace: {} })],
+  ] as const)("shows the refusal when the opened rule's saved answer %s", async (_, answer) => {
     const requests = await runFile(root, names, names, ["b"], amounts, opened, n => {
-      if (n === 4) return new Response("not JSON");
+      if (n === 4) return answer();
       return n === 5 ? withheld() : undefined;
     });
     await stopped(rent);
@@ -4388,17 +4435,25 @@ describe("keeping a file's own answer while asking in parts", () => {
     expect(requests.map(r => r.variables)).toEqual([many.slice(0, 96), many.slice(96)]);
   });
 
-  it.each([true, false])("checks for a leading value on a withheld second batch (answered: %s)", async (answered) => {
+  it.each([
+    ["withheld_output", rent, true],
+    ["withheld_output", rent, false],
+    ["mirror_unavailable", "The mirror is unavailable.", true],
+    ["mirror_unavailable", "The mirror is unavailable.", false],
+  ] as const)("checks for a leading value on %s in the second batch (%s, answered: %s)", async (error, message, answered) => {
     const requests = await runFile(root, many, many, [], amounts, focus, n => {
-      if (n === 1) return Response.json({ outputs: { rule_0: answered ? 0 : null }, trace: [] });
-      return withheld();
+      if (n === 1) return Response.json({ outputs: { rule_0: answered ? 0 : null, rule_1: 7 }, trace: [] });
+      return Response.json({ error, message }, { status: 422 });
     });
     if (answered) {
       await screen.findByRole("button", { name: "Dismiss results" });
       expect(shownValue(focus)).toBe(0);
-      expect(screen.queryByText(rent)).not.toBeInTheDocument();
-    } else await stopped(rent);
-    expect(requests).toHaveLength(2);
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+    } else {
+      await stopped(message);
+      if (error === "mirror_unavailable") expect(screen.getByText("Run unavailable.")).toBeInTheDocument();
+    }
+    expect(requests.map(r => r.variables)).toEqual([many.slice(0, 96), many.slice(96)]);
   });
 
   it("keeps the leading value when the second batch has an unreadable body", async () => {
