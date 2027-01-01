@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENTRY_HELP, resultRefusal, withoutHeldAmounts } from "./entries";
+import { ENTRY_HELP, entryHelp, resultRefusal, withoutHeldAmounts } from "./entries";
 
 type Facts = Record<string, number | boolean>;
 type Request = Parameters<typeof resultRefusal>[0];
@@ -17,11 +17,39 @@ const number = (facts: Facts, name: string) => Number(facts[name] ?? 0);
 
 it("says how to count an entry, and nothing about our own files", () => {
   const sentences = Object.values(ENTRY_HELP).flatMap((fields) => Object.values(fields));
-  expect(sentences).toHaveLength(9);
+  expect(sentences).toHaveLength(16);
   for (const sentence of sentences) {
     expect(sentence).toMatch(/^[A-Z].*\.$/);
     expect(sentence).not.toMatch(/error|wrong|too (?:little|low|high|much)|Axiom/i);
   }
+});
+
+it("gives the Colorado and Georgia care instructions under the exact input names", () => {
+  const colorado = "us-co:regulations/10-ccr-2506-1/4.407.4";
+  expect(entryHelp(colorado, "dependent_care_expenses_paid")).toBe(
+    "Enter what the household is billed or has to pay for the month, even if it hasn't paid yet, for the care of a child or a dependent with a disability by somebody outside the household. Multiply a weekly bill by 4.3 and a bill for every two weeks by 2.15. Add the cost of getting to and from the care, with mileage at the IRS business rate, and only those activity or other fees that the care requires. Attendant care for a member who is 60 or older, or gets SSI or Social Security disability payments, counts as a medical cost instead.",
+  );
+  expect(entryHelp(colorado, "dependent_care_reimbursed_or_paid_by_other_program")).toBe(
+    "Enter what anybody outside the household pays or pays back of the amount above, such as a government child care program, the JOBS program, Transitional Child Care or insurance. If the amount above already leaves those payments out, or there are none, enter 0.",
+  );
+  expect(entryHelp("us-ga:policies/dfcs/snap/3615", "monthly_dependent_care_costs_paid_under_title_iv_of_social_security_act")).toBe(
+    "Enter what CAPS, Transitional Child Care or another program under Title IV of the Social Security Act pays of the amount above. If the amount above already leaves those payments out, or there are none, enter 0. Leave out of the amount above what anybody else pays or pays back.",
+  );
+  expect(entryHelp(colorado, "constructor")).toBeUndefined();
+});
+
+it("says under Colorado's child support questions what counts and what has to be shown", () => {
+  const file = "us-co:regulations/10-ccr-2506-1/4.407.5";
+  expect(entryHelp(file, "child_support_payment_verified")).toContain("A court or administrative order or an enforceable separation agreement");
+  expect(entryHelp(file, "child_support_payment_history_months")).toContain("From 3 months on, the average that you enter counts");
+  for (const name of ["average_monthly_child_support_paid", "estimated_monthly_child_support_paid"]) {
+    const sentence = entryHelp(file, name);
+    expect(sentence).toContain("Count only legally required child support");
+    expect(sentence).toContain("outside the household");
+    expect(sentence).toContain("Leave out alimony");
+  }
+  expect(entryHelp(file, "average_monthly_child_support_paid")).toContain("adjusted for any expected change");
+  expect(entryHelp(file, "estimated_monthly_child_support_paid")).toContain("expects to pay per month");
 });
 
 describe("26 USC 1401", () => {

@@ -14,7 +14,7 @@ import { STACK_LAYERS } from "@/components/coverage/copy";
  */
 export default function CoverageLoading() {
   return (
-    <div className="relative z-1 pt-32 pb-24 px-8" aria-busy>
+    <div className="home-deck deck-page relative z-1 pt-32 pb-24 px-8" aria-busy>
       <div className="max-w-[1080px] mx-auto">
         <div className="mb-14 max-w-[760px]">
           <CoverageHeader />

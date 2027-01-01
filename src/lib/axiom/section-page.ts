@@ -1,4 +1,9 @@
 import {
+  DataUnavailableError,
+  isNotOneRow,
+  sentRows,
+} from "@/lib/data-unavailable";
+import {
   supabaseCorpus,
   supabaseEncodings,
   getRuleReferences,
@@ -28,6 +33,8 @@ import {
 } from "@/lib/axiom/runtime/api";
 import {
   getSectionEncoding,
+  indexHoldsNothing,
+  SYNTHETIC_ROOT_PREFIX,
   type SectionEncoding,
 } from "@/lib/axiom/section-encoding";
 
@@ -108,6 +115,8 @@ export interface SectionPageData {
   refBody?: string | null;
   /** RuleSpec encoding for the section (encoding_runs or GitHub). */
   encoding: RuleEncodingData | null;
+  /** The rules did not load: none are shown, and the page says so. */
+  rulesUnavailable?: true;
   /** Rules from ``encoding`` mapped to their subsection anchors. */
   encodedRules: EncodedRuleLink[];
   /**
@@ -710,7 +719,7 @@ function synthesizeSectionRoot(
 ): Rule {
   const segments = citationPath.split("/");
   return {
-    id: `synthetic:${citationPath}`,
+    id: `${SYNTHETIC_ROOT_PREFIX}${citationPath}`,
     jurisdiction: resolved.jurisdiction?.slug ?? segments[0],
     doc_type: segments[1] ?? "statute",
     parent_id: null,
@@ -730,27 +739,59 @@ function synthesizeSectionRoot(
   };
 }
 
+/**
+ * What a read of the corpus answered. A read that failed or took too long
+ * throws: it doesn't say that there is no such provision, and a page
+ * without it would show part of the law as the whole.
+ */
+async function answered<T extends { error: unknown }>(
+  query: PromiseLike<T>,
+): Promise<T> {
+  const result = await withTimeout<T | null>(
+    query,
+    SECTION_QUERY_TIMEOUT_MS,
+    null,
+  );
+  if (!result || (result.error && !isNotOneRow(result.error))) {
+    throw new DataUnavailableError("The provision did not load.", {
+      cause: result?.error,
+    });
+  }
+  return result;
+}
+
+/** The provision at a path, or null when no single row holds it. Throws
+ *  when the read failed. */
+async function provisionAt(citationPath: string): Promise<Rule | null> {
+  try {
+    return await getProvisionByCitationPath(citationPath);
+  } catch (error) {
+    if (error instanceof Error && isNotOneRow(error.cause)) return null;
+    throw error;
+  }
+}
+
 async function getSubtreeProvisions(
   citationPath: string,
 ): Promise<{ provisions: Rule[]; truncated: boolean }> {
-  const result = await withTimeout(
+  const result = await answered(
     supabaseCorpus
       .from("current_provisions")
       .select("*")
       .gte("citation_path", `${citationPath}/`)
       .lt("citation_path", `${citationPath}~`)
       .limit(SUBTREE_LIMIT),
-    SECTION_QUERY_TIMEOUT_MS,
-    null,
   );
-  if (!result || result.error) return { provisions: [], truncated: false };
   // The range scan's upper bound (path + "~") also admits
   // letter-suffixed sibling sections ("…/1396a/e" sorts inside
   // ["…/1396/", "…/1396~") because "a" > "/"), so filter to true
   // descendants — otherwise a nonexistent section synthesizes a page
   // out of its siblings' provisions.
   const prefix = `${citationPath}/`;
-  const rows = ((result.data ?? []) as Rule[]).filter(
+  if (!sentRows(result)) {
+    throw new DataUnavailableError("The provisions below did not load.");
+  }
+  const rows = (result.data as Rule[]).filter(
     (row): row is Rule & { citation_path: string } =>
       Boolean(row.citation_path?.startsWith(prefix)),
   );
@@ -784,8 +825,8 @@ async function getNeighbor(
         });
 
   const result = await withTimeout(query, SECTION_QUERY_TIMEOUT_MS, null);
-  if (!result || result.error) return null;
-  const row = (result.data ?? [])[0] as
+  if (!sentRows(result)) return null;
+  const row = result.data[0] as
     Pick<NavigationNodeRow, "path" | "citation_path" | "label"> | undefined;
   if (!row) return null;
   return {
@@ -797,16 +838,13 @@ async function getNeighbor(
 async function getNavigationNode(
   path: string,
 ): Promise<NavigationNodeRow | null> {
-  const result = await withTimeout(
+  const result = await answered(
     supabaseCorpus
       .from(NAVIGATION_NODES_VIEW)
       .select("*")
       .eq("path", path)
       .maybeSingle(),
-    SECTION_QUERY_TIMEOUT_MS,
-    null,
   );
-  if (!result || result.error) return null;
   return (result.data as NavigationNodeRow | null) ?? null;
 }
 
@@ -955,6 +993,7 @@ export function docTypeCrosswalk(docType: string | undefined): string[] {
  * mirror. Looked up by the reader path (mirror rows are keyed by the
  * file's citation path); subsection tails are trimmed until a row
  * matches, since page-structured sources can't anchor subsections.
+ * Throws when a lookup failed.
  */
 export async function rulespecSourceCitationPath(
   slug: string,
@@ -966,13 +1005,17 @@ export async function rulespecSourceCitationPath(
   if (isGatedJurisdiction(slug)) return null;
   for (let end = ruleSegments.length; end >= 3; end--) {
     const candidate = [slug, ...ruleSegments.slice(0, end)].join("/");
-    const { data, error } = await supabaseEncodings
-      .from("rulespec_files")
-      .select("raw_yaml")
-      .eq("citation_path", candidate)
-      .limit(3);
-    if (error) return null;
-    for (const row of data ?? []) {
+    const result = await answered(
+      supabaseEncodings
+        .from("rulespec_files")
+        .select("raw_yaml")
+        .eq("citation_path", candidate)
+        .limit(3),
+    );
+    if (!sentRows(result)) {
+      throw new DataUnavailableError("The rule files did not load.");
+    }
+    for (const row of result.data) {
       const yaml = (row as { raw_yaml: string | null }).raw_yaml;
       if (!yaml) continue;
       const { singular, plural } = moduleSourcePaths(parseRuleSpec(yaml));
@@ -1010,6 +1053,26 @@ export function splitNycrrSectionPath(segments: string[]): string[] | null {
   return match ? [jurisdiction, kind, title!, match[1]!, match[2]!, ...tail] : null;
 }
 
+// Batch colon spellings by depth, then let the caller pick in citation order.
+// Other paths retain their single-row reads and short-circuit on the first hit.
+async function provisionLookup(paths: string[] | null) {
+  if (!paths) return provisionAt;
+  const rows = await provisionSpellings(paths);
+  return (path: string) => rows.get(path) ?? null;
+}
+
+async function provisionSpellings(paths: string[]): Promise<Map<string, Rule>> {
+  const result = await answered(
+    supabaseCorpus.from("current_provisions").select("*").in("citation_path", paths),
+  );
+  if (!sentRows(result)) throw new DataUnavailableError("The provision did not load.");
+  const rows = new Map<string, Rule>();
+  for (const row of result.data as Rule[]) {
+    if (row.citation_path) rows.set(row.citation_path, row);
+  }
+  return rows;
+}
+
 export async function resolveSection(
   segments: string[],
 ): Promise<SectionResolution | null> {
@@ -1028,7 +1091,13 @@ export async function resolveSection(
   // Resolve the deepest ingested row at or above the requested path.
   // The corpus is mostly section-granular, so subsection URLs
   // (…/26/32/a) resolve to their section with a focus anchor.
-  let root = await getProvisionByCitationPath(requestedPath).catch(() => null);
+  // Every read has to answer: a failed one throws (DataUnavailableError)
+  // rather than send the climb on to another level.
+  const hasColon = requestedPath.includes(":");
+  const joined = joinedSegmentPaths(slug, ruleSegments);
+  const dashPath = enDashCitationSegments([slug, ...ruleSegments]).join("/");
+  const lookup = await provisionLookup(hasColon ? [requestedPath, dashPath, ...joined] : null);
+  let root = await lookup(requestedPath);
   if (!root) {
     const splitPath = splitNycrrSectionPath([slug, ...ruleSegments]);
     if (splitPath) {
@@ -1055,9 +1124,7 @@ export async function resolveSection(
         prefetchedSubtree = probe;
       } else {
         const parentPath = [slug, ...ruleSegments.slice(0, -1)].join("/");
-        const parent = await getProvisionByCitationPath(parentPath).catch(
-          () => null,
-        );
+        const parent = await provisionAt(parentPath);
         if (parent?.body) {
           const parentSubtree = await getSubtreeProvisions(parentPath);
           if (anchorExistsUnder(parent, parentPath, leaf, parentSubtree)) {
@@ -1092,9 +1159,8 @@ export async function resolveSection(
     // (us/statute/42/1396u–1) but every human types a hyphen. Retry
     // with hyphens swapped in the rule segments (never the
     // jurisdiction slug) before giving up.
-    const dashPath = enDashCitationSegments([slug, ...ruleSegments]).join("/");
     if (dashPath !== requestedPath) {
-      root = await getProvisionByCitationPath(dashPath).catch(() => null);
+      root = await lookup(dashPath);
       if (root) {
         citationPath = dashPath;
       } else {
@@ -1115,10 +1181,8 @@ export async function resolveSection(
     // "315.264") or dashed ("us-mt/statute/15-1-1") — while encoding
     // legal ids and human URLs split it on slashes. Retry the joined
     // shapes before climbing to an ancestor.
-    for (const candidate of joinedSegmentPaths(slug, ruleSegments)) {
-      const rule = await getProvisionByCitationPath(candidate).catch(
-        () => null,
-      );
+    for (const candidate of joined) {
+      const rule = await lookup(candidate);
       if (rule) {
         root = rule;
         citationPath = candidate;
@@ -1134,13 +1198,17 @@ export async function resolveSection(
     for (let end = ruleSegments.length - 1; end >= 2; end--) {
       let candidate = "";
       let rule: Rule | null = null;
-      for (const spelled of new Set(
-        [ruleSegments, dashSegments].map((parts) =>
-          [slug, ...parts.slice(0, end)].join("/"),
-        ),
-      )) {
+      const step = ruleSegments.slice(0, end);
+      const dashed = [slug, ...dashSegments.slice(0, end)].join("/");
+      const paths = [...new Set([
+        [slug, ...step].join("/"),
+        dashed,
+        ...(hasColon ? joinedSegmentPaths(slug, step) : []),
+      ])];
+      const lookupAncestor = await provisionLookup(hasColon ? paths : null);
+      for (const spelled of paths) {
         candidate = spelled;
-        rule = await getProvisionByCitationPath(spelled).catch(() => null);
+        rule = await lookupAncestor(spelled);
         if (rule) break;
       }
       if (rule) {
@@ -1156,9 +1224,9 @@ export async function resolveSection(
         // Only an ancestor found by its en-dash spelling is asked for the
         // en-dash anchor: under a title, that anchor would match a section
         // the climb didn't find.
-        const typed = candidate === [slug, ...ruleSegments.slice(0, end)].join("/");
+        const useDash = candidate === dashed && candidate !== paths[0];
         const anchor =
-          (typed ? [typedAnchor] : [dashSegments[end], typedAnchor]).find((spelled) =>
+          (useDash ? [dashSegments[end], typedAnchor] : [typedAnchor]).find((spelled) =>
             anchorExistsUnder(found, candidate, spelled, subtree),
           ) ?? null;
         if (anchor === null && !rule.body) {
@@ -1187,9 +1255,7 @@ export async function resolveSection(
     // under the sibling classes before giving up (#191).
     for (const sibling of docTypeCrosswalk(ruleSegments[0])) {
       const candidate = [slug, sibling, ...ruleSegments.slice(1)].join("/");
-      const rule = await getProvisionByCitationPath(candidate).catch(
-        () => null,
-      );
+      const rule = await provisionAt(candidate);
       if (rule) {
         root = rule;
         citationPath = candidate;
@@ -1212,14 +1278,9 @@ export async function resolveSection(
     // URL built from a rule-file legal id — the graph inspector's
     // "Read the law" — resolves through it even when the file and
     // corpus paths diverge entirely (…/capital-gains vs …/page-25).
-    const sourcePath = await rulespecSourceCitationPath(
-      slug,
-      ruleSegments,
-    ).catch(() => null);
+    const sourcePath = await rulespecSourceCitationPath(slug, ruleSegments);
     if (sourcePath && sourcePath !== requestedPath) {
-      const rule = await getProvisionByCitationPath(sourcePath).catch(
-        () => null,
-      );
+      const rule = await provisionAt(sourcePath);
       if (rule) {
         root = rule;
         citationPath = sourcePath;
@@ -1350,39 +1411,37 @@ function hasEncodingContent(
 }
 
 async function getSectionEncodingAcrossPaths(
-  rootId: string,
+  root: Pick<Rule, "id" | "rulespec_path">,
   resolution: Pick<SectionResolution, "citationPath" | "requestedPath">,
 ): Promise<Awaited<ReturnType<typeof getSectionEncoding>>> {
   const candidates = encodingPathCandidates(resolution);
+  // The index can't be asked for a rule file that the provision names: such
+  // a provision keeps the whole look-up, with GitHub at its end.
+  const github = Boolean(root.rulespec_path);
+  if (!github && (await indexHoldsNothing(candidates))) {
+    return getSectionEncoding(root.id, candidates[0], { indexed: false });
+  }
   let first: Awaited<ReturnType<typeof getSectionEncoding>> | null = null;
   for (const candidate of candidates) {
-    const section = await getSectionEncoding(rootId, candidate).catch(() => ({
-      encoding: null,
-      encodingRootPath: null,
-      fileAnchors: {},
-      ruleFiles: {},
-      citedByFiles: [],
-      citedByOverflow: 0,
-      citedByOverflowUnit: "rules" as const,
-    }));
+    const section = await getSectionEncoding(root.id, candidate, { github });
     if (hasEncodingContent(section)) return section;
     first = first ?? section;
   }
-  return (
-    first ?? {
-      encoding: null,
-      encodingRootPath: null,
-      fileAnchors: {},
-      ruleFiles: {},
-      citedByFiles: [],
-      citedByOverflow: 0,
-      citedByOverflowUnit: "rules" as const,
-    }
-  );
+  return first ?? NO_RULES;
 }
 
+const NO_RULES: SectionEncoding = {
+  encoding: null,
+  encodingRootPath: null,
+  fileAnchors: {},
+  ruleFiles: {},
+  citedByFiles: [],
+  citedByOverflow: 0,
+  citedByOverflowUnit: "rules",
+};
+
 /** The section page's corpus reads: provision text, references, and its
- *  place in the navigation index. */
+ *  place in the navigation index. Throws when the text's rows did not load. */
 export interface SectionCorpusReads {
   subtree: { provisions: Rule[]; truncated: boolean };
   rootRefs: RuleReference[];
@@ -1398,7 +1457,7 @@ export async function getSectionCorpusReads(
   const [subtree, rootRefs, node] = await Promise.all([
     prefetchedSubtree ?? getSubtreeProvisions(citationPath),
     getRuleReferences(citationPath).catch(() => [] as RuleReference[]),
-    getNavigationNode(citationPath),
+    getNavigationNode(citationPath).catch(() => null),
   ]);
   const [prev, next] = node
     ? await Promise.all([getNeighbor(node, "prev"), getNeighbor(node, "next")])
@@ -1406,21 +1465,12 @@ export async function getSectionCorpusReads(
   return { subtree, rootRefs, node, prev, next };
 }
 
-/** The section page's read of the encodings mirror. */
+/** The section page's read of the encodings mirror. Throws when the rules
+ *  did not load. */
 export function getSectionEncodingReads(
   resolution: Pick<SectionResolution, "root" | "citationPath" | "requestedPath">,
 ): Promise<SectionEncoding> {
-  return getSectionEncodingAcrossPaths(resolution.root.id, resolution).catch(
-    () => ({
-      encoding: null,
-      encodingRootPath: null,
-      fileAnchors: {},
-      ruleFiles: {},
-      citedByFiles: [],
-      citedByOverflow: 0,
-      citedByOverflowUnit: "rules" as const,
-    }),
-  );
+  return getSectionEncodingAcrossPaths(resolution.root, resolution);
 }
 
 /** Where the section page's database reads come from. The route passes
@@ -1435,6 +1485,8 @@ const DIRECT_SECTION_READS: SectionReadSources = {
   encoding: getSectionEncodingReads,
 };
 
+/** Throws a DataUnavailableError when the law itself did not load. Without
+ *  its rules the page has none and says so (`rulesUnavailable`). */
 export async function getSectionPageDataFromResolution(
   resolution: SectionResolution,
   reads: SectionReadSources = DIRECT_SECTION_READS,
@@ -1442,16 +1494,20 @@ export async function getSectionPageDataFromResolution(
   const { citationPath, focusAnchor } = resolution;
   let root = resolution.root;
 
-  const [corpusReads, sectionEncoding, programs, parityCases] =
+  const [corpusReads, rules, programs, parityCases] =
     await Promise.all([
       reads.corpus(resolution),
-      reads.encoding(resolution),
+      reads.encoding(resolution).catch((error) => {
+        console.warn("[reader] rules did not load", error);
+        return null;
+      }),
       getProvisionCoverage(citationPath).catch(
         () => [] as ProvisionProgramCoverage[],
       ),
       listParityCases().catch(() => []),
     ]);
   const { subtree, rootRefs, prev, next } = corpusReads;
+  const sectionEncoding = rules ?? NO_RULES;
   const encoding = sectionEncoding.encoding;
 
   const refBody = root.body;
@@ -1544,6 +1600,7 @@ export async function getSectionPageDataFromResolution(
     toc,
     rootRefs,
     encoding,
+    ...(rules === null ? { rulesUnavailable: true as const } : {}),
     encodedRules,
     programs,
     ruleFiles: sectionEncoding.ruleFiles,

@@ -403,7 +403,7 @@ export const SOUTHMOD_CAVEATS = {
   manualRuns: {
     marker: "by hand on our licensed machine",
     sentence:
-      "UNU-WIDER's licence bars giving the models to anyone else, so no CI runner can hold them: we run these suites by hand on our licensed machine.",
+      "UNU-WIDER's license bars giving the models to anyone else, so no CI runner can hold them: we run these suites by hand on our licensed machine.",
   },
   // No compared module carries an `axiom-encode encode --apply` manifest.
   // rulespec-gh, -ug, -zm and -et: every compared module's manifest has

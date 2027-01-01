@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/share";
 
 export const metadata: Metadata = {
-  title: "Slides — Axiom Foundation",
-  description:
-    "Slide decks from the Axiom Foundation's talks, webinars, and briefings.",
+  ...pageMetadata({
+    title: "Slides — Axiom Foundation",
+    description:
+      "Slide decks from the Axiom Foundation's talks, webinars, and briefings.",
+  }),
 };
 
 // Deck routes under /slides/* rewrite to the axiom-slides deck app

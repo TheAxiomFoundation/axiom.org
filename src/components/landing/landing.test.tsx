@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('next/navigation', () => ({
@@ -12,10 +12,13 @@ vi.mock('next/link', () => ({
 
 import { Hero } from '@/components/landing/hero'
 import { TheGapSection } from '@/components/landing/the-gap-section'
+import { POLICYBENCH } from '@/components/landing/policybench-board'
 import { EncodedLawSection } from '@/components/landing/encoded-law-section'
 import { EncoderSection } from '@/components/landing/encoder-section'
 import { ApplicationsSection } from '@/components/landing/applications-section'
 import { FoundationSection } from '@/components/landing/foundation-section'
+import { RuleSpecSection } from '@/components/landing/rulespec-section'
+import { rulespecExamples } from '@/lib/rulespec-examples'
 
 describe('Landing sections', () => {
   beforeEach(() => {
@@ -33,13 +36,68 @@ describe('Landing sections', () => {
     )
   })
 
+  it('sends "Explore the law" to the app at /app', () => {
+    render(<Hero />)
+    expect(screen.getByRole('link', { name: /explore the law/i })).toHaveAttribute(
+      'href',
+      '/app',
+    )
+  })
+
+  it('says we are hiring in a notice over the headline', () => {
+    render(<Hero />)
+    const notice = screen.getByRole('link', { name: /we.re hiring/i })
+    expect(notice).toHaveAttribute('href', '/careers')
+    expect(notice).toHaveTextContent(/see the open roles/i)
+    // The notice comes before the headline.
+    const h1 = screen.getByRole('heading', { level: 1 })
+    expect(notice.compareDocumentPosition(h1) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('renders the gap section with problem framing', () => {
     render(<TheGapSection />)
     expect(
       screen.getByRole('heading', { name: /law for the digital era/i }),
     ).toBeInTheDocument()
-    expect(screen.getByText(/each system reimplements the law/i)).toBeInTheDocument()
-    expect(screen.getByText(/AI needs ground truth/i)).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: /the problem in benefits today/i }),
+    ).toBeInTheDocument()
+    for (const label of [/government systems, builders and AI/i, /a closer look at AI models/i]) {
+      expect(screen.getByRole('heading', { level: 4, name: label })).toBeInTheDocument()
+    }
+    // The card holds today's picture only, a decoration that names the
+    // encoder story's four kinds of tool. The story's last frame answers it.
+    expect(screen.getByText(/the same law, encoded again and again/i)).toBeInTheDocument()
+    expect(screen.getByText('Answers that can differ').closest('[aria-hidden]')).not.toBeNull()
+    expect(screen.queryByRole('link', { name: /one set of rules/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/30 states/i)).not.toBeInTheDocument()
+    // The board is PolicyBench's dated snapshot, redrawn: five models, each
+    // with its maker's mark, its general score and its SNAP count, and a link
+    // to the full board.
+    const board = screen.getByRole('table')
+    expect(within(board).getAllByRole('row')).toHaveLength(6)
+    expect(within(board).getAllByText(new RegExp(`of ${POLICYBENCH.qualifying}$`))).toHaveLength(5)
+    // The figures name their tolerance: PolicyBench counts an amount as
+    // correct only within $1, and these count amounts within 10%.
+    const gap = screen.getByRole('heading', { name: /a closer look at AI models/i }).closest('section, article, div')!.parentElement!
+    expect(screen.getByText(/came within 10% of the right SNAP benefit in \d+% of cases among households that qualify/)).toBeInTheDocument()
+    expect(screen.getByText(/is the top model.s score on tax and benefit questions/)).toBeInTheDocument()
+    // The figure beside it is one model's; this one says it covers them all.
+    expect(
+      screen.getByText(
+        new RegExp(`of SNAP benefits within 10% of the right amount, for\\s+households that qualify, across all ${POLICYBENCH.models} models\\.`),
+      ),
+    ).toBeInTheDocument()
+    expect(gap.textContent).not.toMatch(/calculated .*correctly|answered correctly/i)
+    expect(board.querySelectorAll('img[src^="/provider-marks/"]')).toHaveLength(5)
+    expect(
+      screen.getByRole('link', { name: /see all \d+ on policybench\.org/i }),
+    ).toHaveAttribute('href', 'https://policybench.org')
+    // The caption and the footnote both carry the snapshot date.
+    expect(screen.getAllByText(/snapshot of [A-Z][a-z]+ \d{1,2}, \d{4}/).length).toBeGreaterThan(0)
+    // This section names no person: the PolicyBench card describes the board only.
+    expect(screen.queryByText(/ghenis/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/follow one benefits application/i)).not.toBeInTheDocument()
   })
 
   it('renders both layers (worked example removed)', () => {
@@ -63,7 +121,7 @@ describe('Landing sections', () => {
     const stamp = screen.getByText('As of September 14, 2026: rulespec-us 647a064, test case 1 in us/statutes/7/2017/a.test.yaml.')
     expect(stamp.closest('figure')).toHaveTextContent('$182')
     expect(
-      screen.getByRole('heading', { name: /how a statute gets encoded/i }),
+      screen.getByRole('heading', { name: /we encode the law once, in the open/i }),
     ).toBeInTheDocument()
     // The terminal animation gave way to the journey film (scroll-
     // scrubbed on wide viewports, self-running elsewhere).
@@ -116,7 +174,7 @@ describe('Landing sections', () => {
     journey?.querySelectorAll('[data-quote]').forEach((q) => q.remove())
     const text = journey?.textContent ?? ''
     // the encode step names its deterministic checks
-    expect(text).toMatch(/automated encoding, deterministic checks, transparent validation/i)
+    expect(text).toMatch(/we encode the law with AI, then run deterministic checks and transparent validation/i)
     expect(text).not.toMatch(/\b(certified|signed|sealed)\b/i)
   })
 
@@ -188,26 +246,65 @@ describe('Landing sections', () => {
     ).toBeInTheDocument()
   })
 
-  it('renders the foundation coda with public-interest framing', () => {
+  it('shows the RuleSpec file as lines that wrap, with nothing to scroll sideways', () => {
+    const { container } = render(<RuleSpecSection />)
+    const figure = screen.getByRole('figure', { name: /rulespec encoding of 26 usc 1411\(a\)/i })
+    const pre = figure.querySelector('pre')!
+    // No scroll region: a block that never scrolls needs no tab stop.
+    expect(pre).not.toHaveAttribute('tabindex')
+    expect(pre).not.toHaveAttribute('role')
+    const file = rulespecExamples.niit.split('\n')
+    const lines = [...container.querySelectorAll('.rs-code-line')]
+    expect(lines).toHaveLength(file.length)
+    // Each line keeps its own text, leading spaces included, so a copy of
+    // the block is still the file.
+    expect(lines.map((line) => line.textContent)).toEqual(file)
+    const deepest = lines.find((line) => line.textContent!.includes('net_investment_income,'))!
+    expect(deepest.querySelector('.rs-code-indent')!.textContent).toBe(' '.repeat(14))
+    expect((deepest as HTMLElement).style.getPropertyValue('--rs-indent')).toBe('14')
+  })
+
+  it('names the PolicyBench columns "In general" and "Specific program"', () => {
+    render(<TheGapSection />)
+    const heads = screen.getAllByRole('columnheader').map((th) => th.textContent)
+    expect(heads.some((text) => /^\s*In general/.test(text!))).toBe(true)
+    expect(heads.some((text) => /^\s*Specific program/.test(text!))).toBe(true)
+    expect(heads.join(' ')).not.toMatch(/on one specific/i)
+  })
+
+  it('renders the coda as one call to action for each audience', () => {
     render(<FoundationSection />)
-    expect(screen.getByRole('heading', { name: /doing the public-interest work/i })).toBeInTheDocument()
-    expect(screen.getByText(/everything we publish/i)).toBeInTheDocument()
-    // The fiscal-sponsorship line was removed (Jul 14).
-    expect(screen.queryByText(/fiscally sponsored/i)).not.toBeInTheDocument()
-    // The Contribute / Verify / Fund cards gave way to two CTAs (Jul 24).
-    expect(screen.queryByText(/encode your jurisdiction/i)).not.toBeInTheDocument()
-    expect(screen.getByText(/get in touch/i).closest('a')).toHaveAttribute(
+    expect(screen.getByRole('heading', { level: 2, name: /put the rules to work/i })).toBeInTheDocument()
+    // Each audience's button opens its section of /work-with-us, and the
+    // link beside it opens the contact form.
+    for (const [button, contact, id] of [
+      [/how we work with governments/i, /^share a project idea$/i, 'governments'],
+      [/what builders can use/i, /tell us what you are building/i, 'builders'],
+      [/a source of truth for ai/i, /start a conversation/i, 'ai-developers'],
+      [/how to join us/i, /^get in touch$/i, 'support'],
+    ] as const) {
+      const page = screen.getByRole('link', { name: button })
+      expect(page).toHaveClass('btn-primary')
+      expect(page).toHaveAttribute('href', `/work-with-us#${id}`)
+      const cta = screen.getByRole('link', { name: contact })
+      expect(cta).toHaveClass('cta-link')
+      expect(cta).toHaveAttribute('href', '/contact')
+      expect(cta.closest('.coda-card')!.querySelector(`a[href="/work-with-us#${id}"]`)).not.toBeNull()
+    }
+    expect(screen.getByRole('link', { name: /we.re hiring/i })).toHaveAttribute('href', '/careers')
+    // The pilot's funder, by its full name and its parent.
+    expect(
+      screen.getByText(/with support from the Public Benefit Innovation Fund, a program of Renaissance Philanthropy\./),
+    ).toBeInTheDocument()
+    // The one link that shows the address itself still opens an email.
+    expect(screen.getByRole('link', { name: /anything else: hello@axiom\.org/i })).toHaveAttribute(
       'href',
       'mailto:hello@axiom.org',
     )
-    expect(screen.getByText(/stay updated/i).closest('a')).toHaveAttribute(
-      'href',
-      expect.stringContaining('list-manage.com/subscribe'),
-    )
-    // The quick-links row (Live demos / Meet the team / …) was
-    // removed — the footer carries those destinations.
-    expect(screen.queryByText(/live demos/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/meet the team/i)).not.toBeInTheDocument()
+    // The license lines moved to the RuleSpec section, and the newsletter
+    // signup to the news section.
+    expect(screen.queryByText(/everything we publish/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/stay updated/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/fiscally sponsored/i)).not.toBeInTheDocument()
   })
 })
-

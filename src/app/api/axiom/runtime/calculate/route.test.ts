@@ -222,13 +222,19 @@ describe("POST /api/axiom/runtime/calculate (run-by-root)", () => {
     expect(response.status).toBe(503);
   });
 
-  it.each([undefined, "2027-10"])("runs the package's month with a program request period of %s", async (period) => {
+  it.each([
+    { period: undefined, month: "2026-01", sample: {} },
+    { period: undefined, month: "2027-10", sample: { period: "2027-10" } },
+    { period: null, month: "2027-10", sample: { period: "2027-10" } },
+    { period: "2027-10", month: "2027-10", sample: { period: "2027-10" } },
+    { period: " 2027-10 ", month: "2027-10", sample: { period: "2027-10" } },
+  ])("runs the package's month $month with a program request period of $period", async ({ period, month, sample }) => {
     getRuntimePackageMock.mockResolvedValue({
       sample_request: {
-        household: { period: "2027-10", entities: { unit: { u1: {} } } },
+        household: { ...sample, entities: { unit: { u1: {} } } },
       },
       default_outputs: ["snap_allotment"],
-      default_period: "2027-10",
+      default_period: month,
       entities: [
         { entity: "unit", inputs: [{ name: "household_size" }] },
       ],
@@ -249,10 +255,10 @@ describe("POST /api/axiom/runtime/calculate (run-by-root)", () => {
     expect(response.status).toBe(200);
     const data = await response.json();
     expect(data.outputs.snap_allotment).toBe(298);
-    expect(data.period).toBe("2027-10");
+    expect(data.period).toBe(month);
     expect(data.applied).toEqual(["household_size"]);
     expect(runCalculateMock).toHaveBeenCalledWith({
-      household: { period: "2027-10", entities: { unit: { u1: { household_size: 3 } } } },
+      household: { ...sample, entities: { unit: { u1: { household_size: 3 } } } },
       variables: ["snap_allotment"],
     });
     expect(runCalculateRootMock).not.toHaveBeenCalled();

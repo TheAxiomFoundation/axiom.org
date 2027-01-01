@@ -12,7 +12,6 @@ import AboutPage from '@/app/about/page'
 import ValidationPage from '@/app/validation/page'
 import VerifyPage from '@/app/verify/page'
 import ReceiptsPage from '@/app/receipts/page'
-import OverviewPage from '@/app/overview/page'
 import { EncodedLawSection } from '@/components/landing/encoded-law-section'
 import { EncoderSection } from '@/components/landing/encoder-section'
 import { PlanningModelPage } from '@/components/ops/planning-model-page'
@@ -39,7 +38,6 @@ const RENDERED = [
   ['/validation', () => render(<ValidationPage />)],
   ['/verify', () => render(<VerifyPage />)],
   ['/receipts', () => render(<ReceiptsPage />)],
-  ['/overview', () => render(<OverviewPage />)],
   ['/ (encoded law section)', () => render(<EncodedLawSection />)],
   ['/ (encoder section)', () => render(<EncoderSection />)],
   ['/ops/planning', () => render(<PlanningModelPage />)],
@@ -131,8 +129,6 @@ const MERGE_CLAIM = /\bmust compile and pass\b/i
 // because no pattern reads those reliably. So new wording near a claim, true or
 // not, fails here until a person checks it and adds it.
 const REVIEWED = [
-  // /overview
-  'A draft encoding must compile and pass its test suite before it merges, unless its module sits on a public waiver list.',
   // pdf/overview/axiom-overview.html
   'A draft must compile and pass its tests to merge, unless its module sits on a public waiver list, which covered 23,735 of our 36,004 US rules on December 14, 2026 (rulespec-us 309e9d9).',
 ]
@@ -340,14 +336,10 @@ describe('waiver and encoder-authorship claims', () => {
     expectWaiverDisclosure(text)
   })
 
-  it('keeps the size of the waiver list next to the merge claim on /overview and in its PDF', () => {
+  it('keeps the size of the waiver list next to the merge claim in the overview PDF', () => {
     // One card or list step: [^\n] keeps the match inside a single block.
-    const count = /must compile and pass[^\n]{0,120}\bpublic waiver list\b[^\n]{0,60}\bcovered 23,735 of our 36,004 US rules/
     const pdfCountAndStamp = /must compile and pass[^\n]{0,120}\bpublic waiver list\b[^\n]{0,60}\bcovered 23,735 of our 36,004 US rules on December 14, 2026 \(rulespec-us 309e9d9\)/
-    expect(renderedText(() => render(<OverviewPage />))).toMatch(count)
     expect(pdfText()).toMatch(pdfCountAndStamp)
-    const stamp = 'As of December 14, 2026: rulespec-us 309e9d9, axiom-oracles 820f9e0 (oracle-data).'
-    expect(renderedText(() => render(<OverviewPage />))).toContain(stamp)
   })
 
   it('/receipts says how many US rules the encoder wrote', () => {

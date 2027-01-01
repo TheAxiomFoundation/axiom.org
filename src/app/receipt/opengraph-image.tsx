@@ -102,7 +102,7 @@ export default async function Image() {
             <span style={{ color: CODE_DIM, marginTop: 16 }}>
               {"auditor's own repo:"}
             </span>
-            <span style={{ color: CODE_DIM }}>{"  spec.py — pinned anchors"}</span>
+            <span style={{ color: CODE_DIM }}>{"  policy.json — pinned keys"}</span>
           </div>
 
           <div style={{ ...pane, flexGrow: 1 }}>

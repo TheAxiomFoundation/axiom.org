@@ -62,6 +62,9 @@ export function EncodingMarquee() {
           {items.map((item, index) => (
             <li
               key={`${item.code}-${index}`}
+              // the second copy only closes the loop: a screen reader
+              // hears the list once
+              aria-hidden={index >= CITATIONS.length || undefined}
               className="flex shrink-0 items-baseline gap-2 font-mono text-[11px] uppercase tracking-wider text-[var(--color-ink-muted)]"
             >
               <span className="text-[var(--color-accent)]">{item.code}</span>

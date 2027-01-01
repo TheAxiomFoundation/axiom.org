@@ -4,7 +4,7 @@ import { useEffect, useRef, useMemo, useState } from "react";
 import { cachedAtlasGraph, loadAtlasGraph } from "./atlas-graph";
 import { cachedAtlasHeadings, loadAtlasHeadings } from "./atlas-headings";
 import type { CorpusModule, ModuleGraph } from "@/lib/axiom/corpus-field";
-import { humanizeCitation, humanizeRuleName } from "./citations";
+import { humanizeCitation, humanizeRuleName, splitFileLegalId } from "./citations";
 
 export function atlasRuleTitle(module: CorpusModule) {
   if (!module.headlineRule) return humanizeCitation(module.target);
@@ -17,7 +17,7 @@ export function atlasSections(modules: CorpusModule[], source: string) {
   const depth = source.split("/").length;
   const groups = new Map<string, { id: string; title: string; modules: CorpusModule[] }>();
   for (const module of modules) {
-    const [jurisdiction, path = ""] = module.target.split(":");
+    const [jurisdiction, path] = splitFileLegalId(module.target);
     const parts = path.split("/");
     const section = parts.slice(0, depth + 1).join("/");
     const id = `${jurisdiction}:${section}`;
