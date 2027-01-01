@@ -216,6 +216,7 @@ export async function fetchProgramGraph(program: ProgramRef, { fresh = false }: 
 export interface InputMeta {
   dtypes: Record<string, string>;
   defaults: Record<string, unknown>;
+  defaultPeriod?: string;
   /** A bare-name default can be shown only for the sole slot that wrote it. */
   defaultEntities?: ReadonlyMap<string, string | null>;
   /** Inputs whose default must not be shown, such as those without one. */
@@ -278,6 +279,7 @@ export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { f
     const json = (await response.json()) as {
       data?: {
         package?: PackageOutputs & {
+          default_period?: string;
           entities?: Array<{
             entity: string;
             inputs?: Array<{ name: string; legal_id?: string; dtype?: string; default?: unknown; required?: boolean; no_default?: boolean; choices?: Array<{ value: number; label: string }> }>;
@@ -331,7 +333,12 @@ export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { f
     );
     // Never shown as a default, also while no result of the package rests on it.
     for (const { name } of placeholderInputsOf(program, { ...json.data?.package, withheld: [] })) unconfirmed[name] = true;
-    return { dtypes, defaults, defaultEntities, unconfirmed, placeholders, questions, help, options, optionLabels, benefitRule: benefitRuleOf(json.data?.package), withheld: withheldBy(json.data?.package) };
+    return {
+      dtypes, defaults, defaultEntities, unconfirmed, placeholders, questions, help, options, optionLabels,
+      defaultPeriod: json.data?.package?.default_period,
+      benefitRule: benefitRuleOf(json.data?.package),
+      withheld: withheldBy(json.data?.package),
+    };
   } catch {
     return { dtypes: {}, defaults: {} };
   }

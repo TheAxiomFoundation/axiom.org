@@ -24,7 +24,7 @@ import { INPUT_NAME_RE, questionsOf } from "@/lib/axiom/runtime/package-question
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself, eachOnce, withheldBy } from "@/lib/axiom/runtime/withheld";
 import { CALCULATION_PAUSED } from "@/lib/axiom/runtime/paused-files";
-import { parseRunPeriod } from "@/lib/axiom/runtime/run-period";
+import { monthInWords, parseRunPeriod } from "@/lib/axiom/runtime/run-period";
 import { clientKey, isRateLimited } from "../run/limiter";
 
 export const dynamic = "force-dynamic";
@@ -395,6 +395,15 @@ export async function POST(request: Request) {
   const detail = await getRuntimePackage(jurisdiction, programId, { fresh: body.fresh === true });
   if (!detail?.sample_request) {
     return NextResponse.json({ error: "package_not_found" }, { status: 404 });
+  }
+  if (body.period !== undefined && body.period !== null) {
+    const available = parseRunPeriod(detail.default_period);
+    if (!available || parseRunPeriod(body.period) !== available) {
+      const message = available
+        ? `This program runs only for ${monthInWords(available)}.`
+        : "You can't choose another month for this program.";
+      return NextResponse.json({ error: "period_not_available", message }, { status: 400 });
+    }
   }
 
   // The package would work the result out from a placeholder.

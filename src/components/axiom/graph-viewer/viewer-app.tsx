@@ -7,7 +7,7 @@ import { inputsFeeding } from "./feeding-inputs";
 import { ConventionNote, RelationRoles } from "./relation-roles";
 import { RelationTuples } from "./relation-tuples";
 import { flattenRoles, instanceKindsOf, kindStem, MAX_KIND_INSTANCES, reconcileRoles, rolesForRun, type InstanceAnswers, type RelationDecl, type RoleMembership } from "@/lib/axiom/runtime/relation-roles";
-import { missingAtRunPeriod, parseRunPeriod, runPeriodCoverageRule, RUNTIME_DEFAULT_MONTH } from "@/lib/axiom/runtime/run-period";
+import { missingAtRunPeriod, monthInWords, parseRunPeriod, runPeriodCoverageRule, RUNTIME_DEFAULT_MONTH } from "@/lib/axiom/runtime/run-period";
 import { ResultExplanation, hasReportableValue, cardValue, EvidenceConflict, inputAwareEvidence, recordedEvidence, recordedTableRow } from "./result-explanation";
 import { ParameterTableView } from "./parameter-table";
 import { GraphLoading } from "./graph-loading";
@@ -2910,6 +2910,7 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
   // the sidebar panel render the same staged UI.
   const answeredCount = Object.keys(scenario).length + Object.values(memberScenario).reduce((count, answers) => count + Object.keys(answers).length, 0);
   const scenarioFlowUI = (() => {
+    const programPeriod = !composeFocus && packageGraphReady ? parseRunPeriod(baseInputMeta.defaultPeriod) : null;
     return (
       <>
         <HouseholdComposer
@@ -2993,7 +2994,10 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
         />
         {inputCatalog.length === 0 && (graph?.inputs.length ?? 0) > 0 && <button type="button" className="status-retry" onClick={() => setReloadNonce(n => n + 1)}>Retry loading inputs</button>}
         <div className="run-actions">
-          <p className="run-assumptions">{answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · {unansweredFacts}</p>
+          <p className="run-assumptions">
+            {programPeriod && <span>This run is for {monthInWords(programPeriod)}. </span>}
+            {answeredCount} {answeredCount === 1 ? "input" : "inputs"} answered · {unansweredFacts}
+          </p>
           {composeFocus && (
             <div className="run-period">
               <label htmlFor="run-period-input" className="run-period-label">Month</label>
@@ -4425,11 +4429,6 @@ export function censusInputMeta(
 /** The year a file's run computes. A blank month is the runtime's own one. */
 function rootInputYear(period: string | null): number {
   return Number((period ?? RUNTIME_DEFAULT_MONTH).slice(0, 4));
-}
-
-/** "2026-01" as "January 2026", the same in every time zone. */
-function monthInWords(month: string): string {
-  return new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 }
 
 /** Without a year, return the ordinary default for catalog comparisons. */
