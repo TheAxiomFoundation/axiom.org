@@ -1,11 +1,13 @@
 import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
 import type { PackageQuestion } from "@/lib/axiom/runtime/api";
+import { entryHelp } from "@/lib/axiom/runtime/entries";
 import { questionsOf } from "@/lib/axiom/runtime/package-questions";
 import { placeholderInputsOf } from "@/lib/axiom/runtime/placeholder-inputs";
 import type { RelationDecl } from "@/lib/axiom/runtime/relation-roles";
 import { withheldBy, type WithheldOutputs } from "@/lib/axiom/runtime/withheld";
 import type { RunPayload } from "./run-request";
+import { fileLegalIdOf } from "./citations";
 import type {
   Country,
   LegalId,
@@ -224,6 +226,7 @@ export interface InputMeta {
   /** What the program asks a visitor, by the fact's name. A fact that isn't an
    *  input is a yes or no. A run goes out without an answer. */
   questions?: Record<string, string>;
+  help?: ReadonlyMap<string, string | undefined>;
   options?: Record<string, number[]>;
   optionLabels?: Record<string, Record<number, string>>;
   /** The rule behind the program's final benefit: its legal id, or its bare
@@ -277,7 +280,7 @@ export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { f
         package?: PackageOutputs & {
           entities?: Array<{
             entity: string;
-            inputs?: Array<{ name: string; dtype?: string; default?: unknown; required?: boolean; no_default?: boolean; choices?: Array<{ value: number; label: string }> }>;
+            inputs?: Array<{ name: string; legal_id?: string; dtype?: string; default?: unknown; required?: boolean; no_default?: boolean; choices?: Array<{ value: number; label: string }> }>;
           }>;
           sample_request?: unknown;
           questions?: PackageQuestion[];
@@ -288,10 +291,16 @@ export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { f
     const dtypes: Record<string, string> = {};
     const defaults: Record<string, unknown> = {};
     const defaultEntities = new Map<string, string | null>();
+    const help = new Map<string, string | undefined>();
     const options: Record<string, number[]> = {};
     const optionLabels: Record<string, Record<number, string>> = {};
     for (const entity of json.data?.package?.entities ?? []) {
       for (const input of entity.inputs ?? []) {
+        // One field per name. Every occurrence must give the same sentence.
+        const sentence = typeof input.legal_id === "string"
+          ? entryHelp(fileLegalIdOf(input.legal_id), input.name) : undefined;
+        const agreed = !help.has(input.name) || help.get(input.name) === sentence;
+        help.set(input.name, agreed ? sentence : undefined);
         const dtype = input.dtype ?? "number";
         // A name listed again is unclear only when its entity, type or
         // default differs: SNAP packages repeat some names unchanged.
@@ -322,7 +331,7 @@ export async function fetchInputMeta(program: ProgramRef, { fresh = false }: { f
     );
     // Never shown as a default, also while no result of the package rests on it.
     for (const { name } of placeholderInputsOf(program, { ...json.data?.package, withheld: [] })) unconfirmed[name] = true;
-    return { dtypes, defaults, defaultEntities, unconfirmed, placeholders, questions, options, optionLabels, benefitRule: benefitRuleOf(json.data?.package), withheld: withheldBy(json.data?.package) };
+    return { dtypes, defaults, defaultEntities, unconfirmed, placeholders, questions, help, options, optionLabels, benefitRule: benefitRuleOf(json.data?.package), withheld: withheldBy(json.data?.package) };
   } catch {
     return { dtypes: {}, defaults: {} };
   }
