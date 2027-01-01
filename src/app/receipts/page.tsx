@@ -21,7 +21,7 @@ const receipts = [
   {
     name: "The receipt package",
     what:
-      "An open-source package that checks signed, time-stamped release records against the files your policy covers in one Git commit. Run receipt verify offline.",
+      "An open-source package for publishers who sign and time-stamp their releases. It checks offline whether the files in a Git commit still match those records. We don't publish our own law texts and rule files that way yet.",
     href: "/receipt",
     label: "axiom.org/receipt",
   },

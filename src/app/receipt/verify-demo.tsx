@@ -43,7 +43,7 @@ const ATTACKS: { id: AttackId; label: string; did: string }[] = [
   {
     id: "swapkey",
     label: "swap the signing key",
-    did: "Someone replaces the producer's public key in the clone. The auditor keeps the policy that pins the original key outside the clone.",
+    did: "Someone replaces the producer's public key in the clone. The auditor's policy, kept outside the clone, pins the original key.",
   },
   {
     id: "rewitness",
@@ -134,7 +134,7 @@ function clone(attack: AttackId): Line[] {
 const AUDITOR: Line[] = [
   { text: "the auditor's copy outside the clone", tone: "dim" },
   {
-    text: `  policy.json (sha256 ${CORPUS.policySha256.slice(0, 16)}…)`,
+    text: `  policy.json (sha256 ${CORPUS.policySha256.slice(0, 8)}…)`,
     tone: "dim",
   },
   {

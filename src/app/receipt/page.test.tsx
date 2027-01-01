@@ -27,22 +27,23 @@ describe("receipt package page", () => {
     expect(screen.getByText(/^pip install receipt/).textContent).toBe(
       'pip install receipt\nreceipt verify --root . --commit HEAD --policy policy.json \\\n  --expect-policy-sha256 "$POLICY_SHA256"'
     );
-    expect(screen.getByRole("link", { name: "The README" })).toHaveAttribute(
-      "href", "https://github.com/TheAxiomFoundation/receipt#using-it"
+    expect(screen.getByRole("link", { name: "This example" })).toHaveAttribute(
+      "href", "https://github.com/TheAxiomFoundation/receipt/blob/v0.7.0/tests/policy.json"
     );
   });
 
-  it("puts the clone, tools and source of the policy digest beside the command", () => {
+  it("says beside the command whose records, which policy and which tools it needs", () => {
     render(<ReceiptPage />);
     const install = screen.getByText(/^pip install receipt/).closest("section")!;
-    expect(install).toHaveTextContent("POSIX system with Python 3.11+, Git 2.36+ and OpenSSL 3.0+");
-    expect(install).toHaveTextContent("openssl on PATH");
-    expect(install).toHaveTextContent("--verify-objects check needs Git 2.50+ built with SHA1_DC");
     expect(install).toHaveTextContent("root of a full Git clone");
+    expect(install).toHaveTextContent("We don't publish our own law texts and rule files that way yet.");
+    expect(install).toHaveTextContent("use the recorded runs below");
+    expect(install).toHaveTextContent("Write it yourself, or take the publisher's and check every value");
+    expect(install).toHaveTextContent("run shasum -a 256 policy.json, keep the number outside the clone and set POLICY_SHA256 to it");
+    expect(install).toHaveTextContent("Python 3.11+, Git 2.36+ and OpenSSL 3.0+");
+    expect(install).toHaveTextContent("LibreSSL, which Receipt refuses");
     expect(install).toHaveTextContent("refuses shallow clones");
-    expect(install).toHaveTextContent("Review policy.json independently and save its SHA-256 outside the clone");
-    expect(install).toHaveTextContent("set POLICY_SHA256 to that saved value (64 lowercase hex digits)");
-    expect(install).toHaveTextContent("refuses a mismatch before parsing");
+    expect(install).toHaveTextContent("A FAIL can also come from your set-up.");
   });
 
   it("lists the command and five modules in order without labels", () => {
@@ -103,10 +104,11 @@ it("lists the questions a pass leaves open", () => {
   const section = screen.getByRole("heading", { name: "What a pass doesn't tell you" }).closest("section")!;
   expect(Array.from(section.querySelectorAll("li"), li => li.textContent)).toEqual([
     "Whether the rules express the law correctly.",
-    "Whether the declared checks ran or passed. Receipt never reruns them. Even a required check can be marked waived with a waiver set digest or not-run with a reason.",
-    "Whether history was ever rewritten. Without --base-ref, Receipt skips the history check. With both commits pinned, it compares release files only at those two commits. Each file in the earlier release and manifest directories must still have the same path, bytes and Git mode.",
+    "Anything about the other files in the commit. Receipt compares the files that your policy covers and those that the journal lists by name.",
+    "Whether the declared checks ran or passed. Receipt doesn't run them again. The verdict marks each one that was waived or didn't run.",
+    "Whether history was ever rewritten. Without --base-ref, Receipt doesn't look. With it, Receipt compares the releases at two commits and nothing in between.",
     "Whether your working directory matches the verified commit. Local edits and line ending conversions can change the files you see.",
-    "Whether the anchor set is one you trust. Set anchor_set_sha256 in your pinned policy to a digest you trust, or supply it with --expect-anchor-set alongside --expect-policy-sha256.",
+    "Whether the set of key files as a whole is the one you reviewed. Your policy pins each key and root. To pin the whole set too, add anchor_set_sha256 to the policy.",
     "Whether this is the latest release, or whether everyone was shown the same history.",
     "How a release was built. Use your build system's own attestation for that.",
   ]);

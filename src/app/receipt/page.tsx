@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { Reveal } from "@/components/landing/reveal";
 import { VerifyDemo } from "./verify-demo";
 import { SITE_URL } from "@/lib/urls";
@@ -28,26 +29,48 @@ export const metadata: Metadata = {
 // anyone shipping agent-produced records, not an Axiom-internal tool. Axiom's
 // own usage appears once, as provenance. The demo gets its package version
 // from the captured run.
-const provides = [
+const provides: { mod: string; what: ReactNode }[] = [
   {
     mod: "receipt verify",
-    what: "The auditor's command checks one commit offline. To compare releases, pass the earlier commit you recorded with --base-ref. This requires --expect-commit with the full lowercase ID of the commit under review. The clone must contain both commits. The earlier one must be an ancestor of the other.",
+    what: (
+      <>
+        Checks one commit, offline. To check earlier releases too, give{" "}
+        <code className="whitespace-nowrap">--base-ref</code> the commit that
+        you recorded, and{" "}
+        <code className="whitespace-nowrap">--expect-commit</code> the full ID
+        of the commit under review.
+      </>
+    ),
   },
   {
     mod: "receipt.release_chain",
-    what: "Checks hash-linked release manifests in a directory. It verifies producer signatures and RFC 3161 timestamps on the manifests. By default it checks each journal hash against the rows released so far. If you use a different anchor directory, set enforce_production_pins=True to keep checking the pins in your ChainSpec.",
+    what: (
+      <>
+        Checks hash-linked release manifests in a directory: the
+        producer&apos;s signatures, the RFC 3161 time stamps and, by default,
+        each journal hash against the rows released so far. If you name your
+        own anchor directory, always set{" "}
+        <code>enforce_production_pins=True</code>.
+      </>
+    ),
   },
   {
     mod: "receipt.corpus",
-    what: "Compares the journal with one committed tree. Every file matching your policy's folders and file endings needs a current entry. Each current file entry, including each path attested by name, needs a file with the matching SHA-256. Paths marked removed must be absent. The journal must include all required attestations and check declarations.",
+    what: "Compares the journal with the files in one commit. Your policy names the folders and file endings that count. Each such file needs a current entry, each current entry needs its file, and their SHA-256 values have to match. Files marked as removed have to be gone. Other files count only if the journal lists them by name. The journal also has to hold every attestation and check declaration that your policy requires.",
   },
   {
     mod: "receipt.append_gate",
-    what: "Checks an append-only observation ledger in Axiom's thesis-facts format. It checks all rows, with extra checks after the frozen prefix. With a base commit, data changes must preserve earlier rows and releases. Gate-only changes skip the row and release checks. They cannot alter the ledger, its prefix file or unclassified release paths.",
+    what: "Checks a change to an append-only ledger of observations, in one fixed row format. Earlier rows and releases have to stay as they were, and every row has to be valid in that format. A pass speaks only for the kind of change that its result line names.",
   },
   {
     mod: "receipt.sign",
-    what: "Signs with Ed25519 and checks signatures. You must set allow_legacy on each keyring check. Use allow_legacy=False for new records. With allow_legacy=True, retired keys can count for any record, regardless of age.",
+    what: (
+      <>
+        Signs with Ed25519 and checks signatures. Keep{" "}
+        <code className="whitespace-nowrap">allow_legacy=False</code>, except
+        for old records whose age you know from another source.
+      </>
+    ),
   },
   {
     mod: "receipt.canonical",
@@ -80,8 +103,8 @@ export default function ReceiptPage() {
             lists the published files and their SHA-256 values in a journal.
             For each release, they sign and time-stamp a manifest that
             includes the journal&apos;s SHA-256. <code>receipt verify</code>{" "}
-            checks the covered files in one commit against that journal,
-            offline. If one check fails, the verdict is FAIL.
+            checks the files that your policy covers in one commit against
+            that journal, offline. If one check fails, the verdict is FAIL.
           </p>
         </Reveal>
 
@@ -91,31 +114,34 @@ export default function ReceiptPage() {
             {'pip install receipt\nreceipt verify --root . --commit HEAD --policy policy.json \\\n  --expect-policy-sha256 "$POLICY_SHA256"'}
           </pre>
           <p className="mt-3 font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
-            Use a POSIX system with Python 3.11+, Git 2.36+ and OpenSSL 3.0+
-            available as <code>openssl</code> on <code>PATH</code>. Receipt
-            refuses LibreSSL. The optional <code>--verify-objects</code> check
-            needs Git 2.50+ built with <code>SHA1_DC</code>.
+            Run it at the root of a full Git clone. You need a publisher who
+            ships records in Receipt&apos;s format. We don&apos;t publish our
+            own law texts and rule files that way yet. To see real verdicts
+            now, use the recorded runs below.
           </p>
           <p className="mt-3 font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
-            Run the example at the root of a full Git clone of the published
-            records. Receipt requires a working tree and SHA-1 object IDs.
-            It refuses shallow clones. In GitHub Actions, set{" "}
-            <code>fetch-depth: 0</code>.
-          </p>
-          <p className="mt-3 font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
-            The policy says which keys, files and checks count. Review{" "}
-            <code>policy.json</code> independently and save its SHA-256 outside
-            the clone. Point <code>--policy</code> at the file and set{" "}
-            <code>POLICY_SHA256</code> to that saved value
-            (64 lowercase hex digits). Receipt hashes the file&apos;s exact
-            bytes and refuses a mismatch before parsing it.{" "}
+            The policy is a JSON file that says which keys, files and checks
+            count. Write it yourself, or take the publisher&apos;s and check
+            every value, the key fingerprints above all. Then run{" "}
+            <code>shasum -a 256 policy.json</code>, keep the number outside
+            the clone and set <code>POLICY_SHA256</code> to it. Receipt
+            refuses any other file.{" "}
             <a
-              href="https://github.com/TheAxiomFoundation/receipt#using-it"
+              href="https://github.com/TheAxiomFoundation/receipt/blob/v0.7.0/tests/policy.json"
               className="text-[var(--color-accent)] hover:underline"
             >
-              The README
+              This example
             </a>{" "}
-            links to an example policy. Use your own fingerprints and paths.
+            shows every required field. Its fingerprints are placeholders.
+          </p>
+          <p className="mt-3 font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
+            Receipt runs on Linux and macOS, with Python 3.11+, Git 2.36+ and
+            OpenSSL 3.0+. The <code>openssl</code> that comes with macOS is
+            LibreSSL, which Receipt refuses. Install OpenSSL and put it first
+            on your <code>PATH</code>. Receipt also refuses shallow clones, so
+            set <code>fetch-depth: 0</code> in GitHub Actions. The command
+            exits with 0 only on a PASS. A FAIL can also come from your
+            set-up. The line above it gives the reason.
           </p>
           <p className="mt-3 font-mono text-[0.72rem] uppercase tracking-wider text-[var(--color-ink-muted)]">
             on PyPI as{" "}
@@ -187,16 +213,19 @@ export default function ReceiptPage() {
           <ul className="list-disc pl-5 font-body text-[1rem] leading-relaxed text-[var(--color-ink-secondary)]">
             <li>Whether the rules express the law correctly.</li>
             <li>
-              Whether the declared checks ran or passed. Receipt never reruns
-              them. Even a required check can be marked <code>waived</code>{" "}
-              with a waiver set digest or <code>not-run</code> with a reason.
+              Anything about the other files in the commit. Receipt compares
+              the files that your policy covers and those that the journal
+              lists by name.
+            </li>
+            <li>
+              Whether the declared checks ran or passed. Receipt doesn&apos;t
+              run them again. The verdict marks each one that was waived or
+              didn&apos;t run.
             </li>
             <li>
               Whether history was ever rewritten. Without <code>--base-ref</code>,
-              Receipt skips the history check. With both commits pinned, it
-              compares release files only at those two commits. Each file in
-              the earlier release and manifest directories must still have
-              the same path, bytes and Git mode.
+              Receipt doesn&apos;t look. With it, Receipt compares the releases
+              at two commits and nothing in between.
             </li>
             <li>
               Whether your working directory matches the verified commit.
@@ -204,10 +233,9 @@ export default function ReceiptPage() {
               you see.
             </li>
             <li>
-              Whether the anchor set is one you trust. Set{" "}
-              <code>anchor_set_sha256</code> in your pinned policy to a digest
-              you trust, or supply it with <code>--expect-anchor-set</code> alongside{" "}
-              <code>--expect-policy-sha256</code>.
+              Whether the set of key files as a whole is the one you reviewed.
+              Your policy pins each key and root. To pin the whole set too, add{" "}
+              <code>anchor_set_sha256</code> to the policy.
             </li>
             <li>Whether this is the latest release, or whether everyone was shown the same history.</li>
             <li>How a release was built. Use your build system&apos;s own attestation for that.</li>

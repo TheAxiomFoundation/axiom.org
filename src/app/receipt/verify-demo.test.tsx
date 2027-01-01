@@ -52,7 +52,7 @@ describe("receipt verify demo", () => {
   it("opens on the passing clone with the policy, header and verdict", () => {
     render(<VerifyDemo />);
     expect(
-      screen.getByText(`policy.json (sha256 ${CORPUS.policySha256.slice(0, 16)}…)`),
+      screen.getByText(`policy.json (sha256 ${CORPUS.policySha256.slice(0, 8)}…)`),
     ).toBeInTheDocument();
 
     expect(
