@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { Facts, FactValue } from "@/lib/axiom/runtime/facts";
+import { DateAnswer } from "./date-answer";
 import { GraphLoading } from "./graph-loading";
 import {
   Background,
@@ -1549,7 +1551,8 @@ const OutputNode = ({ data }: NodeProps) => {
   const d = data as Extract<IrgNodeData, { kind: "output" }>;
   const pop = useHoverPopover();
   const ref = useRef<HTMLDivElement>(null);
-  const answerPopulated = useAnswerBoxPopulated(d.legalId);
+  const inputName = inputNameOf(d.legalId, false);
+  const answerPopulated = useAnswerBoxPopulated(inputName);
   return (
     <div
       ref={ref}
@@ -1558,7 +1561,7 @@ const OutputNode = ({ data }: NodeProps) => {
       <HandleBoth />
       <div className="irg-eyebrow">Result</div>
       <div className="irg-label">{softBreak(humanizeLabel(d.label))}</div>
-      <InlineAnswer legalId={d.legalId} />
+      <InlineAnswer name={inputName} />
       {!answerPopulated && d.showValues && d.value && (
         <div className="irg-value">{d.value}</div>
       )}
@@ -1582,12 +1585,10 @@ const OutputNode = ({ data }: NodeProps) => {
   );
 };
 
-function InlineAnswer({ legalId }: { legalId: string }) {
+function InlineAnswer({ name }: { name: string | null }) {
   const { values, answered, onChange } = useContext(InputEditContext);
-  const fragment = legalId.split("#").pop() ?? "";
-  if (!onChange || !fragment.startsWith("input.")) return null;
-  const name = fragment.slice("input.".length);
-  if (!(name in values)) {
+  if (!onChange || !name) return null;
+  if (!Object.hasOwn(values, name)) {
     // The runtime cannot ingest this question yet — no field is
     // better than a field the engine silently ignores.
     return null;
@@ -1601,7 +1602,9 @@ function InlineAnswer({ legalId }: { legalId: string }) {
       onClick={stop}
       onDoubleClick={stop}
     >
-      {typeof value === "boolean" ? (
+      {typeof value === "string" ? (
+        <DateAnswer label={humanizeLabel(name)} value={value} onChange={day => onChange(name, day ?? "")} />
+      ) : typeof value === "boolean" ? (
         <input
           type="checkbox"
           checked={value}
@@ -1635,34 +1638,32 @@ function InlineAnswer({ legalId }: { legalId: string }) {
 /** True when this node renders an answer box that already holds a
  *  value — the card's own value line would just repeat it (and get
  *  clipped), so callers hide it. */
-function useAnswerBoxPopulated(legalId: string): boolean {
+function useAnswerBoxPopulated(name: string | null): boolean {
   const { values, onChange } = useContext(InputEditContext);
-  const fragment = legalId.split("#").pop() ?? "";
-  if (!onChange || !fragment.startsWith("input.")) return false;
-  const name = fragment.slice("input.".length);
-  if (!(name in values)) return false;
+  if (!onChange || !name) return false;
+  if (!Object.hasOwn(values, name)) return false;
   const value = values[name];
-  // A checkbox always displays its state; a number box counts once typed.
-  return typeof value === "boolean" || !Number.isNaN(value as number);
+  // A checkbox always displays its state. Other fields count once filled.
+  return typeof value === "string" ? value !== "" : typeof value === "boolean" || !Number.isNaN(value);
 }
 
 /** Inline value editing on Question cards — provided by the app so
  *  the canvas itself is a form: type a number, flip a toggle, run. */
 export const InputEditContext = createContext<{
-  values: Record<string, number | boolean>;
+  values: Facts;
   answered: Set<string>;
   /** Registry defaults by bare name — an unanswered card names the
    *  value that held for the run. */
-  defaults?: Record<string, number | boolean>;
+  defaults?: Facts;
   /** Person-level answers per household member (present only when
    *  the scenario carries extra members): the card shows every
    *  member's value; editing beyond Person 1 lives in the inspector
    *  and the run panel. */
   memberValues?: Record<
     string,
-    Array<{ label: string; value: number | boolean | null }>
+    Array<{ label: string; value: FactValue | null }>
   >;
-  onChange: ((name: string, value: number | boolean) => void) | null;
+  onChange: ((name: string, value: FactValue) => void) | null;
 }>({ values: {}, answered: new Set(), onChange: null });
 
 /** Compact per-member answer line on a question card: "P1 40 · P2 38
@@ -1683,6 +1684,7 @@ function MemberAnswers({ name }: { name: string | null }) {
               ? row.value
                 ? "✓"
                 : "✗"
+              : typeof row.value === "string" ? row.value
               : row.value.toLocaleString("en-US", { maximumFractionDigits: 6 })}
         </span>
       ))}
@@ -1695,14 +1697,12 @@ export const InputNode = ({ data }: NodeProps) => {
   const status = d.source === "user" ? "selected" : "not selected";
   const pop = useHoverPopover();
   const ref = useRef<HTMLDivElement>(null);
-  const answerPopulated = useAnswerBoxPopulated(d.legalId);
   const { values, answered, defaults, onChange } = useContext(InputEditContext);
-  const inputFragment = d.legalId.split("#").pop() ?? "";
-  // Package graphs write `#input.<name>`; composed graphs write the
-  // bare `#<name>` — both name the same registry slot.
-  const inputName = inputFragment.startsWith("input.")
-    ? inputFragment.slice("input.".length)
-    : inputFragment || null;
+  const inputName = inputNameOf(d.legalId);
+  // A file's graph has the bare name. There the card takes a day, and as before
+  // no number and no yes or no.
+  const boxName = inputName && typeof values[inputName] === "string" ? inputName : inputNameOf(d.legalId, false);
+  const answerPopulated = useAnswerBoxPopulated(boxName);
   const settable = Boolean(onChange && inputName && inputName in values);
   const isAnswered = Boolean(inputName && answered.has(inputName));
   // Affordance shows when the parent wired up onExposeInput (Step III).
@@ -1731,7 +1731,7 @@ export const InputNode = ({ data }: NodeProps) => {
         />
         {softBreak(humanizeLabel(d.label))}
       </div>
-      <InlineAnswer legalId={d.legalId} />
+      <InlineAnswer name={boxName} />
       <MemberAnswers name={inputName} />
       {!answerPopulated && d.showValues && d.value && (
         <div className="irg-value">{d.value}</div>
@@ -1778,7 +1778,7 @@ const RuleRefNode = ({ data }: NodeProps) => {
         {d.isParameter ? "Parameter" : d.isOutput ? "Step · result" : "Step"}
       </div>
       <div className="irg-label">{softBreak(humanizeLabel(d.label))}</div>
-      <InlineAnswer legalId={d.legalId} />
+      <InlineAnswer name={inputNameOf(d.legalId, false)} />
       {d.showValues && d.value && <div className="irg-value">{d.value}</div>}
       {d.canExpand && !d.isExpanded && (
         <div
@@ -2510,11 +2510,11 @@ const NO_HINTS: SizeHints = {
 
 /** Bare registry name of an input node: `#input.<name>` in package
  *  graphs, `#<name>` in composed ones. */
-function inputNameOf(legalId: string): string | null {
+function inputNameOf(legalId: string, allowBare = true): string | null {
   const fragment = legalId.split("#").pop() ?? "";
   return fragment.startsWith("input.")
     ? fragment.slice("input.".length)
-    : fragment || null;
+    : allowBare && fragment ? fragment : null;
 }
 
 /** The canvas's width / height, or the default when it isn't measurable. */

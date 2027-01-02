@@ -1,4 +1,6 @@
 "use client";
+import { isCalendarDay, type Facts, type FactValue } from "@/lib/axiom/runtime/facts";
+import { DateAnswer } from "./date-answer";
 import type { KnownError } from "@/lib/axiom/runtime/known-errors";
 import { NodeMetadata } from "./node-metadata";
 
@@ -69,7 +71,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ABOUT_ENTRIES, ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtOneRule, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ABOUT_ENTRIES, ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, otherMonthMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtOneRule, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
 import { entryHelp } from "@/lib/axiom/runtime/entries";
 import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
@@ -138,20 +140,15 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
   const [loading, setLoading] = useState(false);
   const [outputSearch, setOutputSearch] = useState("");
   // ── The Plane: scenario → run → execution overlay ──
-  // Scenario values keyed by input bare name; seeded from the graph's
-  // sample values when a program loads, editable in the panel.
-  const [scenario, setScenario] = useState<Record<string, number | boolean>>(
-    {},
-  );
+  // Only the visitor's answers, keyed by the input's bare name.
+  const [scenario, setScenario] = useState<Facts>({});
   // Additional household members (person_2, …) for Person-entity
   // answers. The flat scenario IS person_1 — the inspector, samples,
   // and canvas flows keep writing it untouched; each extra member
   // carries its own Person-level answers and rides the compose
   // request as `people`.
   const [extraMembers, setExtraMembers] = useState<string[]>([]);
-  const [memberScenario, setMemberScenario] = useState<
-    Record<string, Record<string, number | boolean>>
-  >({});
+  const [memberScenario, setMemberScenario] = useState<Record<string, Facts>>({});
   // Relation roles, keyed by the declaring rule's legal id: who belongs
   // to each Person–unit relation the composed scope declares. Kept across
   // roots (the §151 relations recur under §32, §63(c), §25B); only the
@@ -1395,15 +1392,43 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
   }, [composeFocus, inputCatalog, inputMeta.placeholders]);
   // What a program asks beside its inputs, by name. A run doesn't wait for it.
   const questions = composeFocus ? undefined : inputMeta.questions;
+  const showRunResult = Boolean((runResult || (resultCleared && running)) && !editingRunInputs);
   const unansweredFacts = Object.keys(questions ?? {}).length > 0 ? `${UNANSWERED_FACTS} or needs your answer` : UNANSWERED_FACTS;
+  const reasons = runResult?.withheld ?? (composeFocus ? undefined : baseInputMeta.withheld);
+  // A question or a reason from the service takes precedence. This is a
+  // prompt only. The service decides whether to give an amount.
+  const coloradoSnap = composeFocus ? composeFocus.startsWith("us-co:")
+    : program?.jurisdiction === "us-co" && (program.programId === "co-snap" || program.programId === "snap");
+  // After a joint application in an institution the day of release counts instead.
+  const needsDay = (facts?: Record<string, unknown>) => coloradoSnap && inputMeta.dtypes.application_date === "date" &&
+    facts?.initial_application_month === true && !facts.application_date &&
+    facts.public_institution_joint_ssi_snap_application_before_release !== true;
+  const namesDay = /\bapplication[ _]date\b/i;
+  const dayReason = reasons?.find(({ reason }) => namesDay.test(reason));
+  const dayPrompt = coloradoSnap && !namesDay.test(questions?.initial_application_month ?? "")
+    ? dayReason?.reason ?? questions?.application_date ?? "The first month’s amount depends on the day you applied. Enter the application date."
+    : undefined;
+  // The Run form stays mounted behind the result. The result already
+  // carries the service's sentence and the names of any withheld outputs.
+  const formPrompt = needsDay(scenario) && !(showRunResult && workspaceView === "run") ? dayPrompt : undefined;
+  // A first month can't start after the month that runs. Before 1900 is a year
+  // typed with two digits, which a browser reads as 0026.
+  const dayMonth = composeFocus ? runPeriod ?? RUNTIME_DEFAULT_MONTH : parseRunPeriod(baseInputMeta.defaultPeriod);
+  const dayElsewhere = coloradoSnap && dayMonth !== null && scenario.initial_application_month === true &&
+    scenario.public_institution_joint_ssi_snap_application_before_release !== true &&
+    typeof scenario.application_date === "string" && (scenario.application_date.slice(0, 7) > dayMonth || scenario.application_date < "1900")
+    ? otherMonthMessage(monthInWords(dayMonth)) : null;
   const scenarioFields = useMemo(() => {
     const catalogued = new Set(inputCatalog.map((input) => input.name));
     const hints = { ...questions, ...placeholders };
+    if (formPrompt) hints.application_date = formPrompt;
+    // Some package graphs omit inputs that the runtime still accepts.
+    const dates = Object.keys(inputMeta.dtypes).filter(name => inputMeta.dtypes[name] === "date");
     return [
       ...inputCatalog,
       // The program asks for these answers even where no rule of the graph
       // reads the input, so the form takes them from the package's own lists.
-      ...Object.keys(hints)
+      ...Array.from(new Set([...Object.keys(hints), ...dates]))
         .filter((name) => !catalogued.has(name))
         .map((name) => ({ name, sample: 0, entity: inputMeta.defaultEntities?.get(name) ?? null })),
     ].map((input) => ({
@@ -1416,7 +1441,7 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
       sample: input.sample,
       entity: input.entity,
     }));
-  }, [inputCatalog, inputMeta.presentation, inputMeta.defaultEntities, inputMeta.help, placeholders, questions, composeFocus]);
+  }, [inputCatalog, inputMeta.dtypes, inputMeta.presentation, inputMeta.defaultEntities, inputMeta.help, placeholders, questions, composeFocus, formPrompt]);
 
   const allScenarioFields = scenarioFields;
   useEffect(() => { setExplanationTrail([]); }, [composeFocus, selectedPackageKey]);
@@ -1510,8 +1535,9 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
       setRunError(RUN_PERIOD_INCOMPLETE);
       return;
     }
-    if (unansweredPlaceholder) {
-      setRunError(unansweredPlaceholder);
+    const unready = unansweredPlaceholder ?? dayElsewhere;
+    if (unready) {
+      setRunError(unready);
       return;
     }
     // Executing a run outgrows the tour — end it rather than talking
@@ -1995,6 +2021,15 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
         }
       }
       if (contradictsItself(null, data)) throw new Error(ANSWER_CONTRADICTS);
+      // A changed or unavailable catalog can leave a submitted day out.
+      // Don't attribute a result to a date the runtime never received.
+      const droppedDay = data.dropped?.find(key => {
+        const [owner, name] = key.split(":");
+        return isCalendarDay(name ? memberScenario[owner]?.[name] : scenario[owner]);
+      });
+      if (droppedDay) {
+        throw new Error(`The program couldn’t use the date for ${humanizeRuleName(droppedDay)}. Reload the page and try again.`);
+      }
       // Recovery can keep other rules where the one that Run answers is stopped.
       if (refusal.stopped && !reportsAnswer(data)) throw new Error(refusal.stopped);
       stopIfLeft();
@@ -2007,10 +2042,22 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
       ranScenarioKey.current = runKey;
       setResultsStale(false);
       setResultCleared(false);
+      const submittedFacts: Record<string, unknown> = { ...scenario };
+      // Keep each person's day in the run record, using the same member
+      // keys as a per-person trace. A later edit must leave this run alone.
+      if (composeFocus && extraMembers.length) {
+        for (const { name, entity } of inputCatalog) {
+          if (entity !== "Person" || inputMeta.dtypes[name] !== "date") continue;
+          const days = Object.entries({ person_1: scenario, ...people })
+            .filter(([, answers]) => isCalendarDay(answers[name]))
+            .map(([id, answers]) => [id, answers[name]]);
+          if (days.length) submittedFacts[name] = Object.fromEntries(days);
+        }
+      }
       setRunResult({
         ...data,
         missingInputs: [...missingInputs],
-        submittedFacts: { ...scenario },
+        submittedFacts,
         submittedInstances: runInstances,
         submittedPersonIds: Object.fromEntries([...["person_1", ...extraMembers].map((id, index) => [id, `person:1:${index + 1}`]), ...allocatedIds]),
         ...(runRoles ? { submittedRoles: runRoles } : {}),
@@ -2511,19 +2558,21 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
     () => inputCatalog.filter((input) => input.entity && scopeInstanceKinds.includes(input.entity)),
     [inputCatalog, scopeInstanceKinds],
   );
+  // The inspector keeps its own verified defaults. A date control is
+  // always blank until answered, even if only the readiness read typed it.
+  const editorMeta = (name: string) => inputMeta.dtypes[name] === "date" ? inputMeta : baseInputMeta;
   const inputEditValues = useMemo(() => {
     // Every registry input is genuinely settable (grafted onto its
     // owning entity server-side) — so every one gets a live field.
     // Only in run mode: while browsing the law, cards stay read-only.
-    const values: Record<string, number | boolean> = {};
+    const values: Facts = {};
     if (!runModeActive) return values;
     for (const input of inputCatalog) {
       if (input.entity && scopeInstanceKinds.includes(input.entity)) continue;
       const fromScenario = scenario[input.name];
-      if (
-        typeof fromScenario === "number" ||
-        typeof fromScenario === "boolean"
-      ) {
+      if (inputMeta.dtypes[input.name] === "date") {
+        values[input.name] = typeof fromScenario === "string" ? fromScenario : "";
+      } else if (typeof fromScenario === "number" || typeof fromScenario === "boolean") {
         values[input.name] = fromScenario;
       } else if (input.isBool) {
         values[input.name] = Boolean(scenario[input.name] ?? false);
@@ -2532,7 +2581,7 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
       }
     }
     return values;
-  }, [inputCatalog, scenario, runModeActive, scopeInstanceKinds]);
+  }, [inputCatalog, inputMeta.dtypes, scenario, runModeActive, scopeInstanceKinds]);
   // What may be called an unanswered input's default, on a card and beside
   // a result: a sample never held for the run.
   const runDefaults = useMemo(
@@ -2554,8 +2603,8 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
       // question was asked.
       defaults: Object.fromEntries(
         Object.entries(runDefaults).filter(
-          (entry): entry is [string, number | boolean] =>
-            typeof entry[1] === "number" || typeof entry[1] === "boolean",
+          (entry): entry is [string, FactValue] =>
+            typeof entry[1] === "number" || typeof entry[1] === "boolean" || isCalendarDay(entry[1]),
         ),
       ),
       // Person-level cards show every member's answer (read-only
@@ -2585,9 +2634,9 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
               ] as const),
             ])
           : undefined,
-      onChange: (name: string, value: number | boolean) =>
+      onChange: (name: string, value: FactValue) =>
         setScenario((current) => {
-          if (typeof value === "number" && Number.isNaN(value)) {
+          if (value === "" || (typeof value === "number" && Number.isNaN(value))) {
             // Cleared on the card — stop sending it.
             const { [name]: _dropped, ...rest } = current;
             return rest;
@@ -3026,7 +3075,7 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
             plainDefaults
             onChange={picked => {
               const next = picked ?? statedDefault(field.name, inputMeta);
-              const update = (current: Record<string, number | boolean>) => {
+              const update = (current: Facts) => {
                 const result = { ...current };
                 if (next === undefined) delete result[field.name]; else result[field.name] = next;
                 return result;
@@ -3085,7 +3134,6 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
 
   const graphKey = composeFocus ?? selectedPackageKey ?? "workspace";
   const defaultsMatchScope = shownGraph.current === (composeFocus ? `compose:${composeFocus}` : graphKey);
-  const showRunResult = Boolean((runResult || (resultCleared && running)) && !editingRunInputs);
   const runAgainActions = (
     <>
       <button
@@ -3108,7 +3156,6 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
     </>
   );
   // The reasons stand in the results while those are on screen, else above.
-  const reasons = runResult?.withheld ?? (composeFocus ? undefined : baseInputMeta.withheld);
   const resultOnScreen = ruleChoices.length === 0 && Boolean(runResult) && (workspaceView === "map" || (workspaceView === "run" && showRunResult));
   const openingWorkspace = launcher !== "open" && !error && (
     (!graph && (programsLoading || Boolean(composeFocus))) || loading || (workspaceView === "map" && spec && Object.keys(structureTraces).length > 0 && readyGraphKey !== graphKey)
@@ -3303,11 +3350,11 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
               const members = selectedMember !== undefined ? [selectedMember] : input.entity === "Person" ? [null, ...extraMembers] : instanceKind ? scopeInstanceKeys[instanceKind] ?? [] : [null];
               if (members.length === 0) return <p className="run-hint">No {humanize(kindStem(instanceKind ?? "item"))} instances in this scenario yet. Add one on the Run tab.</p>;
               return <div className="relationship-inputs">{members.map(member => {
-                const draft = ownValue(member ? memberScenario[member] : scenario, name) as number | boolean | undefined;
+                const draft = ownValue(member ? memberScenario[member] : scenario, name) as FactValue | undefined;
                 // As in AnswerControl: a number answers a yes/no input too.
                 const effective = draft === undefined ? fallback : inputMeta.dtypes[name] === "bool" ? Boolean(draft) : draft;
-                const change = (next: number | boolean | undefined) => {
-                  const update = (current: Record<string, number | boolean>) => {
+                const change = (next: FactValue | undefined) => {
+                  const update = (current: Facts) => {
                     const result = { ...current };
                     if (next === undefined) delete result[name]; else result[name] = next;
                     return result;
@@ -3315,8 +3362,13 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
                   if (member) setMemberScenario(current => ({ ...current, [member]: update(current[member] ?? {}) }));
                   else setScenario(update);
                 };
-                return <label key={member ?? "household"}><span>{members.length > 1 ? member ? memberLabel(member) : "Person 1" : humanize(name)}</span>
-                  {inputMeta.dtypes[name] === "bool" ? <select disabled={running} value={effective === true ? "true" : effective === false ? "false" : ""} onChange={event => change(event.target.value === "" ? undefined : event.target.value === "true")}>
+                return <label key={member ?? "household"}><span>
+                  {members.length > 1 ? member ? memberLabel(member) : "Person 1" : humanize(name)}
+                  {name === "application_date" && formPrompt && <><br /><small className="run-hint">{formPrompt}</small></>}
+                </span>
+                  {inputMeta.dtypes[name] === "date" ? (
+                    <DateAnswer value={draft} onChange={change} disabled={running} />
+                  ) : inputMeta.dtypes[name] === "bool" ? <select disabled={running} value={effective === true ? "true" : effective === false ? "false" : ""} onChange={event => change(event.target.value === "" ? undefined : event.target.value === "true")}>
                     {(unconfirmed || typeof effective !== "boolean") && <option value="">—</option>}<option value="false">false</option><option value="true">true</option>
                   </select> : options ? <select disabled={running} value={typeof effective === "number" ? effective : ""} onChange={event => change(event.target.value === "" ? undefined : Number(event.target.value))}>
                     {(unconfirmed || typeof effective !== "number") && <option value="">—</option>}{options.map(option => <option key={option} value={option}>{labels?.[option] ?? String(option)}</option>)}
@@ -3485,6 +3537,8 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
             </div>
             {fallbackNote}
             <WithheldNotes groups={reasons} className="workspace-result-fallback" />
+            {dayPrompt && !dayReason && needsDay(runResult.submittedFacts) &&
+              <p className="workspace-result-fallback" role="note">{dayPrompt}</p>}
             {workspaceView === "run" && !composeFocus && resultsStopBeforeBenefit(runResult, baseInputMeta.benefitRule) && <p className="workspace-result-fallback" role="note">These results stop before the final benefit.</p>}
             {workspaceView !== "run" && graph && resultHeadline?.legalId && <EvidenceConflict graph={graph} run={runResult} id={resultHeadline.legalId} />}
             {workspaceView !== "run" && <div className="results-grid">
@@ -3587,7 +3641,7 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
                     name={field.name}
                     entity={defaultsMatchScope ? field.entity : null}
                     value={scenario[field.name]}
-                    meta={baseInputMeta}
+                    meta={editorMeta(field.name)}
                     selectClassName="results-adjust-select"
                     placeholder={`e.g. ${field.sample}`}
                     onChange={(next) =>
@@ -3878,7 +3932,8 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
                                   ? memberScenario[member]?.[input.name]
                                   : scenario[input.name]
                               }
-                              meta={baseInputMeta}
+                              meta={editorMeta(input.name)}
+                              dateLabel={`${humanizeRuleName(input.name)} — ${member ? memberLabel(member) : "Person 1"}`}
                               selectClassName="node-inspector-answer"
                               inputClassName="node-inspector-answer"
                               placeholder="answer…"
@@ -3919,7 +3974,8 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
                         name={input.name}
                         entity={defaultsMatchScope ? input.entity : null}
                         value={scenario[input.name]}
-                        meta={baseInputMeta}
+                        meta={editorMeta(input.name)}
+                        dateLabel={humanizeRuleName(input.name)}
                         selectClassName="node-inspector-answer"
                         inputClassName="node-inspector-answer"
                         placeholder="answer…"
@@ -3956,7 +4012,8 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
                     return raw ? "✓ true" : "✗ false";
                   if (typeof raw === "number")
                     return raw.toLocaleString("en-US", { maximumFractionDigits: 6 });
-                  return String(raw);
+                  // One answer for each person.
+                  return String(typeof raw === "object" ? cardValue({ value: raw, origin: "" }) : raw);
                 };
                 const deps = [
                   ...(rule?.ruleDeps ?? []).map((depId) => ({
@@ -3991,9 +4048,10 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
                     const fallback = runDefaults[bareName];
                     const answered =
                       miniValue(depId) ??
-                      ((typeof fromScenario === "number" || typeof fromScenario === "boolean")
-                        ? format(fromScenario)
-                        : null);
+                      (typeof fromScenario === "string" ? fromScenario
+                        : typeof fromScenario === "number" || typeof fromScenario === "boolean"
+                          ? format(fromScenario)
+                          : null);
                     return {
                     id: depId,
                     label: humanizeRuleName(bareName),
@@ -4002,7 +4060,7 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
                       answered ??
                       (runResult
                         ? typeof fallback === "number" ||
-                          typeof fallback === "boolean"
+                          typeof fallback === "boolean" || isCalendarDay(fallback)
                           ? String(fallback)
                           : "Not reported"
                         : null),
@@ -4298,9 +4356,9 @@ function humanize(value: string): string {
  *  answers still changes the household. */
 function flattenMemberAnswers(
   members: string[],
-  memberScenario: Record<string, Record<string, number | boolean>>,
-): Record<string, number | boolean> {
-  const flat: Record<string, number | boolean> = {};
+  memberScenario: Record<string, Facts>,
+): Facts {
+  const flat: Facts = {};
   for (const member of members) {
     flat[`${member}:__present`] = true;
     for (const [name, value] of Object.entries(memberScenario[member] ?? {})) {
@@ -4521,8 +4579,7 @@ export function withRuntimeInputs(
   for (const slot of slots) {
     merged.presentation[slot.name] = { label: slot.label, category: slot.category, order: slot.order };
     const numeric = slot.dtype === "integer" || slot.dtype === "decimal";
-    // Text/date slots can't travel the run wire (facts are number|boolean).
-    if (slot.dtype !== "bool" && !numeric) continue;
+    if (slot.dtype !== "bool" && slot.dtype !== "date" && !numeric) continue;
     // As in fetchInputMeta: an unchanged repeat of a name leaves it clear.
     const earlier = seen.get(slot.name);
     const clear = !earlier || (defaultEntities.get(slot.name) === slot.entity &&
@@ -4532,8 +4589,8 @@ export function withRuntimeInputs(
     merged.defaults[slot.name] = settledRootDefault(slot, year);
     if (merged.defaults[slot.name] === undefined) merged.unconfirmed[slot.name] = true;
     else delete merged.unconfirmed[slot.name];
-    if (slot.dtype === "bool") {
-      merged.dtypes[slot.name] = "bool";
+    if (slot.dtype === "bool" || slot.dtype === "date") {
+      merged.dtypes[slot.name] = slot.dtype;
     } else {
       merged.dtypes[slot.name] =
         slot.dtype === "integer" ? "integer" : "number";
@@ -4662,6 +4719,7 @@ export function inspectorInputValue(
 function statedDefault(name: string, meta: InputMeta): number | boolean | undefined {
   if (ownValue(meta.unconfirmed, name) === true || meta.defaultEntities?.get(name) === null) return undefined;
   const fallback = ownValue(meta.defaults, name);
+  if (ownValue(meta.dtypes, name) === "date") return undefined;
   if (ownValue(meta.dtypes, name) === "bool") return Boolean(fallback);
   const domain = ownValue(meta.options, name) as number[] | undefined;
   return typeof fallback === "number" && domain?.includes(fallback) ? fallback : undefined;
@@ -4671,7 +4729,7 @@ function statedDefault(name: string, meta: InputMeta): number | boolean | undefi
  * The one control for answering a scenario input, typed by the input
  * registry: bools are a two-option select, the default (named) and its
  * opposite; closed domains are selects over the statute's own values;
- * everything else is a number field. A blank non-plain number field
+ * dates start blank in a calendar field. A blank non-plain number field
  * names a finite, nonzero, confirmed default in its placeholder.
  * A plain number field uses its numeric default when unanswered.
  * An unconfirmed value is never shown as the default: selects offer every
@@ -4688,21 +4746,26 @@ export function AnswerControl({
   onChange,
   selectClassName,
   inputClassName,
+  dateLabel,
   placeholder,
   plainDefaults = false,
 }: {
   name: string;
   entity?: string | null;
-  value: number | boolean | undefined;
+  value: FactValue | undefined;
   meta: InputMeta;
-  onChange: (value: number | boolean | undefined) => void;
+  onChange: (value: FactValue | undefined) => void;
   selectClassName?: string;
   inputClassName?: string;
+  dateLabel?: string;
   placeholder?: string;
   plainDefaults?: boolean;
 }) {
   // Own keys only, as in `ownValue`: an input may be named `constructor`.
   const dtype = ownValue(meta.dtypes, name);
+  if (dtype === "date") {
+    return <DateAnswer value={value} onChange={onChange} className={inputClassName} label={dateLabel} />;
+  }
   const unconfirmed = isUnconfirmed(meta, name);
   const fallback = unconfirmed ? undefined : ownValue(meta.defaults, name);
   if (dtype === "bool") {

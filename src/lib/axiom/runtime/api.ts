@@ -11,6 +11,7 @@
  * server props, never this module.
  */
 
+import type { Facts } from "./facts";
 import { missingAtRunPeriod } from "./run-period";
 import type { WithheldOutputs } from "./withheld";
 
@@ -431,11 +432,11 @@ export type RootCalculateOutcome =
  */
 export async function runCalculateRoot(request: {
   root: string;
-  facts: Record<string, number | boolean>;
+  facts: Facts;
   /** Additional household members (person_2, …) with their own
    *  Person-level answers; the flat facts remain person_1. Omitted
    *  for single-filer runs so older upstreams see the old shape. */
-  people?: Record<string, Record<string, number | boolean>>;
+  people?: Record<string, Facts>;
   variables?: string[];
   /** Explicit relation membership (`household.relations`, axiom-api#267):
    *  one entry per relation, each the complete membership of that relation
@@ -445,7 +446,7 @@ export async function runCalculateRoot(request: {
   /** Per-request instances (`household.instances`, axiom-api#268): kind →
    *  scenario key → answers. Every kind the scope allocates is sent, `{}`
    *  for none, so flat facts never stand in for an instance. */
-  instances?: Record<string, Record<string, Record<string, number | boolean>>>;
+  instances?: Record<string, Record<string, Facts>>;
   /** The month to compute (`household.period`, "YYYY-MM"). Omitted, the
    *  runtime picks its own default month, which can predate every
    *  version of a rule that takes effect later. */

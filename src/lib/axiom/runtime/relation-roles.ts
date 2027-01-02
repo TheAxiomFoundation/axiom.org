@@ -14,6 +14,7 @@
  * its relation tuples name those keys and the runtime resolves them.
  */
 
+import type { Facts } from "./facts";
 import { DISPLAY_ACRONYMS } from "@/lib/display-acronyms";
 
 /** Unit kinds whose single shared instance the scenario editor models. */
@@ -388,7 +389,7 @@ export function upstreamAllocatesInstances(body: unknown, relations: RelationDec
  *  relations need is present (an empty object allocates none), keys follow
  *  the kind's pattern, at most MAX_KIND_INSTANCES per kind; anything else
  *  is refused, never dropped. Answers are passed through `sanitize`. */
-export type InstanceAnswers = Record<string, Record<string, Record<string, number | boolean>>>;
+export type InstanceAnswers = Record<string, Record<string, Facts>>;
 export type InstancesResult =
   | { ok: true; instances: InstanceAnswers; keys: InstanceKeys; dropped: string[] }
   | { ok: false; error: "unknown_instance_kind" | "unknown_instance"; detail: string };
@@ -396,7 +397,7 @@ export type InstancesResult =
 export function scenarioInstances(
   relations: RelationDecl[],
   raw: unknown,
-  sanitize: (values: unknown) => { sanitized: Record<string, number | boolean>; rejected: string[] },
+  sanitize: (values: unknown) => { sanitized: Facts; rejected: string[] },
 ): InstancesResult {
   const kinds = instanceKindsOf(relations);
   if (raw !== undefined && (!raw || typeof raw !== "object" || Array.isArray(raw))) {
