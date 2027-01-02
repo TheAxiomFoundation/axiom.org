@@ -4,6 +4,11 @@ import { POST } from "./route";
 import { _resetIngestRouteState } from "./limiter";
 
 const SUPABASE_URL = "https://example.supabase.co";
+/** A database without 20261224120000_live_run_capacity.sql: the route then
+ *  keeps its own check, which the tests below hold it to. */
+const isRpc = (url: string | URL) => String(url).includes("/rest/v1/rpc/");
+const noFunction = (code = "PGRST202") =>
+  new Response(JSON.stringify({ code, message: "Could not find the function" }), { status: 404 });
 
 function post(body: unknown, forwardedFor = "203.0.113.5"): Request {
   return new Request("http://localhost/api/ops/encoding/ingest", {
@@ -34,13 +39,16 @@ function stubSupabase({
   runningCount = 0,
   writeStatus = 201,
   matchedRows = 1,
+  missingCode = "PGRST202",
 }: {
   runningCount?: number;
   writeStatus?: number;
   matchedRows?: number;
+  missingCode?: string;
 } = {}) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
+    if (isRpc(url)) return noFunction(missingCode);
     calls.push({ url: String(url), init: init ?? {} });
     if (init?.method === "HEAD") {
       return new Response(null, {
@@ -66,11 +74,14 @@ describe("POST /api/ops/encoding/ingest", () => {
     _resetIngestRouteState();
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", SUPABASE_URL);
     vi.stubEnv("AXIOM_OPS_SUPABASE_SERVICE_KEY", "service-key");
+    // The route warns on every call that finds no function.
+    vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("returns 503 when the service key is not configured", async () => {
@@ -433,6 +444,88 @@ describe("POST /api/ops/encoding/ingest", () => {
     expect(response.status).toBe(502);
   });
 
+  // PostgREST's code, and Postgres's for a function dropped since PostgREST last looked.
+  it.each(["PGRST202", "42883"])("keeps its own check, and logs it, when a function is missing (%s)", async (missingCode) => {
+    const { calls } = stubSupabase({ missingCode });
+    expect((await POST(post(startBody()))).status).toBe(204);
+    expect((await POST(post({ op: "heartbeat", id: "live-abc123def456" }))).status).toBe(204);
+    expect(calls.map(({ init }) => init.method)).toEqual(["HEAD", "POST", "PATCH"]);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      [expect.stringContaining(`encodings.start_public_live_run (${missingCode})`)],
+      [expect.stringContaining(`encodings.renew_public_live_run (${missingCode})`)],
+    ]);
+  });
+
+  describe("with the database's own check", () => {
+    /** Answers the functions. Any other request is one the route shouldn't make. The
+     *  route answers this throw with 502, like a refusal, so record the request first. */
+    function stubFunctions(answer: unknown, status = 200) {
+      const calls: Array<{ name: string; args: Record<string, never>; init: RequestInit }> = [];
+      vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+        calls.push({ name: url.split("/").pop()!, args: JSON.parse(String(init.body ?? "{}")), init });
+        if (!isRpc(url)) throw new Error(`unexpected request ${url}`);
+        return new Response(JSON.stringify(answer), { status });
+      });
+      return calls;
+    }
+    const heartbeat = { op: "heartbeat", id: "live-abc123def456", phase: "validate", attempt: 2 };
+
+    it.each([
+      ["started", 204],
+      ["board_full", 429],
+      ["client_full", 429],
+      ["duplicate_id", 409],
+    ])("answers a start the database calls %s", async (outcome, status) => {
+      const calls = stubFunctions(outcome);
+      const response = await POST(post(startBody({ phase: "resolve" })));
+      expect(response.status).toBe(status);
+      if (status !== 204) expect(await response.json()).toEqual({ error: outcome });
+      expect(calls).toHaveLength(1);
+      expect(calls[0].name).toBe("start_public_live_run");
+      expect(calls[0].args.p_run).toMatchObject({
+        id: "live-abc123def456", citation: "us/statute/26/32", phase: "resolve", attempt: 1,
+        runner: { hostname: "third-party-box", reported_via: "public_ingest" },
+      });
+      expect(calls[0].init.headers).toMatchObject({ apikey: "service-key", "Content-Profile": "encodings" });
+    });
+
+    it("names each client by a keyed hash, never its address", async () => {
+      const calls = stubFunctions("started");
+      for (const address of ["203.0.113.5", "203.0.113.5, 10.0.0.1", "203.0.113.6"]) {
+        await POST(post(startBody(), address));
+      }
+      vi.stubEnv("AXIOM_OPS_SUPABASE_SERVICE_KEY", "another-key");
+      await POST(post(startBody(), "203.0.113.5"));
+      const [first, again, other, rekeyed] = calls.map(({ args }) => args.p_client as string);
+      expect(first).toMatch(/^[0-9a-f]{64}$/);
+      expect(again).toBe(first);
+      expect(new Set([first, other, rekeyed]).size).toBe(3);
+      expect(calls.map(({ init }) => String(init.body)).join()).not.toContain("203.0.113");
+    });
+
+    it.each([[true, 204], [false, 404]])("answers a heartbeat the database calls renewed=%s", async (renewed, status) => {
+      const calls = stubFunctions(renewed);
+      expect((await POST(post(heartbeat))).status).toBe(status);
+      expect(calls.map(({ name, args }) => [name, args])).toEqual([
+        ["renew_public_live_run", { p_id: "live-abc123def456", p_state: { phase: "validate", attempt: 2 } }],
+      ]);
+    });
+
+    it.each([
+      ["a refusal", { code: "55P03", message: "lock timeout" }, 500],
+      ["no permission", { code: "42501" }, 403],
+      ["a 404 that isn't a missing function", {}, 404],
+      ["an answer it doesn't know", "maybe", 200],
+      ["an empty answer", null, 200],
+    ])("never falls back to its own check after %s", async (_name, answer, status) => {
+      const calls = stubFunctions(answer, status);
+      expect((await POST(post(startBody()))).status).toBe(502);
+      expect((await POST(post(heartbeat))).status).toBe(502);
+      expect(calls.map(({ name }) => name)).toEqual(["start_public_live_run", "renew_public_live_run"]);
+      expect(console.warn).not.toHaveBeenCalled();
+    });
+  });
+
   describe("capacity window", () => {
     const NOW = new Date("2026-12-16T12:00:00.000Z");
     const minutesAgo = (minutes: number) =>
@@ -514,6 +607,9 @@ describe("POST /api/ops/encoding/ingest", () => {
         throw new Error(`unexpected ${init?.method} ${url}`);
       }
       const fetchMock = vi.fn(apply);
+      const passRpc = vi.fn(async (url: string | URL, init?: RequestInit) =>
+        isRpc(url) ? noFunction() : fetchMock(url, init)
+      );
       // Resolve with a release function once the request reaches fetch.
       // Evaluate its predicates only after the intervening write.
       const holdNextPatch = () =>
@@ -523,7 +619,7 @@ describe("POST /api/ops/encoding/ingest", () => {
             return apply(url, init);
           });
         });
-      vi.stubGlobal("fetch", fetchMock);
+      vi.stubGlobal("fetch", passRpc);
       return { rows, fetchMock, holdNextPatch };
     }
 
