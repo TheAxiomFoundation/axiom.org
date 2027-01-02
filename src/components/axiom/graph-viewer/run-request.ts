@@ -143,8 +143,12 @@ export function unansweredPlaceholderMessage(awaited: AwaitedAnswer[]): string |
     : null;
 }
 
-/** The two lines about the entries, which stand only beside those entries. */
-export const ABOUT_ENTRIES = /^(?:Answer this before you run: |This can't be calculated with 0 for )/;
+/** Where the first month's application date can't belong to the month that runs. */
+export const otherMonthMessage = (month: string): string =>
+  `Check the application date before you run: this run is for ${month}, so a first month needs a day in ${month}.`;
+
+/** The lines about the entries, which stand only beside those entries. */
+export const ABOUT_ENTRIES = /^(?:Answer this before you run: |Check the application date before you run: |This can't be calculated with 0 for )/;
 
 /** What to change where a 0 stops a file's run: below a division, or where a
  *  table has no row for it. Null where something else stopped it. */

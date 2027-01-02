@@ -71,7 +71,7 @@ import {
   tiedRootOutputs,
 } from "./compose-filter";
 import { loadTrail, pickStep, saveTrail } from "./workspace-trail";
-import { ABOUT_ENTRIES, ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtOneRule, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
+import { ABOUT_ENTRIES, ANSWER_CONTRADICTS, buildRunRequestBody, classifyRunRefusal, mergeRunBatches, missingInputMessage, otherMonthMessage, PROGRAM_CHANGED, PROGRAM_NEEDS_MORE, scenarioKey, stoppedAtOneRule, stoppedAtZeroMessage, TOO_MANY_ANSWERS, traceRootIds, TRACE_BATCH_SIZE, UNANSWERED_FACTS, unansweredPlaceholderMessage, type RunPayload } from "./run-request";
 import { entryHelp } from "@/lib/axiom/runtime/entries";
 import { PLACEHOLDER_INPUTS } from "@/lib/axiom/runtime/placeholder-inputs";
 import { contradictsItself } from "@/lib/axiom/runtime/withheld";
@@ -1393,16 +1393,16 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
   // What a program asks beside its inputs, by name. A run doesn't wait for it.
   const questions = composeFocus ? undefined : inputMeta.questions;
   const showRunResult = Boolean((runResult || (resultCleared && running)) && !editingRunInputs);
-  const unansweredFacts = Object.values(inputMeta.dtypes).includes("date")
-    ? "blank dates are left out and the program applies its defaults where available"
-    : Object.keys(questions ?? {}).length > 0 ? `${UNANSWERED_FACTS} or needs your answer` : UNANSWERED_FACTS;
+  const unansweredFacts = Object.keys(questions ?? {}).length > 0 ? `${UNANSWERED_FACTS} or needs your answer` : UNANSWERED_FACTS;
   const reasons = runResult?.withheld ?? (composeFocus ? undefined : baseInputMeta.withheld);
   // A question or a reason from the service takes precedence. This is a
   // prompt only. The service decides whether to give an amount.
   const coloradoSnap = composeFocus ? composeFocus.startsWith("us-co:")
     : program?.jurisdiction === "us-co" && (program.programId === "co-snap" || program.programId === "snap");
+  // After a joint application in an institution the day of release counts instead.
   const needsDay = (facts?: Record<string, unknown>) => coloradoSnap && inputMeta.dtypes.application_date === "date" &&
-    facts?.initial_application_month === true && !facts.application_date;
+    facts?.initial_application_month === true && !facts.application_date &&
+    facts.public_institution_joint_ssi_snap_application_before_release !== true;
   const namesDay = /\bapplication[ _]date\b/i;
   const dayReason = reasons?.find(({ reason }) => namesDay.test(reason));
   const dayPrompt = coloradoSnap && !namesDay.test(questions?.initial_application_month ?? "")
@@ -1411,6 +1411,13 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
   // The Run form stays mounted behind the result. The result already
   // carries the service's sentence and the names of any withheld outputs.
   const formPrompt = needsDay(scenario) && !(showRunResult && workspaceView === "run") ? dayPrompt : undefined;
+  // A first month can't start after the month that runs. Before 1900 is a year
+  // typed with two digits, which a browser reads as 0026.
+  const dayMonth = composeFocus ? runPeriod ?? RUNTIME_DEFAULT_MONTH : parseRunPeriod(baseInputMeta.defaultPeriod);
+  const dayElsewhere = coloradoSnap && dayMonth !== null && scenario.initial_application_month === true &&
+    scenario.public_institution_joint_ssi_snap_application_before_release !== true &&
+    typeof scenario.application_date === "string" && (scenario.application_date.slice(0, 7) > dayMonth || scenario.application_date < "1900")
+    ? otherMonthMessage(monthInWords(dayMonth)) : null;
   const scenarioFields = useMemo(() => {
     const catalogued = new Set(inputCatalog.map((input) => input.name));
     const hints = { ...questions, ...placeholders };
@@ -1528,8 +1535,9 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
       setRunError(RUN_PERIOD_INCOMPLETE);
       return;
     }
-    if (unansweredPlaceholder) {
-      setRunError(unansweredPlaceholder);
+    const unready = unansweredPlaceholder ?? dayElsewhere;
+    if (unready) {
+      setRunError(unready);
       return;
     }
     // Executing a run outgrows the tour — end it rather than talking
@@ -4004,7 +4012,8 @@ function ViewerScope({ onBackToOverview, fromHistory, reopen }: ViewerProps & {
                     return raw ? "✓ true" : "✗ false";
                   if (typeof raw === "number")
                     return raw.toLocaleString("en-US", { maximumFractionDigits: 6 });
-                  return String(raw);
+                  // One answer for each person.
+                  return String(typeof raw === "object" ? cardValue({ value: raw, origin: "" }) : raw);
                 };
                 const deps = [
                   ...(rule?.ruleDeps ?? []).map((depId) => ({

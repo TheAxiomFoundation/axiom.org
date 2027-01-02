@@ -3894,6 +3894,20 @@ describe("calendar days in a scenario", () => {
     expect(adjustment).toHaveValue(day);
   });
 
+  it.each(["2026-02-01", "2027-01-03", "0026-01-16"])("sends no first month with a day that can't belong to it (%s)", async other => {
+    const { requests, form, field } = await open(() => snapAnswer(0));
+    change(form.getByLabelText(/^Initial Application Month/i), "true");
+    change(field, other);
+    run();
+    expect(await screen.findByRole("alert")).toHaveTextContent("this run is for January 2026, so a first month needs a day in January 2026");
+    expect(requests).toHaveLength(0);
+    change(field, day);
+    expect(screen.queryByRole("alert")).toBeNull();
+    run();
+    await screen.findByRole("region", { name: "Result explanation" });
+    expect(requests[0]).toHaveProperty("values", { initial_application_month: true, application_date: day });
+  });
+
   it("uses the program's own question in place of the local prompt", async () => {
     const ask = "Your first payment depends on when you applied. Enter that date.";
     const { form, field } = await open(computed, ask);

@@ -1699,7 +1699,10 @@ export const InputNode = ({ data }: NodeProps) => {
   const ref = useRef<HTMLDivElement>(null);
   const { values, answered, defaults, onChange } = useContext(InputEditContext);
   const inputName = inputNameOf(d.legalId);
-  const answerPopulated = useAnswerBoxPopulated(inputName);
+  // A file's graph has the bare name. There the card takes a day, and as before
+  // no number and no yes or no.
+  const boxName = inputName && typeof values[inputName] === "string" ? inputName : inputNameOf(d.legalId, false);
+  const answerPopulated = useAnswerBoxPopulated(boxName);
   const settable = Boolean(onChange && inputName && inputName in values);
   const isAnswered = Boolean(inputName && answered.has(inputName));
   // Affordance shows when the parent wired up onExposeInput (Step III).
@@ -1728,7 +1731,7 @@ export const InputNode = ({ data }: NodeProps) => {
         />
         {softBreak(humanizeLabel(d.label))}
       </div>
-      <InlineAnswer name={inputName} />
+      <InlineAnswer name={boxName} />
       <MemberAnswers name={inputName} />
       {!answerPopulated && d.showValues && d.value && (
         <div className="irg-value">{d.value}</div>
