@@ -903,6 +903,47 @@ it("shows how to count an entry under its question, in the file it's written for
   expect(await open("us:statutes/26/1402")).not.toHaveTextContent(help);
 });
 
+function snapGraph(names: string[]): ProgramGraph {
+  const fileLegalId = "us:policies/example";
+  const name = "snap_benefit_amount", legalId = `${fileLegalId}#${name}`;
+  const inputs = names.map(name => ({
+    name, entity: "Household", fileLegalId, legalId: `${fileLegalId}#input.${name}`,
+  }));
+  return {
+    inputs, ownOutputs: [legalId], terminalOutputs: [legalId], relations: [],
+    rules: [{ ...graph.rules[0]!, name, legalId, fileLegalId, entity: "Household", source: null, formula: null,
+      inputDeps: inputs.map(input => input.legalId) }],
+  };
+}
+
+const snapAnswer = (amount: number) => Response.json({ outputs: { snap_benefit_amount: amount }, trace: [] });
+
+it.each(["ny", "ca", "co"])("keeps the %s SNAP rent example with its pay and recorded benefit", async (state) => {
+  const program = pkg(`us-${state}`, state === "co" ? "co-snap" : "snap");
+  const answers = { household_size: 2, employee_wages_received: 1200, household_shelter_costs_incurred: 901 };
+  composedGraph = snapGraph(Object.keys(answers));
+  vi.mocked(fetchAllPrograms).mockResolvedValueOnce([program]);
+  vi.mocked(fetchInputMeta).mockResolvedValueOnce({
+    dtypes: Object.fromEntries(Object.keys(answers).map(name => [name, "number"])), defaults: {},
+  });
+  window.history.replaceState({}, "", `/app?program=${program.jurisdiction}%2F${program.programId}&view=run`);
+  const requests = stubCalculate(() => snapAnswer(478));
+  render(<GraphViewerApp />);
+  const form = within(await screen.findByRole("region", { name: "Household inputs" }));
+  for (const [name, value] of Object.entries(answers)) {
+    fireEvent.change(form.getByLabelText(humanizeRuleName(name)), { target: { value: String(value) } });
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Run scenario" }));
+  await screen.findByRole("region", { name: "Result explanation" });
+  expect(requests[0]).toMatchObject({ values: answers });
+  fireEvent.click(graphTab());
+  await settle();
+  expect(headline()).toBe("SNAP Benefit Amount478");
+  // The adjustment fields use CURATED_SAMPLES for their examples.
+  expect(screen.getByPlaceholderText("e.g. 1200")).toHaveValue(1200);
+  expect(screen.getByPlaceholderText("e.g. 901")).toHaveValue(901);
+});
+
 describe("Colorado care costs", () => {
   const file = "us-co:regulations/10-ccr-2506-1/4.407.4";
   const paid = "dependent_care_expenses_paid", reimbursed = "dependent_care_reimbursed_or_paid_by_other_program";
