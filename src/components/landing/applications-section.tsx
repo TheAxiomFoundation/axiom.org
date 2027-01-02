@@ -55,7 +55,7 @@ const APPLICATIONS = [
     n: "04",
     title: "Government in plain sight",
     body:
-      "Every value cites its source. Every formula is open. Anyone can read the law, run it, and check that the answer follows.",
+      "Every rule names its source. Every formula is open. Anyone can read the law, run it, and check that the answer follows.",
     actor: "for the public",
     demo: {
       label: "Explore the law",

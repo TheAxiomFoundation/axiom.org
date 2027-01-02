@@ -315,14 +315,7 @@ const SCOPED: [file: string, claim: string][] = [
   ['public/tariff/paper/web/index.html', 'every operative number on the evaluated witness paths traces to one of them'],
   ['src/lib/stack-trust.ts', 'Every displayed value links to the provision it came from and the release it was computed in'],
 ]
-// Copy that open pull request #454 rewrites. Whichever of the two lands second
-// deletes this list: the test fails on an entry the copy no longer holds. Until
-// then it lets these exact claims through, in these files, and no others.
-const PENDING_454: [file: string, claim: string][] = [
-  ['src/components/landing/applications-section.tsx', 'Every value cites its source'],
-  ['pdf/overview/axiom-overview.html', 'Every value cites its authority'],
-]
-const allowed = new Set([...SCOPED, ...PENDING_454].map(([file, claim]) => `${file}: ${claim}`))
+const allowed = new Set(SCOPED.map(([file, claim]) => `${file}: ${claim}`))
 
 describe('citation claims', () => {
   it('tells a claim about every value from one about every rule', () => {
@@ -401,6 +394,6 @@ describe('citation claims', () => {
     ].flatMap(([path, text]) => valueCitationClaims(text).map((claim) => `${relative(root, path).split('\\').join('/')}: ${claim}`))
     expect(hits.filter((hit) => !allowed.has(hit))).toEqual([])
     const stale = [...allowed].filter((claim) => !hits.includes(claim))
-    expect(stale, 'delete these from SCOPED or PENDING_454: the copy no longer says them').toEqual([])
+    expect(stale, 'delete these from SCOPED: the copy no longer says them').toEqual([])
   }, 60_000)
 })

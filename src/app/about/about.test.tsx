@@ -76,7 +76,7 @@ describe('AboutPage', () => {
   it('keeps what we build to what we do today', () => {
     const { container } = render(<AboutPage />)
     const text = container.textContent ?? ''
-    expect(text).toContain('Values cite the provision they come from; every clause carries an effective date.')
+    expect(text).toContain('Every rule names its source; rule versions carry effective dates where the source gives one.')
     expect(text).not.toMatch(/every value cites/i)
     expect(text).toContain('leaves a signed manifest naming the source citation for each encoding it applies.')
     expect(text).not.toMatch(/and the model for each encoding/)

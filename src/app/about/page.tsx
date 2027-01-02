@@ -27,7 +27,7 @@ const BUILD: {
   {
     id: "app",
     title: "The Axiom App",
-    desc: "Explore the law: fetch and cite source documents, inspect the RuleSpec encodings that make them executable, and trace the logic through the computation graph. Values cite the provision they come from; every clause carries an effective date.",
+    desc: "Explore the law: fetch and cite source documents, inspect the RuleSpec encodings that make them executable, and trace the logic through the computation graph. Every rule names its source; rule versions carry effective dates where the source gives one.",
     href: "/axiom",
     link: "Open the Axiom app",
   },
