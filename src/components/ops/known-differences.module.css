@@ -210,6 +210,27 @@
   .table[data-table="rules"] th:nth-child(6) {
     width: 13%;
   }
+
+  .table[data-table="classes"] th:nth-child(1) {
+    width: 13%;
+  }
+
+  .table[data-table="classes"] th:nth-child(3) {
+    width: 38%;
+  }
+
+  .table[data-table="classes"] th:nth-child(4),
+  .table[data-table="classes"] th:nth-child(5) {
+    width: 11%;
+  }
+
+  .table[data-table="arizona"] th:nth-child(3) {
+    width: 16%;
+  }
+
+  .table[data-table="arizona"] th:nth-child(4) {
+    width: 36%;
+  }
 }
 
 @media (max-width: 1100px) {
